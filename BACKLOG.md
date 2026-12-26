@@ -1362,9 +1362,10 @@ zone + apply logic:
   accepts any `target_id`, including the helper's own ally or self, with no
   validation.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_dispatch_simple_turn_ending_intent`)
-- **Monster AI never selects Dodge, Hide, Help, Grapple, or Shove.**
-  `advance_monster_turn` has no branch that chooses any of the five C14
-  actions; a monster only ever attacks, casts, moves, flees, or tries to escape a
+- **Monster AI never selects Dodge, Hide, Grapple, or Shove**, and Help only for first aid to a
+  dying creature on the party's side (`_help_the_dying`).
+  `advance_monster_turn` has no branch that chooses any other of the five C14
+  actions; else a monster only ever attacks, casts, moves, flees, or tries to escape a
   grapple or a spell. So it never shakes a sleeping ally awake (Sleep, Eyebite,
   Hypnotic Pattern), and it can't act against a stat block's or an item's effect with
   an escape in its text (a Gelatinous Cube's Engulf, a Net): with nobody in reach it passes.
@@ -1672,7 +1673,9 @@ now calls the engine rather than standing in for it. Residual gaps:
 - **A stat block's creature doesn't look after itself on the party's side
   (2026-12-25).** An allied Commoner with 1 Hit Point walks up to its foes, and
   a wounded Priest takes an Opportunity Attack to reach another one: the AI
-  weighs what it can harm, and flees only under its profile's threshold.
+  weighs what it can harm, and flees only under its profile's threshold. It heals the
+  dying alone, with a Bonus Action's spell: a healing spell that takes an action (the
+  Guardian Naga's) is never cast, nor one on somebody who still stands.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_is_fleeing`)
 - **Bridge does not serve the `conditions` / `traits` / `rules` categories**
   (2026-08-27) — `routes_content._CATEGORIES` predates C22.

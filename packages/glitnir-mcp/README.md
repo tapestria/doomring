@@ -644,6 +644,9 @@ Points, belongings and money. A campaign keeps 30, the dead included.
   allies too, and nothing of those is kept.
 - Allies choose their actions as foes do, but never place a harmful breath or spell where it affects a
   hero. They can catch another ally when that is worth it.
+- An ally helps a hero or an NPC of its side who is dying, when it can walk there: with a healing
+  spell of its Bonus Action (Priest, Deva, Unicorn), and it still attacks after that, or else, if it is a
+  Humanoid, with first aid instead of its attack.
 - Nobody changes sides during a fight. Close it with `end_fight` and start it again: wounds stay.
 - The party loses when nobody on its side stands. Allies use no Legendary Actions and no Legendary
   Resistance.
@@ -762,6 +765,7 @@ once it is made anew.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
 - Care for oneself among allies that the server plays: a Commoner with 1 Hit Point left still attacks.
+  They heal the dying, never the wounded, and only with a Bonus Action's spell.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
 - Ready actions, moving a Hunter's Mark, and Reactions other than [Shield and
   Counterspell](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would

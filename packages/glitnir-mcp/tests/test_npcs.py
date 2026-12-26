@@ -508,6 +508,49 @@ async def test_the_party_loses_when_the_ally_falls_too(
     assert "Dead NPCs: Pell." in await player.play("get_campaign")
 
 
+async def _fell_brom(player: Player) -> str:
+    """What follows when Brom falls on his turn: his allies' turns, until his next."""
+    return await _rule(player, "Brom", f"1d4+{await player.hp('Brom')}")
+
+
+async def test_a_priest_brings_a_dying_hero_back_and_fights_on(player: Player) -> None:
+    await player.begin(BROM)
+    await player.play("save_npc", name="Sister Ana", stat_block="priest")
+    await player.play(
+        "start_fight",
+        monsters=["shrieker fungus"] * 6,
+        allies=["Sister Ana"],
+        distance_ft=30,
+        map="open-field",
+    )
+    # "Divine Aid (3/Day)"
+    for _ in range(3):
+        text = await _fell_brom(player)
+        assert "Sister Ana casts Healing Word" in text
+        assert await player.hp("Brom") > 0
+        assert "Brom's turn" in text
+    text = await _fell_brom(player)
+    assert "Healing Word" not in text
+    assert "Sister Ana takes the Help action" in text
+
+
+async def test_a_commoner_gives_first_aid_before_striking(player: Player) -> None:
+    await player.begin(BROM)
+    await player.play("save_npc", name="Pell", stat_block="commoner")
+    await player.play(
+        "start_fight",
+        monsters=["shrieker fungus"],
+        allies=["Pell"],
+        distance_ft=30,
+        map="open-field",
+    )
+    text = await _fell_brom(player)
+    assert "Pell takes the Help action" in text
+    checks = re.findall(r"Pell.*\(medicine\) check: rolls \d+, (succeeds|fails)", text)
+    assert checks
+    assert ("succeeds" in checks) == ("Brom is stable." in text)
+
+
 @pytest.mark.parametrize("ally", ["lich", "unicorn", "adult gold dragon"])
 async def test_a_legendary_ally_starts_a_fight_and_plays_on(player: Player, ally: str) -> None:
     await player.begin(BROM)

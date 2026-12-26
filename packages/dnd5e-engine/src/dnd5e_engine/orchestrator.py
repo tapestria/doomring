@@ -6330,6 +6330,13 @@ def _roll_skill_check(
     return succeeded
 
 
+def _try_to_stabilize(live: _LiveCombat, current: Combatant, fallen_id: str) -> None:
+    """The check of ``_help_stabilizes``."""
+    medicine = check_modifier(current, "wis", "medicine").total
+    if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
+        _emit(live, Stabilized(target_id=fallen_id))
+
+
 def _dispatch_simple_turn_ending_intent(
     live: _LiveCombat, current: Combatant, actor_id: str, intent: PlayerIntent
 ) -> bool:
@@ -6347,9 +6354,7 @@ def _dispatch_simple_turn_ending_intent(
     if intent.intent_type == "help":
         assert intent.target_id is not None  # mypy: narrowed by the gate above
         if _help_stabilizes(live, actor_id, intent):
-            medicine = check_modifier(current, "wis", "medicine").total
-            if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
-                _emit(live, Stabilized(target_id=intent.target_id))
+            _try_to_stabilize(live, current, intent.target_id)
         elif (hold := _way_out_for_another(live, actor_id, intent.target_id)) is not None:
             _break_free(live, current, hold)
         else:
@@ -10789,6 +10794,7 @@ def _build_foe_combatants(
                     "skill_proficiencies": [
                         k for k, v in monster.skills.model_dump().items() if v is not None
                     ],
+                    "skill_expertise": _printed_expertise(monster),
                     "trait_mechanics": [
                         a.mechanic for a in monster.special_abilities if a.mechanic is not None
                     ],
@@ -13681,6 +13687,22 @@ def _transform_of(live: _LiveCombat, entity_id: str) -> _Transform | None:
     return live.transforms.get(entity_id)
 
 
+def _printed_expertise(monster: Monster) -> list[str]:
+    """The skills whose printed bonus holds the Proficiency Bonus twice (Priest: "Skills
+    Medicine +7", with Wisdom +3 and a Proficiency Bonus of +2)."""
+
+    def modifier(skill: str) -> int:
+        ability = skill_ability(skill)
+        assert ability is not None  # ``Monster.skills`` has the SRD's skills alone
+        return ability_modifier(getattr(monster.ability_scores, ability))
+
+    return [
+        skill
+        for skill, bonus in monster.skills.model_dump().items()
+        if bonus is not None and bonus >= modifier(skill) + 2 * monster.proficiency_bonus
+    ]
+
+
 def _stat_block_fields(monster: Monster) -> dict[str, Any]:
     """The ``Combatant`` fields of a creature acting wholly from ``monster``'s
     stat block: its physical statistics (``_physical_stat_fields``) and its
@@ -13700,7 +13722,7 @@ def _stat_block_fields(monster: Monster) -> dict[str, Any]:
             a for a in ABILITY_CODES if getattr(monster.saving_throws, a) is not None
         ],
         "skill_proficiencies": [k for k, v in monster.skills.model_dump().items() if v is not None],
-        "skill_expertise": [],
+        "skill_expertise": _printed_expertise(monster),
         "spellcasting_ability": monster.spellcasting_ability,
         "legendary_actions_max": legendary_actions,
         "legendary_actions_remaining": legendary_actions,
@@ -18210,6 +18232,81 @@ def _take_monster_bonus_action(
             return
 
 
+def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
+    """What an ally the engine plays does for its own side before it fights: a creature
+    that makes death saves lies dying, and the ally can walk to where it can help. It
+    casts a healing spell of a Bonus Action (a Priest's Divine Aid), and acts as usual
+    after that; else, if it is a Humanoid, it tries first aid (``_try_to_stabilize``).
+    Whether that took its Action. The other side's creatures leave theirs to the host."""
+    if helper_id not in live.party_ids:
+        return False
+    for fallen in [c for c in live.initiative if c.entity_id in live.party_ids]:
+        helper = _still_acting(live, helper_id)
+        if helper is None:
+            return False
+        if not _is_dying(live, fallen.entity_id) or fallen.entity_id == helper_id:
+            continue
+        for action, activity, spell in _healing_casts(live, helper):
+            reach = _spell_reach_ft(spell, helper, touch_ft=5)
+            healer = _walk_to_help(live, helper, fallen, reach or 0)
+            if healer is not None:
+                _update_combatant(live, helper_id, bonus_action_available=False)
+                _resolve_monster_cast(live, healer, fallen, action, activity, spell)
+                _mark_monster_action_used(live, healer, action)
+                break
+        else:
+            if helper.creature_type == "humanoid" and (
+                aide := _walk_to_help(live, helper, fallen, 5)
+            ):
+                _update_combatant(live, helper_id, action_available=False)
+                _emit(
+                    live,
+                    IntentSubmitted(
+                        actor_id=helper_id, intent_type="help", target_id=fallen.entity_id
+                    ),
+                )
+                _try_to_stabilize(live, aide, fallen.entity_id)
+                return True
+    return False
+
+
+def _healing_casts(
+    live: _LiveCombat, healer: Combatant
+) -> list[tuple[MonsterAction, CastActivity, Spell]]:
+    """The spells with a use left that ``healer``'s stat block casts as a Bonus Action
+    and that heal one creature."""
+    slug = live.monster_slug_by_entity.get(healer.entity_id)
+    template = get_lib_loader().get_monster(slug) if slug else None
+    if template is None or not healer.bonus_action_available:
+        return []
+    return [
+        (action, activity, spell)
+        for action in template.actions
+        if action.kind == MonsterActionKind.BONUS_ACTION
+        and not _monster_action_spent(live, healer, action)
+        for activity in action.activities
+        if isinstance(activity, CastActivity)
+        and _uses_left(live, healer, action.slug, _cast_key(action, activity)) != 0
+        and (spell := _build_cast_spell_book([activity]).get(activity.spell.uuid)) is not None
+        and any(each.kind == "heal" for each in cast_activities(spell))
+        and _monster_area(spell.activities, spell) is None
+    ]
+
+
+def _walk_to_help(
+    live: _LiveCombat, helper: Combatant, fallen: Combatant, range_ft: int
+) -> Combatant | None:
+    """``helper`` within ``range_ft`` of ``fallen``, walking there without a Dash if it has
+    to; ``None`` when it can't get there, or an attack on the way stopped it."""
+    if not _reaches(live, helper, fallen, range_ft):
+        if not _walks_into_reach(live, helper, fallen, range_ft):
+            return None
+        there = live.actor_zone[fallen.entity_id]
+        _walk_path(live, helper.entity_id, _plan_closing_route(live, helper, there, range_ft).route)
+    now = _still_acting(live, helper.entity_id)
+    return now if now is not None and _reaches(live, now, fallen, range_ft) else None
+
+
 async def advance_monster_turn(
     handle: CombatHandle,
     *,
@@ -18234,7 +18331,8 @@ async def advance_monster_turn(
     fewest Hit Points, first in initiative order on a tie; when it can harm none, the
     one with the fewest that it can walk to. The pool is the party's members and the
     summons they own, a charmer excepted (``_select_monster_targets``). A creature
-    held in a Grapple that can harm nobody from there tries to escape.
+    held in a Grapple that can harm nobody from there tries to escape. An ally of the
+    party first helps a dying one (``_help_the_dying``).
     ``target_id`` names the target instead: the monster walks toward it
     (Dashing when it must) and attacks it, or targets it with a stat-block
     cast. It must be in the same pool; any other id, and any id on a
@@ -18316,6 +18414,17 @@ async def advance_monster_turn(
         _run_from_turners(live, current)
         current = _current_actor(live)
 
+    # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
+    # there is nobody to harm or to help.
+    lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
+    helped = (
+        host_target is None
+        and not lost
+        and not _monster_is_fleeing(current)
+        and _help_the_dying(live, current.entity_id)
+    )
+    current = _current_actor(live)
+
     # Dead / unconscious monsters skip with a no-op record. A fleeing one joins
     # them below, once it has run.
     skip_to_record_pass = (
@@ -18348,16 +18457,13 @@ async def advance_monster_turn(
     # One that an enemy beside it has at bay fights from where it stands.
     current = _apply_monster_flee_stance(live, current, enemies)
     skip_to_record_pass = skip_to_record_pass or current.has_fled
-    # Its escape from what held it, before it ran, was its action.
-    escaping = current.has_fled and not current.action_available
+    # First aid, or its escape from what held it before it ran, was its action.
+    escaping = helped or (current.has_fled and not current.action_available)
     foes = [host_target] if host_target is not None else enemies
 
     chosen_target: Combatant | None = _lowest_hp_target(foes)
     plan = None
-    # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
-    # there is nobody to harm.
-    lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
-    if not skip_to_record_pass and not lost:
+    if not skip_to_record_pass and not lost and not helped:
         if _monster_is_fleeing(current):
             chosen_target, plan = _choose_monster_act(live, current, foes, ("here",))
             plan = plan and replace(plan, rather_ft=None)

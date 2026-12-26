@@ -18,6 +18,8 @@ The characters keep the Hit Points, spell slots and items they had after the las
   to the hit says that it is open.
 - `cast_or_use` draws on Lay on Hands outside a fight, with the points in the name: `item` "Lay on
   Hands 10".
+- Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
+  Humanoid next to the fallen, or near enough to walk there, tries first aid.
 
 ### Changed
 

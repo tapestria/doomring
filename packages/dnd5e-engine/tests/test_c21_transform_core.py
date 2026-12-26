@@ -163,7 +163,9 @@ def test_polymorph_replaces_the_whole_stat_block() -> None:
     assert (bear.strength, bear.dexterity, bear.constitution) == (15, 12, 14)
     assert (bear.intelligence, bear.wisdom, bear.charisma) == (2, 12, 7)
     assert (bear.proficiency_bonus_override, bear.save_proficiencies) == (2, [])
-    assert (bear.skill_proficiencies, bear.skill_expertise) == (["perception"], [])
+    assert bear.skill_proficiencies == ["perception"]
+    # "Skills Perception +5": Wisdom +1, and the Proficiency Bonus twice.
+    assert bear.skill_expertise == ["perception"]
     assert (bear.trait_mechanics, bear.spellcasting_ability, bear.temp_hp) == ([], None, 19)
     assert (bear.movement_modes.climb, bear.movement_modes.swim) == (30, 30)
     assert live.monster_slug_by_entity["mon:foe"] == "black-bear"

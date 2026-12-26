@@ -292,16 +292,17 @@ async def test_the_list_of_npcs_says_who_lies_dying(
 async def test_a_heros_death_save_after_the_last_blow_is_told(
     player: Player, dice: Callable[[int], None]
 ) -> None:
-    """The ally's blow ends the fight and the round. Brom, first in the order, then rolls."""
+    """The ally's blow ends the fight and the round. Brom, first in the order, then rolls.
+    The ally is a Beast: a Humanoid would give first aid instead."""
     await player.begin(BROM)
     left = await player.hp("Brom")
     await player.play("change_hp", character="Brom", kind="damage", amount=str(left - 1))
-    await player.play("save_npc", name="Dabb Stone", stat_block="knight")
-    dice(38)
+    await player.play("save_npc", name="Old Grey", stat_block="brown bear")
+    dice(23)
     await player.play(
         "start_fight",
         monsters=["bandit"],
-        allies=["Dabb Stone"],
+        allies=["Old Grey"],
         distance_ft=5,
         map="open-field",
     )
@@ -315,7 +316,7 @@ async def test_a_heros_death_save_after_the_last_blow_is_told(
     )
     story, _, closed = text.partition("The fight is over")
     assert "Bandit 1 dies.\n-- Round 2 --\nBrom's turn begins." in story
-    assert "Brom rolls a death save: 2 (failure; 0 successes, 1 failure)." in story
+    assert "Brom rolls a death save: 5 (failure; 0 successes, 1 failure)." in story
     assert "It took 2 rounds." in closed
     assert "dying with 0 of 3 death saves made and 1 of 3 failed" in closed
 

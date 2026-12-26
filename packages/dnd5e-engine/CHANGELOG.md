@@ -19,9 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LiveCombatView.turned_by_entity`.
 - `use_feature` resolves Open Hand Technique: Addle, Push or Topple on the creature that a strike of
   Flurry of Blows has just hit (`Combatant.open_hand_on`), one effect for each hit.
+- `advance_monster_turn` helps the dying on the party's side: an ally that can walk near enough casts
+  a healing spell of its stat block's Bonus Action (a Priest's Divine Aid) and then acts as usual.
+  Else a Humanoid takes the Help action's first aid instead of attacking. A host that names a
+  `target_id` gets the attack. The encounter side is unchanged.
 
 ### Fixed
 
+- A stat block's skills count the Proficiency Bonus twice where the printed bonus does: a Priest's
+  Medicine is +7, and was +5. Its checks in a fight, such as Hide and escaping a grapple, change
+  accordingly, and so does a creature's under Polymorph.
 - A creature that an effect did no more than knock Prone can stand up again: Ball Bearings, the
   Shield of the Cavalier and the Thunderous Greatclub gave a Prone that stayed. Such an effect emits
   `ConditionApplied` and no `EffectApplied`.
