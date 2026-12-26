@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Creatures on the page of a fight have small pictures, from public-domain tiles (CC0, see the
+  NOTICE): the SRD's monsters, homebrew ones, heroes with the gear they wear, and NPCs where the
+  picture tells no more than their name. No image model runs, and there is no new dependency. A
+  homebrew monster keeps the picture it was given when it was made.
 - `--pictures DIR` shows pictures of the built-in maps on the page of a fight, as its ground. What
   blocks, gives cover or slows, the steps and the drops are marked over the picture, and the legend
   tells the marks. A map without a picture, and every other map, is drawn as before. The README says
