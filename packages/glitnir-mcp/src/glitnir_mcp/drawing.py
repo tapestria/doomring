@@ -135,7 +135,8 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
     entries = []
     if ground.solid & here:
         body = (
-            _wall(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)})
+            # The line further in than on the map: at the rim it is lost in a light page.
+            _wall(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)}, inset=7)
             if painted
             else "".join(_solid(theme, one, one))
         )
@@ -485,13 +486,29 @@ def _thin_walls(scene: GridScene, ground: _Ground) -> Iterator[str]:
 
 # ── over a picture ───────────────────────────────────────────────────────────
 
-# A wall has a dark shade and a whole line, low cover a broken line, ground that slows a small
-# wave in a corner of each square, a drop strokes down its side: they differ without their colors.
+# A wall has a dark shade, a hatch and a whole line, low cover a broken line, ground that slows a
+# small wave in a corner of each square, a drop strokes down its side: they differ without their
+# colors.
 
 
-def _wall(solid: set[_Cell], here: set[_Cell]) -> str:
-    edge = "".join(_along(solid, side, 2) for side in _inner_sides(solid, here))
-    return f"{_fill(_path(solid), '#000000', 0.38)}{_line(edge, _INK, 6)}{_line(edge, _PAPER, 2)}"
+def _wall(solid: set[_Cell], here: set[_Cell], inset: int = 2) -> str:
+    edge = "".join(_along(solid, side, inset) for side in _inner_sides(solid, here))
+    # A shade alone can't be told from a floor that is darker than the wall in the picture.
+    hatch = _hatch(solid)
+    return (
+        f"{_fill(_path(solid), '#000000', 0.45)}"
+        f"{_line(hatch, _INK, 4.5, 0.75)}{_line(hatch, _PAPER, 1.4, 0.6)}"
+        f"{_line(edge, _INK, 6)}{_line(edge, _PAPER, 2)}"
+    )
+
+
+def _hatch(cells: set[_Cell]) -> str:
+    """Three strokes up each square, which run on into the squares beside it."""
+    return "".join(
+        f"M{x * _C + right} {y * _C + down}l{long} {-long}"
+        for x, y in sorted(cells)
+        for right, down, long in ((0, 20, 20), (0, 40, 40), (20, 40, 20))
+    )
 
 
 def _fence(low: set[_Cell], here: set[_Cell]) -> str:

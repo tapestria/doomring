@@ -141,6 +141,25 @@ async def test_the_legend_tells_the_marks_over_a_picture(
     assert [word for word in words if f"</svg>{word}</li>" not in page] == []
 
 
+def hatched(svg: str) -> set[str]:
+    """The squares that have a stroke of a wall's hatch in them."""
+    strokes = re.findall(r"M(\d+) (\d+)l(\d+) -\3(?!\d)", svg)
+    return {f"{(int(x) + int(n) // 2) // 40},{(int(y) - int(n) // 2) // 40}" for x, y, n in strokes}
+
+
+@pytest.mark.parametrize("name", ["dungeon-rooms", "swamp"])
+async def test_what_blocks_is_hatched_over_a_picture(
+    watched: Watched, dice: Dice, name: MapName
+) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map=name)
+    page = await watched.page()
+    drawn, legend = page.split("</svg>", 1)
+    assert hatched(drawn) == set(battle_map(name, distance_ft=30).scene.blocked_cells)
+    # The legend's mark for it has the same.
+    assert hatched(legend) == {"0,0"}
+
+
 async def test_a_spell_lies_over_the_picture(watched: Watched, dice: Dice) -> None:
     dice(3)
     text = await watched.start(
@@ -205,6 +224,29 @@ async def test_the_page_is_as_it_was_where_there_is_no_picture(
     assert after.headers["etag"] != before.headers["etag"]
 
 
+async def test_a_picture_under_another_name_makes_another_page(
+    database: Path, service: SignInService, tmp_path: Path, dice: Dice
+) -> None:
+    """A picture that was saved as the wrong map's and then renamed: its bytes stay."""
+    dice(3)
+    assert size("forest-road") == size("river-crossing")
+    content = png(*size("river-crossing"))
+    wrong = pictures.load(folder(tmp_path / "wrong", {"forest-road.png": content}))
+    right = pictures.load(folder(tmp_path / "right", {"river-crossing.png": content}))
+    with page_server(database, service, grounds=wrong) as site:
+        async with watching(site, database, service) as watched:
+            await watched.start(monsters=["zombie"], map="river-crossing")
+            before, link = await watched.get(), watched.link
+    assert image_of(before.text) is None
+    with page_server(database, service, grounds=right):
+        async with httpx2.AsyncClient() as anybody:
+            # As a page that was left open asks.
+            seen = {"if-none-match": before.headers["etag"]}
+            after = await anybody.get(f"{link}/now", headers=seen)
+    assert after.status_code == 200
+    assert address("river-crossing", content) in after.text
+
+
 async def test_a_map_of_the_players_own_has_no_picture(
     watched: Watched, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +298,8 @@ def test_the_command_serves_each_kind_of_picture(tmp_path: Path) -> None:
 
 
 _WHOLE = png(*size("tavern"))
+# With the chunk after the header that makes a PNG an animated one.
+_ANIMATED = _WHOLE[:33] + _chunk(b"acTL", struct.pack(">II", 2, 0)) + _WHOLE[33:]
 
 
 @pytest.mark.parametrize(
@@ -267,7 +311,8 @@ _WHOLE = png(*size("tavern"))
         ({"tavern.png": b""}, "not a whole PNG picture"),
         ({"tavern.webp": _WHOLE}, "tavern.webp: not a whole WEBP picture"),
         ({"tavern.webp": webp(b"VP8L", 32, 24)[:-2]}, "not a whole WEBP picture"),
-        ({"tavern.webp": webp(b"VP8X", 32, 24, flags=2)}, "not a whole WEBP picture"),
+        ({"tavern.webp": webp(b"VP8X", 32, 24, flags=2)}, "tavern.webp: an animation"),
+        ({"tavern.png": _ANIMATED}, "tavern.png: an animation"),
         ({"tavern.png": png(33, 24)}, "33 x 24 pixels, but the map is 16 squares wide and 12"),
         ({"tavern.png": png(32, 36)}, "such as 1024 x 768."),
         ({"tavern.png": png(8, 6)}, "8 x 6 pixels, but the map"),

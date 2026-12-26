@@ -2,7 +2,7 @@
 
 Whoever runs the server puts them in a folder, ``NAME.webp`` or ``NAME.png``: the map from
 straight above, its squares and nothing else. The folder is read once, at start, so a file that
-can't be used stops the server there, and no request ever reaches the disk. A picture holds
+is found to be wrong stops the server there, and no request ever reaches the disk. A picture holds
 nothing of a campaign: anybody may fetch it, at an address that changes with the picture."""
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ class Pictures:
 
     @property
     def digest(self) -> str:
-        """Of all of them: a page drawn with others is another page."""
-        return sha256("".join(p.digest for p in self.of_maps.values()).encode()).hexdigest()[:16]
+        """Of all of them, and of which map each is: a page drawn with others is another page."""
+        return sha256(" ".join(p.file for p in self.of_maps.values()).encode()).hexdigest()[:16]
 
     def find(self, map_name: str | None, scene: GridScene) -> Picture | None:
         """The picture of the ground a fight stands on: of a built-in map, as the library has it
@@ -97,10 +97,12 @@ def _read(file: Path, name: MapName) -> Picture:
     except OSError as error:
         raise PictureError(f"{file.name}: can't be read: {error.strerror}") from error
     suffix = file.suffix
-    size = _png_size(content) if suffix == ".png" else _webp_size(content)
-    if size is None:
+    header = _png(content) if suffix == ".png" else _webp(content)
+    if header is None:
         raise PictureError(f"{file.name}: not a whole {suffix[1:].upper()} picture")
-    wide, high = size
+    wide, high, moves = header
+    if moves:
+        raise PictureError(f"{file.name}: an animation, but a picture has to stand still")
     if max(wide, high) > _MOST_PIXELS:
         raise PictureError(
             f"{file.name}: {wide} x {high} pixels, more than {_MOST_PIXELS} on a side"
@@ -117,11 +119,12 @@ def _read(file: Path, name: MapName) -> Picture:
     return Picture(content, _KINDS[suffix], digest, f"{name}.{digest[:16]}{suffix}")
 
 
-def _png_size(content: bytes) -> tuple[int, int] | None:
-    """Width and height, or None for anything but a whole PNG: each chunk there and intact."""
+def _png(content: bytes) -> tuple[int, int, bool] | None:
+    """Width, height and whether it moves, or None for anything but a whole PNG: each chunk
+    there and intact."""
     if not content.startswith(b"\x89PNG\r\n\x1a\n"):
         return None
-    at, size, painted = 8, None, False
+    at, size, painted, moves = 8, None, False, False
     while at + 12 <= len(content):
         length, kind = struct.unpack_from(">I4s", content, at)
         end = at + 8 + length
@@ -134,14 +137,16 @@ def _png_size(content: bytes) -> tuple[int, int] | None:
                 return None
             size = struct.unpack_from(">II", content, at + 8)
         painted = painted or kind == b"IDAT"
+        # The chunk that makes a PNG an animated one.
+        moves = moves or kind == b"acTL"
         if kind == b"IEND":
-            return size if painted else None
+            return (size[0], size[1], moves) if painted else None
         at = end + 4
     return None
 
 
-def _webp_size(content: bytes) -> tuple[int, int] | None:
-    """Width and height, or None for anything but a whole, still WebP picture."""
+def _webp(content: bytes) -> tuple[int, int, bool] | None:
+    """Width, height and whether it moves, or None for what has no whole WebP header."""
     if len(content) < 30 or content[:4] != b"RIFF" or content[8:12] != b"WEBP":
         return None
     if struct.unpack_from("<I", content, 4)[0] + 8 > len(content):
@@ -149,14 +154,14 @@ def _webp_size(content: bytes) -> tuple[int, int] | None:
     kind = content[12:16]
     if kind == b"VP8 " and content[23:26] == b"\x9d\x01\x2a":
         wide, high = struct.unpack_from("<HH", content, 26)
-        return wide & 0x3FFF, high & 0x3FFF
+        return wide & 0x3FFF, high & 0x3FFF, False
     if kind == b"VP8L" and content[20] == 0x2F:
         bits = struct.unpack_from("<I", content, 21)[0]
-        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+        return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1, False
     # The extended form, which says so of an animation.
-    if kind == b"VP8X" and not content[20] & 0x02:
+    if kind == b"VP8X":
         wide, high = (int.from_bytes(content[i : i + 3], "little") + 1 for i in (24, 27))
-        return wide, high
+        return wide, high, bool(content[20] & 0x02)
     return None
 
 

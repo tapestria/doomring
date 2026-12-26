@@ -739,11 +739,14 @@ needs one.
   or creatures. It is a whole number of pixels for each square, the same across and down, such as
   1024 x 768 for a map of 16 by 12 squares at 64 pixels each.
 - It has 4 MB and 4,096 pixels on a side at most.
-- The folder is read once, at start, so restart the server after a change. A broken or wrongly
-  shaped file, or a `.png` or `.webp` whose name is no built-in map's, stops the start and is named.
-  Files of other kinds are left alone.
+- The folder is read once, at start, so restart the server after a change. A file that is cut
+  short, animated, too big or wrongly shaped, or a `.png` or `.webp` whose name is no built-in
+  map's, stops the start and is named. Files of other kinds are left alone.
+- The server does not decode the pictures: of a PNG it checks that every part is whole, of a WebP
+  only the header. Look at a page with a new picture once. One that the browser can't show leaves a
+  plain floor with all the marks.
 - Over a picture the page draws the grid, and marks what a picture alone may not tell: walls, trees
-  and rocks have a dark shade and a line round them, low cover a broken line, ground that slows a
+  and rocks are shaded, hatched and lined round, low cover has a broken line, ground that slows a
   wave in each square, steps an arrow that points up, and a drop short strokes down its side. The
   legend says which is which.
 - Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below
