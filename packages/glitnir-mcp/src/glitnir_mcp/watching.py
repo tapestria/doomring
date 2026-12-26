@@ -14,10 +14,9 @@ from dnd5e_engine.areas import AreaTemplate, area_cells
 from dnd5e_engine.events import AreaTargeted
 from dnd5e_engine.types.combat import Combatant
 
-from glitnir_mcp import srd
-from glitnir_mcp.actions import stat_block_of
+from glitnir_mcp import faces, srd
 from glitnir_mcp.battle import Battle
-from glitnir_mcp.campaign import Fight
+from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.fights import health_of, is_ally, letters_of
 from glitnir_mcp.maps import level
 
@@ -37,12 +36,20 @@ class Creature:
     state: Literal["up", "down", "dead"]
     turn: bool
     cell: str
-    big: bool
+    # The size category of what it is now: "medium", "large".
+    size: str
+    # The recipe of its picture, which ``tokens.picture`` draws, or None for the letter alone.
+    token: str | None
     # In the words of the chat's replies.
     health: str
     # The part of its Hit Points that is left, for the players' side alone.
     left: float | None
     notes: tuple[str, ...]
+
+    @property
+    def big(self) -> bool:
+        """Whether its space is more than one square. On the engine's grid each has one."""
+        return self.size in _BIG
 
 
 @dataclass(frozen=True)
@@ -67,7 +74,10 @@ class Shown:
     magic: tuple[Magic, ...]
 
 
-def shown(fight: Fight, battle: Battle) -> Shown:
+def shown(campaign: Campaign, battle: Battle) -> Shown:
+    """What of the running fight of ``campaign``, live in ``battle``, the page tells."""
+    fight = campaign.fight
+    assert fight is not None  # nosec B101  # the battle is of it
     view = battle.view
     eyes = _eyes(battle)
     placed = [c for c in view.initiative if c.entity_id in view.actor_zone]
@@ -77,12 +87,15 @@ def shown(fight: Fight, battle: Battle) -> Shown:
         if battle.with_the_party(view, c.entity_id) or any(_sees(battle, eye, c) for eye in eyes)
     ]
     letters = letters_of(battle, seen)
+    looks = faces.Faces(campaign, battle)
     return Shown(
         scene=fight.scene,
         map_name=fight.map_name,
         round=view.round_number,
         turn=_turn(battle, seen),
-        creatures=tuple(_creature(fight, battle, c, letters[c.entity_id]) for c in seen),
+        creatures=tuple(
+            _creature(battle, c, letters[c.entity_id], looks.of(c.entity_id)) for c in seen
+        ),
         magic=(*_on_the_ground(battle, eyes, seen), *_forces(battle, eyes, seen)),
     )
 
@@ -140,7 +153,7 @@ def _turn(battle: Battle, seen: Sequence[Combatant]) -> str:
     return f"{turn} The fight waits for {who}, who can use a Reaction."
 
 
-def _creature(fight: Fight, battle: Battle, creature: Combatant, letter: str) -> Creature:
+def _creature(battle: Battle, creature: Combatant, letter: str, face: faces.Face) -> Creature:
     view, entity_id = battle.view, creature.entity_id
     ours = battle.with_the_party(view, entity_id)
     hp = max(0, view.tracked_hp.get(entity_id, 0))
@@ -162,19 +175,12 @@ def _creature(fight: Fight, battle: Battle, creature: Combatant, letter: str) ->
         state="dead" if dead else "down" if out or hp <= 0 else "up",
         turn=creature == battle.current(),
         cell=cell,
-        big=_is_big(fight, view, entity_id),
+        size=face.size,
+        token=face.token,
         health="dead" if dead else health_of(battle, creature),
         left=min(1.0, hp / creature.hp_max) if ours else None,
         notes=() if dead else tuple(notes),
     )
-
-
-def _is_big(fight: Fight, view: LiveCombatView, entity_id: str) -> bool:
-    """Whether its space is more than one square. On the engine's grid each has one."""
-    blocks = {foe.entity_id: foe.monster_template_slug for foe in fight.foes}
-    slug = stat_block_of(view, entity_id) or blocks.get(entity_id)
-    block = srd.library().get_monster(slug) if slug else None
-    return block is not None and str(block.creature_size) in _BIG
 
 
 def _on_the_ground(

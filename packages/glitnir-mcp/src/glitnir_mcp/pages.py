@@ -306,7 +306,7 @@ async def _body(campaign: Campaign) -> tuple[str, str]:
     try:
         async with as_it_stands(campaign, keeps=False) as battle:
             assert battle is not None  # nosec B101  # a fight is running
-            fight = shown(campaign.fight, battle)
+            fight = shown(campaign, battle)
             return f"<b>Round {fight.round}.</b> {escape(fight.turn)}", _fight(fight)
     except GameError:  # its reason names every foe
         return _CANT_BE_SHOWN, ""
