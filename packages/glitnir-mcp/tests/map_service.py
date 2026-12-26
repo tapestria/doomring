@@ -190,6 +190,7 @@ class _Strict(MCPServer[Any]):
 def _server(service: MapService) -> MCPServer:
     server = _Strict("maps", log_level=None)
     looks = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+    adds = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
     changes = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 
     def shown(what: str) -> list[TextContent | ImageContent]:
@@ -228,7 +229,7 @@ def _server(service: MapService) -> MCPServer:
         return "Emptied."
 
     for tool, hints in (
-        (make_map, changes),
+        (make_map, adds),
         (change_map, changes),
         (get_map, looks),
         (save_map, changes),

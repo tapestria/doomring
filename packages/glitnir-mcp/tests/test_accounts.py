@@ -67,6 +67,8 @@ _LOCKED: dict[str, dict[str, Any]] = {
     "list_campaigns": {},
     "delete_campaign": {"name": "The Sunken Keep"},
 }
+# What ChatGPT adds to its tool calls.
+_CHATGPT = {"openai/session": "v1/conversation", "openai/subject": "v1/player"}
 _NOT_YOURS = "No campaign on this account has this code. Call list_campaigns."
 _NEWEST = "2026-07-28"
 _HEADERS = {
@@ -154,13 +156,22 @@ class Glitnir:
             yield Player(client)
 
     async def post(
-        self, tool: str, token: str | None = None, *, newest: bool = False, **arguments: Any
+        self,
+        tool: str,
+        token: str | None = None,
+        *,
+        newest: bool = False,
+        meta: dict[str, Any] | None = None,
+        authorization: str | None = None,
+        **arguments: Any,
     ) -> httpx2.Response:
         """One bare tool call, for what the client library hides."""
         params: dict[str, Any] = {"name": tool, "arguments": arguments}
+        if meta is not None:
+            params["_meta"] = dict(meta)
         headers = dict(_HEADERS)
         if newest:
-            params["_meta"] = {
+            params["_meta"] = params.get("_meta", {}) | {
                 "io.modelcontextprotocol/protocolVersion": _NEWEST,
                 "io.modelcontextprotocol/clientCapabilities": {},
                 "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"},
@@ -171,7 +182,9 @@ class Glitnir:
                 "mcp-name": tool,
             }
         if token is not None:
-            headers["authorization"] = f"Bearer {token}"
+            authorization = f"Bearer {token}"
+        if authorization is not None:
+            headers["authorization"] = authorization
         call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
         return await self.send(json.dumps(call).encode(), headers)
 
@@ -279,6 +292,159 @@ async def test_a_good_token_opens_every_tool(glitnir: Glitnir) -> None:
         for newest in (False, True):
             answer = await glitnir.post("list_campaigns", token, newest=newest)
             assert "This account has no campaigns" in answer.text
+
+
+# ── ChatGPT ──────────────────────────────────────────────────────────────────
+
+
+def _rows(data: Path) -> int:
+    with closing(sqlite3.connect(data / "campaigns.db")) as db:
+        count: int = db.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0]
+    return count
+
+
+async def test_each_tool_says_whether_it_needs_sign_in(glitnir: Glitnir, database: Path) -> None:
+    async with Client(glitnir.url) as client:
+        tools = (await client.list_tools()).tools
+    for tool in tools:
+        expected = (
+            {"type": "noauth"} if tool.name in _OPEN else {"type": "oauth2", "scopes": ["openid"]}
+        )
+        assert tool.meta == {"securitySchemes": [expected]}, tool.name
+    # Without accounts there is no sign-in to speak of.
+    async with Client(create_server(Store(database))) as client:
+        assert not any(tool.meta for tool in (await client.list_tools()).tools)
+
+
+async def test_every_reading_tool_says_it_destroys_nothing(glitnir: Glitnir) -> None:
+    async with Client(glitnir.url) as client:
+        tools = (await client.list_tools()).tools
+    reading = [tool for tool in tools if tool.annotations and tool.annotations.read_only_hint]
+    assert len(reading) == 8
+    assert all(tool.annotations.destructive_hint is False for tool in reading if tool.annotations)
+
+
+@pytest.mark.parametrize("newest", [False, True])
+@pytest.mark.parametrize("key", _CHATGPT)
+async def test_chatgpt_without_a_token_gets_a_result_that_asks_to_sign_in(
+    glitnir: Glitnir, newest: bool, key: str
+) -> None:
+    host = glitnir.url.removesuffix("/mcp")
+    meta = {key: _CHATGPT[key]}
+    before = _rows(glitnir.data)
+    for tool, arguments in (_LOCKED | {"no_such_tool": {}}).items():
+        answer = await glitnir.post(tool, newest=newest, meta=meta, **arguments)
+        assert answer.status_code == 200, tool
+        assert "www-authenticate" not in answer.headers
+        message = answer.json()
+        assert message.keys() == {"jsonrpc", "id", "result"}
+        assert message["id"] == 1
+        result = message["result"]
+        assert result["isError"] is True
+        assert result["content"] == [
+            {
+                "type": "text",
+                "text": "Sign in to your Tapestria account to use this. Nothing was done.",
+            }
+        ]
+        assert result["_meta"] == {
+            "mcp/www_authenticate": [
+                f'Bearer resource_metadata="{host}/.well-known/oauth-protected-resource/mcp", '
+                'scope="openid", error="invalid_token", '
+                'error_description="Sign in to your Tapestria account to use this."'
+            ]
+        }
+    assert _rows(glitnir.data) == before
+    rolled = await glitnir.post("roll_dice", newest=newest, meta=meta, dice="d20")
+    assert rolled.json()["result"]["isError"] is False
+
+
+@pytest.mark.parametrize("mode", ["legacy", _NEWEST])
+async def test_a_client_reads_the_request_to_sign_in(glitnir: Glitnir, mode: str) -> None:
+    async with Client(glitnir.url, mode=mode) as client:
+        result = await client.call_tool("list_campaigns", {}, meta=dict(_CHATGPT))
+        assert result.is_error
+        assert result.meta
+        assert "mcp/www_authenticate" in result.meta
+
+
+@pytest.mark.parametrize("bad", _BAD_TOKENS)
+async def test_a_bad_token_from_chatgpt_is_refused_as_from_anybody(
+    glitnir: Glitnir, bad: str
+) -> None:
+    token = _BAD_TOKENS[bad](glitnir.service)
+    for tool, arguments in (("start_campaign", {"name": "X"}), ("roll_dice", {"dice": "d20"})):
+        theirs = await glitnir.post(tool, token, meta=_CHATGPT, **arguments)
+        anybodys = await glitnir.post(tool, token, **arguments)
+        assert theirs.status_code == anybodys.status_code == 401
+        assert theirs.headers["www-authenticate"] == anybodys.headers["www-authenticate"]
+        assert theirs.content == anybodys.content
+
+
+@pytest.mark.parametrize("authorization", ["Bearer", "Basic dXNlcjpwYXNz", ""])
+async def test_chatgpt_with_any_authorization_header_gets_the_401(
+    glitnir: Glitnir, authorization: str
+) -> None:
+    answer = await glitnir.post("list_campaigns", meta=_CHATGPT, authorization=authorization)
+    assert answer.status_code == 401
+
+
+async def test_other_apps_keep_the_401(glitnir: Glitnir) -> None:
+    plain = await glitnir.post("list_campaigns")
+    # What says nothing sure about who calls: a hint, a key of another name, a progress token.
+    for meta in ({}, {"openai/locale": "en"}, {"openai/sessions": "v1"}, {"progressToken": 1}):
+        answer = await glitnir.post("list_campaigns", meta=meta)
+        assert answer.status_code == 401
+        assert answer.content == plain.content
+        assert answer.headers["www-authenticate"] == plain.headers["www-authenticate"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": None},  # nothing to answer to
+        {"id": True},
+        {"id": [1]},
+        {"method": "tools/list", "params": None},
+        {"params": ["openai/session"]},
+        {"params": {"name": "list_campaigns", "_meta": "openai/session"}},
+    ],
+)
+async def test_an_odd_call_is_never_answered_with_a_result(
+    glitnir: Glitnir, change: dict[str, Any]
+) -> None:
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "list_campaigns", "_meta": _CHATGPT},
+    } | change
+    answer = await glitnir.send(json.dumps(call).encode())
+    assert "mcp/www_authenticate" not in answer.text
+    assert "This account has" not in answer.text
+    assert answer.status_code < 500
+
+
+async def test_the_request_to_sign_in_returns_any_id(glitnir: Glitnir) -> None:
+    for call_id in ("call-7", 0, "half a character \ud800"):
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": call_id,
+                "method": "tools/call",
+                "params": {"name": "list_campaigns", "_meta": _CHATGPT},
+            }
+        )
+        answer = await glitnir.send(body.encode())
+        assert answer.status_code == 200
+        assert answer.json()["id"] == json.loads(body)["id"]
+
+
+async def test_chatgpt_signed_in_is_served_as_anybody(glitnir: Glitnir) -> None:
+    token = glitnir.service.token("user_chatgpt")
+    answer = await glitnir.post("list_campaigns", token, meta=_CHATGPT)
+    assert "This account has no campaigns" in answer.text
+    assert "www_authenticate" not in answer.text
 
 
 _START = json.dumps(

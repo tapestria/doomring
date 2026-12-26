@@ -31,11 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A spell cast from an item counts as a level 1+ spell for Quickened Spell.
 - `get_campaign` shows who attacks recklessly, who Stunning Strike left slowed or open, and which
   weapon is a Sacred Weapon.
+- On a server with sign-in, each tool in the list says whether it needs an account, in
+  `_meta["securitySchemes"]`.
+- A call of ChatGPT's that needs an account and has no token gets a tool result that asks it to sign
+  in (`_meta["mcp/www_authenticate"]`), which is how ChatGPT comes to offer the sign-in. Other apps,
+  and a bad or expired token from any app, get the same 401 as before.
 
 ### Changed
 
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
   on its first save; heroes and people stay.
+- The tools that only read, a map server's too, also state that they destroy nothing
+  (`destructiveHint` is false), and every tool in the list states whether it may destroy something.
 
 ## [0.15.0]
 

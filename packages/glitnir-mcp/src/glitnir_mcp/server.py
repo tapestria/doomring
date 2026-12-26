@@ -63,6 +63,7 @@ from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import MAP_TOOLS, MapRefusedError, MapServer
 from glitnir_mcp.maps import MapName, list_maps
 from glitnir_mcp.sheets import belongings, full_sheet
+from glitnir_mcp.signin import security_schemes
 from glitnir_mcp.store import (
     ChangedMeanwhileError,
     FullError,
@@ -174,7 +175,7 @@ _DISTANCE = Annotated[
 _SURPRISED = Annotated[
     Literal["party", "foes"] | None, Field(description="The side caught off guard.")
 ]
-_LOOK = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+_LOOK = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 _ADD = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 _CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
@@ -2010,6 +2011,21 @@ class _AccountTools(_Tools):
         return f"Campaign {gone!r} is deleted. Homebrew stays on the player's account."
 
 
+def _sign_in_meta(tool: str) -> dict[str, Any]:
+    return {"securitySchemes": security_schemes(tool)}
+
+
+def _as_listed(tool: Tool) -> Tool:
+    """A map server's tool, with what our list says of every tool."""
+    hints = tool.annotations or ToolAnnotations()
+    if hints.destructive_hint is None:
+        # Apps' directories want it said. A tool that only reads destroys nothing, and MCP
+        # already takes any other one that says nothing for one that may.
+        hints = hints.model_copy(update={"destructive_hint": not hints.read_only_hint})
+    meta = (tool.meta or {}) | _sign_in_meta(tool.name)
+    return tool.model_copy(update={"annotations": hints, "meta": meta})
+
+
 class _MapTools(_AccountTools):
     """The tools of a server with a map server beside it."""
 
@@ -2028,8 +2044,9 @@ class _MapTools(_AccountTools):
         self._maps = maps
 
     async def listed(self) -> list[Tool]:
-        """The map server's tools, as it describes them."""
-        return await self._maps.tools()
+        """The map server's tools, as it describes them, with our word on signing in and,
+        where it has none, on whether they destroy anything."""
+        return [_as_listed(tool) for tool in await self._maps.tools()]
 
     async def pass_on(
         self, name: str, arguments: dict[str, Any]
@@ -2231,6 +2248,7 @@ def create_server(
             title=title,
             description=" ".join((inspect.getdoc(method) or "").split()),
             annotations=hints,
+            meta=_sign_in_meta(name) if accounts else None,
             structured_output=False,
         )(_logged(method))
     return server

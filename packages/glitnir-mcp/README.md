@@ -926,6 +926,14 @@ also [a client of it](#http).
   [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization)
   describes. The app finds the details at `/.well-known/oauth-protected-resource/mcp`, so anything
   in front of the server must pass that address on too.
+- ChatGPT opens its sign-in for one tool only when the refusal is a tool result, so its call without
+  a token gets HTTP 200 with an error result instead, with the challenge in
+  `_meta["mcp/www_authenticate"]`, as
+  [OpenAI describes](https://developers.openai.com/plugins/build/auth). The server takes a call for
+  ChatGPT's when its `params._meta` has `openai/session` or `openai/subject`, and the request has no
+  `Authorization` header. Anybody can send the same, and gets only that other form of refusal: the
+  server answers without running a tool. A bad or expired token gets the 401 from every app.
+- The list of tools says which of them need sign-in, in `_meta["securitySchemes"]` of each one.
 - Access tokens have the form of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with
   RS256 and of the type `at+jwt`. The service publishes its keys at `/.well-known/jwks.json` under
   its address. The audience (`aud`) must be the `--public-url`. The server asks for one permission,

@@ -2,6 +2,10 @@
 
 The SDK's own sign-in locks every tool. Here the rules and the dice stay open, so a gate
 in front of the server reads each call and asks for an account only when its tool needs one.
+
+It asks with a 401. ChatGPT opens its sign-in for one tool only on a tool result that says
+so, and its calls are known by what it adds to them. Anybody can add the same: it picks the
+words of the refusal and nothing else, because the gate answers the call by itself.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from starlette.authentication import AuthenticationError
 from starlette.datastructures import Headers
 from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.requests import HTTPConnection
-from starlette.responses import PlainTextResponse
+from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _LOGGER = logging.getLogger("glitnir_mcp")
@@ -41,6 +45,10 @@ _LOGGER = logging.getLogger("glitnir_mcp")
 OPEN_TOOLS = frozenset({"search_srd", "get_srd_entry", "roll_dice"})
 # The account's id and nothing else. An app that is told no permission may ask for them all.
 _PERMISSIONS = ["openid"]
+# What ChatGPT puts in the `_meta` of its tool calls: the conversation, and the player
+# without a name. Its other keys are hints that it may leave out.
+_CHATGPT_KEYS = ("openai/session", "openai/subject")
+_SIGN_IN = "Sign in to your Tapestria account to use this."
 # RFC 9068. An ID token has the same issuer and signature, but it isn't a key to anything.
 _TOKEN_TYPES = frozenset({"at+jwt", "application/at+jwt"})
 _CLOCK_DRIFT_SECONDS = 30
@@ -138,26 +146,65 @@ class _Verifier(TokenVerifier):
         )
 
 
-def _needs_account(body: bytes) -> bool:
+def security_schemes(tool: str) -> list[dict[str, Any]]:
+    """What the list of tools says about signing in for ``tool``."""
+    if tool in OPEN_TOOLS:
+        return [{"type": "noauth"}]
+    return [{"type": "oauth2", "scopes": list(_PERMISSIONS)}]
+
+
+def _locked_call(body: bytes) -> dict[str, Any] | None:
+    """The message in ``body``, if it calls a tool that needs an account."""
     try:
         message = json.loads(body)
     except (ValueError, RecursionError):
-        return False  # the SDK refuses it, and a list of calls too
+        return None  # the SDK refuses it, and a list of calls too
     if not isinstance(message, dict) or message.get("method") != "tools/call":
-        return False
+        return None
     params = message.get("params")
     name = params.get("name") if isinstance(params, dict) else None
-    return not (isinstance(name, str) and name in OPEN_TOOLS)
+    return None if isinstance(name, str) and name in OPEN_TOOLS else message
+
+
+def _from_chatgpt(call: dict[str, Any]) -> bool:
+    """Whether ChatGPT made this call, and waits for an answer to it."""
+    params = call.get("params")
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    return (
+        isinstance(meta, dict)
+        and any(key in meta for key in _CHATGPT_KEYS)
+        and type(call.get("id")) in (str, int)
+    )
+
+
+def _sign_in_result(call_id: str | int, metadata_url: AnyHttpUrl) -> Response:
+    """The refusal as a tool result, which is what opens the sign-in in ChatGPT."""
+    challenge = (
+        f'Bearer resource_metadata="{metadata_url}", scope="{" ".join(_PERMISSIONS)}", '
+        f'error="invalid_token", error_description="{_SIGN_IN}"'
+    )
+    result = {
+        "content": [{"type": "text", "text": f"{_SIGN_IN} Nothing was done."}],
+        "isError": True,
+        # The newest protocol wants it, and older ones pass over it.
+        "resultType": "complete",
+        "_meta": {"mcp/www_authenticate": [challenge]},
+    }
+    # ASCII: an id can hold half a character, which UTF-8 can't write.
+    answer = json.dumps({"jsonrpc": "2.0", "id": call_id, "result": result})
+    return Response(answer, media_type="application/json")
 
 
 class _Gate:
-    """Answers 401 to a call that needs an account and has none, and to any bad token.
+    """Refuses a call that needs an account and has none, and any bad token. The refusal
+    is a 401, but for ChatGPT's call without a token, which gets a tool result.
 
     It stands behind ``RequestBodyLimitMiddleware``, which hands the whole body over as
     one message."""
 
     def __init__(self, app: ASGIApp, metadata_url: AnyHttpUrl) -> None:
         self._app = app
+        self._metadata_url = metadata_url
         self._signed_in_only = RequireAuthMiddleware(
             app, [], metadata_url, scopes_supported=_PERMISSIONS
         )
@@ -173,9 +220,15 @@ class _Gate:
         async def replay() -> Message:
             return unread.pop() if unread else await receive()
 
-        bad_token = Headers(scope=scope).get("authorization", "").lower().startswith("bearer ")
-        refused = bad_token or _needs_account(first.get("body", b""))
-        await (self._signed_in_only if refused else self._app)(scope, replay, send)
+        headers = Headers(scope=scope)
+        bad_token = headers.get("authorization", "").lower().startswith("bearer ")
+        call = _locked_call(first.get("body", b""))
+        answer: ASGIApp = self._app
+        if call is not None and "authorization" not in headers and _from_chatgpt(call):
+            answer = _sign_in_result(call["id"], self._metadata_url)
+        elif bad_token or call is not None:
+            answer = self._signed_in_only
+        await answer(scope, replay, send)
 
 
 def _unavailable(_conn: HTTPConnection, exc: AuthenticationError) -> PlainTextResponse:
@@ -213,4 +266,4 @@ def add_sign_in(
     )
 
 
-__all__ = ["OPEN_TOOLS", "Issuer", "add_sign_in", "address"]
+__all__ = ["OPEN_TOOLS", "Issuer", "add_sign_in", "address", "security_schemes"]
