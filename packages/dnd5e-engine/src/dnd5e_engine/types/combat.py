@@ -121,6 +121,8 @@ class Combatant(BaseModel):
     # known class. Only a character can use one, so it says nothing for others.
     weapon_masteries: list[str] | None = None
     death_saves: dict[str, Any] = Field(default_factory=dict)  # serialized DeathSaveState
+    # A monster or NPC that makes death saves too (``EncounterMemberSpec.like_a_character``).
+    like_a_character: bool = False
     # SRD §Creatures — creature_type (e.g. "humanoid", "undead", "construct",
     # "elf"). Drives type-gated spell semantics (Hold Person targets only
     # humanoids; Sleep autopasses undead/elves; etc.). Populated from

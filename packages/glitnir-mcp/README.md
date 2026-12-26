@@ -34,7 +34,7 @@ Notes on working on the code are under [Development](#development).
 | `roll_dice` | Rolls any dice |
 | `make_check` | Rolls a skill check, an ability check or a saving throw for heroes, NPCs and monsters, against a DC or another creature: see [Checks](#checks) |
 | `change_hp` | Damages or heals a character or an NPC outside a fight |
-| `cast_or_use` | Spends a spell slot, a charge or a potion outside a fight, and gives the rules text to apply |
+| `cast_or_use` | Spends a spell slot, a charge, a potion or a use of Second Wind outside a fight, and gives the rules text to apply |
 | `change_inventory` | Adds and removes items and gold of characters and NPCs, puts on armor, attunes to magic items |
 | `find_items` | Finds the SRD's items and [homebrew](#homebrew) by name or by what they do, and lists them by kind, rarity and price |
 | `create_item` | Makes a new item |
@@ -643,8 +643,18 @@ Points, belongings and money. A campaign keeps 30, the dead included.
 - Nobody changes sides during a fight. Close it with `end_fight` and start it again: wounds stay.
 - The party loses when nobody on its side stands. Allies use no Legendary Actions and no Legendary
   Resistance.
-- Wounds stay after the fight. At 0 Hit Points an NPC dies, as monsters do. A melee attack can
-  knock them out instead, and `make_ruling` with `revive` brings one back with 1 Hit Point.
+- No NPC you have saved dies in a fight by accident. SRD 5.2 lets a game master treat a monster "like
+  a character" at 0 Hit Points, and here that holds for every NPC, on both sides: they fall
+  Unconscious and make Death Saving Throws, and healing or first aid helps. Three failed saves are
+  death. No blow kills them outright, unless a hero deals it. One who is still down at the end is
+  kept with 1 Hit Point.
+- Where nobody chose the blow, it spares an NPC on the other side: a melee attack of an ally, or a
+  hero's Opportunity Attack, knocks them out. A hero's own attack or spell kills, unless
+  `fight_action` says `knock_out`.
+- A foe that is down is out of the fight, dead or not. Monsters and allies that are no saved NPC die
+  at 0 Hit Points.
+- Wounds stay after the fight. Outside one, `change_hp` to 0 Hit Points kills an NPC. `make_ruling`
+  with `revive` brings one back with 1 Hit Point.
 - The attitude counts in checks to influence them: Advantage with a Friendly one, Disadvantage with
   a Hostile one.
 - What they carry doesn't change their stat block. A potion on their list is not drunk in a fight.

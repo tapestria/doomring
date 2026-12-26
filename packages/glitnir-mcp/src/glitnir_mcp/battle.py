@@ -41,6 +41,7 @@ from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AreaTargeted,
+    AttackRolled,
     CombatantJoined,
     HealingApplied,
     Unconscious,
@@ -94,6 +95,11 @@ _REFUSALS = frozenset({"cast_failed", "attack_failed", "move_failed"})
 # Of what was told already, all that somebody goes back to later: a lycanthrope's curse in the
 # story, and the ground that a spell fills on the page of the fight.
 _LATER = (ActionOutcomeText, AreaTargeted, HealingApplied, Unconscious)
+
+
+def _is_for_later(event: CombatEvent) -> bool:
+    """What somebody threw is told as the fight closes."""
+    return isinstance(event, _LATER) or (isinstance(event, AttackRolled) and event.thrown)
 
 
 @dataclass
@@ -159,15 +165,11 @@ class Battle:
         """How the fight ended, or ``None`` while it goes on."""
         view = self.view
         out = view.dead_ids | view.knocked_out_ids
-        if view.encounter_ids <= out:
+        down = [c for c in view.initiative if view.tracked_hp.get(c.entity_id, 0) <= 0]
+        if view.encounter_ids <= out | {c.entity_id for c in down}:
             return "victory"
-        fallen = {
-            c.entity_id
-            for c in view.initiative
-            if view.tracked_hp.get(c.entity_id, 0) <= 0
-            and DeathSaveState.from_dict(c.death_saves).is_stable
-        }
-        if view.party_ids <= out | fallen:
+        stable = {c.entity_id for c in down if DeathSaveState.from_dict(c.death_saves).is_stable}
+        if view.party_ids <= out | stable:
             return "defeat"
         return "stalled" if self.stalled else None
 
@@ -192,7 +194,7 @@ class Battle:
 
     def told(self, count: int) -> None:
         """The first ``count`` of the ``events`` are no news any more."""
-        self.earlier += [event for event in self.events[:count] if isinstance(event, _LATER)]
+        self.earlier += [event for event in self.events[:count] if _is_for_later(event)]
         del self.events[:count]
 
     async def act(self, command: Command) -> None:

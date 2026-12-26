@@ -45,6 +45,8 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
 - A call of ChatGPT's that needs an account and has no token gets a tool result that asks it to sign
   in (`_meta["mcp/www_authenticate"]`), which is how ChatGPT comes to offer the sign-in. Other apps,
   and a bad or expired token from any app, get the same 401 as before.
+- `cast_or_use` with `item` Second Wind (or Wholeness of Body) spends a use between fights. For
+  another class feature it says what to do instead.
 
 ### Changed
 
@@ -53,6 +55,12 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
   `make_check`, `find_items` and `find_monsters`) now also state `destructiveHint` false. A map
   server's tool that says nothing on it gets false when it only reads, and true when it doesn't.
 - The server instructions have one more point, on the story and its two tools.
+- A saved NPC no longer dies by accident in a fight. At 0 Hit Points they are Unconscious and make
+  Death Saving Throws, and the allies that the server plays knock an NPC foe out with a melee attack. A
+  hero's own blow still kills. See [NPCs](README.md#npcs).
+- The line of the damage says "now Bloodied" when a blow makes a creature so. A `dash` with `targets`
+  says that it only added movement. The end of a fight names the weapons that were thrown and are
+  still on the sheet, and no longer counts a round that nobody played.
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
   on its first save; heroes and people stay.
 

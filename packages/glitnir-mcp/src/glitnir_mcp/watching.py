@@ -191,7 +191,7 @@ def _creature(battle: Battle, creature: Combatant, letter: str, face: faces.Face
         *(["ally"] if is_ally(battle, entity_id) else []),
         *([level(feet)] if feet else []),
         *sorted(_conditions(view, creature)),
-        *(["fleeing"] if creature.has_fled else []),
+        *(["fleeing"] if creature.has_fled and hp else []),
         *(["knocked out"] if out else []),
     ]
     return Creature(

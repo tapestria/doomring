@@ -97,7 +97,8 @@ against the encounter side. To decide its turn yourself, command it through
 (`pass`, `move`, an `attack` naming `stat_block_action_id`).
 
 An ally is still not a character. At 0 Hit Points it dies as a monster does
-(`Death(reason="damage")`, no death saves), and its `DeathRecord.target_kind`
+(`Death(reason="damage")`, no death saves) unless it is seated
+[like a character](#a-monster-treated-like-a-character), and its `DeathRecord.target_kind`
 is `"npc"` or `"monster"`. It takes no share of the XP, which is divided among
 the surviving characters only. `residual_hp` reports its Hit Points with the
 party's, for you to persist.
@@ -110,6 +111,26 @@ combat closed after every character has died while an ally still stands
 reads `forced` (or `flee` when every foe still in the fight has fled), not
 `defeat_tpk`. Legendary actions and Legendary Resistance stay with the
 encounter side.
+
+## A monster treated like a character
+
+SRD 5.2 Monster Death: "A monster dies the instant it drops to 0 Hit Points,
+although a Game Master can ignore this rule for an individual monster and
+treat it like a character." `EncounterMemberSpec(like_a_character=True)` is
+that choice, on either side:
+
+- At 0 Hit Points it gets `Unconscious` and the condition, and it makes death
+  saves on its turns. What makes a character Stable does so for it too. No
+  damage kills it outright, however much is left over.
+- On the encounter side it is out of the fight while it lies at 0 Hit Points:
+  the end reason and the XP count it with the dead.
+- On the encounter side it dies at once when a character's own damage, or that
+  of a character's summon, brings it to 0 Hit Points: the player could have
+  set `knock_out`.
+- Where nobody makes that choice, the engine does. A melee attack that
+  `advance_monster_turn` makes for the party's side, and a character's
+  opportunity attack, knock such a hostile out. A ranged attack leaves it
+  dying.
 
 ## Knocking a creature out
 
@@ -128,7 +149,8 @@ a ranged weapon, a Thrown weapon at a target beyond its reach, a multiattack
 with a ranged part, or an `attack` naming a `spell_id` (a Spiritual Weapon's
 repeat) is refused. A summon's or an ally's commanded stat-block melee attack
 can pull its blow. `knock_out` on any other intent
-type is ignored, so a melee spell attack from `cast_spell` still kills.
+type is ignored, so a melee spell attack from `cast_spell` still kills. A stat
+block's "Melee or Ranged" attack counts as melee within its reach.
 
 A blow that would drop the creature to 0 Hit Points leaves it at 1 and emits
 `DamageApplied(knock_out=True)`, then `KnockedOut(target_id, attacker_id)`,

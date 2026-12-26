@@ -37,6 +37,10 @@ dice.
   `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
 - `LiveCombatView.sacred_weapons`: who has imbued which weapon.
 - `nat20-bridge` narrates Frenzy's dice on the damage line.
+- `EncounterMemberSpec.like_a_character`: a monster or NPC that falls Unconscious and makes death
+  saves at 0 Hit Points instead of dying (SRD 5.2 Monster Death). `docs/concepts/combat.md` has the
+  rest.
+- `DamageApplied.bloodied` and `AttackRolled.thrown`. `nat20-bridge` narrates the first.
 
 ## [0.12.0]
 

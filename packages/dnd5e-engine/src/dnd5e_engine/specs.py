@@ -359,6 +359,13 @@ class EncounterMemberSpec(BaseModel):
     # monster AI read it as one of theirs, and it dies at 0 Hit Points as any
     # monster does.
     side: Side = "encounter"
+    # SRD 5.2 Monster Death: "a Game Master can ignore this rule for an individual
+    # monster and treat it like a character." At 0 Hit Points it falls Unconscious
+    # and makes Death Saving Throws, and no blow kills it outright. A hostile one
+    # counts as out of the fight there. What the engine swings on the party's side
+    # by itself, an ally's melee attack or anybody's opportunity attack, knocks a
+    # hostile one out; one that a character's own action reduces to 0 dies.
+    like_a_character: bool = False
 
 
 class WallSegment(BaseModel):
