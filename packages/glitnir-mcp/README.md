@@ -7,7 +7,7 @@ The assistant tells the story. This server rolls the dice, does the arithmetic, 
 fights and remembers the characters between chats.
 
 Today it holds rules lookup, dice, characters, campaigns, items, monsters, NPCs, battle maps,
-fights and a [ready adventure](#ready-adventures). More tools are planned.
+fights, and the [story](#the-story) of a campaign. More tools are planned.
 
 Glitnir is a hosted service, so there is nothing to install. The
 [Play page](https://glitnir.tapestria.quest/play/) shows how to connect Claude and start a game.
@@ -22,7 +22,9 @@ Notes on working on the code are under [Development](#development).
 | Tool | What it does |
 |------|--------------|
 | `start_campaign` | Begins a campaign and returns its code. With the title of a [ready adventure](#ready-adventures) as the name, the adventure is in it |
-| `list_campaigns` | Lists the campaigns of the player's account, the last played first, and names the ready adventures |
+| `plan_story` | Keeps a campaign's premise, acts and scenes, and gives each scene its notes when it begins: see [The story](#the-story) |
+| `get_story` | Shows the game master's whole plan of the story |
+| `list_campaigns` | Lists the campaigns of the player's account, the last played first |
 | `get_campaign` | Shows the characters, the [NPCs](#npcs) and any fight in progress |
 | `delete_campaign` | Deletes a campaign for good, after its exact name is given as a check |
 | `add_character` | Builds a character in one call or question by question, and corrects or finishes one: see [Making a character](#making-a-character) |
@@ -62,40 +64,81 @@ Anyone with a map's link can look at it.
 The server plays the monsters, their Legendary Actions and death saves. It asks for an
 action only when a player has something to choose.
 
-## Ready adventures
+## The story
 
-A ready adventure is a story for one evening that comes with the server, so that a new player can
-start within a minute. It has an opening to read out, the game master's notes with the truth behind
-the story, people with secrets, fights on the built-in maps, sized to the party, and four finished
-heroes. There is one so far:
+A campaign can keep what it is about, so that each new scene is drawn from the same ground, also in a
+later chat. The server writes none of it: the assistant does, and the server keeps it, checks its
+length and hands it back when it is needed.
+
+| Part | What it holds | Who may read it |
+|---|---|---|
+| Premise | The place, the trouble, the mood, what stays out | players |
+| Truth | What is really going on, who wants what, and what they do next if nobody stops them | game master |
+| Palette | The kinds of foes, people, places and rewards that belong here | game master |
+| Ties | What ties each hero to it | game master |
+| Acts | From the present one on: the question each answers, and how it can end | game master |
+| Scenes | The ones planned ahead, by name, six at most | game master |
+| What happened | What came of each scene, and what an ended act changed for good | players |
+
+`plan_story` writes. It changes what is given and leaves the rest. With `now` it begins a scene and
+replies with all that the scene draws on: its notes, the secrets of the people named in it, the
+premise, the act, the truth, the palette, the ties and the last things that happened. A scene that
+nobody planned gets the same. `act_ends` closes an act and hands over what the next one is drawn from.
+`get_story` only reads: the whole plan, for a chat that goes on with the game. `get_campaign` shows
+the players' part alone.
+
+The replies of both tools hold the secrets and are marked for the game master. They are not locked:
+whoever opens a tool's reply in their app can read them.
+
+### Ready adventures
+
+A ready adventure is a premise that comes filled in, with its act, its scenes, people with secrets,
+fights on the built-in maps sized to the party, and four finished heroes, for one evening. There is
+one so far:
 
 | Title | Level | Mood |
 |---|---|---|
 | No Rings at Pennyford | 1 | light |
 
-No tool was added for it. An adventure is known by its title, which counts wherever it stands in a
-name:
+`start_campaign` with the title as `name` begins it, and so does `plan_story` with the title as
+`premise` in a campaign that exists, once no other story has a scene, an act or scenes ahead there.
+It is copied into the campaign, and from then on every part of it can change. Its people join the
+campaign when a scene of theirs begins. In such a campaign, `add_character` with only the name or
+first name of a ready hero brings the finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue),
+Oda Quill (cleric) or Ilven Farrow (wizard). After its last scene it goes on as an ordinary story.
 
-| Call | What it does |
-|---|---|
-| `start_campaign` with the title as `name` | Begins a campaign with the adventure in it |
-| `save_npc` with only the title as `name` | Puts it in a campaign that exists, for the heroes there |
-| `save_npc` with the title and `description` | Keeps where the story stands, which the players may read |
-| `get_campaign` with the title as `npc` | The game master's notes |
-| `remove_creation`, kind `npc`, with the title | Takes the adventure off. Heroes and people stay |
+### An example of a premise
 
-In such a campaign, `add_character` with only the name of a ready hero brings the finished sheet:
-Hild Stonehand (fighter), Pim Larkfoot (rogue), Oda Quill (cleric) or Ilven Farrow (wizard). With
-anything else said, such as a species or `replaces`, the character is made as usual.
+Part of "No Rings at Pennyford", as `plan_story` would take it. It gives the whole secret away.
 
-The people of the story are ordinary [NPCs](#npcs), and the notes follow what happens to them: a new
-name, a change of heart or a death shows. The texts are read from the package each time, so a
-corrected sentence reaches games that have begun. As with NPCs, the replies to the game master hold
-the secrets, and whoever opens a tool's reply in their app can read them.
+> `premise`: A wedding at the inn of Pennyford, between two families who can't stand each other.
+> The priest is due before dark, and the ring box is empty.
+>
+> `truth`: Hobart Vane, the groom's uncle, pawned the two family rings in spring to pay his debts,
+> and had copies made of brass. A goldsmith is among the guests and would know them. So he paid
+> Corvin Pell to make the copies vanish, and Corvin sent kobolds up through the drains. Their
+> chief, Button, has seen that the rings are brass and feels cheated. Corvin has bought the real
+> ones from the pawnbroker and means to sell them to Hobart a second time. The groom is Wilm Vane,
+> and he knows nothing. Hobart isn't the only one who has bought brass from Corvin.
+>
+> `palette`: Small people with small sins, wet boots, goose, brass that passes for gold. Foes give
+> up when half of them are down. Nobody dies for good. Every scene can be won by talking, by a
+> trick or by a fight. Rewards: favors, a good meal, 25 GP. Rings, slip and goose need no tool:
+> tell them.
+>
+> `acts`: Do two families become one today? It ends with a wedding, with whatever rings there are.
+>
+> `scenes, "The drains"`: Two ledges, foul water, and Button on a barrel with the brass rings on
+> his claws. He bites one and shows the dent. He is more insulted than dangerous, and he has
+> noticed the smell of goose. In a fight, knock_out for Button too. Talked round, or knocked out
+> and woken, he tells who ordered the rings and where Corvin waits. If he is dead, a note in his
+> waistcoat says: the tannery roof, bring them all, C. If the heroes lose, the kobolds take 10 GP
+> and leave them tied up badly, the brass rings in the water and wet claw prints up to the roofs.
 
 The stories are TOML files in `src/glitnir_mcp/stories/`. After a release, a story's file, title,
-people and heroes keep their names. `scripts/play_adventures.py` plays an adventure's fights many
-times over, to see how hard they are.
+people and heroes keep their names. A corrected sentence reaches only stories begun later.
+`scripts/play_adventures.py` plays an adventure's fights many times over and counts how often it is
+finished and how often a hero dies.
 
 ## Reactions
 
@@ -744,10 +787,10 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   the fights played last in memory, up to 16 MB, and goes on from there. A fight that isn't there is
   played from its start, so it survives a restart, but not an update of the server, the engine or
   the dataset.
-- A campaign with a [ready adventure](#ready-adventures) keeps only which one it plays and where the
-  story stands, as `playing`. Its people are saved as NPCs, and every text comes from the package.
+- A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
+  copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
-  what it doesn't know, such as NPCs. One from before homebrew was kept on accounts
+  what it doesn't know, such as the story of a campaign, or NPCs. One from before homebrew was kept on accounts
   shows each campaign only its own, and its `--export-account` and `--delete-account` leave out what
   is on the account: run them again with the newer version. Homebrew that a player removes while the
   older version runs is still on the account when the newer one is back. So copy the data folder

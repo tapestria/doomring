@@ -9,22 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A ready adventure for one evening, "No Rings at Pennyford", at level 1: the rings are gone an hour
-  before a wedding. It comes with the game master's notes, five people with secrets, three fights on
-  built-in maps, sized to the party, and four finished heroes. There is no new tool, and no tool's
-  name, parameters or description changed: `start_campaign` with the title begins it, and
-  `save_npc` with only the title puts it in a campaign that exists, also on an account that can't
-  keep another one. `get_campaign` with the title as `npc` gives the notes. See
-  [Ready adventures](README.md#ready-adventures).
-- `list_campaigns` and `start_campaign` name the adventure, and with accounts the server's
-  instructions have one more sentence that says where to find it. The end of a fight on the map of
-  one of its scenes says what that means for the story.
+- A campaign keeps its [story](README.md#the-story): a premise, the truth behind it, acts and
+  scenes, and what came of them. Two new tools: `plan_story` writes it, and with `now` begins a scene
+  and hands over what that scene draws on; `get_story` shows the whole plan. `get_campaign` shows the
+  players' part. The server instructions name the two tools. No other tool's name, parameters or
+  description changed.
+- A ready adventure for one evening, "No Rings at Pennyford", at level 1: the rings are gone on the
+  day of a wedding. It is a premise that comes filled in, with scenes, five people with secrets,
+  fights on built-in maps sized to the party, and four finished heroes. `start_campaign` with the
+  title begins it, and so does `plan_story` with the title as `premise`.
+- A new campaign's first reply now asks for a story, and offers the ready adventure. The reply of a
+  fight that is over and of a Long Rest says when to note a scene, in a campaign with a story.
 
 ### Changed
 
-- A campaign keeps which adventure it plays and where the story stands. Campaigns saved before open
-  unchanged. An older server opens a newer campaign and drops the two on its first save; the people
-  stay.
+- Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
+  on its first save; heroes and people stay.
 
 ## [0.15.0]
 
