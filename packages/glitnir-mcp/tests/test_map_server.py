@@ -87,6 +87,20 @@ async def test_the_map_tools_are_listed_beside_the_others(
         assert tools[name].meta == {
             "securitySchemes": [{"type": "oauth2", "scopes": ["openid"]}]
         }, name
+    destroys = {
+        name: tool.annotations.destructive_hint for name, tool in tools.items() if tool.annotations
+    }
+    assert len(destroys) == 30 and None not in destroys.values()
+    # What the map server says stands. Where it says nothing, a tool that only reads
+    # destroys nothing, and any other one may.
+    assert {name: destroys[name] for name in _MAP_TOOLS} == {
+        "make_map": False,
+        "get_map": False,
+        "find_maps": False,
+        "change_map": True,
+        "save_map": True,
+        "delete_map": True,
+    }
     wanted = tools["start_fight"].input_schema["properties"]["map"]
     assert {"type": "string", "maxLength": 300} in wanted["anyOf"]
     assert '"default": null' not in str(tools["start_fight"].input_schema)

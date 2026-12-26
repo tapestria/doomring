@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The tools that only read also state that they destroy nothing (`destructiveHint` is false).
+- The tools that only read, a map server's too, also state that they destroy nothing
+  (`destructiveHint` is false), and every tool in the list states whether it may destroy something.
 
 ## [0.15.0]
 

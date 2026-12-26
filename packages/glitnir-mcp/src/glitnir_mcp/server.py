@@ -1840,6 +1840,17 @@ def _sign_in_meta(tool: str) -> dict[str, Any]:
     return {"securitySchemes": security_schemes(tool)}
 
 
+def _as_listed(tool: Tool) -> Tool:
+    """A map server's tool, with what our list says of every tool."""
+    hints = tool.annotations or ToolAnnotations()
+    if hints.destructive_hint is None:
+        # Apps' directories want it said. A tool that only reads destroys nothing, and MCP
+        # already takes any other one that says nothing for one that may.
+        hints = hints.model_copy(update={"destructive_hint": not hints.read_only_hint})
+    meta = (tool.meta or {}) | _sign_in_meta(tool.name)
+    return tool.model_copy(update={"annotations": hints, "meta": meta})
+
+
 class _MapTools(_AccountTools):
     """The tools of a server with a map server beside it."""
 
@@ -1858,11 +1869,9 @@ class _MapTools(_AccountTools):
         self._maps = maps
 
     async def listed(self) -> list[Tool]:
-        """The map server's tools, as it describes them, with our word on signing in."""
-        return [
-            tool.model_copy(update={"meta": (tool.meta or {}) | _sign_in_meta(tool.name)})
-            for tool in await self._maps.tools()
-        ]
+        """The map server's tools, as it describes them, with our word on signing in and,
+        where it has none, on whether they destroy anything."""
+        return [_as_listed(tool) for tool in await self._maps.tools()]
 
     async def pass_on(
         self, name: str, arguments: dict[str, Any]
