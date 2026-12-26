@@ -428,6 +428,8 @@ async def test_a_service_that_is_away_is_told(tmp_path: Path) -> None:
 @pytest.mark.parametrize("sign_ins", [Viewers(of_a_page=2)])
 async def test_a_crowd_of_sign_ins_closes_nothing_else(private: Watched) -> None:
     owner, crowded = private.owner, private.link
+    # The service knows this browser by its first visitor from here on.
+    owner.service.visitor = private.player.account
     # Neither the way there counts nor a way back that was made up.
     for _ in range(3):
         back = await _come_back(private.owner, crowded)
