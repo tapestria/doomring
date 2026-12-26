@@ -36,6 +36,8 @@ async def test_the_tools_say_what_they_are(player: Player) -> None:
     assert set(tools) == {
         "start_campaign",
         "get_campaign",
+        "plan_story",
+        "get_story",
         "add_character",
         "level_up",
         "search_srd",
@@ -65,6 +67,7 @@ async def test_the_tools_say_what_they_are(player: Player) -> None:
     looks = {name for name, tool in tools.items() if tool.annotations.read_only_hint}
     assert looks == {
         "get_campaign",
+        "get_story",
         "search_srd",
         "get_srd_entry",
         "find_items",
@@ -171,7 +174,7 @@ async def test_every_argument_has_a_size_limit(database: Path) -> None:
         async with Client(create_server(Store(database), accounts=True, maps=beside)) as client:
             tools = (await client.list_tools()).tools
         schemas = {tool.name: tool.input_schema for tool in tools}
-        assert len(schemas) == 24
+        assert len(schemas) == 26
         unlimited = [
             path
             for name, schema in schemas.items()

@@ -41,42 +41,54 @@ class _Evening:
         result = await self.client.call_tool(tool, arguments)
         return result.content[0].text, bool(result.is_error)  # type: ignore[union-attr]
 
-    async def play(self, party: list[str]) -> int:
-        """How many of the story's fights the party won before it lost one."""
+    async def play(self, party: list[str]) -> tuple[int, int]:
+        """How many of the story's fights the party won before it lost one, and how many times a
+        hero died. Who dies is brought back, as the story says."""
         text, _ = await self.call("start_campaign", name=self.story.title)
         self.code = re.findall(r"code is (\S+)", text)[0]
         for name in party:
             text, refused = await self.call("add_character", name=name)
             assert not refused, text
-        won = 0
-        for scene in (s for s in self.story.scenes if s.fight):
-            notes, _ = await self.call("get_campaign", npc=self.story.title)
-            found = re.search(
-                rf'map "{scene.fight.map}", monsters \[(.+?)\](?:, allies \["(.+?)"\])?', notes
-            )
-            assert found, notes
+        won = deaths = 0
+        for scene in self.story.scenes:
+            notes, refused = await self.call("plan_story", now=scene.name)
+            assert not refused, notes
+            if not scene.fights:
+                continue
+            row = re.search(r'map "(.+?)", monsters \[(.+?)\](?: and allies \["(.+?)"\])?', notes)
+            assert row, notes
+            fight = {"map": row[1], "monsters": re.findall(r'"(.+?)"', row[2])}
             text, refused = await self.call(
-                "start_fight",
-                map=scene.fight.map,
-                monsters=re.findall(r'"(.+?)"', found[1]),
-                allies=[found[2]] if found[2] else [],
+                "start_fight", **fight, allies=[row[3]] if row[3] else []
             )
+            if refused and row[3]:
+                # The helper has fallen in the fight before.
+                text, refused = await self.call("start_fight", **fight)
             assert not refused, text
             await self.fight(text)
             sheet, _ = await self.call("get_campaign")
             lines = {
                 name: re.findall(rf"^{name}: [^\n]*", sheet, re.MULTILINE)[0] for name in party
             }
-            up = [n for n in party if not re.search(r"\b0/\d+ HP|(?i:dead)", lines[n])]
+            dead = [n for n in party if re.search(r"(?i:dead)", lines[n])]
+            up = [n for n in party if n not in dead and not re.search(r"\b0/\d+ HP", lines[n])]
+            deaths += len(dead)
             if not up:
                 break
             won += 1
-            party = [n for n in party if not re.search(r"(?i:dead)", lines[n])]
+            for name in dead:
+                text, refused = await self.call(
+                    "make_ruling",
+                    kind="revive",
+                    target=name,
+                    reason="Nobody dies for good in this story.",
+                )
+                assert not refused, text
             for name in party:
-                if name not in up:
+                if name not in up and name not in dead:
                     await self.call("change_hp", character=name, kind="healing", amount="1")
             await self.call("take_rest", kind="short", hit_dice=dict.fromkeys(party, 1))
-        return won
+        return won, deaths
 
     async def fight(self, text: str) -> None:
         for _ in range(_MOST_ACTIONS):
@@ -153,16 +165,19 @@ def _attacks(who: str, far: int) -> list[dict[str, Any]]:
 
 async def _measure(slug: str, party_size: int, evenings: int, folder: Path) -> str:
     story = adventures.every()[slug]
-    fights = sum(1 for s in story.scenes if s.fight)
-    won = []
+    fights = sum(1 for s in story.scenes if s.fights)
+    won, deaths = [], []
     async with Client(create_server(Store(folder / f"{slug}-{party_size}.db"))) as client:
         for number in range(evenings):
             party = [_HEROES[(number + i) % 4] for i in range(party_size)]
-            won.append(await _Evening(client, story).play(party))
+            fights_won, died = await _Evening(client, story).play(party)
+            won.append(fights_won)
+            deaths.append(died)
     each = [sum(w > scene for w in won) for scene in range(fights)]
     return (
         f"{story.title}, {party_size} heroes of level {story.level}: finished "
-        f"{sum(w == fights for w in won)}/{evenings}, won by fight {each}"
+        f"{sum(w == fights for w in won)}/{evenings}, won by fight {each}, "
+        f"evenings on which a hero died {sum(map(bool, deaths))}"
     )
 
 

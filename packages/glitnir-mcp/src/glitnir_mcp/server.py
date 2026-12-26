@@ -52,6 +52,7 @@ from glitnir_mcp import (
     search,
     srd,
 )
+from glitnir_mcp import story as plot
 from glitnir_mcp.actions import Action, Request, why_not_in_a_fight
 from glitnir_mcp.allowance import Allowance
 from glitnir_mcp.arguments import CheckedServer, only_known
@@ -86,6 +87,8 @@ money and belongings change only through its tools, and the replies hold the res
 
 - Rules and dice: search_srd, get_srd_entry and roll_dice need no campaign.
 {start}
+- Story: plan_story keeps what a campaign is about, its acts and scenes, and gives each scene its
+  notes when it begins. get_story shows the plan in a later chat.
 - Characters: add_character makes one, level_up gives it a level. Their replies say what is left
   for the player to choose: add_character asks one question at a time.
 - NPCs: save_npc keeps a guard, a merchant or a villain with a stat block, an attitude and secrets
@@ -120,7 +123,7 @@ _START_WITH_A_CODE = """\
 _START_WITH_AN_ACCOUNT = """\
 - Campaigns are saved to the player's account: the first tool that needs it asks them to sign in.
   list_campaigns shows the code of each, which every campaign tool takes, and start_campaign
-  begins a new one. For a player without a story in mind, list_campaigns names a ready adventure.
+  begins a new one.
 - Homebrew items and monsters are kept on the account too. One marked "another campaign" was made
   for another story, and joins this one when a character gets it or a fight starts with it."""
 
@@ -308,8 +311,8 @@ def _begun(title: str) -> tuple[Campaign, str]:
     campaign = Campaign(name=title)
     slug = adventures.titled(title)
     if slug is not None:
-        return campaign, adventures.join(campaign, slug)
-    return campaign, f"Next: add_character for each hero.\n{adventures.for_an_empty_one()}"
+        return campaign, adventures.begin(campaign, slug)
+    return campaign, adventures.ask()
 
 
 class _Tools:
@@ -457,9 +460,8 @@ class _Tools:
         row = self._open(campaign)
         state = row.campaign
         if npc is not None:
-            told = None if state.npc(npc) else adventures.notes(state, npc)
-            return told or npcs.in_full(state.some_npc(npc))
-        parts = list(filter(None, [f"Campaign {state.name!r}.", adventures.reminder(state)]))
+            return npcs.in_full(state.some_npc(npc))
+        parts = list(filter(None, [f"Campaign {state.name!r}.", plot.told(state)]))
         parts += [full_sheet(c) for c in state.characters] or [
             "No characters yet. Add one with add_character."
         ]
@@ -479,6 +481,101 @@ class _Tools:
             shown = await self._aside(row.owner or row.key, functools.partial(fights.show, state))
             parts.append(f"A fight is running.\n{shown}")
         return "\n\n".join(parts) + self._link(row)
+
+    async def plan_story(
+        self,
+        campaign: _CODE,
+        premise: Annotated[
+            str | None,
+            Field(
+                description="What the players may know: the place, the trouble, the mood, what "
+                "stays out. Or the title of a ready adventure.",
+                max_length=plot.PREMISE,
+            ),
+        ] = None,
+        truth: Annotated[
+            str | None,
+            Field(
+                description="For the game master alone, whole each time: what is really going on, "
+                "who wants what, and what they do next if nobody stops them.",
+                max_length=plot.TRUTH,
+            ),
+        ] = None,
+        palette: Annotated[
+            str | None,
+            Field(
+                description="The kinds of foes, people, places and rewards that belong here, and "
+                "a sign that keeps coming back.",
+                max_length=plot.PALETTE,
+            ),
+        ] = None,
+        ties: Annotated[
+            str | None, Field(description="What ties each hero to it.", max_length=plot.TIES)
+        ] = None,
+        acts: Annotated[
+            list[Annotated[str, Field(max_length=plot.ACT)]] | None,
+            Field(
+                description="All acts from the present one on: the question each answers, and how "
+                "it can end.",
+                max_length=plot.MOST_ACTS,
+            ),
+        ] = None,
+        scenes: Annotated[
+            dict[_NAME, Annotated[str, Field(max_length=plot.SCENE)]] | None,
+            Field(
+                description="Scenes to add or change, by name: the place, who wants what, what "
+                "can be found, foes and map, what follows. An empty text takes one out.",
+                max_length=plot.MOST_SCENES,
+            ),
+        ] = None,
+        now: Annotated[
+            _NEW_NAME | None,
+            Field(description="The scene that begins, planned or not. The reply has its notes."),
+        ] = None,
+        happened: Annotated[
+            str | None,
+            Field(
+                description="What came of the scene that is over, for the players to read.",
+                max_length=plot.HAPPENED,
+            ),
+        ] = None,
+        act_ends: Annotated[
+            str | None,
+            Field(
+                description="The present act is over: what changed for good and what is still "
+                "open. Takes the place of the notes on its scenes.",
+                max_length=plot.ENDED,
+            ),
+        ] = None,
+    ) -> str:
+        """Keep the story of a campaign, for the game master: its premise when it is new, later
+        its acts and scenes, and what came of them. Changes what is given and leaves the rest.
+        With `now` the reply hands over what the scene that begins draws on: its notes, the
+        secrets of its people, the premise, the act and the truth."""
+        row = self._open(campaign)
+        slug = adventures.is_title(premise) if premise else None
+        if slug is not None:
+            text = adventures.begin(row.campaign, slug)
+        else:
+            text = plot.plan(
+                row.campaign,
+                premise=premise,
+                truth=truth,
+                palette=palette,
+                ties=ties,
+                acts=acts,
+                scenes=scenes,
+                now=now,
+                happened=happened,
+                act_ends=act_ends,
+            )
+        self._store.save(row)
+        return text
+
+    async def get_story(self, campaign: _CODE) -> str:
+        """Show the game master's whole plan of the story, secrets included: to go on in a later
+        chat, or before changing it. get_campaign shows what the players may read."""
+        return plot.in_full(self._open(campaign).campaign)
 
     async def add_character(
         self,
@@ -726,7 +823,7 @@ class _Tools:
                     f"\nThe campaign's code is {campaign}, the player's only way back to it in a "
                     "later chat."
                 )
-            text += adventures.next_step(row.campaign)
+            text += plot.first_scene(row.campaign)
         return f"{text}{_brought(self._store.save(row))}"
 
     async def level_up(
@@ -854,10 +951,8 @@ class _Tools:
         make_check, change_hp, change_inventory and take_rest. Only get_campaign with `npc` shows
         the secrets."""
         row = self._open(campaign)
-        story = None
-        if not row.campaign.npc(name) and not (stat_block or attitude or secrets or new_name):
-            story = adventures.keep(row.campaign, name, description)
-        text = story or npcs.save(
+        new = row.campaign.npc(name) is None
+        text = npcs.save(
             row.campaign,
             name,
             stat_block=stat_block,
@@ -866,6 +961,8 @@ class _Tools:
             secrets=secrets,
             new_name=new_name,
         )
+        if new:
+            text += plot.of_somebody_new(row.campaign, secrets=secrets)
         return f"{text}{_brought(self._store.save(row))}"
 
     # ── rules ────────────────────────────────────────────────────────────────
@@ -1466,7 +1563,7 @@ class _Tools:
         state = row.campaign
         homebrew.check_kind(state, row.library, kind, name)
         if kind == "npc":
-            text = adventures.take_off(state, name) or npcs.remove(state, name)
+            text = npcs.remove(state, name)
             self._store.save(row)
             return text
         remove = homebrew.remove_item if kind == "item" else homebrew.remove_monster
@@ -1546,6 +1643,8 @@ class _Tools:
                     f"Not rested: {', '.join(friends)}. If they rested too, call take_rest again "
                     f"with characters [{quoted}]."
                 )
+        if kind == "long":
+            lines += filter(None, [plot.scene_may_end(state)])
         return "\n".join([f"{kind.title()} Rest.", *lines])
 
     # ── fights ───────────────────────────────────────────────────────────────
@@ -1866,7 +1965,7 @@ class _AccountTools(_Tools):
                 "server in their app's settings, connect it again and sign in with that one.\n"
                 f"{adventures.menu()}"
             )
-        return "\n".join([*map(_campaign_line, saved), adventures.in_short()])
+        return "\n".join(map(_campaign_line, saved))
 
     async def delete_campaign(
         self,
@@ -1966,6 +2065,8 @@ def _campaign_line(campaign: Listed) -> str:
 _TOOLS: tuple[tuple[str, str, ToolAnnotations], ...] = (
     ("start_campaign", "Start a campaign", _ADD),
     ("get_campaign", "Show a campaign", _LOOK),
+    ("plan_story", "Plan the story", _CHANGE),
+    ("get_story", "Show the story plan", _LOOK),
     ("add_character", "Add a character", _CHANGE),
     ("level_up", "Gain a level", _CHANGE),
     ("search_srd", "Search the rules", _LOOK),

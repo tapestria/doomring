@@ -159,12 +159,39 @@ class RulingNote(BaseModel):
     allows: str | None = None
 
 
-class Playing(BaseModel):
-    """The ready adventure a campaign plays."""
+class Scene(BaseModel):
+    name: str
+    # Empty for one that nobody planned.
+    plan: str = ""
+    # Of a ready adventure: the arguments of start_fight, by the levels of all living heroes
+    # added up. The highest row not above them counts.
+    fights: dict[int, str] = Field(default_factory=dict)
+    # Of a ready adventure: the ids of the people in it, whether the plan names them or not.
+    people: list[str] = Field(default_factory=list)
 
-    slug: str
-    # Where the story stands, as the game master told it. The players may read it.
-    so_far: str = ""
+
+class Story(BaseModel):
+    """What a campaign is about. The players may read ``premise``, ``over`` and ``happened``.
+    The rest is the game master's."""
+
+    premise: str = ""
+    truth: str = ""
+    # The kinds of foes, people, places and rewards that belong in it.
+    palette: str = ""
+    # What ties the heroes to it.
+    ties: str = ""
+    # The first one is under way.
+    acts: list[str] = Field(default_factory=list)
+    # What changed for good in each act that is over.
+    over: list[str] = Field(default_factory=list)
+    scenes: list[Scene] = Field(default_factory=list)
+    now: Scene | None = None
+    # What came of the scenes of this act.
+    happened: list[str] = Field(default_factory=list)
+    # Of a ready adventure: people who join the campaign when a scene of theirs begins.
+    waiting: list[Npc] = Field(default_factory=list)
+    # The slug of the ready adventure it began as.
+    ready: str = ""
 
 
 class Campaign(BaseModel):
@@ -179,7 +206,7 @@ class Campaign(BaseModel):
     monsters: list[CustomMonster] = Field(default_factory=list)
     rulings: list[RulingNote] = Field(default_factory=list)
     npcs: list[Npc] = Field(default_factory=list)
-    playing: Playing | None = None
+    story: Story | None = None
 
     # An exact name or id alone, as anything needs that can't be undone. The rest take a part of
     # a name too, as names.matching does.
@@ -284,9 +311,10 @@ __all__ = [
     "Command",
     "Fight",
     "Npc",
-    "Playing",
     "RulingNote",
+    "Scene",
     "ScoreMethod",
+    "Story",
     "free_id",
     "meant",
 ]

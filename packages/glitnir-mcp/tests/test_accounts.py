@@ -45,6 +45,8 @@ _OPEN = {"search_srd", "get_srd_entry", "roll_dice"}
 _LOCKED: dict[str, dict[str, Any]] = {
     "start_campaign": {"name": "Mine"},
     "get_campaign": {},
+    "plan_story": {"premise": "Fog."},
+    "get_story": {},
     "add_character": MIRA,
     "level_up": {"character": "Brom"},
     "make_check": {"character": "Brom", "kind": "skill", "name": "stealth"},
@@ -224,7 +226,7 @@ def _takes_a_code(tool: Any) -> bool:
 async def test_only_rules_and_dice_are_open(glitnir: Glitnir, newest: bool) -> None:
     async with Client(glitnir.url) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(tools) == 24
+    assert len(tools) == 26
     answers = {tool: await glitnir.post(tool, newest=newest) for tool in tools | {"no_such_tool"}}
     assert {tool for tool, answer in answers.items() if answer.status_code != 401} == _OPEN
     host = glitnir.url.removesuffix("/mcp")

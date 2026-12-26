@@ -2,20 +2,12 @@ title = "No Rings at Pennyford"
 level = 1
 mood = "light"
 hook = "an hour before a wedding the rings are gone, and two families are rolling up their sleeves."
-opening = """\
-The inn at Pennyford smells of roast goose and wet wool. Upstairs Tessaly Marrow is being laced into \
-her wedding dress. Downstairs her family and the Vanes sit at two long tables and don't look at each \
-other. Then Osk the ring bearer, nine years old, opens his little box. It is empty. He looks up at \
-you, and his lip begins to shake. In one hour the priest is here."""
-truth = """\
-Hobart Vane, the groom's uncle, pawned the two family rings in spring to pay his debts, and had \
-copies made of brass. A goldsmith is among the guests and would know them. So he paid Corvin Pell to \
-make the copies vanish, and Corvin sent kobolds up through the drains. Their chief, Button, has seen \
-that the rings are brass and feels cheated. Corvin has bought the real ones from the pawnbroker and \
-means to sell them to Hobart a second time."""
-helper = "Constable Brannoc"
+premise = "A wedding at the inn of Pennyford, between two families who can't stand each other. An hour before the priest comes, the ring box is empty."
+truth = "Hobart Vane, the groom's uncle, pawned the two family rings in spring to pay his debts, and had copies made of brass. A goldsmith is among the guests and would know them. So he paid Corvin Pell to make the copies vanish, and Corvin sent kobolds up through the drains. Their chief, Button, has seen that the rings are brass and feels cheated. Corvin has bought the real ones from the pawnbroker and means to sell them to Hobart a second time. The groom is Wilm Vane, and he knows nothing. Hobart isn't the only one who has bought brass from Corvin."
+palette = "Small people with small sins, wet boots, goose, brass that passes for gold. Foes give up when half of them are down. Nobody dies for good. Every scene can be won by talking, by a trick or by a fight. Rewards: favors, a good meal, 25 GP. Rings, slip and goose need no tool: tell them."
+act = "Do two families become one today? It ends with a wedding, with whatever rings there are."
 
-[heroes]
+[ties]
 "Hild Stonehand" = "She shod the groom's horse this morning."
 "Pim Larkfoot" = "An old friend of the bride."
 "Oda Quill" = "She came to help the priest."
@@ -36,7 +28,7 @@ description = "A goldsmith from the city and a guest of the bride, with a magnif
 secrets = "Saw the rings from afar at breakfast and thinks they were brass. Too polite to say it: Insight or Persuasion DC 13, or a promise to keep her out of it. Hobart begged her not to look closely."
 
 [[people]]
-name = "Constable Brannoc"
+name = "Constable Dabb"
 stat_block = "guard"
 attitude = "friendly"
 description = "The only constable at the ford, large and worried. He would rather be asked than decide."
@@ -58,64 +50,41 @@ secrets = "Has the real rings, and the pawn slip with Hobart's name. Asks 50 GP 
 
 [[scenes]]
 name = "The common room"
-text = """\
-Two families, one empty box, and somebody is about to throw a chair. Osk saw a small wet footprint by \
-the cellar door (a kind word, or Perception DC 10). Calming the cousins: Persuasion or Performance DC \
-12. The cellar is locked: Brannoc's key, thieves' tools DC 12 or a shoulder. Below, a grate to the \
-drains stands open. If it comes to blows, these are cousins with chair legs: the heroes' attacks use \
-knock_out."""
-[scenes.fight]
-map = "tavern"
-won = "The cousins sit down, sore and a little proud. In the quiet the heroes hear water below the cellar door. Next: The drains."
-lost = "The heroes wake in the cellar with wet cloths on their heads, right beside the open grate. Next: The drains."
-[scenes.fight.foes]
-1 = ["commoner", "commoner"]
-2 = ["commoner", "commoner", "commoner"]
-4 = ["commoner", "commoner", "commoner", "commoner", "commoner"]
-8 = ["tough", "commoner", "commoner", "commoner", "commoner"]
-12 = ["tough", "tough", "commoner", "commoner", "commoner", "commoner"]
+plan = "Open with these words, in the players' language: The inn at Pennyford smells of roast goose and wet wool. Upstairs Tessaly Marrow is being laced into her wedding dress. Downstairs her family and the Vanes sit at two long tables and don't look at each other. Then Osk the ring bearer, nine years old, opens his little box. It is empty. He looks up at you, and his lip begins to shake. In one hour the priest is here. Then: two families, one empty box, and somebody is about to throw a chair. Osk saw a small wet footprint by the cellar door (a kind word, or Perception DC 10). Calming the cousins: Persuasion or Performance DC 12. The cellar is locked: Dabb's key, thieves' tools DC 12 or a shoulder. Below, a grate to the drains stands open. If it comes to blows, these are cousins with chair legs: melee attacks use knock_out, and whoever falls to anything else is only out cold. Dabb keeps out of it and wrings his hands. If the cousins are beaten or calmed, water is heard below the cellar door. If the heroes are, they wake in the cellar beside the grate."
+people = ["Hobart Vane", "Yolande Frick", "Constable Dabb"]
+[scenes.fights]
+1 = "map \"tavern\", monsters [\"commoner\", \"commoner\"]"
+2 = "map \"tavern\", monsters [\"commoner\", \"commoner\", \"commoner\"]"
+4 = "map \"tavern\", monsters [\"commoner\", \"commoner\", \"commoner\", \"commoner\", \"commoner\"]"
+8 = "map \"tavern\", monsters [\"tough\", \"commoner\", \"commoner\", \"commoner\", \"commoner\"]"
+12 = "map \"tavern\", monsters [\"tough\", \"tough\", \"commoner\", \"commoner\", \"commoner\", \"commoner\"]"
 
 [[scenes]]
 name = "The drains"
-text = """\
-Two ledges, foul water, and Button on a barrel with the rings on his claws. He bites one and shows the \
-dent: brass. He is more insulted than dangerous, and he has noticed the smell of goose."""
-[scenes.fight]
-map = "sewer"
-won = "Button gives up the two rings. They are brass. He tells who ordered them and where Corvin waits. A Short Rest if they want it. Next: The roofs."
-lost = "The kobolds take 10 GP, tie the heroes up badly and leave. The brass rings lie in the water, and wet claw prints lead up to the roofs. Next: The roofs."
-[scenes.fight.foes]
-1 = ["Button"]
-2 = ["Button", "giant rat"]
-3 = ["Button", "kobold warrior", "giant rat"]
-4 = ["Button", "kobold warrior", "kobold warrior", "giant rat"]
-6 = ["Button", "kobold warrior", "kobold warrior", "giant rat", "giant rat"]
-8 = ["Button", "kobold warrior", "kobold warrior", "kobold warrior", "swarm of rats"]
-12 = ["Button", "kobold warrior", "kobold warrior", "kobold warrior", "kobold warrior", "swarm of rats", "swarm of rats"]
+plan = "Two ledges, foul water, and Button on a barrel with the rings on his claws. He bites one and shows the dent: brass. He is more insulted than dangerous, and he has noticed the smell of goose. In a fight, knock_out for Button too. Once he is talked round or beaten, he tells who ordered the rings and where Corvin waits. If he is dead, a note in his waistcoat says: the tannery roof, bring them all, C. If the heroes lose, the kobolds take 10 GP and leave them tied up badly, the brass rings in the water and wet claw prints up to the roofs."
+people = ["Button", "Constable Dabb"]
+[scenes.fights]
+1 = "map \"sewer\", monsters [\"Button\"] and allies [\"Constable Dabb\"]"
+2 = "map \"sewer\", monsters [\"Button\", \"giant rat\"] and allies [\"Constable Dabb\"]"
+3 = "map \"sewer\", monsters [\"Button\", \"kobold warrior\", \"giant rat\"]"
+4 = "map \"sewer\", monsters [\"Button\", \"kobold warrior\", \"kobold warrior\", \"giant rat\"]"
+6 = "map \"sewer\", monsters [\"Button\", \"kobold warrior\", \"kobold warrior\", \"giant rat\", \"giant rat\"]"
+8 = "map \"sewer\", monsters [\"Button\", \"kobold warrior\", \"kobold warrior\", \"kobold warrior\", \"swarm of rats\"]"
+12 = "map \"sewer\", monsters [\"Button\", \"kobold warrior\", \"kobold warrior\", \"kobold warrior\", \"kobold warrior\", \"swarm of rats\", \"swarm of rats\"]"
 
 [[scenes]]
 name = "The roofs"
-text = """\
-Corvin waits above the tannery, on four roofs joined by planks, for Hobart and his money. He sells to \
-anybody. Taking the little case from his coat unseen: Sleight of Hand DC 14. His friends are hired by \
-the hour and leave for 5 GP each."""
-[scenes.fight]
-map = "rooftops"
-won = "In Corvin's coat are the real rings and the pawn slip with Hobart's name. The bells begin. Next: The wedding."
-lost = "Corvin is gone with the rings. The pawn slip with Hobart's name lies on the tiles. The bells begin. Next: The wedding, without rings."
-[scenes.fight.foes]
-1 = ["bandit"]
-2 = ["bandit", "bandit"]
-3 = ["Corvin Pell", "bandit"]
-4 = ["Corvin Pell", "bandit", "bandit"]
-6 = ["Corvin Pell", "bandit", "bandit", "bandit"]
-8 = ["Corvin Pell", "tough", "bandit", "bandit"]
-12 = ["Corvin Pell", "tough", "tough", "bandit", "bandit", "bandit"]
+plan = "Corvin waits above the tannery, on four roofs joined by planks, for Hobart and his money. He sells to anybody. Taking the little case from his coat unseen: Sleight of Hand DC 14. His friends are hired by the hour and leave for 5 GP each. With one or two heroes he stays behind the chimney during a fight and gives up when his friends are down. In his coat are the real rings and the pawn slip with Hobart's name. If the heroes lose, he is gone with the rings, and the slip lies on the tiles. The bells begin."
+people = ["Corvin Pell", "Constable Dabb"]
+[scenes.fights]
+1 = "map \"rooftops\", monsters [\"bandit\"] and allies [\"Constable Dabb\"]"
+2 = "map \"rooftops\", monsters [\"bandit\", \"bandit\"] and allies [\"Constable Dabb\"]"
+3 = "map \"rooftops\", monsters [\"Corvin Pell\", \"bandit\"]"
+6 = "map \"rooftops\", monsters [\"Corvin Pell\", \"bandit\", \"bandit\", \"bandit\"]"
+8 = "map \"rooftops\", monsters [\"Corvin Pell\", \"tough\", \"bandit\", \"bandit\"]"
+12 = "map \"rooftops\", monsters [\"Corvin Pell\", \"tough\", \"tough\", \"bandit\", \"bandit\", \"bandit\"]"
 
 [[scenes]]
 name = "The wedding"
-text = """\
-The priest is on the stairs. What do the heroes say, and to whom? The truth aloud: Tessaly laughs \
-first, and marries with gold and brass on every finger that will take one. A word to Hobart alone: \
-he owes them for life, and pays 25 GP each. No rings at all: she takes kitchen twine, and the \
-families quarrel for a year. End with the dance and one sentence for each hero."""
+plan = "The priest is on the stairs. What do the heroes say, and to whom? The truth aloud: Tessaly laughs first, and marries with gold and brass on every finger that will take one. A word to Hobart alone: he owes them for life, and pays 25 GP each. No rings at all: she takes kitchen twine, and the families quarrel for a year. End with the dance and one sentence for each hero."
+people = []

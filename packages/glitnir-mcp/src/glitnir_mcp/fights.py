@@ -53,8 +53,9 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import adventures, grants, npcs, picks, srd
+from glitnir_mcp import grants, npcs, picks, srd
 from glitnir_mcp import monsters as stat_blocks
+from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
     NOT_PLAYED,
     ONE_OF_ITS_AREA,
@@ -100,7 +101,6 @@ _ENDINGS: dict[Decision, str] = {
     "defeat": "The fight is over: the whole party is down.",
     "stalled": "The fight is closed: neither side can finish it.",
 }
-_WON: dict[Decision, bool | None] = {"victory": True, "defeat": False, "stalled": None}
 # Why a recorded fight can't go on.
 _UPDATED = "the rules were updated since it began"
 _MISMATCHED = "its record no longer matches the characters"
@@ -1093,8 +1093,7 @@ def _report(
         return "\n".join(filter(None, [*story, _question(battle, battle.question)]))
     decision = battle.decision()
     if decision is not None:
-        closed = _close(campaign, battle, _ENDINGS[decision], won=_WON[decision])
-        return "\n".join(filter(None, [*story, closed]))
+        return "\n".join(filter(None, [*story, _close(campaign, battle, _ENDINGS[decision])]))
     return "\n".join(filter(None, [*story, _standing(campaign, battle, whole=whole)]))
 
 
@@ -1148,9 +1147,7 @@ def _save_characters(campaign: Campaign, battle: Battle) -> None:
         }
 
 
-def _close(
-    campaign: Campaign, battle: Battle | None, ending: str, *, won: bool | None = None
-) -> str:
+def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
     """End the fight: the characters keep what they have left."""
     fight = _running(campaign)
     campaign.fight = None
@@ -1184,7 +1181,7 @@ def _close(
             lasting = lasting or bool(left)
     if lasting:
         lines.append(_AFTERWARDS)
-    lines.append(adventures.after_fight(campaign, fight.map_name, won=won))
+    lines.append(plot.after_fight(campaign))
     return "\n".join(filter(None, lines))
 
 
