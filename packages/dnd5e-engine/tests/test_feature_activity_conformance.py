@@ -40,6 +40,7 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     DamageApplied,
     DashTaken,
+    EffectApplied,
     HealingApplied,
     IntentSubmitted,
     SaveRolled,
@@ -468,7 +469,13 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("quivering-palm", "O1mQr2rPpzRpB3yJ"): RIDES,  # Instill Vibrations
     ("superior-defense", "tED3Z5V5ZlCkyzWU"): EFFECT,
     ("channel-divinity-paladin", "kjHydAAcspH9wVPI"): EFFECT,  # Divine Sense
-    ("sacred-weapon", "Ew70lNTD8dR3vREt"): ENCHANT,
+    # "you can expend one use of your Channel Divinity to imbue one Melee weapon
+    # that you are holding": no action of its own.
+    ("sacred-weapon", "Ew70lNTD8dR3vREt"): Resolves(
+        events=(EffectApplied,),
+        intent={"weapon_id": "longsword"},
+        check=_all(_paid("none"), _spent("channel-divinity-paladin", 1)),
+    ),
     ("aura-of-protection", "nwLsJcC3bXA6i7QZ"): EFFECT,  # Aura of Protection
     ("abjure-foes", "coLSoQzZ6lGbXtIw"): POOL,
     ("aura-of-courage", "1z8NAZt2O22XPbGw"): EFFECT,  # Aura of Courage

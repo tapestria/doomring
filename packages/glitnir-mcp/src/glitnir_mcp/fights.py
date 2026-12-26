@@ -424,6 +424,7 @@ async def _take(
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
+        _sacred_weapon(campaign, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -480,6 +481,13 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return "What it takes was used this turn already."
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "invalid_weapon":
+        return "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`."
+    if reason == "no_attack_action":
+        return (
+            "Sacred Weapon goes with the Attack action: use it before the attack that ends "
+            "the action."
+        )
     if reason == "not_first_attack":
         return "Reckless Attack is decided with the first attack roll of a turn: leave it out."
     if reason == "already_moved":
@@ -585,6 +593,25 @@ _WHAT_NOW = {
         "{who} attacks recklessly: attack rolls against them have Advantage until their next turn."
     ),
 }
+
+
+def _sacred_weapon(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """What Sacred Weapon gives its weapon, which no event tells."""
+    if intent.feature_id != "sacred-weapon":
+        return ""
+    owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
+    sheet = derive(owner.build)
+    pool = "channel-divinity-paladin"
+    most = grants.feature_uses(owner.build, sheet)[pool]
+    counters = battle.view.custom_counters_by_entity.get(owner.id, {})
+    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + pool, {}).get("spent", 0)
+    bonus = max(1, sheet.ability_modifiers["charisma"])
+    return (
+        f"{srd.name_of('items', intent.weapon_id or '')} is a Sacred Weapon until the fight ends "
+        f"or the feature is used again: +{bonus} to attack rolls with it, and an attack with "
+        "`damage_type` 'radiant' deals that in place of its normal damage. "
+        f"{most - spent} of {most} Channel Divinity left."
+    )
 
 
 def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
@@ -960,6 +987,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
         not effect.changes
         and not _hits_harder(spell)
         and not effect.flags.get("concentration_anchor")
+        and not effect.flags.get("sacred_weapon")
         and not any(status in real for status in effect.statuses)
     )
 

@@ -6333,6 +6333,7 @@ _PATIENT_DEFENSE_POINT: Final = (_MONKS_FOCUS, "7xj7b6e8tDznDSrE")
 _STEP_OF_THE_WIND_POINT: Final = (_MONKS_FOCUS, "0MuRZ0Ur95xQTKFq")
 _PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
 _STEADY_AIM: Final = ("steady-aim", "VGVYnecMRcu0f5Sq")
+_SACRED_WEAPON: Final = ("sacred-weapon", "Ew70lNTD8dR3vREt")
 
 
 def _require_bonus_action_form(
@@ -11257,6 +11258,8 @@ class _FeatureInvocation:
     use_cap: int | None = None
     # Uses this invocation spends — ``_feature_activity_cost``.
     use_cost: int = 1
+    # The feature whose uses are spent, when it is another one's.
+    pool: str | None = None
     # ``@scaling`` for this invocation: the pool points drawn, when the
     # activity scales by amount.
     scaling_value: int | None = None
@@ -11368,7 +11371,8 @@ def _record_capped_feature_use(
         and feature_invocation.use_cap is not None
         and feature_invocation.use_cost > 0
     ):
-        _increment_feature_use(live, actor_id, feature_id, feature_invocation.use_cost)
+        pool = feature_invocation.pool or feature_id
+        _increment_feature_use(live, actor_id, pool, feature_invocation.use_cost)
 
 
 def _record_rage_extension(
@@ -11437,10 +11441,14 @@ def _activity_item_use_cost(item_slug: str, activity: Any) -> int:
 
 
 def _own_pool_targets(activity: Any) -> list[Any]:
-    """The activity's ``itemUses`` consumption targets on its OWN feature's pool
-    (an empty ``target``); a target naming another feature (Stunning Strike →
-    Monk's Focus) spends a different pool."""
-    return [t for t in activity.consumption.targets if t.type == "itemUses" and not t.target]
+    """The activity's ``itemUses`` consumption targets on the pool it spends: its
+    own feature's (an empty ``target``), or the one of another feature it names
+    (``_POOL_OF``, Stunning Strike → Monk's Focus)."""
+    return [
+        t
+        for t in activity.consumption.targets
+        if t.type == "itemUses" and (not t.target or t.target in _POOL_OF)
+    ]
 
 
 def _literal_int(value: str) -> int | None:
@@ -11755,7 +11763,9 @@ def _gate_feature_and_item_uses(
         and feature_invocation is not None
         and (
             _feature_pool_request_failure(live, actor_id, intent, feature_invocation)
-            or _feature_uses_exhausted(live, actor_id, intent.feature_id, feature_invocation)
+            or _feature_uses_exhausted(
+                live, actor_id, feature_invocation.pool or intent.feature_id, feature_invocation
+            )
         )
     ):
         return True
@@ -11834,6 +11844,7 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         _PATIENT_DEFENSE_POINT,
         _STEP_OF_THE_WIND_POINT,
         _STEADY_AIM,
+        _SACRED_WEAPON,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -11845,8 +11856,19 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
 # The feature activities whose whole effect the orchestrator carries out
 # (``_apply_feature_resources``), so none reaches the activity resolver.
 _CARRIED_OUT_HERE: Final = frozenset(
-    {_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT, _STEADY_AIM}
+    {_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT, _STEADY_AIM, _SACRED_WEAPON}
 )
+# Those of them that are part of something else and cost no Action, Bonus Action
+# or Reaction.
+_FREE_HERE: Final = frozenset({_SACRED_WEAPON})
+
+# A consumption target naming another feature -> that feature, whose uses the
+# activity spends.
+_POOL_OF: Final = {
+    "feat:channel-divinity-paladin": "channel-divinity-paladin",
+    "Compendium.dnd5e.classes24.Item.phbscrFontOfMagi": "font-of-magic",
+    "Compendium.dnd5e.classes24.Item.phbmnkMonksFocus": "monks-focus",
+}
 
 
 def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | None:
@@ -11954,6 +11976,10 @@ def _resolve_feature_invocation(
     # ``@scale.*`` maximum (Second Wind's ``@scale.fighter.second-wind``, 3 at
     # Fighter 5) gives its level-scaled cap rather than a conservative floor.
     scale_values = _scale_values_of(caster)
+    pool = next(
+        (_POOL_OF[t.target] for t in selected.consumption.targets if t.target in _POOL_OF), None
+    )
+    capped = get_lib_loader().get_feature(pool) if pool else feature
     invocation = _FeatureInvocation(
         activities=[selected],
         # Rage's melee damage bonus and resistances ride a PassiveEffect on the
@@ -11963,8 +11989,10 @@ def _resolve_feature_invocation(
         effect_source=EffectSource(kind="feature", id=feature.slug, name=feature.name),
         is_bonus_action=activation == "bonus",
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
+        or (feature_id, selected.id) in _FREE_HERE
         or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT,
-        use_cap=_feature_use_cap(feature, _uses_roll_data(caster, scale_values)),
+        use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
+        pool=pool,
         use_cost=_feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
         scaling_value=scaling_value,
         spellcasting_ability=_feature_spellcasting_ability(caster, feature_id),
@@ -14533,6 +14561,8 @@ def _feature_activity_failure(
             reason = "no_slot"
         elif _feature_use_spent(live, current.entity_id, _FONT_OF_MAGIC) == 0:
             reason = "nothing_to_regain"
+    elif intent.feature_id == _SACRED_WEAPON[0]:
+        reason = _sacred_weapon_failure(current, intent.weapon_id)
     elif intent.feature_id == _STEADY_AIM[0]:
         if _moved_this_turn(live, current.entity_id):
             reason = "already_moved"
@@ -14544,6 +14574,78 @@ def _feature_activity_failure(
     if reason is None:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason=reason)
+
+
+def _sacred_weapon_failure(
+    current: Combatant, weapon_id: str | None
+) -> Literal["invalid_weapon", "no_attack_action"] | None:
+    """SRD 5.2 Sacred Weapon: "When you take the Attack action, you can expend
+    one use of your Channel Divinity to imbue one Melee weapon that you are
+    holding". The Attack action must be under way or still to be had."""
+    weapon = get_lib_loader().get_weapon(weapon_id) if weapon_id else None
+    if (
+        weapon is None
+        or weapon.slug == _UNARMED_STRIKE
+        or not weapon.weapon_category.endswith("_melee")
+        or (current.equipment and weapon.slug not in current.equipment)
+    ):
+        return "invalid_weapon"
+    under_way = current.attack_action_engaged and current.attacks_remaining > 0
+    if not (current.action_available or current.extra_actions_remaining or under_way):
+        return "no_attack_action"
+    return None
+
+
+_SACRED_WEAPON_EFFECT_ID: Final = "effect:sacred_weapon"
+_SACRED_WEAPON_FLAG: Final = "sacred_weapon"
+
+
+def _imbue_weapon(live: _LiveCombat, actor_id: str, weapon_id: str) -> None:
+    """SRD 5.2 Sacred Weapon, "For 10 minutes or until you use this feature
+    again". The weapon's light and ending it early are not modelled."""
+    older = _live_effect(live, actor_id, _SACRED_WEAPON_EFFECT_ID)
+    if older is not None:
+        _emit(
+            live,
+            EffectExpired(
+                effect_id=older.id,
+                target_id=actor_id,
+                origin=older.origin,
+                reason="remove_ieffect",
+            ),
+        )
+    _emit(
+        live,
+        EffectApplied(
+            effect=ActiveEffect(
+                id=_SACRED_WEAPON_EFFECT_ID,
+                name="Sacred Weapon",
+                origin=f"cast:sacred_weapon:{actor_id}",
+                target_id=actor_id,
+                duration=ActiveEffectDuration(rounds=100),
+                flags={_SACRED_WEAPON_FLAG: weapon_id},
+                source=EffectSource(kind="feature", id=_SACRED_WEAPON[0], name="Sacred Weapon"),
+            )
+        ),
+    )
+
+
+def _imbued_with(live: _LiveCombat, holder_id: str, weapon: Weapon | None) -> bool:
+    """Whether ``weapon`` is the one ``holder_id`` made a Sacred Weapon."""
+    effect = _live_effect(live, holder_id, _SACRED_WEAPON_EFFECT_ID)
+    return (
+        effect is not None
+        and weapon is not None
+        and effect.flags.get(_SACRED_WEAPON_FLAG) == weapon.slug
+    )
+
+
+def _sacred_to_hit(live: _LiveCombat, attacker: Combatant, weapon: Weapon | None) -> int:
+    """ "You add your Charisma modifier to attack rolls you make with that weapon
+    (minimum bonus of +1)"."""
+    if not _imbued_with(live, attacker.entity_id, weapon):
+        return 0
+    return max(1, ability_modifier_of(attacker, "cha"))
 
 
 def _moved_this_turn(live: _LiveCombat, actor_id: str) -> bool:
@@ -14738,6 +14840,9 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
     selected = (intent.feature_id, intent.activity_id)
     if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
         _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+        return
+    if intent.feature_id == _SACRED_WEAPON[0]:
+        _imbue_weapon(live, actor_id, intent.weapon_id or "")
         return
     if intent.feature_id == _STEADY_AIM[0]:
         _update_combatant(live, actor_id, steady_aim=True, speed_held=True, movement_remaining=0)
@@ -16538,7 +16643,8 @@ def _pc_attack_context_kwargs(
         # write-back handshake (see ``_LiveCombat.undead_fortitude_holds``):
         # the live object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
-        "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon),
+        "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon)
+        + _sacred_to_hit(live, current, weapon),
         # SRD 5.2 stat-block trait "Pack Tactics" holds whichever entry point
         # drives its bearer: a form's (C21) or a host-driven monster's.
         # ``attack.py`` applies it only to an attacker carrying the trait.
@@ -17070,6 +17176,14 @@ async def _resolve_player_intent(
             knock_out_exempt_ids=frozenset(live.summons),
             damage_type_choices=_feature_damage_type_choices(current, intent, feature_invocation),
             healing_minimums=_feature_healing_minimums(intent, feature_invocation),
+            # "Each time you hit with it, you cause it to deal its normal damage
+            # type or Radiant damage", chosen with the attack.
+            weapon_damage_type=(
+                "radiant"
+                if intent.damage_type == "radiant"
+                and _imbued_with(live, current.entity_id, resolved.fetched_weapon)
+                else None
+            ),
             **_pc_attack_context_kwargs(
                 live,
                 current,

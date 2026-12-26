@@ -119,6 +119,10 @@ CastFailedReason = Literal[
     "no_action_economy",
     # SRD 5.2 Steady Aim: "only if you haven't moved during this turn".
     "already_moved",
+    # SRD 5.2 Sacred Weapon imbues "one Melee weapon that you are holding",
+    # "When you take the Attack action".
+    "invalid_weapon",
+    "no_attack_action",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
     # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,

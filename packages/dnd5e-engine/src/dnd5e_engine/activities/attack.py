@@ -1521,6 +1521,9 @@ def _roll_base_weapon_damage(
     if _martial_arts_applies(ctx, weapon):
         parts = _martial_arts_parts(parts, ctx.scale_values.get("monk.die"))
 
+    if ctx.weapon_damage_type is not None:
+        parts = [part.model_copy(update={"damage_type": ctx.weapon_damage_type}) for part in parts]
+
     rolls = _roll_weapon_dice(parts, ctx, is_crit=is_crit, die_floor=die_floor)
     if _savage_attacker_applies(ctx, weapon) and any("d" in part.dice for part in parts):
         ctx.savage_attacker_spent[ctx.caster.entity_id] = True

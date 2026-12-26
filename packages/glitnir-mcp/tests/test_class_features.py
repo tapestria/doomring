@@ -147,11 +147,12 @@ async def test_reckless_attack_lasts_until_the_next_turn_starts(player: Player) 
 async def test_reckless_attack_is_refused_after_the_first_attack(player: Player) -> None:
     await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
     await player.play("fight_action", action="attack", **AXE)
+    other = AXE | {"targets": ["Shrieker Fungus 2"]}
     text = await player.denied(
-        "fight_action", action="use_feature", feature="reckless attack", **AXE
+        "fight_action", action="use_feature", feature="reckless attack", **other
     )
     assert "decided with the first attack roll" in text and "nothing was spent" in text.lower()
-    await player.play("fight_action", action="attack", **AXE)
+    await player.play("fight_action", action="attack", **other)
 
 
 async def test_reckless_attack_with_dexterity_says_it_gave_nothing(player: Player) -> None:
@@ -167,3 +168,54 @@ async def test_an_attack_takes_no_other_feature(player: Player) -> None:
     assert "takes no `feature`" in text
     text = await player.denied("fight_action", action="use_feature", feature="frenzy")
     assert "never add its dice again" in text
+
+
+ANA: dict[str, Any] = {
+    **BROM,
+    "name": "Ana",
+    "class_levels": {"paladin": 5},
+    "subclass": "devotion",
+    "equipment": ["longsword", "shortbow", "chain mail"],
+    "choices": [],
+    "ability_scores": {"str": 15, "dex": 10, "con": 13, "int": 8, "wis": 12, "cha": 14},
+}
+
+
+async def test_sacred_weapon_spends_channel_divinity_and_deals_radiant_damage(
+    player: Player, dice: Dice
+) -> None:
+    swing = {"action": "attack", "weapon": "longsword", "targets": ["Shrieker Fungus 1"]}
+    for seed in range(1, 40):
+        dice(seed)
+        await begin(player, ANA, feet=5, foes=3)
+        text = await use(player, "sacred weapon", weapon="longsword")
+        assert "Longsword is a Sacred Weapon" in text and "+2 to attack rolls" in text
+        assert "1 of 2 Channel Divinity left." in text
+        assert "doesn't work out" not in text
+        text = await player.play("fight_action", **swing, damage_type="radiant")
+        if ", hits" in text:
+            assert re.search(r"takes \d+ radiant damage", text), text
+            break
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    else:
+        pytest.fail("Ana never hit")
+    assert "channel-divinity-paladin 1/2" in await player.play("get_campaign")
+    await player.play("end_fight")
+    await player.play("take_rest", kind="long")
+    assert "channel-divinity-paladin 2/2" in await player.play("get_campaign")
+
+
+async def test_sacred_weapon_refuses_a_bow_and_an_empty_pool(player: Player) -> None:
+    await begin(player, ANA)
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="sacred weapon", weapon="shortbow"
+    )
+    assert "takes a Melee weapon" in text and "nothing was spent" in text.lower()
+    for left in (1, 0):
+        text = await use(player, "sacred weapon", weapon="longsword")
+        assert f"{left} of 2 Channel Divinity left." in text
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="sacred weapon", weapon="longsword"
+    )
+    assert "no uses remaining" in text

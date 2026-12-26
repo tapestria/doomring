@@ -416,6 +416,9 @@ class ActivityResolutionContext:
     # What helps only "the next attack roll" and was already used in this
     # resolution: the ``Combatant`` snapshots here are from before it.
     spent_once: set[str] = field(default_factory=set)
+    # A damage type chosen for the weapon's own damage, in place of its normal
+    # one (SRD 5.2 Sacred Weapon's Radiant).
+    weapon_damage_type: str | None = None
     # SRD §Sneak Attack (Rogue), ally-adjacent alternative — per-TARGET flag
     # keyed by the target's ``entity_id``. ``True`` means at least one of the
     # caster's allies is within 5 ft of THAT target and is not Incapacitated,

@@ -120,7 +120,6 @@ _NO_PLACE = frozenset(
     {
         "brutal-strike",
         "quickened-spell",
-        "sacred-weapon",
         "stunning-strike",
     }
 )
@@ -667,6 +666,8 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         "activity_id": activity,
         "pool_points": request.amount,
         "form_id": form,
+        # SRD 5.2 Sacred Weapon is a choice of weapon.
+        **({"weapon_id": _carried_weapon(request.weapon, scene)} if slug == "sacred-weapon" else {}),
         **aim,
     }
 

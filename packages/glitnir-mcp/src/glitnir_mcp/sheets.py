@@ -157,6 +157,9 @@ def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
     """What is left of each feature with a number of uses. The engine counts the
     ones it resolves; the rest are the table's to count."""
     played = {feature for feature, _ in resolved_feature_activities()}
+    # Another feature's uses that one of those spends.
+    if "sacred-weapon" in sheet.features:
+        played.add("channel-divinity-paladin")
     left, own = [], []
     for slug, most in grants.feature_uses(character.build, sheet).items():
         spent = character.counters.get(FEATURE_USE_COUNTER_PREFIX + slug, {}).get("spent", 0)

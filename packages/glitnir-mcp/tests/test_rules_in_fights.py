@@ -291,7 +291,6 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     ("levels", "subclass", "feature"),
     [
         ({"monk": 5}, "warrior-of-the-open-hand", "stunning strike"),
-        ({"paladin": 3}, "devotion", "sacred weapon"),
     ],
 )
 async def test_a_feature_without_a_place_here_says_so(
