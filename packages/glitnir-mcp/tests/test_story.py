@@ -226,7 +226,7 @@ async def test_every_field_at_its_limit_and_one_beyond(player: Player) -> None:
     await player.begin(BROM)
     full: dict[str, Any] = {field: _words(most) for field, most in _LIMITS.items()}
     full["acts"] = [_words(300)] * 4
-    full["scenes"] = {f"Scene {number}": f"{number}{_words(699)}" for number in range(6)}
+    full["scenes"] = {f"Scene {number}": f"{number}{_words(1199)}" for number in range(6)}
     full["now"] = "Scene 0"
     del full["act_ends"]
     await player.play("plan_story", **full)
@@ -241,7 +241,7 @@ async def test_every_field_at_its_limit_and_one_beyond(player: Player) -> None:
     for field, value in (
         ("acts", [_words(301)]),
         ("acts", ["One."] * 5),
-        ("scenes", {"One": _words(701)}),
+        ("scenes", {"One": _words(1201)}),
         ("scenes", {f"Scene {number}": "Text." for number in range(7)}),
     ):
         await player.refused("plan_story", campaign=player.code, **{field: value})

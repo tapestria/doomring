@@ -93,6 +93,16 @@ def test_a_story_can_be_written_on_from_where_it_starts(slug: str) -> None:
     assert all(len(scene.people) <= 4 for scene in story.scenes)
 
 
+@pytest.mark.parametrize("slug", STORIES)
+async def test_every_scene_can_be_written_anew_in_full(player: Player, slug: str) -> None:
+    story = STORIES[slug]
+    await _begin(player, story.title)
+    anew = {scene.name: f"{scene.plan[:-1]}!" for scene in story.scenes}
+    await player.play("plan_story", scenes=anew)
+    shown = await player.play("get_story")
+    assert [name for name, text in anew.items() if text not in shown] == []
+
+
 async def test_a_new_campaign_is_offered_every_ready_adventure(player: Player) -> None:
     offered = await player.call("start_campaign", name="Our own")
     assert all(repr(story.title) in offered for story in STORIES.values())

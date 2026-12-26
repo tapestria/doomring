@@ -19,7 +19,7 @@ from glitnir_mcp.campaign import MAX_NPCS, Campaign, Npc, Scene, Story, free_id
 from glitnir_mcp.errors import GameError
 
 PREMISE, TRUTH, PALETTE, TIES = 600, 1000, 500, 500
-ACT, SCENE, HAPPENED, ENDED = 300, 700, 300, 400
+ACT, SCENE, HAPPENED, ENDED = 300, 1200, 300, 400
 MOST_ACTS, MOST_SCENES = 4, 6
 _MOST_KEPT = 12  # notes on the scenes of an act, and acts that are over
 _LATEST = 3  # notes on scenes that a new one is reminded of
