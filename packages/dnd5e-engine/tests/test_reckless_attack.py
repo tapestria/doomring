@@ -115,3 +115,29 @@ def test_frenzy_needs_both_rage_and_reckless_attack(raging: bool) -> None:
         _rage(handle)
     _attack(handle, reckless=not raging)
     assert [d.frenzy for d in events(live, DamageApplied)] == [False]
+
+
+@pytest.mark.parametrize(
+    ("classes", "weapon"),
+    [
+        ({"barbarian": 3}, "shortsword"),
+        ({"barbarian": 3, "monk": 2}, "unarmed-strike"),
+    ],
+)
+def test_it_takes_strength_where_the_wielder_may_choose(
+    classes: dict[str, int], weapon: str
+) -> None:
+    """Dexterity is the better score, and would leave the Advantage out."""
+    hero = BARBARIAN_5 | {
+        "character_level": sum(classes.values()),
+        "class_slug": "barbarian",
+        "classes": classes,
+        "strength": 13,
+        "dexterity": 16,
+        "equipment": ["shortsword"],
+    }
+    handle, live = start([pc(**hero)], seed=1)
+    _attack(handle, reckless=True, weapon=weapon)
+    [roll] = events(live, AttackRolled)
+    assert (roll.advantage, "Reckless Attack" in roll.causes) == ("advantage", True)
+    assert roll.modifier == 1 + (2 if len(classes) == 1 else 3)  # Strength, proficiency

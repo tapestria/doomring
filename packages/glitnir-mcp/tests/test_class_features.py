@@ -126,7 +126,6 @@ async def test_reckless_attack_goes_with_the_first_attack_and_frenzy_by_itself(
         await use(player, "rage")
         text = await use(player, "reckless attack", **AXE)
         assert "(Advantage: Reckless Attack)" in text
-        assert "against them have Advantage until their next turn" in text
         if ", hits" in text:
             assert "Frenzy included" in text
             return
@@ -175,7 +174,7 @@ async def test_reckless_attack_with_dexterity_says_it_gave_nothing(
 async def test_an_attack_takes_no_other_feature(player: Player) -> None:
     await begin(player, GRETA, feet=5)
     text = await player.denied("fight_action", action="attack", feature="rage", **AXE)
-    assert "takes no `feature`" in text
+    assert "takes no `feature`" in text and "as `use_feature`" in text
     text = await player.denied("fight_action", action="use_feature", feature="frenzy")
     assert "never add its dice again" in text
 
@@ -332,3 +331,202 @@ async def test_stunning_strike_follows_a_hit(player: Player, dice: Dice) -> None
         await player.play("end_fight")
         await player.play("take_rest", kind="long")
     pytest.fail(f"saw only {seen}")
+
+
+@pytest.mark.parametrize(
+    ("hero", "feature", "weapon"),
+    [(FINN, "sneak attack", "shortbow"), (GRETA, "frenzy", "greataxe")],
+)
+async def test_naming_what_counts_by_itself_leaves_the_attack_as_it_is(
+    player: Player, hero: dict[str, Any], feature: str, weapon: str
+) -> None:
+    await begin(player, hero, feet=5, foes=2)
+    name = hero["name"]
+    shot = {"action": "attack", "weapon": weapon, "targets": ["Shrieker Fungus 1"]}
+    assert f"{name} attacks" in await player.play("fight_action", feature=feature, **shot)
+
+
+async def test_a_feature_beside_an_attack_that_has_its_own_way(player: Player) -> None:
+    await begin(player, SU, feet=5)
+    fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["shrieker"]}
+    text = await player.denied("fight_action", feature="stunning strike", **fist)
+    assert "by itself, after a hit, as `use_feature`" in text
+    text = await player.denied("fight_action", feature="sneak attack", **fist)
+    assert "Su doesn't have Sneak Attack" in text
+
+
+async def test_sculpt_spells_beside_a_cast_asks_whom_to_spare(player: Player) -> None:
+    await begin(player, MIRA | {"class_levels": {"wizard": 6}}, foes=2)
+    bolt = {"action": "cast_spell", "spell": "fire bolt", "targets": ["Shrieker Fungus 1"]}
+    text = await player.denied("fight_action", feature="sculpt spells", **bolt)
+    assert "Name whom it protects in `spare`" in text
+    assert "Mira casts" in await player.play("fight_action", feature="potent cantrip", **bolt)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"feature": "reckless"},
+        {"feature": "Reckless Attack"},
+    ],
+)
+async def test_reckless_attack_by_a_short_name(
+    player: Player, dice: Dice, asked: dict[str, str]
+) -> None:
+    dice(3)
+    await begin(player, GRETA, feet=5, foes=3)
+    text = await player.play("fight_action", action="attack", **asked, **AXE)
+    assert "(Advantage: Reckless Attack)" in text
+
+
+async def test_the_reckless_note_holds_while_the_turn_goes_on(player: Player, dice: Dice) -> None:
+    dice(3)
+    await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
+    text = await use(player, "reckless attack", **AXE)
+    assert "against them have Advantage until their next turn" in text
+
+
+async def test_the_reckless_note_says_when_it_is_over_already(player: Player, dice: Dice) -> None:
+    dice(3)
+    await begin(player, GRETA, feet=5, foes=3)
+    text = await use(player, "reckless attack", **AXE)
+    assert "had Advantage until this turn of theirs began" in text
+    assert "have Advantage until" not in text
+
+
+async def test_metamagic_with_quickened_spell_as_the_option(player: Player, dice: Dice) -> None:
+    await sorcery(player, dice)
+    text = await use(player, "metamagic", option="Quickened Spell", **BOLT)
+    assert "3 of 5 Sorcery Points left." in text
+
+
+async def test_a_monk_too_low_for_patient_defense_is_told_the_level(player: Player) -> None:
+    await begin(player, MOE | {"class_levels": {"monk": 1}})
+    text = await player.denied("fight_action", action="use_feature", feature="patient defense")
+    assert "at Monk level 2" in text and "Nothing was spent" in text
+
+
+@pytest.mark.parametrize("option", ["no focus point", "without a Focus Point"])
+async def test_an_option_that_says_no_point_spends_none(player: Player, option: str) -> None:
+    await begin(player, MOE)
+    text = await use(player, "patient defense", option=option)
+    assert "without a Focus Point" in text and "2 of 2 Focus Points left." in text
+
+
+async def test_an_option_that_is_not_understood_spends_nothing(player: Player) -> None:
+    await begin(player, MOE)
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="step of the wind", option="1 Focus"
+    )
+    assert "Nothing was spent" in text and "'Focus Point'" in text
+    assert "1 of 2 Focus Points left." in await use(
+        player, "step of the wind", option="1 Focus Point"
+    )
+
+
+async def test_refusals_of_a_riding_feature_name_what_is_missing(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
+    await begin(player, FINN, feet=5)
+    text = await player.denied(
+        "fight_action",
+        action="attack",
+        feature="reckless attack",
+        weapon="shortbow",
+        targets=["shrieker"],
+    )
+    assert "Finn doesn't have Reckless Attack: leave `feature` out." in text
+
+
+async def test_quickened_spell_without_points_says_what_still_works(
+    player: Player, dice: Dice
+) -> None:
+    await sorcery(player, dice)
+    for n in (2, 3):
+        await use(player, "quickened spell", spell="fire bolt", targets=[f"Shrieker Fungus {n}"])
+        await player.play("fight_action", action="end_turn")
+        await turn_of(player, "Zia")
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="quickened spell", **MISSILE
+    )
+    assert "costs 2 Sorcery Points" in text and "Without `feature`" in text
+
+
+async def test_no_wand_casts_a_leveled_spell_after_a_quickened_one(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
+    await player.begin(ZIA)
+    await player.play("change_inventory", character="Zia", gain={"wand of magic missiles": 1})
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=60)
+    await turn_of(player, "Zia")
+    await use(player, "quickened spell", **BOLT | {"targets": ["shrieker"]})
+    text = await player.denied(
+        "fight_action", action="use_item", item="wand of magic missiles", targets=["shrieker"]
+    )
+    assert "only a cantrip can follow" in text
+
+
+async def test_stunning_strike_on_a_creature_immune_to_stunned(player: Player, dice: Dice) -> None:
+    fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["Swarm of Rats"]}
+    for seed in range(1, 80):
+        dice(seed)
+        await player.begin(SU)
+        await player.play("start_fight", monsters=["swarm of rats"], distance_ft=5)
+        await turn_of(player, "Su")
+        if "Stunning Strike is open" in await player.play("fight_action", **fist):
+            text = await use(player, "stunning strike", targets=["Swarm of Rats"])
+            if "saved:" not in text:
+                assert "immune to being Stunned" in text
+                assert "takes effect" not in text and "is Stunned until" not in text
+                assert "doesn't work out" not in text
+                return
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail("the swarm never failed its save")
+
+
+async def test_the_campaign_shows_what_a_feature_left(player: Player, dice: Dice) -> None:
+    dice(3)
+    await begin(player, ANA, feet=5, foes=3)
+    await use(player, "sacred weapon", weapon="longsword")
+    assert "Sacred Weapon on Longsword" in await player.play("get_campaign")
+    await player.play("end_fight")
+    await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
+    await use(player, "reckless attack", **AXE)
+    assert "reckless (attacks against them have Advantage)" in await player.play("get_campaign")
+
+
+async def test_radiant_leaves_the_extra_damage_of_a_magic_weapon(
+    player: Player, dice: Dice
+) -> None:
+    swing = {"action": "attack", "weapon": "Emberfang", "targets": ["Shrieker Fungus 1"]}
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(ANA)
+        await player.play(
+            "create_item",
+            name="Emberfang",
+            description="It glows.",
+            kind="weapon",
+            rarity="rare",
+            base="longsword",
+            extra_damage="1d6 fire",
+        )
+        await player.play("change_inventory", character="Ana", gain={"Emberfang": 1})
+        await player.play("start_fight", monsters=[SHRIEKER] * 3, distance_ft=5)
+        await turn_of(player, "Ana")
+        await use(player, "sacred weapon", weapon="Emberfang")
+        text = await player.play("fight_action", **swing, damage_type="radiant")
+        if ", hits" in text:
+            assert "radiant" in text and "fire damage" in text, text
+            return
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail("Ana never hit")
+
+
+async def test_the_paladin_s_sheet_leaves_divine_sense_to_the_table(player: Player) -> None:
+    await player.begin(ANA)
+    assert "keep count of Divine Sense yourself" in await player.play("get_campaign")

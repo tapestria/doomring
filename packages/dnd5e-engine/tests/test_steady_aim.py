@@ -71,3 +71,49 @@ def test_after_moving_it_is_refused_with_nothing_spent() -> None:
         25,
         False,
     )
+
+
+def test_an_unused_aim_ends_with_the_turn() -> None:
+    handle, live = start([pc(**ROGUE_3)], seed=2, encounter=[_far_foe()])
+    _aim(handle)
+    act(handle, "char:hero", intent_type="pass")
+    monster_turn(handle)
+    _shoot(handle)
+    assert "Steady Aim" not in events(live, AttackRolled)[-1].causes
+
+
+def test_one_attack_roll_uses_it_up() -> None:
+    """Extra Attack makes a second roll in the same turn."""
+    hero = ROGUE_3 | {"character_level": 8, "classes": {"rogue": 3, "fighter": 5}}
+    handle, live = start([pc(**hero)], seed=2, encounter=[_far_foe()])
+    _aim(handle)
+    _shoot(handle)
+    _shoot(handle)
+    first, second = events(live, AttackRolled)
+    assert first.causes == ["Steady Aim"]
+    assert "Steady Aim" not in second.causes
+
+
+def test_a_teleport_counts_as_having_moved() -> None:
+    """Action Surge keeps the turn open after Dimension Door."""
+    hero = ROGUE_3 | {
+        "character_level": 5,
+        "classes": {"rogue": 3, "fighter": 2},
+        "intelligence": 16,
+        "spell_slots": {4: 1},
+        "spells_known": ["dimension-door"],
+    }
+    handle, live = start([pc(**hero)], seed=2, encounter=[_far_foe()])
+    act(handle, "char:hero", intent_type="use_feature", feature_id="action-surge")
+    act(
+        handle,
+        "char:hero",
+        intent_type="cast_spell",
+        spell_id="dimension-door",
+        slot_level=4,
+        target_zone_id=cell_id(0, 5),
+    )
+    assert live.actor_zone["char:hero"] == cell_id(0, 5)
+    _aim(handle)
+    assert events(live, CastFailed)[-1].reason == "already_moved"
+    assert combatant(live).bonus_action_available

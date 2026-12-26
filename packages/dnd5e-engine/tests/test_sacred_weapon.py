@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine.events import AttackRolled, CastFailed, DamageApplied, EffectApplied
+from dnd5e_engine.orchestrator import get_live
 from tests.c20_support import act, combatant, events, pc, start
 
 PALADIN_5: dict[str, Any] = {
@@ -107,3 +108,26 @@ def test_with_no_channel_divinity_left_it_is_refused() -> None:
     [refused] = events(live, CastFailed)
     assert refused.reason == "no_uses_remaining"
     assert _spent(live) == 2
+
+
+def test_the_bonus_is_at_least_one() -> None:
+    handle, live = start([pc(**(PALADIN_5 | {"charisma": 8}))], seed=1)
+    _imbue(handle)
+    _attack(handle)
+    assert events(live, AttackRolled)[0].modifier == 3 + 3 + 1
+
+
+def test_it_needs_an_attack_action_still_to_be_had() -> None:
+    handle, live = start([pc(**PALADIN_5)], seed=1)
+    act(handle, "char:hero", intent_type="dash")
+    _imbue(handle)
+    [refused] = events(live, CastFailed)
+    assert refused.reason == "no_attack_action"
+    assert _spent(live) == 0
+
+
+def test_a_host_can_ask_which_weapon_is_imbued() -> None:
+    handle, _ = start([pc(**PALADIN_5)], seed=1)
+    assert get_live(handle).sacred_weapons == {}
+    _imbue(handle)
+    assert get_live(handle).sacred_weapons == {"char:hero": "longsword"}

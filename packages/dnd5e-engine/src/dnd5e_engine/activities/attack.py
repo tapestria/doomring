@@ -839,6 +839,7 @@ def _governing_ability(
        (``_weapon_default_ability``): a melee non-finesse weapon uses STR, a
        ranged weapon uses DEX, and a finesse weapon uses whichever of STR/DEX
        has the higher modifier.
+    A wielder attacking recklessly takes Strength wherever there is that choice.
     3. else for a stat block's own attack (``_is_stat_block_attack``) → DEX for
        a ranged attack, STR otherwise;
     4. else (a spell attack with no weapon) → the caster's spellcasting ability.
@@ -849,6 +850,8 @@ def _governing_ability(
     if _martial_arts_applies(ctx, weapon):
         # Dexterous Attacks: DEX instead of STR — the Unarmed Strike's own
         # ``attack.ability`` is "str"; ties keep STR, as for Finesse.
+        if ctx.caster.reckless:
+            return "str"  # the choice Reckless Attack's Advantage needs
         return "dex" if ctx.ability_mod("dex") > ctx.ability_mod("str") else "str"
     if activity.attack.ability:
         return activity.attack.ability
@@ -1010,6 +1013,8 @@ def _weapon_default_ability(weapon: Weapon, ctx: ActivityResolutionContext) -> s
     that finesse always grants the STR/DEX choice.
     """
     if WeaponProperty.FINESSE in weapon.properties:
+        if ctx.caster.reckless:
+            return "str"  # SRD 5.2 Reckless Attack's Advantage is for Strength
         return "str" if ctx.ability_mod("str") >= ctx.ability_mod("dex") else "dex"
     if weapon.weapon_category in _RANGED_CATEGORIES:
         return "dex"
@@ -1529,7 +1534,8 @@ def _roll_base_weapon_damage(
         parts = _martial_arts_parts(parts, ctx.scale_values.get("monk.die"))
 
     if ctx.weapon_damage_type is not None:
-        parts = [part.model_copy(update={"damage_type": ctx.weapon_damage_type}) for part in parts]
+        # The first part is the weapon's normal damage; what follows is extra.
+        parts = [parts[0].model_copy(update={"damage_type": ctx.weapon_damage_type}), *parts[1:]]
 
     rolls = _roll_weapon_dice(parts, ctx, is_crit=is_crit, die_floor=die_floor)
     if _savage_attacker_applies(ctx, weapon) and any("d" in part.dice for part in parts):

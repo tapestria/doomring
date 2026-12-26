@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from dnd5e_engine.events import CastFailed, IntentSubmitted, SpellCast
-from tests.c20_support import act, combatant, events, monster_turn, pc, start
+import pytest
+
+from dnd5e_engine.events import AttackRolled, CastFailed, IntentSubmitted, SpellCast
+from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
 SORCERER_5: dict[str, Any] = {
     "class_slug": "sorcerer",
@@ -118,3 +120,27 @@ def test_who_lacks_the_feature() -> None:
     handle, live = _hero(chosen_features=[])
     _cast(handle, "fire-bolt", quickened=True)
     assert _refusals(live) == ["feature_not_granted"]
+
+
+@pytest.mark.parametrize("item", ["wand-of-fireballs", "wand-of-magic-missiles"])
+def test_an_item_casts_no_level_one_spell_after_it(item: str) -> None:
+    handle, live = _hero(attuned_items=(item,))
+    _cast(handle, "fire-bolt", quickened=True)
+    act(handle, "char:hero", intent_type="use_item", item_id=item, target_id="mon:foe")
+    assert _refusals(live) == ["quickened_this_turn"]
+    assert combatant(live).action_available
+
+
+def test_no_reaction_spell_after_it_in_the_same_turn() -> None:
+    offers: list[object] = []
+    handle, live = start(
+        [pc(**SORCERER_5)],
+        seed=1,
+        encounter=[foe(attack_bonus=10, damage_dice="1d4", damage_type="bludgeoning")],
+        choose_reaction=lambda offer: not offers.append(offer),
+    )
+    _cast(handle, "fire-bolt", quickened=True)
+    act(handle, "char:hero", intent_type="move", target_zone_id="0,3")
+    [attack] = [e for e in events(live, AttackRolled) if e.is_opportunity_attack]
+    assert attack.is_hit
+    assert offers == []

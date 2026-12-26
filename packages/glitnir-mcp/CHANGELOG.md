@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Quickened Spell and Stunning Strike. Patient Defense and Step of the Wind cost a Focus Point only
   when `option` says so.
 - `fight_action` takes `feature` beside `attack` (Reckless Attack) and `cast_spell` (Quickened
-  Spell). Another `feature` there is refused instead of ignored.
+  Spell). One that counts by itself (Sneak Attack, Frenzy, Extra Attack) may still be named there
+  and changes nothing; another is refused with what to do instead.
+- A spell cast from an item counts as a level 1+ spell for Quickened Spell.
+- `get_campaign` shows who attacks recklessly, who Stunning Strike left slowed or open, and which
+  weapon is a Sacred Weapon.
 
 This needs the engine release after 0.12.0.
 

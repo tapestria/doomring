@@ -499,9 +499,25 @@ def _why_not_now(reason: str, scene: Scene) -> str:
     return _WHY_NOT_NOW.get(reason, "")
 
 
+def _why_the_rider_failed(reason: str, intent: PlayerIntent, scene: Scene) -> str:
+    """What is missing for the feature named with an attack or a cast."""
+    if intent.feature_id not in ("reckless-attack", "quickened-spell"):
+        return ""
+    name = srd.name_of("features", intent.feature_id)
+    who = scene.names[scene.actor.entity_id]
+    if reason == "feature_not_granted":
+        return f"{who} doesn't have {name}: leave `feature` out."
+    if reason == "no_uses_remaining":
+        return (
+            f"{name} costs 2 Sorcery Points, more than {who} has left. Without `feature` "
+            "the spell is cast as usual."
+        )
+    return ""
+
+
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
-    if why := _why_not_now(reason, scene):
+    if why := _why_not_now(reason, scene) or _why_the_rider_failed(reason, intent, scene):
         return why
     me = scene.actor.entity_id
     if reason == "out_of_range" and intent.intent_type == "attack" and intent.spell_id:
@@ -651,12 +667,16 @@ def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, bat
     if intent.feature_id == "stunning-strike":
         target = scene.names[intent.target_id or ""]
         saved = any(isinstance(event, SaveRolled) and event.succeeded for event in battle.events)
-        after = (
-            f"{target} saved: until {name}'s next turn its Speed is halved, and the next attack "
-            "roll against it has Advantage."
-            if saved
-            else f"{target} is Stunned until {name}'s next turn."
-        )
+        struck = next(c for c in battle.view.initiative if c.entity_id == intent.target_id)
+        if saved:
+            after = (
+                f"{target} saved: until {name}'s next turn its Speed is halved, and the next "
+                "attack roll against it has Advantage."
+            )
+        elif "stunned" in struck.condition_immunities:
+            after = f"{target} is immune to being Stunned: the failed save does nothing to it."
+        else:
+            after = f"{target} is Stunned until {name}'s next turn."
         left, most = _uses_left("monks-focus", campaign, scene, battle)
         return f"{after} {left} of {most} Focus Points left."
     if intent.intent_type != "attack" or scene.actor.stunning_strike_used_this_turn:
@@ -678,6 +698,15 @@ def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, bat
 def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
     said = _WHAT_NOW.get(intent.feature_id or "", "")
     me = scene.actor.entity_id
+    ended = (
+        intent.feature_id == "reckless-attack"
+        and not next(c for c in battle.view.initiative if c.entity_id == me).reckless
+    )
+    if ended:
+        said = (
+            "{who} attacked recklessly: attack rolls against them had Advantage until this "
+            "turn of theirs began."
+        )
     if intent.feature_id == "reckless-attack" and not any(
         "Reckless Attack" in event.causes
         for event in battle.events
@@ -1534,11 +1563,26 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
         f"at {zone}{_height(zone, ground)}" + (f", {away} ft away" if away else ""),
         *_hidden(here, zone, battle),
         *sorted(view.active_conditions.get(entity_id, set())),
+        *_left_on(view, creature),
         *(["fleeing"] if creature.has_fled else []),
     ]
     if entity_id in view.knocked_out_ids:
         parts.append("knocked out")
     return f"- {battle.names[entity_id]}{mark}: {', '.join(parts)}"
+
+
+def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
+    """What a class feature has left on a creature that is no condition."""
+    weapon = view.sacred_weapons.get(creature.entity_id)
+    told = {
+        "reckless (attacks against them have Advantage)": creature.reckless,
+        "Speed halved": creature.speed_halved_by is not None,
+        "the next attack on it has Advantage": creature.open_to_attack_by is not None,
+    }
+    left = [text for text, holds in told.items() if holds]
+    if weapon is not None:
+        left.append(f"Sacred Weapon on {srd.name_of('items', weapon)} (`damage_type` 'radiant')")
+    return left
 
 
 def _height(zone: str, ground: GridTopology) -> str:

@@ -23,7 +23,15 @@ field.
 - `CastFailed` reasons `already_moved`, `invalid_weapon`, `no_attack_action`,
   `not_an_action_spell`, `leveled_spell_cast`, `quickened_this_turn`, `no_qualifying_hit`;
   `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
+- `LiveCombatView.sacred_weapons`: who has imbued which weapon.
 - `nat20-bridge` narrates Frenzy's dice on the damage line.
+
+### Changed
+
+- While attacking recklessly, a Finesse weapon and Martial Arts use Strength.
+- A Stunning Strike on a creature immune to Stunned rolls its save and emits no `EffectApplied`.
+- A weapon whose damage type is chosen for a hit changes only its first damage part; what its magic
+  adds keeps its own type.
 
 ## [0.12.0]
 

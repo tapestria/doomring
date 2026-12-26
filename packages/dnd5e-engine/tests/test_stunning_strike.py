@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from dnd5e_engine.events import AttackRolled, CastFailed, SaveRolled
+from dnd5e_engine.events import AttackRolled, CastFailed, EffectApplied, SaveRolled
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
 MONK_5: dict[str, Any] = {
@@ -96,3 +96,33 @@ def test_once_a_turn_and_only_after_a_qualifying_hit() -> None:
     _stun(handle)
     assert [e.reason for e in events(live, CastFailed)][-1] == "no_action_economy"
     assert _spent(live) == 1
+
+
+def test_the_halved_speed_is_all_the_target_can_move() -> None:
+    handle, live = _stunned_foe(saves=True)
+    act(handle, "char:hero", intent_type="pass")
+    assert live.current_actor_id == "mon:foe"
+    assert combatant(live, "mon:foe").movement_remaining == 15
+
+
+def test_the_opening_ends_at_the_monk_s_next_turn() -> None:
+    handle, live = _stunned_foe(saves=True)
+    act(handle, "char:hero", intent_type="pass")
+    monster_turn(handle)
+    assert _foe(live).open_to_attack_by is None
+    _hit(handle)
+    assert events(live, AttackRolled)[-1].causes == []
+
+
+def test_a_target_immune_to_stunned_saves_or_not_but_is_never_stunned() -> None:
+    for seed in range(1, 200):
+        handle, live = start(
+            [pc(**MONK_5)], seed=seed, encounter=[foe(condition_immunities=["stunned"])]
+        )
+        _hit(handle)
+        _stun(handle)
+        if not events(live, SaveRolled)[0].succeeded:
+            break
+    assert _spent(live) == 1
+    assert not _foe(live).conditions
+    assert not events(live, EffectApplied)

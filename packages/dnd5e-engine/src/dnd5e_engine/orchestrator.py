@@ -12044,8 +12044,10 @@ def _intent_feature_invocation(
     live: _LiveCombat, caster: Combatant, intent: PlayerIntent
 ) -> _FeatureInvocation | CastFailedReason:
     """``_resolve_feature_invocation`` for the feature ``intent`` names, with
-    what ``caster``'s live state says of its Rage and its form."""
-    return _resolve_feature_invocation(
+    what ``caster``'s live state says of its Rage and its form. A Stunning
+    Strike on a creature immune to Stunned keeps its save and carries no effect:
+    SRD 5.2 Immunity, "it doesn't affect you in any way"."""
+    invocation = _resolve_feature_invocation(
         caster,
         intent.feature_id or "",
         intent.activity_id,
@@ -12054,6 +12056,16 @@ def _intent_feature_invocation(
         raging=_rage_effect(live, caster.entity_id) is not None,
         leaving_form=intent.form_id is None and _is_wild_shaped(live, caster.entity_id),
     )
+    if intent.feature_id == _STUNNING_STRIKE[0] and intent.target_id:
+        target = _find_combatant(live, intent.target_id)
+        if (
+            not isinstance(invocation, str)
+            and target is not None
+            and is_condition_immune(target, "stunned")
+        ):
+            bare = [a.model_copy(update={"effects": []}) for a in invocation.activities]
+            return replace(invocation, activities=bare)
+    return invocation
 
 
 # SRD 5.2 Bardic Inspiration. The die a creature holds is the "Inspired" effect
@@ -14693,6 +14705,15 @@ def _imbue_weapon(live: _LiveCombat, actor_id: str, weapon_id: str) -> None:
     )
 
 
+def _sacred_weapons(live: _LiveCombat) -> dict[str, str]:
+    return {
+        holder: str(effect.flags[_SACRED_WEAPON_FLAG])
+        for holder, effects in live.active_effects.items()
+        for effect in effects
+        if effect.id == _SACRED_WEAPON_EFFECT_ID
+    }
+
+
 def _imbued_with(live: _LiveCombat, holder_id: str, weapon: Weapon | None) -> bool:
     """Whether ``weapon`` is the one ``holder_id`` made a Sacred Weapon."""
     effect = _live_effect(live, holder_id, _SACRED_WEAPON_EFFECT_ID)
@@ -16819,10 +16840,19 @@ def _quickened_failure(
 
 def _leveled_spell_of(current: Combatant, intent: PlayerIntent) -> bool:
     """Whether ``intent`` casts a spell of level 1 or higher."""
+    loader = get_lib_loader()
     if intent.intent_type == "ready":
-        spell = get_lib_loader().get_spell(intent.spell_id or "")
-    elif intent.intent_type in ("cast_spell", "use_item"):
+        spell = loader.get_spell(intent.spell_id or "")
+    elif intent.intent_type == "cast_spell":
         spell = _resolve_intent_activities(intent, None, current).cast_spell
+    elif intent.intent_type == "use_item":
+        # An item holds its spell in a ``cast`` activity, at its own printed level.
+        for activity in _resolve_intent_activities(intent, None, current).activities:
+            if activity.kind == "cast":
+                held = loader.get_spell_by_uuid(activity.spell.uuid)
+                if held is not None and (activity.spell.level or held.level) > 0:
+                    return True
+        return False
     else:
         return False
     return spell is not None and spell.level > 0
