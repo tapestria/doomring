@@ -89,14 +89,14 @@ def _start(fight: Fight) -> bytes:
 
 def _opening(fight: Fight) -> str:
     """How the fight began, its dice seed and the rules version included."""
-    return fight.model_dump_json(exclude={"commands", "reactions"})
+    return fight.model_dump_json(exclude={"commands", "reactions", "chosen"})
 
 
 def _past(fight: Fight, steps: int, answers: int) -> bytes:
     """The first steps and answers of the fight, and the homebrew it names up to there: what the
     engine reads that the record doesn't have. An account may have hundreds of others."""
     commands = [command.model_dump_json() for command in fight.commands[:steps]]
-    record = "\n".join([_opening(fight), *commands, repr(fight.reactions[:answers])])
+    record = "\n".join([_opening(fight), *commands, repr(fight.answers[:answers])])
     own = (*srd.own_items().items(), *srd.own_monsters().items())
     return _hash("\n".join([record, *(e.model_dump_json() for slug, e in own if slug in record)]))
 

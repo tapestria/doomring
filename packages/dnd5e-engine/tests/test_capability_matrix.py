@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
+from dnd5e_engine import REACTION_FEATURES
 from dnd5e_engine.activities.conjuration import CONJURATION_ALLOWLIST
 
 CAPABILITIES_MD = Path(__file__).resolve().parents[3] / "docs" / "capabilities.md"
@@ -926,6 +927,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "What an attack or save does besides damage": (
         lambda: "_apply_action_outcome(" in _src("orchestrator.py"),
         "`ActionOutcomeText`",
+    ),
+    "Deflect Attacks, Deflect Energy": (
+        lambda: {"deflect-attacks", "deflect-energy"} <= REACTION_FEATURES,
+        "✅",
+    ),
+    "Stone's Endurance |": (
+        lambda: "stones-endurance" in REACTION_FEATURES,
+        "✅",
     ),
     # C26b: a monster's save action leaves a readied Shield readied.
     "Shield (incl. vs. Magic Missile)": (

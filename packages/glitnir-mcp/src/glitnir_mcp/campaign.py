@@ -141,6 +141,14 @@ class Fight(BaseModel):
     # Whether each Reaction the fight asked about was taken, in order. The last
     # question may still be open: the replay stops there.
     reactions: list[bool] = Field(default_factory=list)
+    # The id of the creature that such a yes chose, by the place of the answer. Beside the
+    # answers for the same reason as ``spared``.
+    chosen: dict[int, str] = Field(default_factory=dict)
+
+    @property
+    def answers(self) -> list[bool | str]:
+        """The players' answers, as the engine takes them."""
+        return [self.chosen.get(place, taken) for place, taken in enumerate(self.reactions)]
 
     @field_serializer("party")
     def _only_what_was_set(self, party: list[PartyMemberSpec]) -> list[dict[str, Any]]:

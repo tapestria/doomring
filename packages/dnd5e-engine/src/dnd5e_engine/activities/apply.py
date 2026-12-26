@@ -35,7 +35,7 @@ from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.events import DamageAdjustment, DamageApplied, DamageType, SaveRolled
 
 if TYPE_CHECKING:
-    from dnd5e_engine.activities.context import ActivityResolutionContext
+    from dnd5e_engine.activities.context import ActivityResolutionContext, AttackKind
     from dnd5e_engine.activities.dice import RolledDice
     from dnd5e_engine.types.combat import Combatant
 
@@ -93,6 +93,7 @@ def apply_damage(
     rolls: Mapping[str, RolledDice] | None = None,
     sneak_attack_type: str | None = None,
     frenzy_type: str | None = None,
+    attack: AttackKind | None = None,
 ) -> int:
     """Apply a per-damage-type rolled amount to ``target`` and emit one
     ``DamageApplied`` per valid type.
@@ -129,6 +130,10 @@ def apply_damage(
     ``None`` when none were (``DamageApplied.sneak_attack``). ``frenzy_type``
     is the same for Frenzy's (``DamageApplied.frenzy``).
 
+    ``attack`` is the kind of the attack roll that hit, ``None`` for any other damage:
+    a Reaction may answer it (``ctx.damage_reaction``) before anything of the target's
+    applies, as SRD 5.2 Order of Application has penalties first.
+
     Returns the TOTAL final (post-modifier) amount actually dealt across every
     valid type — Vex: "hit a creature ... and deal damage to the
     creature" needs the AFTER-immunity total (a damage-immune target dealt 0
@@ -140,7 +145,7 @@ def apply_damage(
     immunities = set(target.damage_immunities) | set(sidecar.get("immunities", ()))
     vulnerabilities = set(sidecar.get("vulnerabilities", ()))
 
-    dealt: list[tuple[DamageType, int]] = []
+    rolled: dict[str, int] = {}
     for damage_type_str, amount in rolled_by_type.items():
         if damage_type_str not in _SRD_DAMAGE_TYPES:
             _LOGGER.warning(
@@ -149,16 +154,28 @@ def apply_damage(
                 target.entity_id,
             )
             continue
-        srd_type = cast(DamageType, damage_type_str)
         # SRD 5.2 Damage Rolls: "If there's a penalty to the damage, it's possible to deal
         # 0 damage but not negative damage."
-        rolled = max(0, amount)
-        dealt.append(
-            (
-                srd_type,
-                _apply_modifiers(rolled, srd_type, resistances, immunities, vulnerabilities),
-            )
-        )
+        rolled[damage_type_str] = max(0, amount)
+
+    def modified() -> list[tuple[DamageType, int]]:
+        kinds = [(cast(DamageType, kind), amount) for kind, amount in rolled.items()]
+        return [
+            (kind, _apply_modifiers(amount, kind, resistances, immunities, vulnerabilities))
+            for kind, amount in kinds
+        ]
+
+    dealt = modified()
+    reduction = None
+    if ctx.damage_reaction is not None:
+        landing: dict[str, int] = {kind: rolled[kind] for kind, amount in dealt if amount}
+        reduction = ctx.damage_reaction(target, landing, attack) if landing else None
+    if reduction is not None:
+        less = reduction.amount
+        for kind, amount in landing.items():
+            rolled[kind] = max(0, amount - less)
+            less = max(0, less - amount)
+        dealt = modified()
     total_dealt = sum(amount for _, amount in dealt)
     held_on = _undead_fortitude_holds(target, dealt, ctx, is_crit=is_crit, knock_out=knock_out)
     for part, (srd_type, amount) in enumerate(dealt, start=1):
@@ -181,6 +198,8 @@ def apply_damage(
         )
     if held_on:
         target.hp_current = 1
+    if reduction is not None and reduction.none_left is not None and total_dealt == 0:
+        reduction.none_left()
     return total_dealt
 
 

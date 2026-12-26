@@ -88,7 +88,7 @@ if TYPE_CHECKING:
 
     from dnd5e_engine.types.combat import Combatant
 
-    from .context import ActivityResolutionContext
+    from .context import ActivityResolutionContext, AttackKind
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -959,6 +959,16 @@ def _pulls_blow(
     )
 
 
+def _attack_kind(
+    activity: AttackActivity,
+    ctx: ActivityResolutionContext,
+    target: Combatant,
+    weapon: Weapon | None,
+) -> AttackKind:
+    distance_ft = ctx.target_distance_ft.get(target.entity_id)
+    return "melee" if is_melee_attack(activity, weapon, distance_ft) else "ranged"
+
+
 def is_melee_attack(
     activity: AttackActivity, weapon: Weapon | None, distance_ft: int | None
 ) -> bool:
@@ -1293,6 +1303,7 @@ def _apply_on_hit_damage(
             rolls=by_type,
             sneak_attack_type=sneak_attack_type,
             frenzy_type=frenzy_type,
+            attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
         )
     finally:
         if is_crit:

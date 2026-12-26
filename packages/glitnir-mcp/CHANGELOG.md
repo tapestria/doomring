@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`
   names the creatures it leaves alone (without it, the caster's side). Each reply says who is in it,
   and the page of the fight marks its ground.
+- A Monk's Deflect Attacks (Deflect Energy from level 13) and a Goliath's Stone's Endurance. The
+  fight stops before the damage lands and asks the player, as it does for Shield. When nothing is
+  left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
+  throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
+  sheet.
 
 ## [0.16.0]
 

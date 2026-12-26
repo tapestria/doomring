@@ -15,9 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same way. `LiveCombatView.emanations` (`EmanationView`) shows it.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
   `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
+- Reactions to damage: Deflect Attacks (Deflect Energy from Monk level 13) and the Goliath's Stone's
+  Endurance. `choose_reaction` is asked before the damage lands, with `ReactionOffer.feature_id`,
+  `damage` and `uses_left`, on the triggers `"damaged_by_attack"` and `"damaged"`. When nothing is
+  left of a deflected attack it is asked again, `"attack_deflected"`, whether to throw it back for a
+  Focus Point at one of `target_ids`: the attacker first, then the reactor's enemies, nearest first.
+- `DamageReduced`: what a Reaction took off, before Resistance, and its roll.
+- `REACTION_FEATURES`: the features `choose_reaction` is asked about.
 
 ### Changed
 
+- `ReactionOffer.spell_id` is `None` when the offer is a feature's, and a `choose_reaction` may
+  answer with the id of one of `target_ids`. A host that reads `spell_id` as a name has to look at
+  `feature_id` first, or answer no to an offer it doesn't know.
+- A monster that falls in the middle of its own attacks, by a blow thrown back at it, makes no more
+  of them.
 - A cast of Spirit Guardians affects everyone in its area, not one named creature. It needs no
   target, `excluded_target_ids` names who is unaffected, and the cast is no longer refused with
   `out_of_range` when nobody is near. A fight recorded with this spell plays differently.

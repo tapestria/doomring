@@ -8,6 +8,7 @@ from itertools import pairwise, takewhile
 from typing import Any, Literal, cast, get_args
 
 from dnd5e_engine import (
+    REACTION_FEATURES,
     CastOption,
     GridScene,
     LiveCombatView,
@@ -151,6 +152,11 @@ _BY_ITSELF = {
     "while raging. The story says when it did, so never add its dice again",
     "martial-arts": "It counts by itself with an Unarmed Strike or a Monk weapon. Its extra "
     "strike is an `attack` with `bonus_action`",
+    **dict.fromkeys(
+        REACTION_FEATURES,
+        "It is a Reaction: when it would help, the fight stops and asks the player whether to "
+        "take it",
+    ),
     "potent-cantrip": "It counts by itself with every cantrip",
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
 }

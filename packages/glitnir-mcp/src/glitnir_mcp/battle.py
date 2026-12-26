@@ -106,10 +106,10 @@ def _is_for_later(event: CombatEvent) -> bool:
 class _Answers:
     """The players' answers to the Reactions the fight asks about, given in order."""
 
-    given: list[bool]
+    given: Sequence[bool | str]
     used: int = 0
 
-    def __call__(self, offer: ReactionOffer) -> bool:
+    def __call__(self, offer: ReactionOffer) -> bool | str:
         if self.used == len(self.given):
             raise _AskedError(offer)
         self.used += 1
@@ -330,7 +330,7 @@ def _seated(fight: Fight, handle: CombatHandle, answers: _Answers, *, keeps: boo
 
 
 async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
-    answers = _Answers(fight.reactions)
+    answers = _Answers(fight.answers)
     started = await start_combat(
         session_id=f"mcp:{uuid.uuid4().hex}",
         party=[member.model_copy(deep=True) for member in fight.party],
@@ -360,7 +360,7 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
 
 
 async def _from_memory(fight: Fight, kept: Kept, *, keeps: bool) -> Battle:
-    answers = _Answers(fight.reactions, kept.answers)
+    answers = _Answers(fight.answers, kept.answers)
     # Bytes that ``Battle.keep`` made in this very process.
     combat, (names, events, earlier, stalled, trail) = pickle.loads(kept.battle)  # nosec B301
     handle = thaw_combat(combat, choose_reaction=answers)

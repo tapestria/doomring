@@ -596,7 +596,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   through a closed `ReactionTrigger` literal that names a specific spell
   (`"targeted_by_magic_missile"`), plus per-spell branches
   (`_apply_magic_missile_shield_carveout`, `_hellish_rebuke_target_invalid`,
-  `_drain_counterspell_reaction`, `_shield_reaction`). This contradicts the project's central design
+  `_drain_counterspell_reaction`, `_shield_reaction`), and `_damage_reaction` for
+  three features. This contradicts the project's central design
   claim that new content is a data change, not an engine change: The typed
   vocabulary now ships (`ActivationBlock.reaction_conditions` /
   `ReactionTriggerKind`, C22); the orchestrator's `ReactionTrigger` Literal and
@@ -919,17 +920,26 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `use_feature` refuses both.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
-  Words, Countercharm, Deflect Attacks, Deflect Energy, Slow Fall, Uncanny
+  Words, Countercharm, Slow Fall, Uncanny
   Dodge, Retaliation, Superior Hunter's Defense, Multiattack Defense,
   Relentless Rage, Relentless Endurance, Tactical Mind ("When you fail an
   ability check, you can expend a use of your Second Wind"), Indomitable,
   Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor, Disciplined
-  Survivor, and the picks Stone's Endurance and Storm's Thunder ("When you
+  Survivor, and the pick Storm's Thunder ("When you
   take damage"), Gift of the Protectors' protection and Investment of the
   Chain Master's Resistance act on an event (a hit, a failed save or check, a drop
   to 0 Hit Points) that `use_feature` on the user's own turn cannot name. They
-  are refused (see "Reactions are not data-driven").
+  are refused (see "Reactions are not data-driven"). Deflect Attacks, Deflect
+  Energy and Stone's Endurance are asked about through `choose_reaction`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+- **What the Reactions to damage leave out (2026-12-26).** `_damage_reaction`
+  asks for damage that an attack, a spell or another activity deals. Damage the
+  host deals by `adjudicate` asks nobody, though SRD 5.2 Stone's Endurance is
+  "When you take damage, you can take a Reaction". Several creatures damaged
+  by one Fireball are asked one after the other, each before its own damage. A
+  host without `choose_reaction` never sees these features used, and the monsters
+  that have such a Reaction (Parry) don't take it.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_damage_reaction`)
 - **Activities that regain or convert a resource (2026-12-03).** Uncanny
   Metabolism ("When you roll Initiative, you can regain all expended Focus
   Points"), Persistent Rage, Archdruid, Font of Inspiration's recharge, Intimidating Presence's, Holy Nimbus's, Dragon
@@ -1015,8 +1025,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
     `activities/save.py::_resolve_dc` refuses — SRD 5.2 Monk's Focus: "Some
     features that use Focus Points require your target to make a saving
     throw. The save DC equals 8 plus your Wisdom modifier and Proficiency
-    Bonus.": Open Hand Technique (2 activities), Deflect
-    Attacks, Deflect Energy and Quivering Palm; Cunning Strike: "If a Cunning
+    Bonus.": Open Hand Technique (2 activities) and Quivering Palm; Cunning Strike: "If a Cunning
     Strike effect requires a saving throw, the DC equals 8 plus your
     Dexterity modifier and Proficiency Bonus." (2), and Devious Strikes (3),
     whose effects "are now among your Cunning Strike options"; Relentless

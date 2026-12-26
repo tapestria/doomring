@@ -41,12 +41,13 @@ def caster(*spells: str, **changes: Any) -> dict[str, Any]:
 
 
 async def turn_of(player: Player, name: str) -> str:
-    """Pass until it is the turn of ``name``."""
-    for _ in range(4):
+    """Pass until it is the turn of ``name``, without a Reaction."""
+    for _ in range(8):
         text = await player.play("get_campaign")
         if f"{name}'s turn: has" in text:
             return text
-        await player.play("fight_action", action="end_turn")
+        asked = "THE FIGHT WAITS FOR A PLAYER" in text
+        await player.play("fight_action", action="no_reaction" if asked else "end_turn")
     raise AssertionError(text)
 
 

@@ -135,12 +135,17 @@ from dnd5e_engine.activities.conjuration import (
     uses_summon_roll_data,
     wild_shape_tier,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import (
+    ActivityResolutionContext,
+    AttackKind,
+    DamageReaction,
+    DamageReduction,
+)
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
+from dnd5e_engine.activities.dice import roll_damage_part, roll_expr, rolled_damage_part
 from dnd5e_engine.activities.effects import effect_id_from_name, is_condition_immune
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
-from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
+from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError, resolve_damage_block
 from dnd5e_engine.activities.monster_actions import (
     MULTIATTACK_SLUG,
     Multiattack,
@@ -213,6 +218,7 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     ConditionType,
     DamageApplied,
+    DamageReduced,
     DamageType,
     DashTaken,
     Death,
@@ -334,6 +340,10 @@ _LOGGER = logging.getLogger(__name__)
 # ``PlayerIntent.reaction_trigger``'s own docstring already named as its
 # intended examples.
 ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]
+# What a feature's Reaction answers besides: an attack that hit is about to deal its
+# damage (Deflect Attacks), any damage is (Stone's Endurance), and a deflected attack
+# has none left and can be thrown back.
+OfferTrigger = ReactionTrigger | Literal["damaged_by_attack", "damaged", "attack_deflected"]
 
 
 @dataclass(frozen=True)
@@ -345,21 +355,35 @@ class ReactionOffer:
     ``slot_level`` is the lowest slot that pays for the spell, ``None`` for a cast
     without one. ``attack_total`` and ``armor_class`` are set for
     ``"hit_by_attack"``, the attack total having hit that Armor Class (cover
-    included); ``triggering_spell_id`` for the other two triggers.
+    included); ``triggering_spell_id`` for ``"cast_spell"`` and
+    ``"targeted_by_magic_missile"``.
+
+    ``damage`` is what each damage type is about to deal, before the reactor's
+    Resistance, for ``"damaged_by_attack"`` (Deflect Attacks) and ``"damaged"``
+    (Stone's Endurance). ``"attack_deflected"`` asks whether to spend a Focus Point on
+    throwing the attack back, and ``target_ids`` are the creatures it can be thrown at:
+    the attacker first, if it is one, then the reactor's enemies, the nearest first.
+    ``uses_left`` is what is left of what it costs, before it is paid: uses of Stone's
+    Endurance, or Focus Points for ``"attack_deflected"``.
     """
 
     reactor_id: str
-    spell_id: str
+    spell_id: str | None
     slot_level: int | None
-    trigger: ReactionTrigger
+    trigger: OfferTrigger
     triggering_actor_id: str
     attack_total: int | None = None
     armor_class: int | None = None
     triggering_spell_id: str | None = None
+    feature_id: str | None = None
+    damage: Mapping[str, int] | None = None
+    target_ids: tuple[str, ...] = ()
+    uses_left: int | None = None
 
 
-#: Answers a ``ReactionOffer``: does the creature take that Reaction?
-type ReactionChoice = Callable[[ReactionOffer], bool]
+#: Answers a ``ReactionOffer``: does the creature take that Reaction? One of its
+#: ``target_ids`` is a yes that chooses that creature; a plain yes chooses the first.
+type ReactionChoice = Callable[[ReactionOffer], bool | str]
 
 # SRD 5.2 granted dice a creature spends on its own roll. One today: "That
 # creature gains one of your Bardic Inspiration dice."
@@ -2964,6 +2988,8 @@ def _resolve_monster_parts(
         else:
             # "Uses Holy Burst twice" is two areas, each aimed.
             for each in itertools.batched(activities, len(resolved_activities(action))):
+                if _fell(live, current):
+                    break
                 if (aim := _action_area_aim(live, current, area)) is not None:
                     _resolve_monster_area(live, current, action, area[1], aim, each)
                     taken += 1
@@ -2980,8 +3006,8 @@ def _still_aimed(
     ``target`` as it is now, and once that is down or dead another enemy within
     their range. The SRD leaves a monster's choice of target to the GM; here it
     never picks one who is down (``_select_monster_targets``), in the middle of a
-    Multiattack either."""
-    if not parts:
+    Multiattack either. Nobody, once ``actor`` itself is down."""
+    if not parts or _fell(live, actor):
         return None
     now = _find_combatant(live, target.entity_id)
     if now is not None and now.hp_current > 0:
@@ -2996,6 +3022,13 @@ def _still_aimed(
 
     others = [(c, use) for c in _select_monster_targets(live, actor) if (use := reaching(c))]
     return min(others, key=lambda each: each[0].hp_current, default=None)
+
+
+def _fell(live: _LiveCombat, actor: Combatant) -> bool:
+    """Whether ``actor`` is down in the middle of its own act: its blow was thrown back
+    at it (Deflect Attacks)."""
+    now = _find_combatant(live, actor.entity_id)
+    return now is None or now.hp_current <= 0
 
 
 def _part_range_ft(actor: Combatant, part: _MonsterPart) -> int | None:
@@ -3774,6 +3807,7 @@ def _monster_context_kwargs(
         # field docstring for the full contract — this MUST be the live
         # object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
+        "damage_reaction": _damage_reaction(live, current),
         # C21: a transformed monster's turn rolls at its form's real
         # scores and Proficiency Bonus. A template monster's own actions take
         # its stat block's instead (``_monster_attack_context``); its spells
@@ -4168,7 +4202,7 @@ def _resolve_monster_attack_activities(
             and target.hp_current > 0
             and target.entity_id not in live.knocked_out_ids
         ]
-        if not up and cover_origin is None:
+        if (not up and cover_origin is None) or _fell(live, actor):
             break
         actx = context([target for target in now if target is not None and target.is_alive])
     # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap:
@@ -5013,6 +5047,26 @@ class _Construct:
 
 
 @dataclass
+class _Emanation:
+    """An Emanation that moves with ``owner_id`` for as long as the spell lasts. SRD 5.2
+    Spirit Guardians: "When you cast this spell, you can designate creatures to be
+    unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
+    concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
+    ends when that effect expires. ``inside`` are the creatures it affects that stand in
+    it, as of the last movement (``_follow_emanations``)."""
+
+    owner_id: str
+    spell_id: str
+    slot_level: int
+    spellcasting_ability: str | None
+    damage_type_choices: dict[str, str]
+    spared_ids: frozenset[str]
+    halves_speed: bool
+    anchor: tuple[str, str, str]
+    inside: set[str] = field(default_factory=set)
+
+
+@dataclass
 class _Transform:
     """One live transformation. ``stash`` holds the original value of every
     ``Combatant`` field the form replaced; ``original_monster_slug`` /
@@ -5031,26 +5085,6 @@ class _Transform:
     form_proficiency_bonus: int
     attacks_per_action: int
     clears_temp_hp_on_end: bool
-
-
-@dataclass
-class _Emanation:
-    """An Emanation that moves with ``owner_id`` for as long as the spell lasts. SRD 5.2
-    Spirit Guardians: "When you cast this spell, you can designate creatures to be
-    unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
-    concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
-    ends when that effect expires. ``inside`` are the creatures it affects that stand in
-    it, as of the last movement (``_follow_emanations``)."""
-
-    owner_id: str
-    spell_id: str
-    slot_level: int
-    spellcasting_ability: str | None
-    damage_type_choices: dict[str, str]
-    spared_ids: frozenset[str]
-    halves_speed: bool
-    anchor: tuple[str, str, str]
-    inside: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -10548,6 +10582,7 @@ def _hurt_again(
         passive_damage_modifiers=payload["passive_damage_modifiers"],
         save_modifiers=payload["save_modifiers"],
         undead_fortitude_holds=live.undead_fortitude_holds,
+        damage_reaction=_damage_reaction(live, caster),
     )
     [activity] = [a for a in spell.activities if a.id == activity_id]
     deal_failed_save_damage(cast(SaveActivity, activity), ctx)
@@ -16654,6 +16689,229 @@ def _shield_reaction(
     return react
 
 
+# SRD 5.2 the features that take a Reaction to damage, in the order they are asked about.
+# Deflect Energy (Monk 13) is Deflect Attacks "against attacks that deal any damage type".
+_DEFLECT_ATTACKS: Final = "deflect-attacks"
+_DEFLECT_ENERGY: Final = "deflect-energy"
+_STONES_ENDURANCE: Final = "stones-endurance"
+#: The features whose Reaction ``choose_reaction`` is asked about. ``use_feature``
+#: resolves none of them: they are taken as the damage lands, or not at all.
+REACTION_FEATURES: Final = frozenset({_DEFLECT_ATTACKS, _DEFLECT_ENERGY, _STONES_ENDURANCE})
+_PHYSICAL: Final = frozenset({"bludgeoning", "piercing", "slashing"})
+# "a creature you can see within 5 feet of yourself if the attack was a melee attack or
+# ... within 60 feet of yourself ... if the attack was a ranged attack"
+_THROWN_BACK_FT: Final[Mapping[AttackKind, int]] = {"melee": 5, "ranged": 60}
+
+
+def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | None:
+    """``ActivityResolutionContext.damage_reaction`` for what ``dealer`` deals: Deflect
+    Attacks and Stone's Endurance, offered to whom ``choose_reaction`` answers for."""
+    if live.choose_reaction is None:
+        return None
+
+    def react(
+        target: Combatant, damage: Mapping[str, int], attack: AttackKind | None
+    ) -> DamageReduction | None:
+        reactor = _find_combatant(live, target.entity_id)
+        if reactor is None or not _can_take_a_reaction(reactor):
+            return None
+        granted = _granted_feature_slugs(reactor)
+        deflects = attack is not None and (
+            _DEFLECT_ENERGY in granted
+            or (_DEFLECT_ATTACKS in granted and any(damage.get(kind) for kind in _PHYSICAL))
+        )
+        if deflects and _agreed(live, reactor, dealer, _DEFLECT_ATTACKS, damage):
+            assert attack is not None
+            return DamageReduction(
+                _reduce(live, reactor, _DEFLECT_ATTACKS, damage),
+                lambda: _throw_back(live, reactor.entity_id, dealer.entity_id, damage, attack),
+            )
+        if (
+            _STONES_ENDURANCE in granted
+            and _feature_uses_left(live, reactor, _STONES_ENDURANCE)
+            and _agreed(live, reactor, dealer, _STONES_ENDURANCE, damage)
+        ):
+            _increment_feature_use(live, reactor.entity_id, _STONES_ENDURANCE)
+            return DamageReduction(_reduce(live, reactor, _STONES_ENDURANCE, damage))
+        return None
+
+    return react
+
+
+def _can_take_a_reaction(reactor: Combatant) -> bool:
+    return (
+        reactor.is_alive
+        and reactor.hp_current > 0
+        and reactor.reaction_available
+        and not conditions_block_actions(_condition_names(reactor))
+    )
+
+
+def _feature_uses_left(live: _LiveCombat, creature: Combatant, feature_id: str) -> int:
+    feature = get_lib_loader().get_feature(feature_id)
+    cap = _feature_use_cap(feature, _uses_roll_data(creature, _scale_values_of(creature)))
+    return max(0, (cap or 0) - _feature_use_spent(live, creature.entity_id, feature_id))
+
+
+def _agreed(
+    live: _LiveCombat,
+    reactor: Combatant,
+    dealer: Combatant,
+    feature_id: str,
+    damage: Mapping[str, int],
+) -> bool:
+    assert live.choose_reaction is not None
+    return bool(
+        live.choose_reaction(
+            ReactionOffer(
+                reactor_id=reactor.entity_id,
+                spell_id=None,
+                slot_level=None,
+                trigger="damaged_by_attack" if feature_id == _DEFLECT_ATTACKS else "damaged",
+                triggering_actor_id=dealer.entity_id,
+                feature_id=feature_id,
+                damage=dict(damage),
+                uses_left=_feature_uses_left(live, reactor, _STONES_ENDURANCE)
+                if feature_id == _STONES_ENDURANCE
+                else None,
+            )
+        )
+    )
+
+
+def _reduce(
+    live: _LiveCombat, reactor: Combatant, feature_id: str, damage: Mapping[str, int]
+) -> int:
+    """Take ``reactor``'s Reaction and roll what ``feature_id`` takes off ``damage``: the
+    amount its data has as a heal of its user."""
+    _update_combatant(live, reactor.entity_id, reaction_available=False)
+    _emit(
+        live,
+        ReactionTriggered(
+            actor_id=reactor.entity_id, reaction_name=feature_id, trigger_event_uuid=""
+        ),
+    )
+    ctx = _own_feature_context(live, reactor, reactor, feature_id)
+    [heal] = [a for a in _feature_activities(feature_id) if isinstance(a, HealActivity)]
+    rolled = rolled_damage_part(resolve_damage_block(heal.healing, ctx), live.rng)
+    less = max(0, rolled.total)
+    before = sum(damage.values())
+    _emit(
+        live,
+        DamageReduced(
+            target_id=reactor.entity_id,
+            source_id=feature_id,
+            amount=less,
+            roll=rolled.as_damage_roll(),
+            damage_before=before,
+            damage_left=max(0, before - less),
+        ),
+    )
+    return less
+
+
+def _throw_back(
+    live: _LiveCombat,
+    monk_id: str,
+    attacker_id: str,
+    damage: Mapping[str, int],
+    attack: AttackKind,
+) -> None:
+    """SRD 5.2 Deflect Attacks: "If you reduce the damage to 0, you can expend 1 Focus
+    Point to redirect some of the attack's force. ... That creature must succeed on a
+    Dexterity saving throw or take damage equal to two rolls of your Martial Arts die
+    plus your Dexterity modifier. The damage is the same type dealt by the attack": of
+    an attack with several, the one that dealt the most."""
+    monk = _find_combatant(live, monk_id)
+    if monk is None or not (points := _feature_uses_left(live, monk, _MONKS_FOCUS)):
+        return
+    targets = _may_be_thrown_at(live, monk, attacker_id, _THROWN_BACK_FT[attack])
+    if live.choose_reaction is None or not targets:
+        return
+    answer = live.choose_reaction(
+        ReactionOffer(
+            reactor_id=monk_id,
+            spell_id=None,
+            slot_level=None,
+            trigger="attack_deflected",
+            triggering_actor_id=attacker_id,
+            feature_id=_DEFLECT_ATTACKS,
+            target_ids=targets,
+            uses_left=points,
+        )
+    )
+    if answer is False:
+        return
+    chosen = targets[0] if answer is True else answer
+    if chosen not in targets:
+        raise ValueError(f"choose_reaction: {chosen!r} is not one of {targets}")
+    target = _find_combatant(live, chosen)
+    assert target is not None
+    _increment_feature_use(live, monk_id, _MONKS_FOCUS)
+    [save] = [a for a in _feature_activities(_DEFLECT_ATTACKS) if isinstance(a, SaveActivity)]
+    [force] = save.damage.parts
+    force = force.model_copy(update={"types": [max(damage, key=lambda kind: damage[kind])]})
+    redirected = save.model_copy(
+        update={"damage": save.damage.model_copy(update={"parts": [force]})}
+    )
+    pre_event_count = len(live.event_log)
+    resolve_activity(redirected, _own_feature_context(live, monk, target, _DEFLECT_ATTACKS))
+    _sync_legendary_resistance(live, pre_event_count)
+
+
+def _may_be_thrown_at(
+    live: _LiveCombat, monk: Combatant, attacker_id: str, range_ft: int
+) -> tuple[str, ...]:
+    here = live.actor_zone[monk.entity_id]
+    ours = _allied_ids(live, monk.entity_id)
+
+    def away(creature: Combatant) -> tuple[bool, int]:
+        cell = live.actor_zone[creature.entity_id]
+        return creature.entity_id != attacker_id, live.topology.distance_ft(here, cell) or 0
+
+    return tuple(
+        c.entity_id
+        for c in sorted(live.initiative, key=away)
+        if c.is_alive
+        and (c.entity_id == attacker_id or (c.entity_id not in ours and c.hp_current > 0))
+        and c.entity_id != monk.entity_id
+        and _in_range_with_los(live.topology, here, live.actor_zone[c.entity_id], range_ft)
+        and _combatant_can_see(live, monk, c)
+    )
+
+
+def _feature_activities(feature_id: str) -> Sequence[Any]:
+    feature = get_lib_loader().get_feature(feature_id)
+    return feature.activities if feature is not None else ()
+
+
+def _own_feature_context(
+    live: _LiveCombat, owner: Combatant, target: Combatant, feature_id: str
+) -> ActivityResolutionContext:
+    """A context for what ``owner``'s feature does to ``target`` off its turn."""
+    feature = get_lib_loader().get_feature(feature_id)
+    payload = _build_hydration_payload(live, caster=owner)
+    return build_activity_context(
+        owner,
+        [target],
+        rng=live.rng,
+        event_emitter=_resolution_emitter(live, owner),
+        slot_level=None,
+        base_spell_level=None,
+        spellcasting_ability=None,
+        concentration=False,
+        source_passive_effects=[],
+        spell_book={},
+        effect_source=EffectSource(
+            kind="feature", id=feature_id, name=feature.name if feature is not None else feature_id
+        ),
+        scale_values=_scale_values_of(owner),
+        class_levels=_class_levels(owner),
+        activities_state_own_dc=True,
+        **_monster_context_kwargs(live, owner, [target], payload),
+    )
+
+
 def _pop_pending_reaction(
     live: _LiveCombat,
     trigger: ReactionTrigger,
@@ -17193,6 +17451,7 @@ def _pc_attack_context_kwargs(
         # write-back handshake (see ``_LiveCombat.undead_fortitude_holds``):
         # the live object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
+        "damage_reaction": _damage_reaction(live, current),
         "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon)
         + _sacred_to_hit(live, current, weapon),
         # SRD 5.2 stat-block trait "Pack Tactics" holds whichever entry point
@@ -19047,6 +19306,7 @@ def _reset_registry_for_tests() -> None:
 
 
 __all__ = [
+    "REACTION_FEATURES",
     "AreaPreview",
     "BonusAttack",
     "CombatHandle",

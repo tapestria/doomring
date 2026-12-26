@@ -4,6 +4,7 @@ import warnings
 import dnd5e_engine
 
 TOP_LEVEL = {
+    "REACTION_FEATURES",
     "AbilityScores",
     "ActiveEffect",
     "ActiveEffectChange",

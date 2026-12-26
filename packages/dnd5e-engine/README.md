@@ -146,6 +146,8 @@ All exported names live in `__all__` in `src/dnd5e_engine/__init__.py`. The key 
   pays for each (`BonusAttack`): Light, Bonus Unarmed Strike, owed Flurry strikes. Changes nothing.
 - `resolved_feature_activities()` — the `(feature_id, activity_id)` pairs `use_feature`
   resolves; it refuses every other one.
+- `REACTION_FEATURES` — the features whose Reaction `start_combat(choose_reaction=...)` is asked
+  about.
 - `resolve_check(spec)` — resolve an out-of-combat ability check / saving throw
   (`CheckSpec` → `CheckResult`).
 - `build_party_member(spec, ...)` — project a `CharacterBuildSpec` into a combat-ready

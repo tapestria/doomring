@@ -154,20 +154,23 @@ finished and how often a hero dies.
 
 ## Reactions
 
-A character who has Shield or Counterspell ready is asked at the moment it matters, in the middle of
-a monster's turn if need be. The fight stops there, and the reply says what happens, what the spell
-would do and which slot it takes. The player decides, and `fight_action` with `react` or
+A character who has one of these ready is asked at the moment it matters, in the middle of
+a monster's turn if need be. The fight stops there, and the reply says what happens, what the
+Reaction would do and what it costs. The player decides, and `fight_action` with `react` or
 `no_reaction` goes on from exactly that point.
 
-| Spell | When the fight asks |
-|-------|---------------------|
+| Reaction | When the fight asks |
+|----------|---------------------|
 | Shield | An attack roll has hit, and 5 more Armor Class would make it a miss. Not for a natural 20, or a roll that hits anyway. Also when Magic Missile is cast at the character |
 | Counterspell | A foe within 60 feet that the character can see casts a spell, on its turn or as a Legendary Action. The question names the spell |
+| Deflect Attacks (Monk 3) | An attack has hit, and part of its damage is Bludgeoning, Piercing or Slashing. From level 13 (Deflect Energy) of any type. When nothing is left of the damage, the fight asks again whether to throw it back for a Focus Point: `react` alone means the attacker, and `targets` can name another creature the question lists |
+| Stone's Endurance (Goliath) | Damage of any kind is about to land, and a use is left. Not for damage dealt with [`make_ruling`](#rulings) |
 
-Nobody is asked who has no slot or free cast left, has used the Reaction, is Incapacitated or has
-another shape, or is raging. Nor does anyone counter a cast that takes "no spell components", such as a
-Vampire's Charm. While a question is open the fight takes no other action and no
-[rulings](#rulings), but `end_fight` can close it. The question is part of the saved fight, so it can wait for days.
+Nobody is asked who has no slot, free cast or use left, has used the Reaction or is Incapacitated,
+nor about a spell in another shape or while raging. Nor does anyone counter a cast that takes "no
+spell components", such as a Vampire's Charm. While a question is open the fight takes no other
+action and no [rulings](#rulings), but `end_fight` can close it. The question is part of the saved
+fight, so it can wait for days.
 
 Opportunity Attacks are taken for you when a foe leaves a character's reach, and use up the Reaction.
 Hellish Rebuke is cast on the caster's own next turn instead of at once.
@@ -762,8 +765,8 @@ once it is made anew.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
 - Care for oneself among allies that the server plays: a Commoner with 1 Hit Point left still attacks.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, moving a Hunter's Mark, and Reactions other than [Shield and
-  Counterspell](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
+- Ready actions, moving a Hunter's Mark, and Reactions other than [the four that a fight asks
+  about](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
   only waste its slot is refused.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
   it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,

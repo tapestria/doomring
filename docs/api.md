@@ -35,6 +35,7 @@ For what the engine actually resolves behind these signatures, see the
         - can_use_mastery
         - unread_changes
         - ReactionOffer
+        - REACTION_FEATURES
         - PlayerIntent
         - CombatHandle
         - IntentRejectedError
