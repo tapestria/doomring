@@ -116,12 +116,7 @@ _NAMES_ITS_TARGET = {
 }
 # Features that change a roll, an attack or the turn itself, for which the engine has no rule
 # and no other tool a place.
-_NO_PLACE = frozenset(
-    {
-        "brutal-strike",
-        "stunning-strike",
-    }
-)
+_NO_PLACE = frozenset({"brutal-strike"})
 # The features that go with an attack or a cast, and with which. The same call carries
 # the targets and the weapon, or the spell.
 _RIDERS = {"reckless-attack": "attack", "quickened-spell": "cast_spell"}
@@ -681,9 +676,10 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
     if len(feature.activities) > 1 and request.option:
         called = request.option.partition(" (")[0]
     if srd.key(called).replace(" ", "-") in _NO_PLACE:
+        instead = " Reckless Attack they do play." if "brutal" in srd.key(called) else ""
         raise GameError(
             f"These fights don't play {called}, and no other tool can. Nothing was spent: say so, "
-            "and let the player choose something else."
+            f"and let the player choose something else.{instead}"
         )
     if slug in _BY_ITSELF:
         raise GameError(f"{feature.name} is no action. {_BY_ITSELF[slug]}.")

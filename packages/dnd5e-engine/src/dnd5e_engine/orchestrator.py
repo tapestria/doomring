@@ -5256,7 +5256,7 @@ def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
     speed = project_speed(walk, _condition_names(c), exhaustion_level_of(c.conditions))
     if live is not None and live.slow_marks.get(c.entity_id):
         speed = max(0, speed - 10)
-    return speed
+    return speed // 2 if c.speed_halved_by is not None else speed
 
 
 def _spell_speed(walk: int, effects: Sequence[ActiveEffect]) -> int:
@@ -6334,6 +6334,10 @@ _STEP_OF_THE_WIND_POINT: Final = (_MONKS_FOCUS, "0MuRZ0Ur95xQTKFq")
 _PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
 _STEADY_AIM: Final = ("steady-aim", "VGVYnecMRcu0f5Sq")
 _SACRED_WEAPON: Final = ("sacred-weapon", "Ew70lNTD8dR3vREt")
+_STUNNING_STRIKE: Final = ("stunning-strike", "Xto99a8Zt46VLwaR")
+# The data's effect of the failed save. Its other one, a Speed, is what a
+# successful save leaves and is carried out here (``_after_stunning_strike``).
+_STUNNED_EFFECT_REF: Final = "vofnieSTB0l8rpRg"
 
 
 def _require_bonus_action_form(
@@ -7168,6 +7172,10 @@ def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
     for idx, c in enumerate(live.initiative):
         if c.entity_id == event.attacker_id and c.steady_aim:
             live.initiative[idx] = c.model_copy(update={"steady_aim": False})
+        if c.entity_id == event.target_id and c.open_to_attack_by is not None:
+            live.initiative[idx] = live.initiative[idx].model_copy(
+                update={"open_to_attack_by": None}
+            )
 
 
 def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
@@ -7183,6 +7191,14 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
         if c.steady_aim or c.speed_held or c.frenzy_ready:
             live.initiative[idx] = c.model_copy(
                 update={"steady_aim": False, "speed_held": False, "frenzy_ready": False}
+            )
+        if c.stunning_strike_used_this_turn:
+            live.initiative[idx] = live.initiative[idx].model_copy(
+                update={"stunning_strike_used_this_turn": False}
+            )
+        if event.actor_id in (c.speed_halved_by, c.open_to_attack_by):
+            live.initiative[idx] = live.initiative[idx].model_copy(
+                update={"speed_halved_by": None, "open_to_attack_by": None}
             )
         if c.cast_leveled_spell_this_turn or c.quickened_this_turn:
             live.initiative[idx] = live.initiative[idx].model_copy(
@@ -11849,6 +11865,7 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         _STEP_OF_THE_WIND_POINT,
         _STEADY_AIM,
         _SACRED_WEAPON,
+        _STUNNING_STRIKE,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -11989,13 +12006,22 @@ def _resolve_feature_invocation(
         effect_source=EffectSource(kind="feature", id=feature.slug, name=feature.name),
         is_bonus_action=activation == "bonus",
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
-        or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT,
+        or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT
+        # Part of the hit it follows.
+        or (feature_id, selected.id) == _STUNNING_STRIKE,
         use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
         pool=pool,
         use_cost=_feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
         scaling_value=scaling_value,
         spellcasting_ability=_feature_spellcasting_ability(caster, feature_id),
     )
+    if (feature_id, selected.id) == _STUNNING_STRIKE:
+        stunned = [e for e in selected.effects if e.id == _STUNNED_EFFECT_REF]
+        invocation = replace(
+            invocation,
+            activities=[selected.model_copy(update={"effects": stunned})],
+            passive_effects=[e for e in feature.passive_effects if e.id == _STUNNED_EFFECT_REF],
+        )
     if (feature_id, selected.id) == _FONT_OF_MAGIC_CREATE:
         # A slot the table refuses costs nothing here: ``_feature_activity_failure``
         # refuses it, as ``invalid_slot_level``, before anything is spent.
@@ -14560,6 +14586,8 @@ def _feature_activity_failure(
             reason = "no_slot"
         elif _feature_use_spent(live, current.entity_id, _FONT_OF_MAGIC) == 0:
             reason = "nothing_to_regain"
+    elif intent.feature_id == _STUNNING_STRIKE[0]:
+        reason = _stunning_strike_failure(live, current, intent.target_id)
     elif intent.feature_id == _SACRED_WEAPON[0]:
         reason = _sacred_weapon_failure(current, intent.weapon_id)
     elif intent.feature_id == _STEADY_AIM[0]:
@@ -14573,6 +14601,41 @@ def _feature_activity_failure(
     if reason is None:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason=reason)
+
+
+def _stunning_strike_failure(
+    live: _LiveCombat, current: Combatant, target_id: str | None
+) -> Literal["no_action_economy", "no_qualifying_hit"] | None:
+    """SRD 5.2 Stunning Strike: "Once per turn when you hit a creature with a
+    Monk weapon or an Unarmed Strike". The hit is one of the last attack's."""
+    if current.stunning_strike_used_this_turn:
+        return "no_action_economy"
+    if not any(
+        hit.target_id == target_id
+        and hit.weapon_id is not None
+        and is_monk_weapon(get_lib_loader().get_weapon(hit.weapon_id))
+        for hit in _last_hits(live, current.entity_id)
+    ):
+        return "no_qualifying_hit"
+    return None
+
+
+def _after_stunning_strike(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent, pre_event_count: int
+) -> None:
+    """"On a successful save, the target's Speed is halved until the start of
+    your next turn, and the next attack roll made against the target before
+    then has Advantage." """
+    if intent.feature_id != _STUNNING_STRIKE[0] or intent.target_id is None:
+        return
+    if any(
+        isinstance(event, SaveRolled) and event.target_id == intent.target_id and event.succeeded
+        for event in live.event_log[pre_event_count:]
+    ):
+        _update_combatant(
+            live, intent.target_id, speed_halved_by=actor_id, open_to_attack_by=actor_id
+        )
+        _clamp_movement_budget(live, intent.target_id)
 
 
 def _sacred_weapon_failure(
@@ -14673,6 +14736,7 @@ _CREATURE_TARGET_ACTIVITIES: Final[Mapping[tuple[str, str], bool]] = {
     ("bardic-inspiration", "dnd5eactivity000"): False,
     ("channel-divinity-cleric", "UdbUwbvrWwgDuNy9"): False,
     ("channel-divinity-cleric", "OY9UrTXvlRL0JUoI"): False,
+    _STUNNING_STRIKE: False,
     ("lay-on-hands", "gXZh9aGHcywV9huC"): True,
     _LAY_ON_HANDS_REMOVE_POISON: True,
 }
@@ -14839,6 +14903,9 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
     selected = (intent.feature_id, intent.activity_id)
     if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
         _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+        return
+    if intent.feature_id == _STUNNING_STRIKE[0]:
+        _update_combatant(live, actor_id, stunning_strike_used_this_turn=True)
         return
     if intent.feature_id == _SACRED_WEAPON[0]:
         _imbue_weapon(live, actor_id, intent.weapon_id or "")
@@ -17333,6 +17400,7 @@ async def _resolve_player_intent(
         # save/damage resolution so the push never perturbs the seeded roll
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
+        _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
 
         # SRD 5.2 §Two-Weapon Fighting — after a resolved MAIN-HAND swing
         # (never the off-hand swing itself) with a Light weapon, record its

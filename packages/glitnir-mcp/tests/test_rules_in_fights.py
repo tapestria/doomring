@@ -290,7 +290,7 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
 @pytest.mark.parametrize(
     ("levels", "subclass", "feature"),
     [
-        ({"monk": 5}, "warrior-of-the-open-hand", "stunning strike"),
+        ({"barbarian": 9}, "berserker", "brutal strike"),
     ],
 )
 async def test_a_feature_without_a_place_here_says_so(
@@ -304,6 +304,7 @@ async def test_a_feature_without_a_place_here_says_so(
     await turn_of(player, "Ana")
     text = await player.denied("fight_action", action="use_feature", feature=feature)
     assert "These fights don't play" in text and "make_ruling" not in text
+    assert "Reckless Attack they do play" in text
 
 
 async def test_a_paladin_has_their_own_channel_divinity(player: Player) -> None:

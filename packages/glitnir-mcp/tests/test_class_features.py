@@ -299,3 +299,40 @@ async def test_a_quickened_area_can_be_looked_at_first(player: Player, dice: Dic
         player, "quickened spell", spell="fireball", targets=["Shrieker Fungus 1"], preview=True
     )
     assert "Nothing was done or spent yet" in text
+
+
+SU: dict[str, Any] = MOE | {"name": "Su", "class_levels": {"monk": 5}}
+SU |= {"subclass": "warrior-of-the-open-hand"}
+
+
+async def test_stunning_strike_follows_a_hit(player: Player, dice: Dice) -> None:
+    fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["Shrieker Fungus 1"]}
+    stun = {"feature": "stunning strike", "targets": ["Shrieker Fungus 1"]}
+    wanted = {"failed": "is Stunned until Su's next turn", "saved": "its Speed is halved"}
+    seen: set[str] = set()
+    for seed in range(1, 80):
+        dice(seed)
+        await begin(player, SU, feet=5, foes=2)
+        text = await player.denied("fight_action", action="use_feature", **stun)
+        assert "follows a hit" in text and "nothing was spent" in text.lower()
+        text = await player.play("fight_action", **fist)
+        if "Stunning Strike is open on Shrieker Fungus 1" in text:
+            text = await use(player, **stun)
+            outcome = "saved" if "saved:" in text else "failed"
+            assert wanted[outcome] in text and "4 of 5 Focus Points left." in text, text
+            assert "doesn't work out" not in text
+            seen.add(outcome)
+            text = await player.denied("fight_action", action="use_feature", **stun)
+            assert "used this turn already" in text
+            if outcome == "saved":
+                again = await player.play("fight_action", **fist)
+                assert "(Advantage: Stunning Strike)" in again
+            else:
+                await player.play("fight_action", action="end_turn")
+                await turn_of(player, "Su")
+                assert "Stunned" not in await player.play("get_campaign")
+            if len(seen) == 2:
+                return
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail(f"saw only {seen}")

@@ -612,6 +612,13 @@ def _attack_roll_sources(
         ctx.spent_once.add("steady_aim")
         adv_sources.append("trait")
         causes.append("Steady Aim")
+    # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
+    # target before then has Advantage".
+    opening = f"open:{target.entity_id}"
+    if target.open_to_attack_by is not None and opening not in ctx.spent_once:
+        ctx.spent_once.add(opening)
+        adv_sources.append("trait")
+        causes.append("Stunning Strike")
     # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
     # the start of your next turn, but attack rolls against you have Advantage
     # during that time."

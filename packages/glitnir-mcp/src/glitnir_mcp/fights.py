@@ -24,6 +24,7 @@ from dnd5e_engine import (
     preview_area,
     unread_changes,
 )
+from dnd5e_engine.activities.attack import is_monk_weapon
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, SUMMONS
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS
 from dnd5e_engine.death_saves import DeathSaveState
@@ -426,6 +427,7 @@ async def _take(
         _what_now(command.intent, scene, battle),
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
+        _stunning_strike(campaign, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -482,6 +484,11 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return "What it takes was used this turn already."
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "no_qualifying_hit":
+        return (
+            "Stunning Strike follows a hit with a Monk weapon or an Unarmed Strike: attack first, "
+            "and name the creature just hit."
+        )
     if reason == "not_an_action_spell":
         return "Quickened Spell is for a spell that takes an action to cast."
     if reason == "leveled_spell_cast":
@@ -628,6 +635,40 @@ def _quickened(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: B
         "Quickened Spell: cast with the Bonus Action. Only a cantrip can follow this turn. "
         f"{left} of {most} Sorcery Points left."
     )
+
+
+def _stunning_strike(
+    campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle
+) -> str:
+    """What a Stunning Strike left that no event tells, and after a hit that it is open."""
+    if "stunning-strike" not in scene.features:
+        return ""
+    name = scene.names[scene.actor.entity_id]
+    if intent.feature_id == "stunning-strike":
+        target = scene.names[intent.target_id or ""]
+        saved = any(isinstance(event, SaveRolled) and event.succeeded for event in battle.events)
+        after = (
+            f"{target} saved: until {name}'s next turn its Speed is halved, and the next attack "
+            "roll against it has Advantage."
+            if saved
+            else f"{target} is Stunned until {name}'s next turn."
+        )
+        left, most = _uses_left("monks-focus", campaign, scene, battle)
+        return f"{after} {left} of {most} Focus Points left."
+    if intent.intent_type != "attack" or scene.actor.stunning_strike_used_this_turn:
+        return ""
+    hit = [
+        battle.names[event.target_id]
+        for event in battle.events
+        if isinstance(event, AttackRolled)
+        and event.attacker_id == scene.actor.entity_id
+        and event.is_hit
+        and is_monk_weapon(srd.library().get_weapon(event.weapon_id or ""))
+        and event.target_id not in battle.view.dead_ids
+    ]
+    if not hit or not _uses_left("monks-focus", campaign, scene, battle)[0]:
+        return ""
+    return f"Stunning Strike is open on {hit[-1]}: `use_feature` with `targets`, this turn."
 
 
 def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:

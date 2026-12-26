@@ -114,6 +114,21 @@ def _spend(feature: str, amount: int) -> Setup:
     return setup
 
 
+def _hit_the_foe(live: _LiveCombat) -> None:
+    _emit(
+        live,
+        AttackRolled(
+            attacker_id=HERO,
+            target_id=FOE,
+            roll_total=15,
+            advantage="normal",
+            is_crit=False,
+            is_hit=True,
+            weapon_id="unarmed-strike",
+        ),
+    )
+
+
 def _poison_hero(live: _LiveCombat) -> None:
     _emit(live, ConditionApplied(target_id=HERO, condition="poisoned"))
 
@@ -452,7 +467,13 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("open-hand-technique", "XoaS0RtDCGAqrQsf"): RIDES,  # Push
     ("open-hand-technique", "5Qgc0K3TfuonkPIG"): RIDES,  # Topple
     ("slow-fall", "cWpSb7kUmzdpFoc4"): TRIGGER,  # Reduce
-    ("stunning-strike", "Xto99a8Zt46VLwaR"): RIDES,
+    # "Once per turn when you hit a creature with a Monk weapon or an Unarmed
+    # Strike, you can expend 1 Focus Point".
+    ("stunning-strike", "Xto99a8Zt46VLwaR"): Resolves(
+        events=(SaveRolled,),
+        setup=_hit_the_foe,
+        check=_all(_paid("none"), _spent("monks-focus", 1)),
+    ),
     ("empowered-strikes", "fBW26ceybofkx8Ua"): RIDES,  # Empowered Strike
     # Wholeness of Body: "As a Bonus Action, you can roll your Martial Arts die.
     # You regain a number of Hit Points equal to the number rolled plus your

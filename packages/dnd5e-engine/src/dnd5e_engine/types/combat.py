@@ -292,6 +292,13 @@ class Combatant(BaseModel):
     # cleared at every TurnStarted.
     cast_leveled_spell_this_turn: bool = False
     quickened_this_turn: bool = False
+    # SRD 5.2 Stunning Strike, "Once per turn"; cleared at every TurnStarted.
+    stunning_strike_used_this_turn: bool = False
+    # What Stunning Strike leaves on a creature that saved, "until the start of
+    # your next turn": the monk whose next turn ends it. The second also ends
+    # with the next attack roll against the creature.
+    speed_halved_by: str | None = None
+    open_to_attack_by: str | None = None
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into

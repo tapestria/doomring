@@ -128,6 +128,9 @@ CastFailedReason = Literal[
     "not_an_action_spell",
     "leveled_spell_cast",
     "quickened_this_turn",
+    # SRD 5.2 Stunning Strike: "when you hit a creature with a Monk weapon or an
+    # Unarmed Strike".
+    "no_qualifying_hit",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
     # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,
