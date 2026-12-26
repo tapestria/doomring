@@ -84,6 +84,9 @@ async def test_the_map_tools_are_listed_beside_the_others(
         assert tools[name].title
         assert tools[name].description == f"The stand-in's {name}."
         assert tools[name].annotations is not None
+        assert tools[name].meta == {
+            "securitySchemes": [{"type": "oauth2", "scopes": ["openid"]}]
+        }, name
     wanted = tools["start_fight"].input_schema["properties"]["map"]
     assert {"type": "string", "maxLength": 300} in wanted["anyOf"]
     assert '"default": null' not in str(tools["start_fight"].input_schema)
@@ -129,6 +132,8 @@ async def test_nobody_reaches_the_map_server_without_an_account(
         for tool in _MAP_TOOLS:
             assert (await server.post(tool, map=CODE)).status_code == 401
             assert (await server.post(tool, "junk", map=CODE)).status_code == 401
+            asked = await server.post(tool, meta={"openai/session": "v1/c"}, map=CODE)
+            assert "mcp/www_authenticate" in asked.json()["result"]["_meta"], tool
     assert maps.tool_calls() == []
 
 

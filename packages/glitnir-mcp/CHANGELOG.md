@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On a server with sign-in, each tool in the list says whether it needs an account, in
+  `_meta["securitySchemes"]`.
+- A call of ChatGPT's that needs an account and has no token gets a tool result that asks it to sign
+  in (`_meta["mcp/www_authenticate"]`), which is how ChatGPT comes to offer the sign-in. Other apps,
+  and a bad or expired token from any app, get the same 401 as before.
+
+### Changed
+
+- The tools that only read also state that they destroy nothing (`destructiveHint` is false).
+
 ## [0.15.0]
 
 The page of a fight shows creatures as small pictures, and the ground as a finished picture where the
