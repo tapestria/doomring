@@ -270,10 +270,14 @@ foes in two steps only. Whoever is down lies and has an empty bar with a red edg
 gray and struck through. The corners of the square of whoever acts are yellow, and a "?" marks
 whoever is asked about a Reaction. No picture hides a letter, a bar or these marks.
 
-**Creatures have small pictures**, put together by the server from public-domain game tiles. No image
-is generated and nothing is sent anywhere. A creature that has no honest picture keeps its letter.
+**Creatures have small pictures**, put together by the server from small tiles that come with it:
+public-domain game tiles, and the project's own pictures where those have nothing that fits. The
+project's own were painted before release with an image model and reduced to tiles by code. The
+running server calls no image model, and sends nothing to any other service to make a picture. A
+creature that has no honest picture keeps its letter.
 
-- A monster of the SRD always has the same picture. Some are only close: a horse has no good tile.
+- Every monster of the SRD has a picture, always the same one. Some are only close: an Ankheg is
+  drawn as a beetle.
 - A homebrew monster gets one when it is made, from its name, its type and the SRD monster it starts
   from, and keeps it: a Lava Toad is a toad, washed red.
 - A hero is drawn from the sheet: species, class, the armor worn, a Shield and the first weapon.
@@ -644,7 +648,8 @@ uv run --package glitnir-mcp glitnir-mcp --help   # all options
 ```
 
 The pictures of the creatures are `tokens.png` and `tokens.json`. The recipe of each monster is
-kept by hand in `tokens.json`. After changing one, or a tile that `likeness.py` uses,
+kept by hand in `tokens.json`; in one, `painted/NAME` is the project's own `art/painted/NAME.png`.
+After changing a recipe, a painted picture or a tile that `likeness.py` uses,
 `uv run --with pillow python scripts/build_tokens.py PATH_OF_THE_TILES` makes both files again,
 from a clone of [crawl/tiles](https://github.com/crawl/tiles) at the commit the script names.
 
@@ -833,8 +838,10 @@ The options that lower an account's limits are off by default:
 
 The code is MIT. The rules text comes from [`dnd5e-srd-data`](https://pypi.org/project/dnd5e-srd-data/),
 which is licensed CC-BY-4.0 from the System Reference Document 5.2 and 5.2.1 by Wizards of the
-Coast LLC, and so are the entry vectors made from it. The pictures of the creatures come from the
-Dungeon Crawl Stone Soup tiles and are CC0: see the NOTICE. The search model, MongoDB's
+Coast LLC, and so are the entry vectors made from it. Most pictures of creatures come from the
+Dungeon Crawl Stone Soup tiles and are CC0. The others are the project's own, painted before release
+with an image model and reduced by code: they aren't part of those tiles and are MIT like the code.
+See the NOTICE. The search model, MongoDB's
 [mdbr-leaf-ir](https://huggingface.co/MongoDB/mdbr-leaf-ir), is under Apache-2.0 and isn't part
 of this package: see [LICENSES.md](https://github.com/tapestria/doomring/blob/main/LICENSES.md). Not
 affiliated with or endorsed by Wizards of the Coast.

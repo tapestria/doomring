@@ -1,9 +1,10 @@
-"""Draws the pictures of creatures from small public tiles, with the standard library alone.
+"""Draws the pictures of creatures from small tiles, with the standard library alone.
 
 A recipe names tiles of ``tokens.png`` and says what to do with them: lay them over one another,
 turn or wash their colors, take parts, put several animals in one square. ``tokens.json`` lists the
 tiles in the order they have there, and the recipe of each monster of the rules.
-``scripts/build_tokens.py`` makes both files. The art is CC0: see the NOTICE.
+``scripts/build_tokens.py`` makes both files. The tiles named ``painted/...`` are the project's own,
+the rest are public domain (CC0): see the NOTICE.
 
 The rules of a recipe, all but ``layers`` left out where they aren't wanted:
 
@@ -14,6 +15,7 @@ The rules of a recipe, all but ``layers`` left out where they aren't wanted:
 - ``stripes``: a color of dark bands
 - ``copies``: ``[x, y, size]`` for each animal of a swarm
 - ``scale`` and ``squash``: smaller or larger than the tile is
+- ``shadow``: ``"keep"`` where no shadow is painted into the tiles, so that no black is dropped
 """
 
 from __future__ import annotations

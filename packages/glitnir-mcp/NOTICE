@@ -15,9 +15,18 @@ Attribution for the dataset:
 - Original source: System Reference Document 5.1, 5.2 and 5.2.1 by Wizards of the
   Coast LLC, CC-BY-4.0.
 
-tokens.png holds small pictures of creatures. Token art from the Dungeon Crawl Stone
+tokens.png holds small pictures of creatures, from two sources.
+
+Most of its tiles are token art from the Dungeon Crawl Stone
 Soup tiles (https://github.com/crawl/tiles), by the Crawl Stone Soup artists and the
 rltiles project, released under CC0 (see LICENSE-CC0-1.0). Recoloured and combined by
 us. No endorsement by those authors is implied. CC0 is the project's own statement
 about its tiles: no file there names who drew it. Tiles that the project lists as of
 unknown license are not used.
+
+The tiles that tokens.json names painted/... are the project's own pictures, of
+creatures for which those tiles have nothing that fits. They were painted before release
+with an image model and reduced to tiles by code; a few small overlays among them were
+drawn by code alone. They aren't part of the Dungeon Crawl Stone Soup tiles, the CC0
+statement above doesn't cover them, and they are distributed under the MIT License of
+this package (see LICENSE). Their sources are in art/painted/ of the repository.

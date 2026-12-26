@@ -90,7 +90,7 @@ _NOT_FROM_HERE = "This didn't come from the map's own page, so nothing was chang
 # Under a map with a picture. The style sheet alone does the switching.
 _SWITCH = (
     '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
-    '<p class="switch quiet">What the picture shows and nothing marks has no rules.</p>'
+    '<p class="switch quiet">Whatever has no mark is only decoration.</p>'
 )
 
 

@@ -106,16 +106,27 @@ async def test_each_creature_has_its_picture_or_its_letter(watched: Watched, dic
     await watched.player.play(
         "create_monster", name="Frost Wolf", description="White.", based_on="wolf"
     )
-    await watched.fight(monsters=["wolf", "frost wolf", "giant rat"], surprised="foes")
+    # A plant made from a person: nothing drawn would be honest.
+    await watched.player.play(
+        "create_monster",
+        name="Night Gardener",
+        description="Leaves.",
+        based_on="bandit",
+        creature_type="plant",
+    )
+    foes = ["wolf", "frost wolf", "night gardener", "giant rat"]
+    await watched.fight(monsters=foes, surprised="foes")
     page = await watched.page()
     assert await fetched(watched, token_named(page, "Wolf 1") or "") == tokens.picture(of("wolf"))
     frost = await fetched(watched, token_named(page, "Frost Wolf 2") or "")
     assert frost != tokens.picture(of("wolf"))
     assert token_named(page, "Brom") != token_named(page, "Wren")
     # No honest picture: the letter in the middle of the token.
-    assert token_named(page, "Giant Rat 3") is None
-    rat = token_of(page, letter_of(page, "Giant Rat 3"))
-    assert rat.find("g") is None
+    assert token_named(page, "Night Gardener 3") is None
+    bare = token_of(page, letter_of(page, "Night Gardener 3"))
+    assert bare.find("g") is None
+    rat = token_named(page, "Giant Rat 4") or ""
+    assert await fetched(watched, rat) == tokens.picture(of("giant-rat"))
     # The same token in the list, and the letter in its corner on both.
     wolf = token_named(page, "Wolf 1")
     assert page.count(f'href="{wolf}"') == 2

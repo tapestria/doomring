@@ -515,6 +515,30 @@ _WORDS = {
     "steed": "riding-horse",
     "stallion": "riding-horse",
     "mare": "riding-horse",
+    "colt": "pony",
+    "foal": "pony",
+    "donkey": "mule",
+    "dromedary": "camel",
+    "mouse": "rat",
+    "mice": "rat",
+    "ferret": "weasel",
+    "stoat": "weasel",
+    "ermine": "weasel",
+    "mink": "weasel",
+    "polecat": "weasel",
+    "lioness": "lion",
+    "hippo": "hippopotamus",
+    "owlet": "owl",
+    "eaglet": "eagle",
+    "buzzard": "vulture",
+    "dinosaur": "allosaurus",
+    "velociraptor": "allosaurus",
+    "tyrannosaurus": "tyrannosaurus-rex",
+    "trex": "tyrannosaurus-rex",
+    "pterodactyl": "pteranodon",
+    "pterosaur": "pteranodon",
+    "rug": "animated-rug-of-smothering",
+    "carpet": "animated-rug-of-smothering",
     "snake": "giant-venomous-snake",
     "serpent": "giant-venomous-snake",
     "viper": "giant-venomous-snake",
@@ -600,6 +624,10 @@ _RANKS = frozenset(
         "archer sentinel guardian young adult ancient giant large huge small tiny dire",
     )
 )
+# Names in two words that are one creature, not the second of the two.
+_SPELLED = {"t rex": "trex", "sea horse": "seahorse", "owl bear": "owlbear"}
+# Words of a monster's name that say nothing of its kind: a flying carpet is no flying sword.
+_NO_KIND = frozenset(("animated", "flying", "of"))
 _CUT = re.compile(r" (?:of|from|in|with|who|that|under|among|at) ")
 _FOLK = {
     "goblin",
@@ -786,6 +814,8 @@ class _Name:
 
     def __init__(self, name: str) -> None:
         text = plain(name)
+        for words, one in _SPELLED.items():
+            text = re.sub(rf"\b{words}(?=s?\b)", one, text)
         swarm = re.match(r"(?:swarm|flock|pack|cloud) of (.+)", text)
         self.swarm = swarm is not None
         phrase = swarm.group(1) if swarm else _CUT.split(text)[0]
@@ -830,14 +860,16 @@ class _Name:
         return last
 
     def shares_a_word(self, key: str, based_on: str) -> bool:
-        words = {*map(_single, self.core), *key.split("-")} - _RANKS
-        parts = [b for b in based_on.split("-") if b not in _RANKS]
+        words = {*map(_single, self.core), *key.split("-")} - _RANKS - _NO_KIND
+        parts = [b for b in based_on.split("-") if b not in _RANKS | _NO_KIND]
         return any(part.endswith(w) for part in parts for w in words)
 
 
 def _named(name: _Name, asked: _Asked) -> str | None:
     """What the name says it is, if a creature of this type can look like that."""
-    key = name.whole() or name.last(asked)
+    key = name.whole()
+    if not key or not _fits(_type_of(key), asked.type_):
+        key = name.last(asked)  # a Giant Owl that is a beast is still an owl
     if key and not _fits(_type_of(key), asked.type_):
         key = None  # a Sea Dog who is a pirate is no dog
     based_on = asked.based_on

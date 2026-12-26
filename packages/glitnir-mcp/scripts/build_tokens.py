@@ -1,5 +1,6 @@
 """Makes the pictures of the creatures: src/glitnir_mcp/tokens.png and the list of its tiles in
-tokens.json, from the tiles of Dungeon Crawl Stone Soup (https://github.com/crawl/tiles, CC0).
+tokens.json, from the tiles of Dungeon Crawl Stone Soup (https://github.com/crawl/tiles, CC0) and
+from the project's own pictures in art/painted/, which a recipe names painted/NAME.
 
     uv run --with pillow python scripts/build_tokens.py PATH_OF_THE_TILES
 
@@ -24,6 +25,9 @@ from glitnir_mcp import likeness, tokens
 
 COMMIT = "a6ea1655db5c044829d9eea19a232fa6fcac87b0"
 RELEASE = "releases/Nov-2015"
+# The folder of the project's own pictures, and the start of their names.
+ART = Path(__file__).resolve().parent.parent / "art"
+PAINTED = "painted/"
 
 # Tiles that go by another name here, because theirs is a character of a book or a game: the name
 # here -> the start of the SHA-256 of the file, which lies in the same folder.
@@ -119,6 +123,8 @@ def _in_use(monsters: dict[str, dict[str, object]]) -> set[str]:
 
 
 def _read(folder: Path, name: str) -> Image.Image:
+    if name.startswith(PAINTED):
+        return _tile(name, ART / f"{name}.png")
     path = folder / (name if name.startswith("releases/") else f"{RELEASE}/{name}")
     if name in RENAMED:
         same = [
@@ -133,6 +139,10 @@ def _read(folder: Path, name: str) -> Image.Image:
         path = path.with_name(f"{path.name}.png")
     if os.path.basename(path) in _unknown(folder):
         raise SystemExit(f"{name}: of unknown license, not to be used")
+    return _tile(name, path)
+
+
+def _tile(name: str, path: Path) -> Image.Image:
     image = Image.open(path).convert("RGBA")
     if image.width != tokens.CELL_WIDE or image.height not in (32, tokens.CELL_HIGH):
         raise SystemExit(f"{name}: {image.size}, not a tile that fits the atlas")

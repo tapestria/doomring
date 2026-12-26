@@ -58,22 +58,22 @@ def layers(token: str | None) -> list[str]:
 # ── the table ────────────────────────────────────────────────────────────────
 
 
-def test_every_monster_of_the_rules_has_an_entry() -> None:
+def test_every_monster_of_the_rules_has_a_picture() -> None:
     assert sorted(tokens.table()["monsters"]) == _MONSTERS
-    assert of("wolf")
-    assert of("owl") is None
+    assert [slug for slug in _MONSTERS if not of(slug)] == []
 
 
 @pytest.mark.parametrize("part", range(8))
 def test_every_recipe_draws(part: int) -> None:
     for slug in _MONSTERS[part::8]:
-        if token := of(slug):
-            assert tokens.has_tiles(json.loads(token)), slug
-            picture = tokens.picture(token)
-            rows = tokens.read_png(picture)
-            assert (len(rows[0]), len(rows)) == (tokens.PICTURE, tokens.PICTURE), slug
-            assert any(pixel[3] for row in rows for pixel in row), slug
-            assert len(picture) < 32 * 1024, slug
+        token = of(slug)
+        assert token, slug
+        assert tokens.has_tiles(json.loads(token)), slug
+        picture = tokens.picture(token)
+        rows = tokens.read_png(picture)
+        assert (len(rows[0]), len(rows)) == (tokens.PICTURE, tokens.PICTURE), slug
+        assert any(pixel[3] for row in rows for pixel in row), slug
+        assert len(picture) < 32 * 1024, slug
 
 
 def test_a_creature_can_lie_and_be_gray_and_have_an_edge_of_its_side() -> None:
@@ -119,7 +119,13 @@ def test_everyone_who_can_be_put_together_has_their_tiles() -> None:
         ("Lobo do Pantano", {}, "wolf"),
         ("Mushroom Knight", {"creature_type": "plant"}, "mushroom"),
         ("Sea Dog", {"based_on": "bandit"}, "bandit"),
-        ("Clockwork Owl", {"creature_type": "construct"}, None),
+        ("Clockwork Owl", {"creature_type": "construct"}, "owl"),
+        ("Old Giant Owl", {"creature_type": "beast"}, "owl"),
+        ("Sand Ferret", {}, "weasel"),
+        ("Snow T. Rex", {}, "tyrannosaurus-rex"),
+        ("Sea Horse", {}, "seahorse"),
+        ("Flying Carpet", {"creature_type": "construct"}, "animated-rug-of-smothering"),
+        ("Night Gardener", {"creature_type": "plant", "based_on": "bandit"}, None),
     ],
 )
 async def test_a_homebrew_monster_is_given_its_picture_when_it_is_made(
@@ -162,7 +168,7 @@ async def test_a_fight_shows_each_as_what_it_is_now(
     before = await seen(player, database)
     assert before["Wolf 1"].token == of("wolf")
     assert before["Frost Wolf 2"].token not in (None, of("wolf"))
-    assert before["Owl 4"].token is None
+    assert before["Owl 4"].token == of("owl")
     assert before["Wren"].token != before["Brom"].token
     assert "player/hand2/shield_knight_gray" in layers(before["Brom"].token)
     await player.play(
