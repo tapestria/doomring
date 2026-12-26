@@ -26,7 +26,7 @@ SHRIEKER = "shrieker fungus"  # It hurts nobody.
 async def begin(player: Player, *spells: str, level: int = 17, foes: Any = (SHRIEKER,)) -> None:
     """Mira's turn, beside Brom, in a fight with ``foes`` 60 ft away."""
     await player.begin(BROM, caster(*spells, class_levels={"wizard": level}))
-    await player.play("start_fight", monsters=list(foes), distance_ft=60)
+    await player.play("start_fight", monsters=list(foes), distance_ft=60, map="open-field")
     await turn_of(player, "Mira")
 
 
@@ -40,7 +40,9 @@ async def test_a_magic_weapon_does_not_get_past_a_resistance(player: Player, dic
     await player.play("change_inventory", character="Brom", gain={"emberfang": 1})
     for seed in range(1, 20):
         dice(seed)
-        await player.play("start_fight", monsters=["swarm of bats"], distance_ft=5)
+        await player.play(
+            "start_fight", monsters=["swarm of bats"], distance_ft=5, map="open-field"
+        )
         await turn_of(player, "Brom")
         text = await player.play(
             "fight_action", action="attack", weapon="emberfang", targets=["bats"]
@@ -102,7 +104,7 @@ async def test_a_smite_goes_with_a_hit(player: Player, dice: Dice) -> None:
     await player.begin(PALADIN)
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         text = await no_cast(player, "divine-smite", "ogre")
         assert "attack with a Melee weapon or an Unarmed Strike first" in text
@@ -132,7 +134,7 @@ async def test_a_smite_goes_with_the_hit_before_a_cleave(
     for seed in range(1, 60):
         dice(seed)
         await player.begin(ana)
-        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         text = await player.play(
             "fight_action", action="attack", weapon="greataxe", targets=["Ogre 1"]
@@ -184,7 +186,7 @@ async def test_a_lasting_spell_says_what_is_left_to_tell(
     player: Player, spell: str, still: str
 ) -> None:
     await player.begin(BROM, caster(spell, class_levels={"wizard": 17}))
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, spell, "shrieker")
     assert text.count(still) == 1, text
@@ -199,7 +201,7 @@ async def dying(player: Player, dice: Dice) -> None:
     await player.begin(BROM | {"class_levels": {"fighter": 1}, "subclass": None}, mira)
     for seed in range(1, 80):
         dice(seed)
-        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         while "The fight is over" not in text:
             if re.search(r"Brom: 0/\d+ HP, dying", text) and "Mira's turn: has action" in text:
                 return
@@ -245,7 +247,7 @@ async def test_the_reply_says_when_every_foe_is_fleeing(player: Player, dice: Di
     strike = {"action": "attack", "weapon": "longsword", "targets": ["Ogre 1"]}
     for seed in range(1, 40):
         dice(seed)
-        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         while "The fight is over" not in text:
             if "fleeing" in text:
                 assert re.search(r"- Ogre 1: .*fleeing", text)
@@ -274,7 +276,7 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     flurry = {"action": "use_feature", "feature": "flurry of blows"}
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre", "rat"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre", "rat"], distance_ft=5, map="open-field")
         await turn_of(player, "Moe")
         fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["rat"]}
         if "Rat 2 dies." in await player.play("fight_action", **fist):
@@ -305,7 +307,7 @@ async def test_a_feature_without_a_place_here_says_so(
     await player.begin(
         PALADIN | {"class_levels": levels, "subclass": subclass, "equipment": [], "choices": []}
     )
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Ana")
     text = await player.denied("fight_action", action="use_feature", feature=feature)
     assert "These fights don't play" in text and "make_ruling" not in text
@@ -313,7 +315,7 @@ async def test_a_feature_without_a_place_here_says_so(
 
 async def test_a_paladin_has_their_own_channel_divinity(player: Player) -> None:
     await player.begin(PALADIN)
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Ana")
     text = await player.denied("fight_action", action="use_feature", feature="channel divinity")
     assert "Divine Spark" not in text and "feature not granted" not in text
@@ -344,7 +346,7 @@ async def test_an_area_played_for_one_says_so(player: Player, spell: str) -> Non
 async def test_a_ranged_spell_beside_a_foe_has_disadvantage(player: Player, dice: Dice) -> None:
     dice(1)
     await player.begin(BROM, caster("fire-bolt"))
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, "fire-bolt", "shrieker")
     assert "ranged attack next to an enemy" in text

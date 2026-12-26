@@ -73,7 +73,9 @@ async def slots(player: Player) -> str:
 async def test_the_start_tells_who_goes_first(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM, MIRA)
-    text = await player.play("start_fight", monsters=["goblin warrior"], surprised="foes")
+    text = await player.play(
+        "start_fight", monsters=["goblin warrior"], surprised="foes", map="open-field"
+    )
     first = text.splitlines()[0]
     assert first.startswith("Initiative: ")
     order = first.partition(": ")[2].partition(".")[0].split(", ")
@@ -87,7 +89,7 @@ async def test_a_fight_from_before_a_change_in_play_is_closed(
     player: Player, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     monkeypatch.setattr(battle, "_PLAYS", "another")
     text = await player.play("fight_action", action="end_turn")
     assert "the rules were updated since it began" in text
@@ -100,7 +102,7 @@ async def test_sneak_attack_is_told_and_never_added_by_hand(player: Player, dice
     await player.begin(KIT, BROM)
     for seed in range(1, 20):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Kit")
         refused = await player.denied("fight_action", action="use_feature", feature="sneak attack")
         assert "It counts by itself, once a turn" in refused
@@ -135,7 +137,7 @@ async def test_sneak_attack_agrees_with_the_mode_told_for_the_roll(
     await player.begin(*party)
     for seed in range(1, 20):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Kit")
         await player.play(
             "make_ruling",
@@ -160,7 +162,7 @@ async def test_sneak_attack_agrees_with_the_mode_told_for_the_roll(
 
 async def test_a_feature_that_is_no_action_gives_its_text(player: Player) -> None:
     await player.begin(KIT)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     text = await player.denied("fight_action", action="use_feature", feature="evasion")
     assert "Evasion is no action" in text
     assert "Dexterity saving throw" in text
@@ -168,7 +170,7 @@ async def test_a_feature_that_is_no_action_gives_its_text(player: Player) -> Non
 
 async def test_channel_divinity_goes_by_the_name_of_its_effects(player: Player) -> None:
     await player.begin(CLERIC)
-    await player.play("start_fight", monsters=["zombie"], distance_ft=5)
+    await player.play("start_fight", monsters=["zombie"], distance_ft=5, map="open-field")
     use = {"action": "use_feature", "targets": ["Zombie"]}
     turning = await player.denied("fight_action", **use, feature="turn undead")
     assert "can't work out Turn Undead of Channel Divinity" in turning
@@ -199,7 +201,7 @@ async def test_a_failed_save_the_engine_does_nothing_with_is_told(
     await player.begin(caster(spell, class_levels={"wizard": 9}))
     for seed in range(1, 30):
         dice(seed)
-        await player.play("start_fight", monsters=["zombie"], distance_ft=5)
+        await player.play("start_fight", monsters=["zombie"], distance_ft=5, map="open-field")
         text = await cast(player, spell, "Zombie")
         done = text.partition("-- Round 2")[0]
         failed = any("Zombie 1 rolls" in line and "fails" in line for line in done.splitlines())
@@ -225,7 +227,7 @@ async def test_a_spell_for_one_type_of_creature_is_not_wasted_on_another(
 ) -> None:
     dice(2)
     await player.begin(caster(spell))
-    await player.play("start_fight", monsters=["bandit", "wolf"], distance_ft=30)
+    await player.play("start_fight", monsters=["bandit", "wolf"], distance_ft=30, map="open-field")
     before = await slots(player)
     refused = await no_cast(player, spell, wrong)
     assert f"{spell} affects only a " in refused
@@ -238,7 +240,9 @@ async def test_a_spell_for_one_type_of_creature_is_not_wasted_on_another(
 async def test_more_names_than_a_spell_affects_are_refused(player: Player, dice: Dice) -> None:
     dice(2)
     await player.begin(caster("ray of sickness", "hold person", "spirit guardians"))
-    await player.play("start_fight", monsters=["bandit", "bandit"], distance_ft=30)
+    await player.play(
+        "start_fight", monsters=["bandit", "bandit"], distance_ft=30, map="open-field"
+    )
     both = ["Bandit 1", "Bandit 2"]
     assert "affects 1 creature here" in await no_cast(player, "ray of sickness", *both)
     assert "`slot_level` 3" in await no_cast(player, "hold person", *both, slot_level=2)
@@ -252,7 +256,7 @@ async def test_more_names_than_a_spell_affects_are_refused(player: Player, dice:
 async def test_spirit_guardians_leaves_the_others_to_the_table(player: Player, dice: Dice) -> None:
     dice(2)
     await player.begin(caster("spirit guardians"))
-    await player.play("start_fight", monsters=["bandit", "bandit"], distance_ft=5)
+    await player.play("start_fight", monsters=["bandit", "bandit"], distance_ft=5, map="open-field")
     text = await cast(player, "spirit guardians", "Bandit 1")
     assert f"{BY_HAND} the saves of the others in its area" in text
 
@@ -260,7 +264,7 @@ async def test_spirit_guardians_leaves_the_others_to_the_table(player: Player, d
 async def test_an_evoker_spares_a_friend(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin({**MIRA, "class_levels": {"wizard": 7}}, BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     await turn_of(player, "Mira")
     hp = await player.hp("Brom")
     shown = await cast(player, "fireball", "Brom", preview=True)
@@ -277,7 +281,7 @@ async def test_a_spell_has_its_name_from_the_rules(player: Player, dice: Dice) -
     dice(4)
     spells = ["cone of cold", "ray of frost", "arcanist's magic aura"]
     await player.begin({**MIRA, "class_levels": {"wizard": 9}, "spells": spells})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=20)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=20, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, "cone of cold", "Ogre")
     assert "Mira casts Cone of Cold with a level 5 slot." in text
@@ -288,7 +292,7 @@ async def test_a_spell_has_its_name_from_the_rules(player: Player, dice: Dice) -
 
 async def test_someone_else_can_spare_nobody(player: Player) -> None:
     await player.begin(caster("fireball", class_levels={"wizard": 5}))
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     text = await no_cast(player, "fireball", "Ogre", spare=["Mira"])
     assert "`spare` is for a spell that lets its caster choose" in text
 
@@ -298,7 +302,7 @@ async def test_an_evoker_spares_nobody_before_sculpt_spells(player: Player, dice
     dice(4)
     await player.begin(MIRA, BROM)
     assert "sculpt-spells" not in await player.play("get_campaign")
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     await turn_of(player, "Mira")
     missing = "Mira doesn't have Sculpt Spells: an Evoker gets it at Wizard level 6."
     assert missing in await no_cast(player, "fireball", "Ogre", spare=["Brom"])
@@ -311,7 +315,7 @@ async def test_a_spell_of_another_school_is_named_before_what_the_caster_lacks(
     """At any level Sculpt Spells would not help with it."""
     dice(4)
     await player.begin({**MIRA, "spells": ["sleet storm"]}, BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     await turn_of(player, "Mira")
     refused = await no_cast(player, "sleet storm", "Ogre", spare=["Brom"])
     assert "Sleet Storm is no Evocation spell." in refused
@@ -328,7 +332,7 @@ async def test_a_monsters_act_has_its_name_from_the_stat_block(
     if homebrew:
         foe = "Red Anna"
         await player.play("create_monster", name=foe, based_on="pirate captain", description="Sly.")
-    text = await player.play("start_fight", monsters=[foe], distance_ft=5)
+    text = await player.play("start_fight", monsters=[foe], distance_ft=5, map="open-field")
     assert "vs DC 14 (Captain's Charm)" in text
 
 
@@ -337,7 +341,7 @@ async def test_sculpt_spells_comes_at_level_six(player: Player, dice: Dice) -> N
     spells = ["fireball", "sleet storm"]
     await player.begin({**MIRA, "class_levels": {"wizard": 6}, "spells": spells}, BROM)
     assert "sculpt-spells" in await player.play("get_campaign")
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     await turn_of(player, "Mira")
     # Only Evocation spells, which this one is not.
     refused = await no_cast(player, "sleet storm", "Ogre", spare=["Brom"])
@@ -350,7 +354,7 @@ async def test_sculpt_spells_comes_at_level_six(player: Player, dice: Dice) -> N
 async def test_a_friend_can_choose_to_fail_the_save(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin({**MIRA, "class_levels": {"wizard": 7}, "spells": ["polymorph"]}, BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     await turn_of(player, "Mira")
     form = {"form": "brown bear"}
     refused = await no_cast(player, "polymorph", "Ogre", willing=["Ogre"], **form)
@@ -374,7 +378,7 @@ async def item_that_casts(player: Player, spell: str) -> str:
         charges=3,
     )
     await player.play("change_inventory", character="Brom", gain={"Odd Ring": 1})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=10)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=10, map="open-field")
     return made
 
 
@@ -424,7 +428,7 @@ async def test_a_refusal_is_in_plain_words(
 ) -> None:
     dice(6)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     assert "Ogre 1's turn begins" not in text
     text = await player.denied("fight_action", **request_)
     assert said in text
@@ -435,7 +439,7 @@ async def test_a_grappled_hero_is_told_how_to_get_free(player: Player, dice: Dic
     await player.begin(BROM)
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["giant crab"], distance_ft=5)
+        await player.play("start_fight", monsters=["giant crab"], distance_ft=5, map="open-field")
         text = await player.play("fight_action", action="dodge")
         if "HP, at" in text and ", grappled" in text:
             text = await player.denied("fight_action", action="move", cell="7,7")
@@ -497,7 +501,7 @@ async def test_a_stinking_cloud_poisons_for_a_turn(player: Player, dice: Dice) -
 async def test_a_stinking_cloud_leaves_later_turns_to_the_text(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(caster("stinking cloud"))
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, "stinking cloud", "Ogre 1")
     assert (
@@ -510,7 +514,7 @@ async def test_a_bolt_from_the_caster_ends_her_suggestion(player: Player, dice: 
     await player.begin(caster("suggestion", "magic missile"))
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
         await turn_of(player, "Mira")
         if "Ogre 1 is now charmed." in await cast(player, "suggestion", "Ogre 1"):
             await turn_of(player, "Mira")
@@ -528,7 +532,7 @@ async def _hold_brom(player: Player, dice: Dice, spell: str, condition: str) -> 
     doesn't."""
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+        await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
         await turn_of(player, "Mira")
         text = await cast(player, spell, "Brom")
         if f"Brom is now {condition}." in text and f"Mira is now {condition}." not in text:
@@ -542,7 +546,7 @@ async def test_a_foe_held_by_a_spell_tries_to_get_free(player: Player, dice: Dic
     await player.begin(caster("web"))
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["brown bear"], distance_ft=60)
+        await player.play("start_fight", monsters=["brown bear"], distance_ft=60, map="open-field")
         text = await cast(player, "web", "Bear")
         # Caught before it reached her.
         if "Brown Bear 1 is now restrained." in text and " attacks " not in text:
@@ -564,7 +568,7 @@ async def test_a_druid_in_a_form_is_told_why_there_is_no_spell(player: Player) -
         "spells": ["guidance", "entangle"],
     }
     await player.begin(fern)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     await player.play("fight_action", action="use_feature", feature="wild shape", form="wolf")
     text = await no_cast(player, "entangle", "Ogre")
     assert "Nobody casts spells in the form of a Beast." in text
@@ -576,14 +580,14 @@ async def test_a_druid_in_a_form_is_told_why_there_is_no_spell(player: Player) -
 
 async def test_an_attack_spares_nobody(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.denied("fight_action", action="attack", targets=["Ogre"], spare=["Brom"])
     assert "attack takes no `spare`" in text
 
 
 async def test_a_preview_is_refused_when_the_cast_would_be(player: Player) -> None:
     await player.begin(MIRA)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     text = await no_cast(player, "fireball", "Ogre", slot_level=5, preview=True)
     assert "nothing was spent" in text
 
@@ -599,14 +603,14 @@ async def test_a_raging_caster_is_told_why_there_is_no_spell(player: Player, dic
     }
     await player.begin(grim)
     dice(1)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     await player.play("fight_action", action="use_feature", feature="rage")
     assert "Nobody casts spells while raging" in await no_cast(player, "fire bolt", "Ogre")
 
 
 async def test_a_form_above_the_targets_rating_says_the_limit(player: Player) -> None:
     await player.begin({**MIRA, "class_levels": {"wizard": 7}, "spells": ["polymorph"]})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     text = await no_cast(player, "polymorph", "Ogre", form="mammoth")
     assert "Challenge Rating is no higher than the target's" in text
 
@@ -620,7 +624,7 @@ async def test_someone_at_0_hp_is_shown_as_such_and_does_not_rest(
     await player.begin(BROM, MIRA)
     for seed in range(1, 30):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5, map="open-field")
         for _ in range(8):
             text = await player.play("fight_action", action="end_turn")
             if "The fight" in text or "0/32 HP, dying" in text:
@@ -648,7 +652,9 @@ async def test_the_damage_of_a_spell_isnt_left_to_the_storyteller(
 ) -> None:
     dice(1)
     await player.begin({**CLERIC, "spells": ["guiding bolt"]})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=30, surprised="foes", map="open-field"
+    )
     text = await cast(player, "guiding bolt", "ogre")
     assert "Ogre 1 takes" in text
     note = "The Hit Points in the story are changed already. The rules engine doesn't work out "
@@ -658,7 +664,9 @@ async def test_the_damage_of_a_spell_isnt_left_to_the_storyteller(
 async def test_nothing_is_left_to_apply_to_the_dead(player: Player, dice: Dice) -> None:
     dice(1)
     await player.begin({**CLERIC, "spells": ["guiding bolt"]})
-    await player.play("start_fight", monsters=["rat", "ogre"], distance_ft=30, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["rat", "ogre"], distance_ft=30, surprised="foes", map="open-field"
+    )
     text = await cast(player, "guiding bolt", "rat")
     assert "Rat 1 dies." in text
     assert BY_HAND not in text
@@ -667,7 +675,9 @@ async def test_nothing_is_left_to_apply_to_the_dead(player: Player, dice: Dice) 
 async def test_a_curse_is_told_again_when_the_hero_falls(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM, MIRA)
-    texts = [await player.play("start_fight", monsters=["werewolf"], distance_ft=5)]
+    texts = [
+        await player.play("start_fight", monsters=["werewolf"], distance_ft=5, map="open-field")
+    ]
     while "Mira dies." not in texts[-1]:
         texts.append(await player.play("fight_action", action="end_turn"))
     curse = (
@@ -683,7 +693,9 @@ async def test_a_spiritual_weapon_shows_where_it_is(player: Player, dice: Dice) 
     dice(1)
     await player.begin({**CLERIC, "class_levels": {"cleric": 9}, "spells": ["spiritual weapon"]})
     foes = ["wolf", "wolf"]
-    await player.play("start_fight", monsters=foes, distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=foes, distance_ft=60, surprised="foes", map="open-field"
+    )
     await cast(player, "spiritual weapon", "wolf 1")
     text = await player.play("fight_action", action="end_turn")
     assert "\n- Spiritual Weapon of Odo: at 17,7" in text
@@ -704,7 +716,7 @@ async def test_an_area_that_something_blocks_says_so(player: Player, dice: Dice)
 async def test_a_stable_hero_can_wake_by_themselves(player: Player, dice: Dice) -> None:
     dice(2)
     await player.begin(MIRA)
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     while "The fight is over" not in text:
         text = await player.play("fight_action", action="end_turn")
     wakes = "A Stable creature that nobody heals regains 1 HP after 1d4 hours: roll them"
@@ -717,7 +729,9 @@ async def test_a_fight_from_before_an_update_says_so(
     player: Player, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=30, surprised="foes", map="open-field"
+    )
     monkeypatch.setattr(battle, "_PLAYS", "another")
     text = await player.play("get_campaign")
     assert "can't go on: the rules were updated since it began. Close it with end_fight." in text
@@ -761,7 +775,9 @@ async def test_a_hero_goes_by_the_first_name(player: Player) -> None:
 async def test_nobody_strikes_the_dead(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(caster("magic-missile", "fireball", class_levels={"wizard": 9}))
-    await player.play("start_fight", monsters=["goblin warrior", "ogre"], distance_ft=60)
+    await player.play(
+        "start_fight", monsters=["goblin warrior", "ogre"], distance_ft=60, map="open-field"
+    )
     await turn_of(player, "Mira")
     text = await cast(player, "magic-missile", "Goblin Warrior 1", slot_level=5)
     assert "Dead: Goblin Warrior 1." in text
@@ -795,7 +811,7 @@ async def test_nobody_strikes_the_dead(player: Player, dice: Dice) -> None:
 async def test_dodge_is_told_where_it_hinders_an_attack(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     await turn_of(player, "Brom")
     text = await player.play("fight_action", action="dodge")
     assert re.search(r"Ogre 1 attacks Brom: rolls \d+, \w+ \(Disadvantage: Dodge\)\.", text), text
@@ -806,7 +822,9 @@ async def test_dodge_is_told_where_it_hinders_an_attack(player: Player, dice: Di
 async def test_a_dodging_friend_saves_with_advantage(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM, caster("fireball", spellbook=[]))
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     await turn_of(player, "Brom")
     await player.play("fight_action", action="dodge")
     await turn_of(player, "Mira")
@@ -830,7 +848,7 @@ async def test_damage_tells_what_the_target_has_against_it(
 ) -> None:
     dice(3)
     await player.begin(caster(spell))
-    await player.play("start_fight", monsters=[foe], distance_ft=60)
+    await player.play("start_fight", monsters=[foe], distance_ft=60, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, spell, foe)
     line = next(line for line in text.splitlines() if "fire damage" in line)
@@ -844,7 +862,7 @@ async def test_a_heros_own_resistance_is_told(player: Player, dice: Dice) -> Non
     dice(3)
     rager = {**BROM, "class_levels": {"barbarian": 5}, "subclass": None, "choices": []}
     await player.begin(rager)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     await turn_of(player, "Brom")
     await player.play("fight_action", action="use_feature", feature="rage")
     for _ in range(6):

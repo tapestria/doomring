@@ -63,7 +63,9 @@ async def fight_on(player: Player, text: str, *, calls: int = 200) -> str:
 async def test_a_fight_is_won_and_the_wounds_stay(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["goblin warrior", "goblin warrior"])
+    text = await player.play(
+        "start_fight", monsters=["goblin warrior", "goblin warrior"], map="open-field"
+    )
     assert "Goblin Warrior 1" in text
     text = await fight_on(player, text)
     assert "every foe is down" in text
@@ -85,7 +87,7 @@ async def test_an_opportunity_attack_is_made_with_the_best_weapon_carried(
 ) -> None:
     dice(9)
     await player.begin({**MIRA, "equipment": carried})
-    await player.play("start_fight", monsters=["wolf"], distance_ft=5)
+    await player.play("start_fight", monsters=["wolf"], distance_ft=5, map="open-field")
     rock = {"reason": "A rock falls on it", "dice": "1d4+6", "damage_type": "bludgeoning"}
     await player.play("make_ruling", target="wolf", kind="damage", **rock)
     text = await player.play("fight_action", action="end_turn")  # and the wolf runs
@@ -96,14 +98,16 @@ async def test_a_lost_fight_leaves_the_party_down(player: Player, dice: Dice) ->
     dice(1)
     weak = MIRA | {"class_levels": {"wizard": 1}, "subclass": None, "spells": ["fire bolt"]}
     await player.begin(weak)
-    text = await player.play("start_fight", monsters=["ogre"] * 4, distance_ft=5)
+    text = await player.play("start_fight", monsters=["ogre"] * 4, distance_ft=5, map="open-field")
     for _ in range(30):
         if turn(text) is None:
             break
         text = await player.play("fight_action", action="end_turn")
     assert "the whole party is down" in text
     assert "Mira: Elf, High, Wizard 1. Dead." in await player.play("get_campaign")
-    assert "no living character" in await player.denied("start_fight", monsters=["rat"])
+    assert "no living character" in await player.denied(
+        "start_fight", monsters=["rat"], map="open-field"
+    )
 
 
 async def test_a_fight_goes_on_after_the_server_restarts(
@@ -111,7 +115,7 @@ async def test_a_fight_goes_on_after_the_server_restarts(
 ) -> None:
     dice(5)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["ogre"])
+    text = await player.play("start_fight", monsters=["ogre"], map="open-field")
     text = await player.play("fight_action", action="move", targets=["Ogre 1"])
     standing = text[text.index("Round ") :]
 
@@ -128,7 +132,7 @@ async def test_a_fight_goes_on_after_the_server_restarts(
 async def test_a_refused_action_costs_nothing(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     assert foes(text) == [(60, "Ogre 1")], text
     before = await player.play("get_campaign")
     far = await player.denied(
@@ -156,7 +160,7 @@ async def test_each_potion_is_drunk_once(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM)
     await player.play("change_hp", character="Brom", kind="damage", amount="40")
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     drink = {"action": "use_item", "item": "potion of healing", "bonus_action": True}
     assert "Brom heals" in await player.play("fight_action", **drink)
     await player.play("fight_action", action="end_turn")
@@ -172,14 +176,16 @@ async def test_each_potion_is_drunk_once(player: Player, dice: Dice) -> None:
     # A correction heals nobody, so the wounds of the fight are healed by hand.
     await player.play("change_hp", character="Brom", kind="healing", amount="100")
     await player.play("change_hp", character="Brom", kind="damage", amount="40")
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     assert "Brom heals" in await player.play("fight_action", **drink)
 
 
 async def test_a_spell_is_cast_and_its_slot_stays_spent(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(MIRA)
-    text = await player.play("start_fight", monsters=["goblin warrior"] * 3, distance_ft=60)
+    text = await player.play(
+        "start_fight", monsters=["goblin warrior"] * 3, distance_ft=60, map="open-field"
+    )
     assert turn(text) == "Mira"
     text = await player.play(
         "fight_action", action="cast_spell", spell="fireball", targets=["Goblin Warrior 2"]
@@ -196,7 +202,7 @@ async def test_a_long_casting_is_refused_and_a_silent_spell_gives_its_text(
 ) -> None:
     dice(5)
     await player.begin(MIRA)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     assert "too long for a fight" in await player.denied(
         "fight_action", action="cast_spell", spell="alarm"
     )
@@ -215,7 +221,7 @@ async def test_an_effect_the_engine_only_names_comes_with_its_text(
     await player.begin(bard)
     for seed in range(5, 30):
         dice(seed)
-        await player.play("start_fight", monsters=["zombie"], distance_ft=30)
+        await player.play("start_fight", monsters=["zombie"], distance_ft=30, map="open-field")
         text = await player.play(
             "fight_action", action="cast_spell", spell="vicious mockery", targets=["zombie"]
         )
@@ -230,7 +236,7 @@ async def test_an_effect_the_engine_only_names_comes_with_its_text(
 async def test_what_must_be_aimed_is_not_spent_on_nobody(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(MIRA)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     before = await player.play("get_campaign")
     for spell in ("fireball", "magic missile", "fire bolt"):
         assert "in `targets`" in await player.denied(
@@ -241,12 +247,12 @@ async def test_what_must_be_aimed_is_not_spent_on_nobody(player: Player, dice: D
 
 async def test_nobody_rests_or_joins_during_a_fight(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     for tool, arguments in (
         ("take_rest", {"kind": "long"}),
         ("change_hp", {"character": "Brom", "kind": "healing", "amount": "5"}),
         ("add_character", MIRA),
-        ("start_fight", {"monsters": ["ogre"]}),
+        ("start_fight", {"monsters": ["ogre"], "map": "open-field"}),
     ):
         assert "fight" in (await player.denied(tool, **arguments)).lower()
     assert "The fight is closed." in await player.play("end_fight")
@@ -261,7 +267,7 @@ async def test_a_rules_update_closes_the_fight_and_keeps_the_characters(
     await player.play("change_hp", character="Brom", kind="damage", amount="11")
     hurt = await player.hp("Brom")
     foes = ["commoner", "ogre"]
-    await player.play("start_fight", monsters=foes, distance_ft=60)
+    await player.play("start_fight", monsters=foes, distance_ft=60, map="open-field")
     for module in (battle, fights):
         monkeypatch.setattr(module, "rules_version", lambda: "99.0")
     # Whoever starts it again needs to know against whom.
@@ -282,7 +288,7 @@ async def test_a_record_that_no_longer_plays_back_closes_the_fight(
     async with Client(create_server(store)) as client:
         player = Player(client)
         await player.begin(BROM)
-        await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+        await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
         await player.play("fight_action", action="end_turn")
         row = store.load(player.code)
         assert row.campaign.fight is not None
@@ -290,26 +296,30 @@ async def test_a_record_that_no_longer_plays_back_closes_the_fight(
         row.campaign.fight.commands[0].intent.spell_id = "wish"
         store.save(row)
         assert "had to be closed" in await player.play("fight_action", action="end_turn")
-        await player.play("start_fight", monsters=["commoner"])
+        await player.play("start_fight", monsters=["commoner"], map="open-field")
 
 
 async def test_the_surprised_side_and_the_distance_are_set(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["zombie"], distance_ft=45, surprised="foes")
+    text = await player.play(
+        "start_fight", monsters=["zombie"], distance_ft=45, surprised="foes", map="open-field"
+    )
     assert "45 ft away" in text or "Zombie 1 moves" in text
 
 
 async def test_more_than_a_dozen_monsters_are_refused(player: Player) -> None:
     await player.begin(BROM)
-    await player.denied("start_fight", monsters=["rat"] * 13)
-    assert "goblin-warrior" in await player.denied("start_fight", monsters=["goblin"])
+    await player.denied("start_fight", monsters=["rat"] * 13, map="open-field")
+    assert "goblin-warrior" in await player.denied(
+        "start_fight", monsters=["goblin"], map="open-field"
+    )
 
 
 async def test_no_fight_stays_in_the_engine_after_a_call(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     await player.play("fight_action", action="dodge")
     await player.denied("fight_action", action="attack", targets=["Nobody"])
     await player.play("get_campaign")
@@ -319,7 +329,7 @@ async def test_no_fight_stays_in_the_engine_after_a_call(player: Player, dice: D
 async def test_an_opening_is_told_once(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     assert "-- Round 1 --" in text
     text = await player.play("fight_action", action="dodge")
     assert "-- Round 1 --" not in text
@@ -330,7 +340,7 @@ async def test_class_features_work_in_a_fight(player: Player, dice: Dice) -> Non
     dice(5)
     twin = BROM | {"equipment": ["shortsword", "dagger"]}
     await player.begin(twin)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.play("fight_action", action="use_feature", feature="action surge")
     assert "action, additional action" in text
     assert "Apply its text" not in text
@@ -346,7 +356,7 @@ async def test_a_druid_fights_in_beast_form(player: Player, dice: Dice) -> None:
         "spells": ["entangle"],
     }
     await player.begin(druid)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.play(
         "fight_action", action="use_feature", feature="wild shape", form="wolf", bonus_action=True
     )
@@ -362,7 +372,7 @@ async def test_wild_shape_takes_only_the_forms_picked(player: Player, dice: Dice
     picked = ["background:wisdom+2,constitution+1", "form:wolf", "form:rat"]
     druid = MIRA | {"class_levels": {"druid": 5}, "subclass": "land", "spells": []}
     await player.begin(druid | {"choices": picked})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     shift = {"action": "use_feature", "feature": "wild shape", "bonus_action": True}
     refused = await player.denied("fight_action", **shift, form="mastiff")
     assert "Mira doesn't know the form Mastiff. Known: wolf, rat." in refused
@@ -377,7 +387,7 @@ async def test_a_harmful_aura_does_not_fall_on_its_caster(player: Player, dice: 
         "spells": ["spirit guardians"],
     }
     await player.begin(cleric)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     cast = {"action": "cast_spell", "spell": "spirit guardians"}
     assert "in `targets`" in await player.denied("fight_action", **cast)
     text = await player.play("fight_action", **cast, targets=["ogre"])
@@ -388,7 +398,7 @@ async def test_a_harmful_aura_does_not_fall_on_its_caster(player: Player, dice: 
 async def test_two_shortswords_strike_twice(player: Player, dice: Dice) -> None:
     dice(5)
     await player.begin(BROM | {"equipment": ["shortsword", "shortsword", "chain mail"]})
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     assert turn(text) == "Brom"
     for _ in range(2):  # Extra Attack
         text = await player.play(
@@ -441,7 +451,7 @@ async def test_next_to_a_foe_but_behind_a_thin_wall_is_not_next_to_it(
     async with Client(create_server(store)) as client:
         player = Player(client)
         await player.begin(BROM)
-        await player.play("start_fight", monsters=["commoner"])
+        await player.play("start_fight", monsters=["commoner"], map="open-field")
         row = store.load(player.code)
         fight = row.campaign.fight
         assert fight is not None
@@ -500,7 +510,7 @@ async def test_the_walk_up_to_a_foe_leads_over_one_who_sleeps_in_the_way(
     async with Client(create_server(store)) as client:
         player = Player(client)
         await player.begin(BROM)
-        await player.play("start_fight", monsters=["commoner", "commoner"])
+        await player.play("start_fight", monsters=["commoner", "commoner"], map="open-field")
         row = store.load(player.code)
         fight = row.campaign.fight
         assert fight is not None
@@ -550,7 +560,7 @@ async def test_the_list_says_who_stands_on_the_rough_ground_a_letter_hides(
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
-        ("start_fight", {"monsters": ["commoner"]}),
+        ("start_fight", {"monsters": ["commoner"], "map": "open-field"}),
         ("fight_action", {"action": "dodge"}),
         ("get_campaign", {}),
         ("make_check", {"character": "Brom", "kind": "skill", "name": "athletics", "dc": 10}),
@@ -572,7 +582,7 @@ async def test_a_long_fight_holds_up_nobody_elses_dice(
     """A fight is played again from its start for each action, which can take a second."""
     await player.begin(BROM)
     if tool != "start_fight":
-        await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+        await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     playing, others_answered = threading.Event(), threading.Event()
     in_time: list[bool] = []
     version = battle.rules_version()
@@ -594,7 +604,7 @@ async def test_a_long_fight_holds_up_nobody_elses_dice(
 
 async def test_actions_of_one_fight_sent_together_follow_each_other(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     ruling = {"target": "Brom", "kind": "damage", "dice": "1d4", "damage_type": "cold"}
     await asyncio.gather(
         *(
@@ -610,7 +620,7 @@ async def test_a_fight_and_another_tool_sent_together_both_work(player: Player) 
     """The campaign is saved by whoever is done first, and the other call is made anew. Its
     loss would go unseen: the assistant sent both."""
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     for n in range(6):
         await asyncio.gather(
             player.play(
@@ -626,14 +636,14 @@ async def test_a_fight_and_another_tool_sent_together_both_work(player: Player) 
         shown = await player.play("get_campaign")
         assert all(name in shown for name in (f"Tomas {n}", f"Edda {n}", f"rain, for the {n}."))
         await player.play("end_fight")
-        await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+        await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
 
 
 async def test_nobody_fills_the_queue_of_all_fights(
     player: Player, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     go_on, version = threading.Event(), battle.rules_version()
     monkeypatch.setattr(fights, "rules_version", lambda: go_on.wait(20) and version)
     first = [asyncio.create_task(player.play("get_campaign")) for _ in range(5)]

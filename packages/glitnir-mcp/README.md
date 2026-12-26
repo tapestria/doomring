@@ -180,31 +180,33 @@ making a new item or monster.
 
 ## Maps
 
-`start_fight` takes the map closest to the scene:
+`start_fight` takes the map closest to the scene. Called without `map`, it starts nothing and
+rolls nothing: it answers with the maps and a line on each, for the assistant to choose from and call
+again. A name that no map has is refused with the same lines.
 
-| Map | What it offers |
+| Map | The place |
 |---|---|
-| `open-field` | Nothing in the way. `distance_ft` says how far apart the sides start |
-| `forest-road` | Trees and brush, with foes on both sides of a road |
-| `river-crossing` | A river to wade through, or a narrow bridge to hold |
-| `cave` | Two chambers, a gap between them and a long way round |
-| `dungeon-rooms` | Two rooms, doorways and a corridor |
-| `temple-hall` | Pillars, rubble and an altar |
-| `tavern` | Tables, a counter and a kitchen |
-| `town-street` | Houses, alleys, a cart and a stall |
-| `camp` | Tents and a palisade with a gate |
-| `crypt` | A nave between burial cells, with foes on both sides |
-| `castle-courtyard` | A gate to force, and archers on a wall 10 ft up with two stairs |
-| `ship-deck` | A main deck, a quarterdeck with two ladders to hold, and the sea around |
-| `gorge-bridge` | A gorge nobody can climb into, a broad bridge and a narrow one |
-| `mine` | A pit with a ramp at each end, and two tunnels round it |
-| `swamp` | Mud, dry islands and a winding firm path in plain view |
-| `rooftops` | Four roofs joined by planks, with the streets 15 ft below |
-| `sewer` | Two narrow ledges, foul water between them and side tunnels |
-| `arena` | Open sand with foes on every side |
-| `throne-room` | A hall with guards behind pillars and a throne 10 ft up, for the foe named first |
-| `tower-stairs` | A stair along the walls of a tower, up to a gallery 20 ft up |
-| `hilltop-ruin` | Broken walls on a hill for the party to hold, with three ways up |
+| `open-field` | Flat and empty, no cover. `distance_ft` sets how far apart. |
+| `forest-road` | A road between trees and brush, foes waiting on both sides. |
+| `river-crossing` | A slow river to wade, or a 10 ft bridge to hold. |
+| `cave` | Two cave chambers, a narrow way between, a slow way round. |
+| `dungeon-rooms` | Two stone rooms, a narrow corridor and two doorways to hold. |
+| `temple-hall` | A wide hall with pillars, a low altar and some rubble. |
+| `tavern` | Tables and a counter for cover, a kitchen with two doorways. |
+| `town-street` | A street between houses, tight alleys, a cart and a stall. |
+| `camp` | A palisaded camp: a narrow gate, then tents that block sight. |
+| `crypt` | A long nave with low tombs; foes come from narrow side cells. |
+| `castle-courtyard` | A gate to force, a 10 ft wall for archers, two stairs. |
+| `ship-deck` | Ship at sea, a deck 10 ft up, two ladders to hold. |
+| `gorge-bridge` | Uncrossable gorge, bridges 5 and 10 ft wide, clear lines of fire. |
+| `mine` | Tight tunnels round a 10 ft pit with a ramp each end. |
+| `swamp` | Slow mud nearly everywhere, dry islands, low cover, one winding path. |
+| `rooftops` | Four roofs joined by planks, streets 15 ft below, one stair. |
+| `sewer` | Two 5 ft wide ledges, a slow sunken channel, side tunnels. |
+| `arena` | Large open sand ringed by foes, only pillars and low barriers. |
+| `throne-room` | Pillared hall, throne 10 ft up for the first monster named. |
+| `tower-stairs` | Stairs round a tower's walls, up to a gallery 20 ft high. |
+| `hilltop-ruin` | A large hill, broken walls on top to hold, three ways up. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
 double movement. Monsters find their way round. Every reply in a fight draws the map, with a

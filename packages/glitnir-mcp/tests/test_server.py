@@ -76,7 +76,7 @@ async def test_the_tools_say_what_they_are(player: Player) -> None:
 
 async def test_the_same_call_again_changes_nothing_where_the_tool_says_so(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     calls: dict[str, dict[str, Any]] = {
         "end_fight": {},
         "create_item": {
@@ -257,7 +257,7 @@ async def test_over_stdio_a_campaign_outlives_the_process(tmp_path: Path) -> Non
     async with Client(server) as client:
         first = Player(client)
         await first.begin(BROM)
-        await first.play("start_fight", monsters=["ogre"])
+        await first.play("start_fight", monsters=["ogre"], map="open-field")
     async with Client(server) as client:
         second = Player(client)
         second.code = first.code

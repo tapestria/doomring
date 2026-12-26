@@ -172,7 +172,7 @@ async def test_a_species_casts_with_the_ability_chosen(player: Player, dice: Dic
     assert "hellish-rebuke" in row(text, "Spellcasting")
     assert "Wisdom, spell save DC 12, spell attack +4" in row(text, "Spellcasting")
     dice(3)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.play(
         "fight_action", action="cast_spell", spell="hellish-rebuke", targets=["ogre"]
     )
@@ -211,7 +211,7 @@ async def test_casts_without_a_slot_are_counted(player: Player, dice: Dice) -> N
     text = await player.play("cast_or_use", character="Tam", spell="hunters-mark")
     assert "without a slot, 1 of 2 such casts left until a Long Rest" in text
     dice(3)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     mark = {"action": "cast_spell", "spell": "hunters-mark", "targets": ["ogre"]}
     text = await player.play("fight_action", **mark)
     assert "Tam casts Hunter's Mark." in text
@@ -233,7 +233,7 @@ async def test_a_paladin_smites_once_for_free(player: Player, dice: Dice) -> Non
     assert "divine-smite 1/1 until a Long Rest" in row(text, "Cast without a slot")
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["ogre"]}
         if ", hits." in (await player.play("fight_action", **fist)).partition("turn begins")[0]:
@@ -249,7 +249,7 @@ async def test_a_paladin_smites_once_for_free(player: Player, dice: Dice) -> Non
 async def test_a_cast_for_oneself_goes_on_nobody_else(player: Player, dice: Dice) -> None:
     dice(3)
     await made(player, WARLOCK, choices=["armor-of-shadows"])
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     mage_armor = {"action": "cast_spell", "spell": "mage-armor"}
     assert "on themself only" in await player.denied("fight_action", **mage_armor, targets=["ogre"])
     text = await player.play("fight_action", **mage_armor)
@@ -471,7 +471,7 @@ async def test_a_way_to_use_a_feature_is_a_name_for_it(player: Player, dice: Dic
     dice(3)
     monk = {"class_levels": {"monk": 2}, "name": "Ila"}
     await made(player, WARLOCK, **monk)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     why = await player.denied("fight_action", action="use_feature", feature="monks-focus")
     assert "Flurry of Blows" in why
     text = await player.play(

@@ -48,7 +48,7 @@ async def test_a_plus_one_weapon_and_a_flame_tongue_need_a_base(player: Player) 
     text = await player.play("change_inventory", character="Brom", gain={"flame tongue": 1})
     assert "its entry leaves open which weapon it is" in text
     assert "leaves open which weapon" in await player.play("find_items", query="flame tongue")
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     refused = await player.denied(
         "fight_action", action="attack", weapon="flame tongue", targets=["Ogre"]
     )

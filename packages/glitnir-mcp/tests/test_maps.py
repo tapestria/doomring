@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from itertools import cycle
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -12,6 +13,7 @@ from dnd5e_engine import cell_id
 from dnd5e_engine.spatial import GridTopology
 
 from glitnir_mcp.maps import MapName, battle_map
+from glitnir_mcp.store import Store
 from tests.conftest import BROM, MIRA, Player
 from tests.test_fights import fight_on, foes, turn
 
@@ -96,16 +98,47 @@ async def test_a_full_fight_fits_the_map(player: Player, name: str) -> None:
     assert places <= ground.reachable_cells(min(places), 1000).keys()
 
 
-async def test_the_reply_names_the_maps_there_are(player: Player) -> None:
-    """An app may show the assistant an older list."""
+def lines_on_the_maps(text: str) -> dict[str, str]:
+    return dict(re.findall(r"^- ([a-z]+(?:-[a-z]+)*): (.+)$", text, re.M))
+
+
+async def test_without_a_map_the_maps_are_shown_and_nothing_starts(
+    player: Player, database: Path
+) -> None:
+    await player.begin(BROM)
+    store = Store(database)
+    before = store.load(player.code).campaign
+    text = await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    assert text.startswith("No fight yet: nothing was started or rolled.")
+    assert "open-field if there is nothing around" in text
+    lines = lines_on_the_maps(text)
+    assert list(lines) == list(get_args(MapName))
+    assert all(len(line.split()) <= 12 for line in lines.values()), lines
+    assert "make_map" not in text
+    assert "Initiative" not in text
+    assert store.load(player.code).campaign == before
+    assert "No fight is running" in await player.denied("fight_action", action="dodge")
+    # A null is the same as leaving it out.
+    assert await player.play("start_fight", monsters=["commoner"], map=None) == text
+    started = await player.play("start_fight", monsters=["commoner"], map="open-field")
+    assert "On the built-in map open-field." in started
+    assert not lines_on_the_maps(started)
+
+
+async def test_a_running_fight_is_said_before_any_map_is_asked_for(player: Player) -> None:
+    await player.begin(BROM)
+    await player.play("start_fight", monsters=["commoner"], map="open-field")
+    assert "already running" in await player.denied("start_fight", monsters=["commoner"])
+
+
+async def test_an_unknown_map_is_refused_with_the_line_on_each(player: Player) -> None:
     await player.begin(BROM)
     refusal = await player.denied("start_fight", monsters=["commoner"], map="moon")
-    text = await player.play("start_fight", monsters=["commoner"])
+    shown = await player.play("start_fight", monsters=["commoner"])
+    assert lines_on_the_maps(refusal) == lines_on_the_maps(shown)
     for name in MAPS:
         assert f"'{name}'" in refusal
-        assert name in text
-    await player.play("end_fight")
-    assert "arena" not in await player.play("start_fight", monsters=["commoner"], map="crypt")
+    assert "Nothing was done." in refusal
 
 
 async def test_a_gorge_is_seen_across_and_not_entered(player: Player, dice: Dice) -> None:
@@ -152,7 +185,7 @@ async def test_a_wall_hides_a_foe(player: Player, dice: Dice) -> None:
 
 async def test_the_open_field_has_no_drawing(player: Player) -> None:
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     assert drawing(text) == []
     assert "60 ft away" in text or "moves" in text
 

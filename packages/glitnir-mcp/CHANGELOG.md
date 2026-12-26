@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.15.0]
 
 The page of a fight shows creatures as small pictures, and the ground as a finished picture where the
-server has one. A fight leaves its traces on the map.
+server has one. A fight leaves its traces on the map. `start_fight` asks for the map when none is
+named.
 
 A fight that is open during the update is closed once, because it can't be played on by other rules.
 The characters keep the Hit Points, spell slots and items they had after the last action.
@@ -38,6 +39,15 @@ The characters keep the Hit Points, spell slots and items they had after the las
   blocks, gives cover or slows, the steps and the drops are marked over the picture: quietly, or
   strongly with **Show rules marks** under the map. The legend tells the marks. A map without a
   picture, and every other map, is drawn as before. The README says what a picture has to be like.
+- Each built-in map has a line on what the place is and what matters in a fight there.
+
+### Changed
+
+- `start_fight` without a `map` no longer takes the open field. It starts nothing, rolls nothing and
+  answers with the maps and their lines, to choose the closest to the scene and call again. An app
+  that keeps an old list of tools gets the same, unless it fills in the old default itself.
+  `open-field` is named like any other map, and its fight no longer lists the other maps.
+- The refusal of a map that isn't there has the line on each built-in one.
 
 ## [0.14.0]
 

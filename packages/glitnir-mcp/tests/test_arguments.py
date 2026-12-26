@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
 import pytest
+
+from glitnir_mcp.maps import MapName
 
 from .conftest import BROM, MIRA, Player
 
@@ -22,7 +24,9 @@ async def test_an_argument_that_does_not_exist_casts_nothing(
     player: Player, argument: str, hint: str
 ) -> None:
     await player.begin(MIRA)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     before = await player.play("get_campaign")
     reason = await player.denied("fight_action", **FIREBALL, **{argument: True})
     assert hint in reason
@@ -36,7 +40,11 @@ async def test_an_argument_that_does_not_exist_casts_nothing(
         (
             "start_fight",
             {"monsters": ["wolf"], "map": "moon"},
-            ["`map` must be 'open-field', 'forest-road', "],
+            [
+                "`map` must be 'open-field', 'forest-road', ",
+                "The maps:",
+                *(f"- {name}: " for name in get_args(MapName)),
+            ],
         ),
         ("start_fight", {}, ["`monsters` is missing."]),
         (

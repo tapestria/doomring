@@ -59,7 +59,7 @@ from glitnir_mcp.dice import new_rng, roll
 from glitnir_mcp.errors import GameError, where
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import MAP_TOOLS, MapRefusedError, MapServer
-from glitnir_mcp.maps import MapName
+from glitnir_mcp.maps import MapName, list_maps
 from glitnir_mcp.sheets import belongings, full_sheet
 from glitnir_mcp.store import (
     ChangedMeanwhileError,
@@ -304,6 +304,8 @@ def _brought(saved: Saved) -> str:
 
 class _Tools:
     """The tools. A method's docstring is the description the assistant reads."""
+
+    _other_maps = ""  # what else start_fight's `map` takes on this server
 
     def __init__(
         self,
@@ -1513,12 +1515,12 @@ class _Tools:
         characters: _FIGHTERS = None,
         allies: _ALLIES = None,
         map: Annotated[
-            MapName,
+            MapName | None,
             Field(
-                description="The battlefield closest to the scene. All but open-field have walls, "
-                "cover or rough ground, and their own places to start."
+                description="The battlefield closest to the scene. Leave it out to see the maps, "
+                "with a line on each."
             ),
-        ] = "open-field",
+        ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
     ) -> str:
@@ -1535,11 +1537,15 @@ class _Tools:
         monsters: list[str],
         characters: list[str] | None,
         allies: list[str] | None,
-        map_name: str,
+        map_name: str | None,
         distance: int,
         surprised: Literal["party", "foes"] | None,
         map_file: Any = None,
     ) -> str:
+        if map_name is None:
+            # Opened and not saved: asking for a map changes nothing.
+            fights.check_no_fight(self._open(campaign).campaign)
+            return f"{fights.CHOOSE_MAP}{self._other_maps}\n{list_maps()}"
         return await self._in_the_fight(
             campaign,
             functools.partial(
@@ -1832,6 +1838,8 @@ class _AccountTools(_Tools):
 class _MapTools(_AccountTools):
     """The tools of a server with a map server beside it."""
 
+    _other_maps = " A map from make_map goes there too, by its code, link or saved name."
+
     def __init__(
         self,
         maps: MapServer,
@@ -1872,24 +1880,23 @@ class _MapTools(_AccountTools):
         characters: _FIGHTERS = None,
         allies: _ALLIES = None,
         map: Annotated[
-            MapName | Annotated[str, Field(max_length=300)],
+            MapName | Annotated[str, Field(max_length=300)] | None,
             Field(
                 description="The battlefield: the built-in one closest to the scene, or a map "
-                "from make_map by its code, link or saved name. All but open-field have walls, "
-                "cover or rough ground, and their own places to start."
+                "from make_map by its code, link or saved name. Leave it out to see the built-in "
+                "ones, with a line on each."
             ),
-        ] = "open-field",
+        ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
     ) -> str:
         file = None
-        if map not in get_args(MapName):
+        if map is not None and map not in get_args(MapName):
             # Before the campaign is opened: a slow answer leaves no save waiting on it.
             try:
                 file = await self._maps.file(map, self._account())
             except MapRefusedError as refused:
-                built_in = ", ".join(get_args(MapName))
-                raise GameError(f"{refused}\nBuilt-in maps: {built_in}.") from refused
+                raise GameError(f"{refused}\nBuilt-in maps:\n{list_maps()}") from refused
         return await self._start(
             campaign, monsters, characters, allies, map, distance_ft, surprised, file
         )
@@ -1973,7 +1980,16 @@ class _Server(CheckedServer):
                 "doesn't offer it, its list of tools is old: a new chat brings the new one, or "
                 "connecting this server again."
             )
-        return await super().call_tool(name, arguments, context)
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            # A map that isn't there: the refusal says what each one is, as the question does.
+            wanted = arguments.get("map")
+            here = self._map_tools is None and name == "start_fight"
+            if here and wanted not in (None, *get_args(MapName)):
+                said = str(exc).removesuffix("Nothing was done.")
+                raise ToolError(f"{said}The maps:\n{list_maps()}\nNothing was done.") from None
+            raise
 
 
 def _short(schema: Any) -> Any:

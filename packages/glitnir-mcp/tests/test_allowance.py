@@ -344,7 +344,7 @@ async def test_npcs_do_not_count_and_joining_the_party_does(
             for name in ("Vero", "Maren", "Tomas"):
                 await player.play("save_npc", name=name, stat_block="commoner")
             # A foe that hurts nobody: a commoner would fall to most others.
-            harmless = {"monsters": ["shrieker fungus"], "distance_ft": 60}
+            harmless = {"monsters": ["shrieker fungus"], "distance_ft": 60, "map": "open-field"}
             await player.play("start_fight", **harmless, allies=["Vero"])
             await player.play("end_fight")
             joining = BROM | {"name": "Vero", "replaces": "Vero"}

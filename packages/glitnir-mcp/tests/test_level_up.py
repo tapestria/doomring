@@ -125,7 +125,7 @@ async def test_wounds_belongings_and_what_was_spent_stay(player: Player) -> None
 
 async def test_spent_uses_stay(player: Player) -> None:
     await _climb(player, "fighter", 5)
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     await player.play("fight_action", action="use_feature", feature="second wind")
     await player.play("end_fight")
     assert "used: second-wind (1 spent)" in await player.play("get_campaign")
@@ -152,7 +152,7 @@ async def test_no_level_during_a_fight_or_after_death(player: Player) -> None:
     await player.begin(BROM, MIRA)
     await player.play("change_hp", character="Mira", kind="damage", amount="200")
     assert "Mira is dead" in await player.denied("level_up", character="Mira")
-    await player.play("start_fight", monsters=["goblin warrior"])
+    await player.play("start_fight", monsters=["goblin warrior"], map="open-field")
     refused = await player.denied(
         "level_up", character="Brom", choices=["asi:fighter:6:strength+2"]
     )
@@ -656,7 +656,7 @@ async def test_a_subclass_spell_is_cast_without_preparing_it(player: Player) -> 
     assert "one level 1 spell slot spent" in await player.play(
         "cast_or_use", character="Vala", spell="cure wounds"
     )
-    await player.play("start_fight", monsters=["rat"])
+    await player.play("start_fight", monsters=["rat"], map="open-field")
     cast = await player.play("fight_action", action="cast_spell", spell="bless", targets=["Vala"])
     assert "Bless" in cast
 
@@ -682,7 +682,7 @@ async def test_an_arcanum_is_cast_once_between_long_rests(player: Player) -> Non
             "cast_or_use", character="Vala", spell="circle of death"
         )
         await player.play("take_rest", kind="long")
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     cast = await player.play(
         "fight_action", action="cast_spell", spell="circle of death", targets=["Ogre 1"]
     )
@@ -800,7 +800,7 @@ async def test_a_homebrew_weapon_is_mastered_as_the_one_it_is_based_on(
     pike = {"name": "Winterbite", "description": "Rime.", "kind": "weapon", "rarity": "rare"}
     await player.play("create_item", **pike, base="pike", bonus=3)
     await player.play("change_inventory", character="Brom", gain={"Winterbite": 1})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     told = ""
     while "hits" not in told:
         told = await player.play(
@@ -825,7 +825,7 @@ async def test_masteries_saved_among_the_picks_become_the_engines_choices(
     shown = await player.play("get_campaign")
     assert _line(shown, "Weapon mastery").endswith(": longsword, quarterstaff")
     assert "2 for kind of weapon to master" in _line(shown, "Still to choose")
-    await player.play("start_fight", monsters=["commoner"])
+    await player.play("start_fight", monsters=["commoner"], map="open-field")
     await player.play("fight_action", action="dodge")
     await player.play("end_fight")
     picks = ["asi:fighter:6:strength+2", "mastery:pike", "mastery:maul"]

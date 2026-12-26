@@ -17,7 +17,7 @@ async def struck(player: Player, dice: Dice, foe: str, *, away: int = 5) -> str:
     """The reply in which ``foe`` first hits Brom, with other dice until it does."""
     for seed in range(1, 40):
         dice(seed)
-        text = await player.play("start_fight", monsters=[foe], distance_ft=away)
+        text = await player.play("start_fight", monsters=[foe], distance_ft=away, map="open-field")
         for _ in range(3):
             if re.search(r"attacks Brom: rolls \d+, (hits|CRITS)", text):
                 return text
@@ -74,7 +74,9 @@ async def test_the_same_text_is_quoted_once_in_a_reply(player: Player, dice: Dic
     await player.begin(BROM)
     for seed in range(1, 60):
         dice(seed)
-        text = await player.play("start_fight", monsters=["boar"] * 3, distance_ft=5)
+        text = await player.play(
+            "start_fight", monsters=["boar"] * 3, distance_ft=5, map="open-field"
+        )
         told: list[Any] = re.findall(r".* also says, for Brom: (.*)", text)
         await player.play("end_fight")
         if len(told) > 1:
@@ -90,7 +92,7 @@ async def after(player: Player, dice: Dice, foe: str, told: str, *, away: int = 
     """The reply in which ``told`` first shows, passing Brom's turns."""
     for seed in range(1, 60):
         dice(seed)
-        text = await player.play("start_fight", monsters=[foe], distance_ft=away)
+        text = await player.play("start_fight", monsters=[foe], distance_ft=away, map="open-field")
         for _ in range(4):
             if told in text:
                 return text
@@ -115,7 +117,9 @@ async def test_what_the_damage_replaces_is_not_quoted(player: Player, dice: Dice
     await player.begin(TOUGH)
     for seed in range(1, 40):
         dice(seed)
-        text = await player.play("start_fight", monsters=["incubus"], distance_ft=30)
+        text = await player.play(
+            "start_fight", monsters=["incubus"], distance_ft=30, map="open-field"
+        )
         if "The fight is " not in text:
             await player.play("end_fight")
         if hurt := re.search(r"Brom rolls a wis save: .* fails\.\nBrom takes \d+ psychic", text):
@@ -141,7 +145,7 @@ async def test_a_fight_that_leaves_nothing_behind_says_nothing_of_it(
 ) -> None:
     dice(1)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["wolf"], distance_ft=60)
+    await player.play("start_fight", monsters=["wolf"], distance_ft=60, map="open-field")
     closed = await player.play("end_fight")
     assert "Still" not in closed
     assert "aren't kept outside a fight" not in closed

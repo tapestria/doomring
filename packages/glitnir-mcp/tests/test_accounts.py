@@ -58,7 +58,7 @@ _LOCKED: dict[str, dict[str, Any]] = {
     "create_monster": {"name": "Frost Wolf", "description": "White.", "based_on": "wolf"},
     "remove_creation": {"kind": "monster", "name": "Frost Wolf"},
     "take_rest": {"kind": "long"},
-    "start_fight": {"monsters": ["ogre"]},
+    "start_fight": {"monsters": ["ogre"], "map": "open-field"},
     "fight_action": {"action": "end_turn"},
     "end_fight": {},
     "make_ruling": {"target": "Brom", "kind": "healing", "reason": "Rain."},
@@ -586,7 +586,7 @@ async def test_the_list_shows_the_last_played_first(glitnir: Glitnir) -> None:
         await asyncio.sleep(1.1)  # a campaign's time is kept to the second
         await player.call("add_character", campaign=first, **BROM)
         await player.call("add_character", campaign=first, **MIRA)
-        await player.call("start_fight", campaign=first, monsters=["ogre"])
+        await player.call("start_fight", campaign=first, monsters=["ogre"], map="open-field")
         one, two = (await player.call("list_campaigns")).splitlines()
         assert one.startswith(f"'First', code {first}: Brom, Mira. A fight is running. Last")
         assert two.startswith("'Second'")
@@ -803,7 +803,7 @@ async def test_a_file_from_before_accounts_still_opens(player: Player, database:
         assert "level 6 Fighter" in await later.play(
             "level_up", character="Brom", choices=["asi:fighter:6:strength+2"]
         )
-        started = await later.play("start_fight", monsters=["wolf"])
+        started = await later.play("start_fight", monsters=["wolf"], map="open-field")
         assert "The map, live: http://127.0.0.1/f/" in started
         await later.begin(MIRA)
     with closing(sqlite3.connect(old, autocommit=True)) as db:

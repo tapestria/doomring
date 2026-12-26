@@ -71,7 +71,9 @@ async def test_an_npc_who_joined_by_questions_fights_as_a_hero(player: Player, d
     await player.play("change_hp", character="Vero", kind="damage", amount="3")
     asked = await player.play("add_character", replaces="Vero Stone", class_levels={"fighter": 5})
     assert "chooses the background" in asked and "`replaces`: 'Vero Stone'" in asked
-    await player.play("start_fight", monsters=["ogre"], allies=["Vero"], distance_ft=60)
+    await player.play(
+        "start_fight", monsters=["ogre"], allies=["Vero"], distance_ft=60, map="open-field"
+    )
     await player.play("end_fight")  # Nothing is saved by a question: he still was an NPC.
 
     answers = _without(BROM, "name", "equipment")
@@ -80,11 +82,17 @@ async def test_an_npc_who_joined_by_questions_fights_as_a_hero(player: Player, d
     assert "Vero Stone keeps their wounds: 3 Hit Points lost." in joined
     left = await player.hp("Vero Stone")
 
-    refused = await player.denied("start_fight", monsters=["ogre"], allies=["Vero"])
+    refused = await player.denied(
+        "start_fight", monsters=["ogre"], allies=["Vero"], map="open-field"
+    )
     assert "Vero Stone is one of the players' characters" in refused
     # A foe that hurts nobody, so that the wounds are those of before.
     text = await player.play(
-        "start_fight", monsters=["shrieker fungus"], characters=["Vero"], distance_ft=5
+        "start_fight",
+        monsters=["shrieker fungus"],
+        characters=["Vero"],
+        distance_ft=5,
+        map="open-field",
     )
     assert re.search(rf"- Vero Stone.*: {left}/\d+ HP", text), text
     assert "ally" not in text and "played by the server" not in text
@@ -145,7 +153,7 @@ async def test_a_caster_made_by_suggestions_is_told_what_helps_a_spell(
     sheet = (await player.play("get_campaign")).partition("Mira: ")[2]
     assert "ray-of-frost" in row(sheet, "Spells")
 
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     await turn_of(player, "Brom")
     await player.play("fight_action", action="help", targets=["ogre"])
     await turn_of(player, "Mira")
@@ -179,7 +187,7 @@ async def test_an_npc_ally_spares_a_hero_with_an_area(
         await player.begin(MIRA | {"name": "Brom"})
         await player.play("add_character", **_without(BROM, "name"), replaces="Brom")
         await player.play("save_npc", name="Ilsa Thorn", stat_block="mage")
-        await player.play("start_fight", monsters=["ogre"] * 3, allies=["Ilsa"])
+        await player.play("start_fight", monsters=["ogre"] * 3, allies=["Ilsa"], map="open-field")
         saved = store.load(player.code)
         fight = saved.campaign.fight
         assert fight is not None

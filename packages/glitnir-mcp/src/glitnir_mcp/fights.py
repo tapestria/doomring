@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from itertools import count, takewhile
 from string import ascii_lowercase, ascii_uppercase
-from typing import Any, Literal, cast, get_args
+from typing import Any, Literal, cast
 
 from dnd5e_engine import (
     Adjudication,
@@ -111,10 +111,12 @@ _NOT_PLAYED_THERE = (
     "On a map from make_map, doors stand open, and things that block the way also block sight. "
     "Light, traps and the harm of fire or lava aren't played. make_ruling covers those."
 )
-# An app that keeps an old list of tools doesn't show the newer ones.
-_OTHER_MAPS = (
-    f"On open-field, with nothing in the way. Other maps: {', '.join(get_args(MapName)[1:])}."
+# The answer to a start without a map. Here, not in the list of tools, which every chat reads.
+CHOOSE_MAP = (
+    "No fight yet: nothing was started or rolled. Choose the map closest to the scene, open-field "
+    "if there is nothing around, and call start_fight again with it as `map`."
 )
+_RUNNING = "A fight is already running. Act in it, or close it with end_fight."
 _WITH_HEIGHTS = (
     "This map has heights. One goes up and down by the steps only. Distance counts the height, and "
     "higher ground hides what is behind it. Climbing, flying, jumping down and falling aren't "
@@ -137,8 +139,7 @@ async def start(
     map_file: Any = None,
 ) -> str:
     """Start a fight on the built-in map of this name, or on the map server's ``map_file``."""
-    if campaign.fight is not None:
-        raise GameError("A fight is already running. Act in it, or close it with end_fight.")
+    check_no_fight(campaign)
     if not 1 <= len(monsters) <= MAX_FOES:
         raise GameError(f"Name 1 to {MAX_FOES} monsters, one entry for each.")
     party = _fighters(campaign, characters)
@@ -188,14 +189,17 @@ async def start(
         lead = [_initiative(battle, surprised), *_allies(battle, helpers)]
         if map_file is not None:
             lead.append(_NOT_PLAYED_THERE)
-        elif map_name != "open-field":
+        else:
             # A map that the player saved can have the same name.
             lead.append(f"On the built-in map {map_name}.")
-        else:
-            lead.append(_OTHER_MAPS)
         if battle.ground.has_heights:
             lead.append(_WITH_HEIGHTS)
         return _report(campaign, battle, lead="\n".join(filter(None, lead)), whole=True)
+
+
+def check_no_fight(campaign: Campaign) -> None:
+    if campaign.fight is not None:
+        raise GameError(_RUNNING)
 
 
 def _once_each(campaign: Campaign, names: Sequence[str]) -> None:

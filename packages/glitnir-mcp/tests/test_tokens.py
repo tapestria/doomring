@@ -145,7 +145,7 @@ async def test_a_monster_saved_before_it_had_a_picture_is_drawn_all_the_same(
     dice(1)
     await player.begin(BROM)
     await player.play("create_monster", **FROST_WOLF)
-    await player.play("start_fight", monsters=["frost wolf"])
+    await player.play("start_fight", monsters=["frost wolf"], map="open-field")
     with_one = (await seen(player, database))["Frost Wolf 1"].token
     with closing(sqlite3.connect(database, autocommit=True)) as db:
         db.execute("UPDATE campaigns SET state = json_remove(state, '$.monsters[0].token')")
@@ -163,7 +163,10 @@ async def test_a_fight_shows_each_as_what_it_is_now(
     await player.begin(WREN, BROM)
     await player.play("create_monster", **FROST_WOLF)
     await player.play(
-        "start_fight", monsters=["wolf", "frost wolf", "shrieker fungus", "owl"], surprised="foes"
+        "start_fight",
+        monsters=["wolf", "frost wolf", "shrieker fungus", "owl"],
+        surprised="foes",
+        map="open-field",
     )
     before = await seen(player, database)
     assert before["Wolf 1"].token == of("wolf")
@@ -189,7 +192,9 @@ async def test_a_summoned_creature_is_drawn_by_its_stat_block(
 ) -> None:
     dice(3)
     await player.begin(MIRA | {"class_levels": {"wizard": 17}, "spells": ["summon-dragon"]})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     await player.play("fight_action", action="cast_spell", spell="summon-dragon")
     creatures = await seen(player, database)
     [spirit] = [c for name, c in creatures.items() if "Draconic" in name]
@@ -202,7 +207,9 @@ async def test_a_foe_that_nobody_sees_has_no_picture(
 ) -> None:
     dice(1)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["invisible stalker", "wolf"], surprised="foes")
+    await player.play(
+        "start_fight", monsters=["invisible stalker", "wolf"], surprised="foes", map="open-field"
+    )
     creatures = await seen(player, database)
     assert set(creatures) == {"Brom", "Wolf 2"}
     assert of("invisible-stalker") not in [c.token for c in creatures.values()]
@@ -227,7 +234,9 @@ async def test_the_picture_of_an_npc_tells_no_more_than_the_name(
     await player.play(
         "save_npc", name=name, stat_block=block, description=description, secrets=secrets
     )
-    await player.play("start_fight", monsters=[name], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=[name], distance_ft=60, surprised="foes", map="open-field"
+    )
     creature = (await seen(player, database))[name]
     assert creature.token == (of(block) if shows else None)
 
@@ -240,7 +249,7 @@ async def test_a_homebrew_stat_block_does_not_give_an_npc_away(
     thrall = {"name": "Night Thrall", "description": "Pale.", "based_on": "vampire"}
     await player.play("create_monster", **thrall, creature_type="humanoid")
     await player.play("save_npc", name="Old Tom", stat_block="night thrall")
-    await player.play("start_fight", monsters=["Old Tom"])
+    await player.play("start_fight", monsters=["Old Tom"], map="open-field")
     token = (await seen(player, database))["Old Tom"].token
     # A humanoid is drawn, but never as the vampire it was made from.
     assert token != of("vampire")
@@ -256,7 +265,7 @@ async def test_a_hero_is_drawn_with_what_they_wear(
     dice(1)
 
     async def look() -> list[str]:
-        await player.play("start_fight", monsters=["wolf"])
+        await player.play("start_fight", monsters=["wolf"], map="open-field")
         token = (await seen(player, database))["Brom"].token
         await player.play("end_fight")
         return layers(token)
@@ -283,7 +292,7 @@ async def test_magic_armor_and_weapons_are_drawn_as_what_they_are_made_from(
         "change_inventory", character="Brom", gain={"sunward": 1, "winter's tooth": 1}
     )
     await player.play("change_inventory", character="Brom", wear=["sunward"])
-    await player.play("start_fight", monsters=["wolf"])
+    await player.play("start_fight", monsters=["wolf"], map="open-field")
     token = (await seen(player, database))["Brom"].token
     assert {"player/body/half_plate3", "player/hand1/trident"} <= set(layers(token))
 
@@ -293,11 +302,11 @@ async def test_two_alike_in_one_party_look_different(
 ) -> None:
     dice(1)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["wolf"])
+    await player.play("start_fight", monsters=["wolf"], map="open-field")
     first = (await seen(player, database))["Brom"].token
     await player.play("end_fight")
     await player.play("add_character", **BROM | {"name": "Bram"})
-    await player.play("start_fight", monsters=["wolf"])
+    await player.play("start_fight", monsters=["wolf"], map="open-field")
     creatures = await seen(player, database)
     # Whoever came later takes another look: the first one keeps theirs.
     assert creatures["Brom"].token == first

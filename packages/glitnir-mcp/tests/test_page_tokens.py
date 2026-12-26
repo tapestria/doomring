@@ -217,7 +217,7 @@ async def test_armor_taken_off_shows_at_once(watched: Watched, dice: Dice) -> No
     armed = await fetched(watched, token_named(await watched.page(), "Brom") or "")
     await watched.player.play("end_fight")
     await watched.player.play("change_inventory", character="Brom", take_off=["chain mail"])
-    await watched.player.play("start_fight", monsters=["wolf"])
+    await watched.player.play("start_fight", monsters=["wolf"], map="open-field")
     assert await fetched(watched, token_named(await watched.page(), "Brom") or "") != armed
 
 

@@ -50,6 +50,30 @@ MapName = Literal[
     "tower-stairs",
     "hilltop-ruin",
 ]
+# What each place is and what matters in a fight there, for whoever chooses one.
+_ABOUT: dict[MapName, str] = {
+    "open-field": "Flat and empty, no cover. distance_ft sets how far apart.",
+    "forest-road": "A road between trees and brush, foes waiting on both sides.",
+    "river-crossing": "A slow river to wade, or a 10 ft bridge to hold.",
+    "cave": "Two cave chambers, a narrow way between, a slow way round.",
+    "dungeon-rooms": "Two stone rooms, a narrow corridor and two doorways to hold.",
+    "temple-hall": "A wide hall with pillars, a low altar and some rubble.",
+    "tavern": "Tables and a counter for cover, a kitchen with two doorways.",
+    "town-street": "A street between houses, tight alleys, a cart and a stall.",
+    "camp": "A palisaded camp: a narrow gate, then tents that block sight.",
+    "crypt": "A long nave with low tombs; foes come from narrow side cells.",
+    "castle-courtyard": "A gate to force, a 10 ft wall for archers, two stairs.",
+    "ship-deck": "Ship at sea, a deck 10 ft up, two ladders to hold.",
+    "gorge-bridge": "Uncrossable gorge, bridges 5 and 10 ft wide, clear lines of fire.",
+    "mine": "Tight tunnels round a 10 ft pit with a ramp each end.",
+    "swamp": "Slow mud nearly everywhere, dry islands, low cover, one winding path.",
+    "rooftops": "Four roofs joined by planks, streets 15 ft below, one stair.",
+    "sewer": "Two 5 ft wide ledges, a slow sunken channel, side tunnels.",
+    "arena": "Large open sand ringed by foes, only pillars and low barriers.",
+    "throne-room": "Pillared hall, throne 10 ft up for the first monster named.",
+    "tower-stairs": "Stairs round a tower's walls, up to a gallery 20 ft high.",
+    "hilltop-ruin": "A large hill, broken walls on top to hold, three ways up.",
+}
 
 # Beside a map with heights stands a second drawing: a digit counts steps of 5 ft up from
 # the map's ground, and a letter steps down. The edge between two heights is crossed by
@@ -435,6 +459,11 @@ def battle_map(name: MapName, *, distance_ft: int) -> BattleMap:
     )
 
 
+def list_maps() -> str:
+    """The maps to choose from, a line on each."""
+    return "\n".join(f"- {name}: {about}" for name, about in _ABOUT.items())
+
+
 def places(cells: tuple[str, ...], count: int) -> list[str]:
     """The best ``count`` start cells, from the top of the map down."""
     return sorted(cells[:count], key=lambda cell: parse_cell(cell)[::-1])
@@ -583,4 +612,4 @@ def _thin(walls: list[WallSegment]) -> tuple[set[tuple[int, int]], set[tuple[int
     return left, above
 
 
-__all__ = ["BattleMap", "MapName", "battle_map", "draw", "level", "places", "read_map"]
+__all__ = ["BattleMap", "MapName", "battle_map", "draw", "level", "list_maps", "places", "read_map"]

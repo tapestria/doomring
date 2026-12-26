@@ -147,7 +147,7 @@ async def test_the_secrets_show_in_one_reply_alone(player: Player) -> None:
         assert "XYZZY" not in text
         assert "vampire" not in text.casefold(), text
     fight = [
-        await player.play("start_fight", monsters=["Lady Ilse"], distance_ft=60),
+        await player.play("start_fight", monsters=["Lady Ilse"], distance_ft=60, map="open-field"),
         await player.play("get_campaign"),
         await player.play("end_fight"),
     ]
@@ -181,7 +181,7 @@ async def test_a_name_means_one_individual(player: Player) -> None:
     await player.play("create_monster", **wolf)
     await player.play("save_npc", name="Old Grey", stat_block="Old Grey")
     await player.play("change_hp", character="Old Grey", kind="damage", amount="3")
-    text = await player.play("start_fight", monsters=["Old Grey"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["Old Grey"], distance_ft=60, map="open-field")
     assert "- Old Grey: hurt" in text and "- Old Grey 1" not in text
     refusal = await player.denied("save_npc", name="Old Grey", stat_block="wolf")
     assert "in the fight that is running" in refusal
@@ -220,10 +220,10 @@ async def test_old_campaigns_open_and_a_lost_stat_block_is_named(
     assert "- Captain Vero: indifferent. The captain" in await player.play("get_campaign")
     full = await player.play("get_campaign", npc="Captain Vero")
     assert "lost-one is out of use. Give another with save_npc" in full
-    refusal = await player.denied("start_fight", monsters=["Captain Vero"])
+    refusal = await player.denied("start_fight", monsters=["Captain Vero"], map="open-field")
     assert "is out of use" in refusal
     await player.play("save_npc", name="Captain Vero", stat_block="guard")
-    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60)
+    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60, map="open-field")
 
 
 # ── between fights ───────────────────────────────────────────────────────────
@@ -278,7 +278,7 @@ async def test_an_npc_dies_at_no_hit_points_and_can_be_brought_back(player: Play
         ("change_hp", {"character": "Pell", "kind": "healing", "amount": "5"}),
         ("make_check", {"character": "Pell", "kind": "ability", "name": "wisdom"}),
         ("take_rest", {"kind": "long", "characters": ["Pell"]}),
-        ("start_fight", {"monsters": ["Pell"]}),
+        ("start_fight", {"monsters": ["Pell"], "map": "open-field"}),
         ("add_character", _CY | {"replaces": "Pell"}),
     ):
         assert "Pell is dead" in await player.denied(tool, **arguments)
@@ -405,10 +405,12 @@ async def test_an_aura_of_protection_covers_an_ally(player: Player) -> None:
     await player.play("save_npc", name="Old Cap", stat_block="shrieker fungus")
     save = {"character": "Old Cap", "kind": "saving_throw", "name": "wisdom", "dc": 12}
     aura = "Ysolde's Aura of Protection"
-    await player.play("start_fight", monsters=["zombie"], allies=["Old Cap"], distance_ft=60)
+    await player.play(
+        "start_fight", monsters=["zombie"], allies=["Old Cap"], distance_ft=60, map="open-field"
+    )
     assert aura in await player.play("make_check", **save)
     await player.play("end_fight")
-    await player.play("start_fight", monsters=["Old Cap"], distance_ft=5)
+    await player.play("start_fight", monsters=["Old Cap"], distance_ft=5, map="open-field")
     assert aura not in await player.play("make_check", **save)
 
 
@@ -417,7 +419,9 @@ async def test_a_broken_fight_does_not_stop_those_outside_it(
 ) -> None:
     await player.begin(BROM, MIRA)
     await player.play("save_npc", **_VERO)
-    await player.play("start_fight", monsters=["ogre"], characters=["Brom"], distance_ft=60)
+    await player.play(
+        "start_fight", monsters=["ogre"], characters=["Brom"], distance_ft=60, map="open-field"
+    )
     _edit(database, lambda state: state["fight"].update(rules="older"))
     text = await player.play(
         "make_check",
@@ -461,12 +465,14 @@ async def test_an_ally_is_played_by_the_server_and_keeps_the_wounds(
 async def test_a_villain_who_gets_away_comes_back_as_hurt(player: Player) -> None:
     await player.begin(BROM)
     await player.play("save_npc", **_VERO)
-    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60)
+    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60, map="open-field")
     await _rule(player, "Captain Vero", "8d8")
     assert "(NPC): " in await player.play("end_fight")
     left = await _hp_of(player, "Captain Vero")
     assert left < 75
-    text = await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60)
+    text = await player.play(
+        "start_fight", monsters=["Captain Vero"], distance_ft=60, map="open-field"
+    )
     assert "- Captain Vero: " in text
     await player.play("end_fight")
     assert await _hp_of(player, "Captain Vero") == left
@@ -479,7 +485,9 @@ async def test_an_ally_can_win_after_the_heroes_fall(
     await player.play("save_npc", **_VERO)
     await _leave_one_hit_point(player)
     dice(5)
-    await player.play("start_fight", monsters=["goblin warrior"], allies=["Captain Vero"])
+    await player.play(
+        "start_fight", monsters=["goblin warrior"], allies=["Captain Vero"], map="open-field"
+    )
     text = await _rule(player, "Brom", "1d4+1")
     text = await _to_the_end(player, text)
     assert "every foe is down" in text
@@ -493,7 +501,7 @@ async def test_the_party_loses_when_the_ally_falls_too(
     await player.play("save_npc", name="Pell", stat_block="commoner")
     await _leave_one_hit_point(player)
     dice(1)
-    await player.play("start_fight", monsters=["ogre", "ogre"], allies=["Pell"])
+    await player.play("start_fight", monsters=["ogre", "ogre"], allies=["Pell"], map="open-field")
     text = await _to_the_end(player, await _rule(player, "Brom", "1d4+1"))
     assert "the whole party is down" in text
     assert "- Pell (NPC): dead." in text
@@ -503,7 +511,9 @@ async def test_the_party_loses_when_the_ally_falls_too(
 @pytest.mark.parametrize("ally", ["lich", "unicorn", "adult gold dragon"])
 async def test_a_legendary_ally_starts_a_fight_and_plays_on(player: Player, ally: str) -> None:
     await player.begin(BROM)
-    text = await player.play("start_fight", monsters=["ogre"], allies=[ally], distance_ft=60)
+    text = await player.play(
+        "start_fight", monsters=["ogre"], allies=[ally], distance_ft=60, map="open-field"
+    )
     assert "uses no Legendary Actions and no Legendary Resistance as an ally." in text
     for _ in range(3):
         if "The fight is over" not in text:
@@ -522,7 +532,7 @@ async def test_who_cannot_stand_in_a_fight(player: Player) -> None:
         ({"monsters": ["ogre"], "allies": ["Pell"]}, "Pell is dead"),
         ({"monsters": ["ogre"], "characters": ["Captain Vero"]}, "is an NPC"),
     ):
-        assert reason in await player.denied("start_fight", **sides)
+        assert reason in await player.denied("start_fight", map="open-field", **sides)
         assert "A fight is running" not in await player.play("get_campaign")
 
 
@@ -537,7 +547,7 @@ async def test_a_knocked_out_npc_lives(player: Player, dice: Callable[[int], Non
     await player.begin(BROM)
     await player.play("save_npc", name="Pell", stat_block="commoner")
     dice(3)
-    await player.play("start_fight", monsters=["Pell"], distance_ft=5)
+    await player.play("start_fight", monsters=["Pell"], distance_ft=5, map="open-field")
     text = await player.play(
         "fight_action", action="attack", weapon="longsword", targets=["Pell"], knock_out=True
     )
@@ -558,6 +568,7 @@ async def test_a_new_creature_never_takes_a_name_that_is_taken(player: Player) -
         monsters=["guard", "Old Grey", "Old Grey 2"],
         allies=["Old Grey"],
         distance_ft=60,
+        map="open-field",
     )
     order = text.partition("Initiative: ")[2].partition(".")[0]
     names = [re.sub(r" -?\d+$", "", who) for who in order.split(", ")]
@@ -567,21 +578,31 @@ async def test_a_new_creature_never_takes_a_name_that_is_taken(player: Player) -
 async def test_a_name_that_start_fight_does_not_know(player: Player) -> None:
     await player.begin(BROM)
     await player.play("save_npc", **_VERO)
-    refusal = await player.denied("start_fight", monsters=["ogre"], allies=["Varo"])
+    refusal = await player.denied(
+        "start_fight", monsters=["ogre"], allies=["Varo"], map="open-field"
+    )
     assert "no monster called 'Varo'" in refusal and "NPCs: Captain Vero." in refusal
-    refusal = await player.denied("start_fight", monsters=["ogre"], allies=["Brom"])
+    refusal = await player.denied(
+        "start_fight", monsters=["ogre"], allies=["Brom"], map="open-field"
+    )
     assert "Brom is one of the players' characters" in refusal
     assert "NPCs: Captain Vero." in await player.denied("add_character", **_CY, replaces="Varo")
     # A hero may have a monster's name, and the monster still comes.
     await player.play("add_character", **_CY | {"name": "Ogre"})
-    assert "Ogre 1: unhurt" in await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    assert "Ogre 1: unhurt" in await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, map="open-field"
+    )
 
 
 async def test_conditions_an_npc_still_has_are_named_as_the_fight_ends(player: Player) -> None:
     await player.begin(BROM)
     await player.play("save_npc", **_VERO, attitude="friendly")
     await player.play(
-        "start_fight", monsters=["stone golem"], allies=["Captain Vero"], distance_ft=60
+        "start_fight",
+        monsters=["stone golem"],
+        allies=["Captain Vero"],
+        distance_ft=60,
+        map="open-field",
     )
     await player.play(
         "make_ruling",
@@ -598,7 +619,7 @@ async def test_conditions_an_npc_still_has_are_named_as_the_fight_ends(player: P
 async def test_a_fight_does_not_go_on_with_other_wounds(player: Player, database: Path) -> None:
     await player.begin(BROM)
     await player.play("save_npc", **_VERO)
-    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60)
+    await player.play("start_fight", monsters=["Captain Vero"], distance_ft=60, map="open-field")
     _edit(database, lambda state: state["npcs"][0].update(wounds=30))
     text = await player.play("fight_action", action="end_turn")
     assert "had to be closed" in text and "- Captain Vero (NPC): hurt." in text
@@ -612,7 +633,11 @@ async def test_an_npc_who_changes_heart_stays_on_the_side_until_the_next_fight(
     await player.begin(BROM)
     await player.play("save_npc", **_VERO, attitude="friendly")
     await player.play(
-        "start_fight", monsters=["stone golem"], allies=["Captain Vero"], distance_ft=60
+        "start_fight",
+        monsters=["stone golem"],
+        allies=["Captain Vero"],
+        distance_ft=60,
+        map="open-field",
     )
     changed = await player.play("save_npc", name="Captain Vero", attitude="hostile")
     assert "They stay on their side in the running fight." in changed
@@ -630,7 +655,10 @@ async def test_allies_who_fight_on_alone_are_told_in_a_reply_of_a_fair_size(
     await _leave_one_hit_point(player)
     dice(3)
     text = await player.play(
-        "start_fight", monsters=["iron golem"] * 6, allies=["Rust"] + ["iron golem"] * 4
+        "start_fight",
+        monsters=["iron golem"] * 6,
+        allies=["Rust"] + ["iron golem"] * 4,
+        map="open-field",
     )
     assert text.startswith("Initiative: ") and "lines are left out here" in text
     assert "- Brom: " in text.split("neither side can finish it")[1]
@@ -655,7 +683,9 @@ async def test_a_fight_with_npcs_outlives_the_server(tmp_path: Path) -> None:
         await first.play("save_npc", **_VERO)
         # An Ogre outlasts what the captain does before Brom's turn, and can't bring Brom down.
         await first.play("save_npc", name="Maren", stat_block="ogre")
-        await first.play("start_fight", monsters=["Maren"], allies=["Captain Vero"])
+        await first.play(
+            "start_fight", monsters=["Maren"], allies=["Captain Vero"], map="open-field"
+        )
     async with Client(server) as client:
         second = Player(client)
         second.code = first.code

@@ -100,7 +100,11 @@ async def _played(database: Path, code: str, seed: int, *, forgetful: bool) -> l
             told.append(Store(database).load(code).campaign.model_dump_json())
             return text
 
-        start = {"monsters": rng.sample(FOES, 2), "distance_ft": rng.choice([5, 30])}
+        start = {
+            "monsters": rng.sample(FOES, 2),
+            "distance_ft": rng.choice([5, 30]),
+            "map": "open-field",
+        }
         text = await call("start_fight", start)
         for _ in range(45):
             if "WAITS FOR A PLAYER" in text:
@@ -135,7 +139,7 @@ async def test_a_random_fight_goes_on_as_if_played_from_its_start(
 async def test_an_action_plays_only_itself(player: Player, dice: Dice, acted: list[str]) -> None:
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     for _ in range(4):
         await player.play("fight_action", action="end_turn")
         await player.play("get_campaign")
@@ -148,7 +152,9 @@ async def test_an_answer_plays_only_the_action_it_belongs_to(
 ) -> None:
     dice(1)
     await player.begin(WARDED)
-    text = await player.play("start_fight", monsters=["wolf", "wolf"], distance_ft=5)
+    text = await player.play(
+        "start_fight", monsters=["wolf", "wolf"], distance_ft=5, map="open-field"
+    )
     answers = 0
     while "The fight is over" not in text:
         acted.clear()
@@ -165,7 +171,7 @@ async def test_an_answer_plays_only_the_action_it_belongs_to(
 async def test_calls_at_once_each_play_on_what_was_saved(player: Player, dice: Dice) -> None:
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     ended = [player.play("fight_action", action="end_turn") for _ in range(4)]
     await asyncio.gather(*ended, player.play("save_npc", name="Tomas", stat_block="guard"))
     from_memory = await player.play("get_campaign")
@@ -178,7 +184,7 @@ async def test_an_older_database_is_not_played_on_from_the_newer_fight(
 ) -> None:
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     before = await player.play("get_campaign")
     with closing(sqlite3.connect(database)) as db, closing(sqlite3.connect(":memory:")) as copy:
         db.backup(copy)
@@ -198,7 +204,7 @@ async def test_homebrew_that_is_not_in_the_fight_changes_nothing(
     """An account may have hundreds, from all its campaigns."""
     dice(4)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     for _ in range(3):
         await player.play("fight_action", action="end_turn")
     wolf = {"name": "Frost Wolf", "based_on": "wolf", "description": "A wolf of rime."}
@@ -210,7 +216,7 @@ async def test_homebrew_that_is_not_in_the_fight_changes_nothing(
 
 async def test_a_fight_that_is_over_leaves_the_memory(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     assert SHELF._fights
     await player.play("end_fight")
     assert not SHELF._fights
@@ -234,7 +240,7 @@ async def test_a_fight_that_cannot_be_kept_is_played_from_its_start(
     dice(4)
     await player.begin(BROM)
     monkeypatch.setattr(battle, broken, fails)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     for turn in range(1, 4):
         acted.clear()
         text = await player.play("fight_action", action="end_turn")

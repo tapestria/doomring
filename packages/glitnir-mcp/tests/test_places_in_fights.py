@@ -22,7 +22,7 @@ async def begin(player: Player, dice: Dice, *spells: str) -> dict[str, str]:
     mira = {**MIRA, "class_levels": {"wizard": 7}, "spells": list(spells)}
     # Some of the spells are on other classes' lists.
     await player.begin({**mira, "house_rule": "Mira learned from every class."}, BROM)
-    await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30, map="open-field")
     text = await player.play("fight_action", action="end_turn")
     assert "Mira's turn" in text
     at = stands(text)
@@ -109,7 +109,7 @@ async def test_clouds_jaunt_is_a_teleport(player: Player, dice: Dice) -> None:
     await player.begin(
         {**BROM, "species": "goliath", "choices": [*BROM["choices"], "clouds-jaunt"]}
     )
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     jaunt = {"action": "use_feature", "feature": "clouds-jaunt"}
     assert "Say where to" in await player.denied("fight_action", **jaunt)
     text = await player.play("fight_action", **jaunt, cell="7,3")
@@ -229,7 +229,7 @@ async def test_sparing_a_friend_is_refused_as_what_it_is(player: Player, dice: D
     only nobody may be left out of it."""
     dice(3)
     await player.begin({**MIRA, "class_levels": {"wizard": 5}, "spells": ["fireball"]}, BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     while "Mira's turn: has" not in await player.play("get_campaign"):
         await player.play("fight_action", action="end_turn")
     at = stands(await player.play("get_campaign"))
@@ -244,7 +244,7 @@ async def test_a_spirit_is_a_friend_in_an_area(player: Player, dice: Dice) -> No
     dice(5)
     wizard = {"class_levels": {"wizard": 17}, "spells": ["summon-dragon", "ice-storm"]}
     await player.begin({**MIRA, **wizard})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     text = await player.play("fight_action", action="cast_spell", spell="summon-dragon", cell="9,3")
     await player.play("fight_action", action="end_turn")
     text = await player.play("get_campaign")
@@ -258,7 +258,9 @@ async def test_a_spirit_is_a_friend_in_an_area(player: Player, dice: Dice) -> No
 async def test_an_item_lands_its_spell_on_a_cell(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin({**MIRA, "equipment": ["necklace of fireballs"]})
-    text = await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30)
+    text = await player.play(
+        "start_fight", monsters=["ogre", "ogre"], distance_ft=30, map="open-field"
+    )
     bead = {"action": "use_item", "item": "necklace of fireballs", "option": "throw bead"}
     text = await player.play("fight_action", **bead, cell=stands(text)["Ogre 2"])
     assert "Ogre 2" in text.partition("catches ")[2].partition(".")[0]
@@ -267,7 +269,7 @@ async def test_an_item_lands_its_spell_on_a_cell(player: Player, dice: Dice) -> 
 async def test_a_potion_is_drunk_and_goes_to_no_cell(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     drink = {"action": "use_item", "item": "potion of healing"}
     why = await player.denied("fight_action", **drink, cell="7,5")
     assert "Potion of Healing isn't aimed at a cell" in why
@@ -283,7 +285,7 @@ async def test_items_and_features_take_a_cell_too(player: Player, dice: Dice) ->
         "choices": [*BROM["choices"], "dr:fire"],
     }
     await player.begin(drake)
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     ogre = stands(text)["Ogre 1"]
     breath = {"action": "use_feature", "feature": "breath-weapon", "option": "cone"}
     text = await player.play("fight_action", **breath, cell=ogre, preview=True)

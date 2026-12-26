@@ -105,7 +105,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
     player = watched.player
     await player.begin(BROM)
     assert "live:" not in await player.play("get_campaign")
-    text = await player.play("start_fight", monsters=["zombie"])
+    text = await player.play("start_fight", monsters=["zombie"], map="open-field")
     link = link_in(text)
     code = link.rsplit("/", 1)[-1]
     assert re.fullmatch(r"[a-z0-9]{20}", code)
@@ -115,7 +115,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
     await player.play("end_fight")
     # Between two fights too, and the next one has the same.
     assert link_in(await player.play("get_campaign")) == link
-    assert link_in(await player.play("start_fight", monsters=["zombie"])) == link
+    assert link_in(await player.play("start_fight", monsters=["zombie"], map="open-field")) == link
     # It opens nothing else.
     assert "No campaign on this account has this code." in await player.refused(
         "get_campaign", campaign=code
@@ -124,7 +124,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
 
 async def test_without_a_public_address_there_is_no_link(player: Player) -> None:
     await player.begin(BROM)
-    assert "live:" not in await player.play("start_fight", monsters=["zombie"])
+    assert "live:" not in await player.play("start_fight", monsters=["zombie"], map="open-field")
     assert "live:" not in await player.play("get_campaign")
 
 
@@ -493,7 +493,7 @@ async def test_the_end_of_a_fight_and_the_next_one_show(watched: Watched) -> Non
     page = await watched.page()
     assert _OVER in page
     assert "<svg" not in page
-    await watched.player.play("start_fight", monsters=["wolf"], distance_ft=30)
+    await watched.player.play("start_fight", monsters=["wolf"], distance_ft=30, map="open-field")
     assert "Wolf 1" in await watched.page()
 
 

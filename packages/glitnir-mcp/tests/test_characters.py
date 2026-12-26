@@ -107,7 +107,7 @@ async def test_a_wizard_is_told_the_spells_and_the_book_still_to_choose(player: 
 async def test_an_unfinished_character_plays(player: Player) -> None:
     await player.begin(BROM)
     assert owed(await player.play("get_campaign"))
-    await player.play("start_fight", monsters=["commoner"])
+    await player.play("start_fight", monsters=["commoner"], map="open-field")
     await player.play("fight_action", action="dodge")
 
 
@@ -240,7 +240,7 @@ async def test_a_sheet_says_what_the_player_needs(player: Player) -> None:
 
 async def test_a_sheet_counts_the_feature_uses_that_are_left(player: Player) -> None:
     await player.begin(WHOLE)
-    await player.play("start_fight", monsters=["commoner"])
+    await player.play("start_fight", monsters=["commoner"], map="open-field")
     await player.play("fight_action", action="use_feature", feature="second wind")
     await player.play("end_fight")
     text = await player.play("get_campaign")
@@ -552,7 +552,7 @@ async def test_an_old_campaign_with_too_many_picks_keeps_playing(
     assert "stealth" in line(shown, "Skills")
     assert "wish" in line(shown, "Spells")
     assert "starting equipment" not in shown
-    await player.play("start_fight", monsters=["commoner"])
+    await player.play("start_fight", monsters=["commoner"], map="open-field")
     await player.play("fight_action", action="dodge")
     await player.play("end_fight")
     await player.play("take_rest", kind="long")
@@ -639,7 +639,7 @@ async def test_a_character_with_a_spell_that_is_gone_keeps_playing(
     refused = await player.denied("cast_or_use", character="Mira", spell="arcane vigor")
     assert "arcane vigor" in refused
     dice(5)  # Mira stands to the end of this
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     await player.play("fight_action", action="cast_spell", spell="fire bolt", targets=["Ogre 1"])
     await player.play("end_fight")
     await player.play("take_rest", kind="long")

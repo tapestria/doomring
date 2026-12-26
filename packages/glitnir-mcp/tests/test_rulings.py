@@ -25,7 +25,9 @@ BEAM = {
 async def fight(player: Player, dice: Dice, *monsters: str) -> str:
     dice(1)
     await player.begin(BROM)
-    return await player.play("start_fight", monsters=list(monsters or ["ogre"]), surprised="foes")
+    return await player.play(
+        "start_fight", monsters=list(monsters or ["ogre"]), surprised="foes", map="open-field"
+    )
 
 
 async def test_a_ruling_is_shown_replayed_and_kept(player: Player, dice: Dice) -> None:
@@ -122,7 +124,9 @@ async def test_whoever_runs_the_server_can_list_the_rulings(
 async def test_an_evokers_missed_cantrip_still_hurts(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(MIRA | {"class_levels": {"wizard": 5}})
-    await player.play("start_fight", monsters=["animated armor"], surprised="foes")
+    await player.play(
+        "start_fight", monsters=["animated armor"], surprised="foes", map="open-field"
+    )
     for _ in range(12):
         text = await player.play(
             "fight_action", action="cast_spell", spell="fire bolt", targets=["Animated Armor 1"]

@@ -584,7 +584,21 @@ async def test_a_mistyped_built_in_map_names_the_built_in_ones(
             await player.begin(BROM)
             said = await _no_fight(player, monsters=["commoner"], map="tavren")
     assert said.startswith("No map has this code")
-    assert "\nBuilt-in maps: open-field, forest-road, " in said
+    assert "\nBuilt-in maps:\n- open-field: " in said
+    assert re.findall(r"^- ([a-z-]+): \S", said, re.M) == list(get_args(MapName))
+
+
+async def test_without_a_map_the_built_in_ones_are_shown(server: Glitnir, maps: MapService) -> None:
+    with beside(server, maps):
+        async with server.player("user_asks") as player:
+            await player.begin(BROM)
+            text = await player.play("start_fight", monsters=["commoner"])
+            assert text.startswith("No fight yet: nothing was started or rolled.")
+            assert "A map from make_map goes there too, by its code, link or saved name." in text
+            assert re.findall(r"^- ([a-z-]+): \S", text, re.M) == list(get_args(MapName))
+            assert maps.tool_calls() == []
+            assert "No fight is running" in await player.denied("fight_action", action="dodge")
+            assert "Initiative" in await player.play("start_fight", monsters=["commoner"], map=CODE)
 
 
 async def test_without_the_map_server_the_rest_goes_on(server: Glitnir, maps: MapService) -> None:

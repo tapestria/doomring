@@ -451,7 +451,7 @@ async def test_the_cookie_of_a_public_address(database: Path, service: SignInSer
     with page_server(database, service, origin=public) as site:
         async with watching(site, database, service) as watched:
             await watched.player.begin(BROM)
-            text = await watched.player.play("start_fight", monsters=["zombie"])
+            text = await watched.player.play("start_fight", monsters=["zombie"], map="open-field")
             link = link_in(text)
             assert link.startswith(f"{public}{PATH}")
             http = watched.http
@@ -557,7 +557,9 @@ async def _a_fight(glitnir: Glitnir, token: str) -> str:
     found = re.search(r"code is ([a-z0-9-]+)", started.text)
     assert found
     await glitnir.post("add_character", token, campaign=found[1], **BROM)
-    fight = await glitnir.post("start_fight", token, campaign=found[1], monsters=["zombie"])
+    fight = await glitnir.post(
+        "start_fight", token, campaign=found[1], monsters=["zombie"], map="open-field"
+    )
     text: str = fight.json()["result"]["content"][0]["text"]
     return link_in(text) if "live:" in text else text
 

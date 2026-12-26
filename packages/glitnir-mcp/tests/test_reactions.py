@@ -29,7 +29,7 @@ async def ask(player: Player, dice: Dice, *party: dict[str, Any], foe: str = "wo
     for seed in range(1, 30):
         dice(seed)
         await player.begin(*(party or (WARDED,)))
-        text = await player.play("start_fight", monsters=[foe], distance_ft=5)
+        text = await player.play("start_fight", monsters=[foe], distance_ft=5, map="open-field")
         for _ in range(4):
             if "Reaction (" in text or "turn: has" not in text:
                 break
@@ -99,7 +99,7 @@ async def test_nothing_else_happens_while_the_question_is_open(player: Player, d
 async def test_without_a_question_there_is_no_reaction_to_take(player: Player, dice: Dice) -> None:
     dice(1)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["wolf"], distance_ft=60)
+    await player.play("start_fight", monsters=["wolf"], distance_ft=60, map="open-field")
     for answer in ("react", "no_reaction"):
         assert "No Reaction is being asked about" in await player.denied(
             "fight_action", action=answer
@@ -132,7 +132,9 @@ async def test_a_wizard_who_goes_last_is_asked_as_the_fight_opens(
         dice(seed)
         player.code = code_in(await player.call("start_campaign", name="Ambush"))
         await player.play("add_character", **WARDED)
-        text = await player.play("start_fight", monsters=["wolf"] * 3, distance_ft=5)
+        text = await player.play(
+            "start_fight", monsters=["wolf"] * 3, distance_ft=5, map="open-field"
+        )
         if ASKED in text:
             break
     assert ASKED in text
@@ -156,7 +158,9 @@ async def test_a_countered_bonus_action_spell_is_told_and_the_fight_goes_on(
     for seed in range(1, 40):
         dice(seed)
         await player.begin(WARDED)
-        text = await player.play("start_fight", monsters=["drider"], distance_ft=60)
+        text = await player.play(
+            "start_fight", monsters=["drider"], distance_ft=60, map="open-field"
+        )
         while "Reaction (" in text:
             text = await player.play("fight_action", action="react")
             if "(countered)" in text:
@@ -194,7 +198,7 @@ async def test_a_countered_hero_is_told_what_is_left_of_the_turn(
     for seed in range(1, 40):
         dice(seed)
         await player.begin(una)
-        text = await player.play("start_fight", monsters=["mage"], distance_ft=30)
+        text = await player.play("start_fight", monsters=["mage"], distance_ft=30, map="open-field")
         if "Una's turn: has" not in text:
             continue
         await player.play(
@@ -210,7 +214,7 @@ async def test_a_countered_hero_is_told_what_is_left_of_the_turn(
 async def test_only_a_prepared_shield_is_offered(player: Player, dice: Dice) -> None:
     dice(1)
     await player.begin(MIRA)
-    text = await player.play("start_fight", monsters=["wolf"], distance_ft=5)
+    text = await player.play("start_fight", monsters=["wolf"], distance_ft=5, map="open-field")
     for _ in range(12):
         assert "as a Reaction" not in text
         if "turn: has" not in text:
@@ -223,7 +227,7 @@ async def test_shield_on_ones_own_turn_is_refused_with_the_way_to_use_it(
 ) -> None:
     dice(1)
     await player.begin(WARDED)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     text = await player.denied("fight_action", action="cast_spell", spell="shield")
     assert "the fight stops and asks" in text
 
@@ -264,7 +268,9 @@ async def test_a_charm_without_components_asks_nobody(player: Player, dice: Dice
     for seed in range(1, 12):
         dice(seed)
         await player.begin(WARDED | {"class_levels": {"wizard": 9}})
-        text = await player.play("start_fight", monsters=["vampire"], distance_ft=5)
+        text = await player.play(
+            "start_fight", monsters=["vampire"], distance_ft=5, map="open-field"
+        )
         for _ in range(3):
             assert "can cast Counterspell" not in text
             if "turn: has" not in text:

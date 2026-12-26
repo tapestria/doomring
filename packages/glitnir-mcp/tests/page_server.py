@@ -146,7 +146,7 @@ class Watched:
         return text
 
     async def fight_in_private(self, **fight: Any) -> str:
-        text = await self.player.play("start_fight", **fight)
+        text = await self.player.play("start_fight", **{"map": "open-field"} | fight)
         self.link = link_in(text)
         return text
 

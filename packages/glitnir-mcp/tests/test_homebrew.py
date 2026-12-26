@@ -91,11 +91,11 @@ async def test_homebrew_works_in_every_campaign_of_its_account(glitnir: Glitnir)
         )
         assert "emberfang (homebrew)" in gained
         assert "Emberfang comes from another of the player's campaigns" in gained
-        text = await player.play("start_fight", monsters=["frost wolf"])
+        text = await player.play("start_fight", monsters=["frost wolf"], map="open-field")
         assert "Frost Wolf comes from another of the player's campaigns" in text
         await player.play("end_fight")
         # From now on it is this campaign's own.
-        text = await player.play("start_fight", monsters=["frost wolf"])
+        text = await player.play("start_fight", monsters=["frost wolf"], map="open-field")
         assert "another of the player's campaigns" not in text
         shown = await player.play("get_campaign")
         assert "Homebrew items (read one with find_items): Emberfang." in shown
@@ -125,7 +125,7 @@ async def test_nobody_else_sees_homebrew(glitnir: Glitnir) -> None:  # noqa: F81
             await other.play("find_monsters", source="homebrew"),
             await other.denied("change_inventory", character="Brom", gain={"emberfang": 1}),
             await other.denied("add_character", **MIRA | {"equipment": ["emberfang"]}),
-            await other.denied("start_fight", monsters=["frost wolf"]),
+            await other.denied("start_fight", monsters=["frost wolf"], map="open-field"),
             await other.denied(
                 "make_check", character="frost wolf", kind="skill", name="stealth", dc=10
             ),
@@ -202,7 +202,7 @@ async def test_other_stories_take_no_place_from_the_srd(glitnir: Glitnir) -> Non
 async def test_a_wrong_name_leads_to_the_srd_first(glitnir: Glitnir) -> None:  # noqa: F811
     async with glitnir.player("user_guesses") as player:
         await player.begin(BROM)
-        before = await player.denied("start_fight", monsters=["goblin"])
+        before = await player.denied("start_fight", monsters=["goblin"], map="open-field")
         meant = re.search(r"Did you mean (.+)\?", before)
         assert meant
         for letter in "abcdefgh":
@@ -210,7 +210,7 @@ async def test_a_wrong_name_leads_to_the_srd_first(glitnir: Glitnir) -> None:  #
                 "create_monster", **FROST_WOLF | {"name": f"Goblin {letter.upper()}{letter}"}
             )
         await _another_story(player, "Second", BROM)
-        text = await player.denied("start_fight", monsters=["goblin"])
+        text = await player.denied("start_fight", monsters=["goblin"], map="open-field")
         assert f"Did you mean {meant[1]}, goblin-" in text
         assert text.count("(homebrew)") == 4
 
@@ -220,7 +220,7 @@ async def test_a_part_of_a_name_means_who_is_in_the_fight(glitnir: Glitnir) -> N
         await player.begin()
         await player.play("create_monster", name="Captain", description="Old.", based_on="commoner")
         await _another_story(player, "Second", BROM)
-        await player.play("start_fight", monsters=["bandit captain"])
+        await player.play("start_fight", monsters=["bandit captain"], map="open-field")
         check = {"character": "captain", "kind": "ability", "name": "charisma", "dc": 10}
         text = await player.play("make_check", **check)
         assert "Bandit Captain 1" in text
@@ -251,7 +251,7 @@ async def test_two_versions_of_one_thing_never_replace_each_other(glitnir: Glitn
         first = player.code
         second = await _another_story(player, "Second", BROM)
         await player.play("change_inventory", character="Brom", gain={"dusk mail": 1})
-        await player.play("start_fight", monsters=["frost wolf"])
+        await player.play("start_fight", monsters=["frost wolf"], map="open-field")
         await player.play("end_fight")
 
         # The account follows the first campaign, and the second falls behind.
@@ -372,7 +372,7 @@ async def test_a_change_elsewhere_leaves_a_hero_and_a_fight_as_they_were(tmp_pat
                     gain={"dusk mail": 1},
                     wear=["dusk mail"],
                 )
-                await player.play("start_fight", monsters=["frost wolf"])
+                await player.play("start_fight", monsters=["frost wolf"], map="open-field")
                 before = await player.play("get_campaign")
                 assert armor_class(before) == 20
 
@@ -505,13 +505,13 @@ async def test_a_fight_brings_no_monster_into_a_full_campaign(glitnir: Glitnir) 
         second = await _another_story(player, "Second", BROM)
         for start in range(0, 100, 8):
             foes = [f"wolf {number}" for number in range(start, min(start + 8, 100))]
-            await player.play("start_fight", monsters=foes, distance_ft=60)
+            await player.play("start_fight", monsters=foes, distance_ft=60, map="open-field")
             await player.play("end_fight")
         player.code = first
         await player.play("remove_creation", kind="monster", name="wolf 0")
         await player.play("create_monster", **FROST_WOLF)
         player.code = second
-        text = await player.denied("start_fight", monsters=["frost wolf"])
+        text = await player.denied("start_fight", monsters=["frost wolf"], map="open-field")
         assert "Nothing was changed. A campaign holds 100 homebrew monsters." in text
 
 
@@ -547,7 +547,7 @@ async def test_what_was_made_before_goes_on_its_owners_account(tmp_path: Path) -
                     gain={"dusk mail": 1},
                     wear=["dusk mail"],
                 )
-                await player.play("start_fight", monsters=["frost wolf"])
+                await player.play("start_fight", monsters=["frost wolf"], map="open-field")
                 # The version before had no pages.
                 before = (await player.play("get_campaign")).split("\nThe map, live: ")[0]
                 await asyncio.sleep(1.1)  # a campaign's time is kept to the second
@@ -584,7 +584,9 @@ async def test_what_was_made_before_goes_on_its_owners_account(tmp_path: Path) -
                 # Elsewhere it is the one of the campaign that was played last.
                 await _another_story(player, "Third", MIRA)
                 assert "AC 18" in await player.play("find_items", query="dusk mail")
-                assert "Frost Wolf" in await player.play("start_fight", monsters=["frost wolf"])
+                assert "Frost Wolf" in await player.play(
+                    "start_fight", monsters=["frost wolf"], map="open-field"
+                )
                 await _another_story(other, "Second")
                 assert "No item fits" in await other.play("find_items", source="homebrew")
 

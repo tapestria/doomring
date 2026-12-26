@@ -19,7 +19,7 @@ ROUNDS = 6
 @pytest.mark.parametrize("slug", MONSTERS)
 async def test_a_monster_fights_to_an_end(player: Player, slug: str) -> None:
     await player.begin(CHAMPION)
-    text = await player.play("start_fight", monsters=[slug], distance_ft=5)
+    text = await player.play("start_fight", monsters=[slug], distance_ft=5, map="open-field")
     for _ in range(ROUNDS * 5):
         if turn(text) is None:
             break
