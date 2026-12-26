@@ -24,6 +24,7 @@ from dnd5e_engine.events import (
     HealingApplied,
     IntentSubmitted,
     KnockedOut,
+    RoundStarted,
     TempHpApplied,
     TurnStarted,
 )
@@ -57,6 +58,8 @@ class Scorch:
 
     damage: str
     cells: frozenset[str]
+    # In which it was placed.
+    round: int
 
 
 @dataclass
@@ -71,6 +74,7 @@ class Moment:
     ours: set[str]
     forms: dict[str, str]
     creatures: dict[str, Combatant]
+    round: int
 
     def copy(self) -> Moment:
         return Moment(
@@ -82,11 +86,14 @@ class Moment:
             set(self.ours),
             dict(self.forms),
             dict(self.creatures),
+            self.round,
         )
 
     def read(self, event: CombatEvent) -> None:
         """Take in who moved, joined, was healed or got or lost a condition."""
         match event:
+            case RoundStarted():
+                self.round = event.round_number
             case ActorMoved() | CombatantMoved():
                 self.places[event.actor_id] = event.to_zone
             case CombatantJoined():
@@ -116,6 +123,7 @@ def moment(view: LiveCombatView) -> Moment:
         ours={who for who in ids if owners.get(who, who) in view.party_ids},
         forms=forms,
         creatures={c.entity_id: c for c in view.initiative},
+        round=view.round_number,
     )
 
 
@@ -124,6 +132,7 @@ class _Area:
     cells: frozenset[str]
     affected: frozenset[str]
     damage: set[str]
+    round: int
 
 
 @dataclass
@@ -163,9 +172,9 @@ class Trail:
             hurt = (cell for cell, spot in self.spots.items() if not spot.fell)
             del self.spots[next(hurt, next(iter(self.spots)))]
 
-    def scorch(self, damage: str, cells: frozenset[str]) -> None:
-        older = (Scorch(s.damage, s.cells - cells) for s in self.areas)
-        self.areas = [*(s for s in older if s.cells), Scorch(damage, cells)]
+    def scorch(self, damage: str, cells: frozenset[str], placed: int) -> None:
+        older = (Scorch(s.damage, s.cells - cells, s.round) for s in self.areas)
+        self.areas = [*(s for s in older if s.cells), Scorch(damage, cells, placed)]
         del self.areas[:-MOST_AREAS]
 
 
@@ -205,11 +214,13 @@ class _Step:
             return
         # Of two kinds at once, the last by name lies on top.
         for damage in sorted(area.damage & MARKING):
-            self.trail.scorch(damage, area.cells)
+            self.trail.scorch(damage, area.cells, area.round)
 
     def _hurt(self, event: DamageApplied) -> None:
         now, who = self.now, event.target_id
-        if self.area and who in self.area.affected:
+        # Only of whom the page shows: a mark that came from an unseen creature's harm would
+        # tell that somebody stands there.
+        if self.area and who in self.area.affected and self._seen(who):
             self.area.damage.add(event.damage_type)
         creature = now.creatures.get(who)
         absorbed = min(now.temp.get(who, 0), event.amount)
@@ -266,7 +277,13 @@ class _Step:
             if any(sees_cell(self.ground, eye, at, has, cell) for eye, at, has in eyes)
         )
         block = self.now.forms.get(caster) or self.blocks.get(caster)
-        return _Area(seen, frozenset(event.affected_ids), _told_by(event.source_id, block))
+        maker = self.now.creatures.get(caster)
+        return _Area(
+            seen,
+            frozenset(event.affected_ids),
+            _told_by(event.source_id, block, maker.chosen_traits if maker else ()),
+            self.now.round,
+        )
 
 
 def _eyes(now: Moment, heroes: Collection[str]) -> list[tuple[Combatant, str, set[str]]]:
@@ -282,9 +299,12 @@ def _eyes(now: Moment, heroes: Collection[str]) -> list[tuple[Combatant, str, se
     ]
 
 
-def _told_by(source: str, block: str | None) -> set[str]:
+def _told_by(source: str, block: str | None, traits: Collection[str]) -> set[str]:
     """The damage that a spell, an item or a stat block's action is sure to deal, so that its
     mark doesn't wait for somebody to stand in it."""
+    if source == "breath-weapon":
+        # The type of the user's Draconic Ancestry, the first of them as the engine takes it.
+        return set(sorted(t.removeprefix("dr:") for t in traits if t.startswith("dr:"))[:1])
     entries: list[Any] = [srd.lookup("spells", source), srd.lookup("items", source)]
     if block and (monster := srd.library().get_monster(block)):
         entries = [next((a for a in monster.actions if a.slug == source), None), *entries]

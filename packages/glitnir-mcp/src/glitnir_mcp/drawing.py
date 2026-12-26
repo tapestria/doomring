@@ -223,8 +223,7 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
     if any(ground.height(cell) for cell in here - ground.solid):
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
     entries += _spells(shown, floor)
-    entries += _left_by_it(shown, ground, floor)
-    return [(_small(body), words) for body, words in entries]
+    return [(_small(body), words) for body, words in entries] + _left_by_it(shown, ground, floor)
 
 
 def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
@@ -239,9 +238,13 @@ def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
 
 
 def _left_by_it(shown: Shown, ground: _Ground, floor: str) -> list[tuple[str, str]]:
-    if not _traces(shown, ground):
+    there = traces.kinds(shown.traces, set(ground.cells()) - ground.solid)
+    if not there:
         return []
-    return [(floor + traces.sample(), "Traces of the fight, no effect on the rules")]
+    marks = "".join(_small(floor + traces.sample(kind)) for kind, _ in there)
+    names = [name for _, name in there]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return [(marks, f"Traces of the fight, no effect on the rules: {listed}")]
 
 
 def _span(of: str, numbers: Sequence[int]) -> str:
@@ -397,7 +400,7 @@ def _plank_pattern(theme: Theme) -> str:
 
 def _traces(shown: Shown, ground: _Ground) -> str:
     """What the fight left, on the ground and below the grid."""
-    return traces.draw(shown.traces, set(ground.cells()) - ground.solid)
+    return traces.draw(shown.traces, set(ground.cells()) - ground.solid, ground.low)
 
 
 def _floor(ground: _Ground, theme: Theme, left: str) -> Iterator[str]:
@@ -849,12 +852,17 @@ def _tokens(creatures: Iterable[Creature], show: Show, low: set[_Cell]) -> Itera
     picture may hide: the mark of the turn, the low cover under somebody, letters and bars."""
     over = {"dead": 0, "down": 1, "up": 2}
     marks, turn = [], ""
+    creatures = tuple(creatures)
+    stood_on = {c.cell for c in creatures if c.state != "dead"}
     for creature in sorted(
         creatures,
         key=lambda c: (over[c.state], -_GROW.get(c.size, 1.0), parse_cell(c.cell)[1], c.turn),
     ):
         x, y = (axis * _C + 20 for axis in parse_cell(creature.cell))
-        body, mark = _token(creature, x, y, show)
+        # Two letters on one square would leave nobody to tell whose is whose. The list names
+        # the square of the dead.
+        under = creature.state == "dead" and creature.cell in stood_on
+        body, mark = _token(creature, x, y, show, lettered=not under)
         yield body
         marks.append(mark)
         if creature.turn:
@@ -891,7 +899,7 @@ def _force(x: int, y: int) -> str:
 
 
 def _token(
-    creature: Creature, x: int, y: int, show: Show, *, in_list: bool = False
+    creature: Creature, x: int, y: int, show: Show, *, in_list: bool = False, lettered: bool = True
 ) -> tuple[str, str]:
     """A token's base with its picture, and what lies over every picture: the letter of the list
     and the bar. The base is round for the players' side and square for the foes, so that nobody
@@ -916,7 +924,9 @@ def _token(
         parts.append(f"{_line(stroke, '#000000', 4.8)}{_line(stroke, _STRUCK, 2.4)}")
     elif not in_list:
         marks.append(_health(creature, x, y))
-    if creature.token is None:
+    if not lettered:
+        pass
+    elif creature.token is None:
         marks.append(_letter(x, y, letter, _INK if dead else side))
     else:
         large = not in_list and creature.state == "up" and creature.size in _GROW

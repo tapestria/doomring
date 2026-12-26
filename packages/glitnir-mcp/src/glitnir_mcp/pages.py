@@ -47,7 +47,7 @@ _LOGGER = logging.getLogger("glitnir_mcp")
 PATH = "/f/"
 # Where the sign-in service sends browsers back to. Whoever hosts the server registers it there.
 SIGNED_IN = f"{PATH}signed-in"
-# All drawings together, with the pictures of their creatures. A drawing is between 5 and 60 KB, a
+# All drawings together, with the pictures of their creatures. A drawing is between 5 and 100 KB, a
 # picture 4 KB as a rule.
 _MOST_BYTES = 8 * 1024 * 1024
 _HEADERS = {

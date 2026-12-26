@@ -56,7 +56,8 @@ def traces(page: str) -> list[tuple[str, Squares]]:
             cells = {(column, row)}
         else:
             cells = {
-                (int(u.get("x", "")) // 40, int(u.get("y", "")) // 40) for u in group.iter("use")
+                (int(x), int(y))
+                for x, y in (cell.split(",") for cell in group.get("data-cells", "").split())
             }
         found.append((kind, cells))
     return found
@@ -291,3 +292,118 @@ async def test_an_area_marks_the_ground_by_its_damage_even_with_nobody_in_it(
     [(_, west), (_, north)] = left
     assert west and all(x < column and y == row for x, y in west)
     assert north and all(y < row for _, y in north)
+
+
+DRAKE = BROM | {"species": "dragonborn", "choices": [*BROM["choices"], "dr:fire"]}
+
+
+async def breathe(watched: Watched, cell: str) -> str:
+    return await watched.player.play(
+        "fight_action",
+        character="Brom",
+        action="use_feature",
+        feature="breath-weapon",
+        option="line",
+        cell=cell,
+    )
+
+
+async def test_a_breath_scorches_the_same_whoever_stands_in_it(
+    watched: Watched, dice: Dice
+) -> None:
+    """The type comes from the breather's ancestry, not from whom the breath hurts, or the mark
+    would tell that somebody unseen stands there."""
+    dice(5)
+    await watched.start(DRAKE, monsters=["ogre"], map="open-field", surprised="foes")
+    await rule(watched, "Ogre", kind="condition", condition="incapacitated")
+    column, row = square_of(await watched.page(), "Brom")
+    # Away from the ogre, which is to the east.
+    await breathe(watched, f"{column - 1},{row}")
+    [(kind, cells)] = traces(await watched.page())
+    assert kind == "fire" and cells and all(x < column and y == row for x, y in cells)
+
+
+async def test_an_area_takes_no_mark_from_harm_that_nobody_sees(
+    watched: Watched, dice: Dice
+) -> None:
+    """Prismatic Spray's type is rolled for each creature: a mark from it over ground that looks
+    empty would give away who is there."""
+    wizard = MIRA | {"class_levels": {"wizard": 13}, "spells": ["prismatic spray"]}
+    dice(2)
+    await watched.start(wizard, monsters=["ogre"], map="open-field", surprised="foes")
+    await rule(watched, "Ogre", kind="condition", condition="invisible")
+    text = await watched.player.play(
+        "fight_action", character="Mira", action="cast_spell", spell="prismatic spray", cell="7,8"
+    )
+    assert re.search(r"Ogre 1 takes \d+ (acid|cold|fire|lightning)", text), text
+    assert traces(await watched.page()) == []
+
+
+async def test_an_area_is_one_patch_that_fades(watched: Watched, dice: Dice) -> None:
+    dice(5)
+    wizard = MIRA | {"class_levels": {"wizard": 9}, "spells": ["fireball", "lightning bolt"]}
+    await watched.start(wizard, BROM, monsters=["ogre"], map="open-field", surprised="foes")
+    await rule(watched, "Ogre", kind="condition", condition="incapacitated")
+
+    def strength(page: str) -> dict[str, float]:
+        groups = drawing(page).iter("g")
+        return {g.get("data-trace", ""): float(g.get("opacity", 1)) for g in groups
+                if g.get("data-cells")}  # fmt: skip
+
+    await fireball(watched, "3,3")
+    page = await watched.page()
+    assert strength(page) == {"fire": 1.0}
+    [group] = (g for g in drawing(page).iter("g") if g.get("data-trace") == "fire")
+    # The patch is one path, and it reaches over every square of its area.
+    patch = next(e for e in group if e.tag == "path")
+    numbers = [float(n) for n in re.findall(r"-?\d+\.\d", patch.get("d", ""))]
+    across, down = numbers[::2], numbers[1::2]
+    for x, y in traces(page)[0][1]:
+        assert min(across) < x * 40 + 20 < max(across)
+        assert min(down) < y * 40 + 20 < max(down)
+    assert patch.get("d", "").count("M") == 1
+
+    for _ in range(2):
+        while await whose_turn(watched) != "Mira":
+            await end_turns(watched, 1)
+        await end_turns(watched, 1)
+    while await whose_turn(watched) != "Mira":
+        await end_turns(watched, 1)
+    older = strength(await watched.page())["fire"]
+    assert older < 1.0
+
+    column, row = square_of(await watched.page(), "Mira")
+    await watched.player.play(
+        "fight_action",
+        character="Mira",
+        action="cast_spell",
+        spell="lightning bolt",
+        cell=f"{column - 1},{row}",
+    )
+    page = await watched.page()
+    assert strength(page) == {"fire": older, "lightning": 1.0}
+    assert "no effect on the rules: lightning burns and scorch" in page
+
+
+async def test_the_dead_keep_no_letter_under_somebody(watched: Watched, dice: Dice) -> None:
+    dice(5)
+    await watched.start(BROM, monsters=["ogre", "ogre"], distance_ft=5)
+    await rule(watched, "Ogre 1", kind="damage", dice="20d10", damage_type="force")
+    await rule(watched, "Ogre 2", kind="condition", condition="incapacitated")
+    there = square_of(await watched.page(), "Ogre 1")
+
+    def letters(page: str) -> list[str]:
+        return sorted(
+            t.text or "" for t in drawing(page).iter("text") if t.get("class") == "letter"
+        )
+
+    before = letters(await watched.page())
+    assert len(before) == 3
+    await watched.player.play(
+        "fight_action", character="Brom", action="move", cell=f"{there[0]},{there[1]}"
+    )
+    page = await watched.page()
+    assert square_of(page, "Brom") == there
+    assert len(letters(page)) == 2
+    # The list still says where the dead one lies.
+    assert square_of(page, "Ogre 1") == there

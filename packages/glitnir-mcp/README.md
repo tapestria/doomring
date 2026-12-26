@@ -293,15 +293,19 @@ creature that has no honest picture keeps its letter.
 **A fight leaves traces on the map.** A creature that is Bloodied by a hit, or falls, leaves some
 blood where it stands. Whoever doesn't bleed leaves something else, by its type: bone chips, dust,
 rubble, embers, a puddle, slime or leaves. An area of Fire damage, such as a Fireball or a dragon's
-breath, leaves the squares it filled scorched. Cold leaves frost, Acid pits, Lightning a burn and
-Necrotic thin ash. All of it is drawn by the server's own code, lies on the ground below the grid
+breath, leaves the squares it filled scorched, as one patch. Cold leaves frost, Acid pits, Lightning
+one jagged burn along its line and Necrotic thin ash. All of it is drawn by the server's own code, lies on the ground below the grid
 and the tokens, and changes no rule.
 
-- It is only for the eye. It lies on a picture of a map too, and the legend says what it is.
+- It is only for the eye. It lies on a picture of a map too, and the legend says what it is and
+  names the kinds that are on the map.
+- An area's mark fades as the rounds pass.
 - Only the newest stays: 6 areas, and 24 squares with what creatures left, where the fallen stay
   before the hurt. A newer area covers an older one.
 - Nothing shows that no hero could see when it happened: nothing from an unseen creature, none of
   its areas, and no square of an area that was out of sight. Such a trace never turns up later.
+  Where the type of an area's damage is chosen as it is used, only what it did to those on the page
+  tells the type, and a Dragonborn's breath takes it from the ancestry.
 - What a creature leaves tells no more than its picture does: an NPC or a homebrew monster whose
   picture doesn't say what it is bleeds like anybody.
 - Nothing of it is saved. It comes from the record of the fight, so every viewer sees the same,

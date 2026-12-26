@@ -1,8 +1,9 @@
 """Draws what a fight left on the ground as SVG, by code alone.
 
 Soft and without outlines, so that it can't be taken for a spell that still goes on, for ground
-that slows or for cover. All that differs from mark to mark comes from the fight's seed and the
-square, so every viewer and every redraw has the same."""
+that slows or for cover. An area is one patch with an uneven rim, or one bolt along its line, and
+fades as the rounds pass. All that differs from mark to mark comes from the fight's seed and the
+squares, so every viewer and every redraw has the same."""
 
 from __future__ import annotations
 
@@ -10,14 +11,20 @@ import math
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
-from itertools import count
+from itertools import count, pairwise
 
 from dnd5e_engine import parse_cell
 
 from glitnir_mcp.watching import Trace
 
 _C = 40
-_LOOKS = 4
+# How strong an area's mark is after so many rounds; then it stays at the last.
+_FADING = (1.0, 0.8, 0.65, 0.55, 0.48)
+# For so many rounds it still has its embers or sparks.
+_FRESH = 1
+
+_Cell = tuple[int, int]
+_Point = tuple[float, float]
 
 # Picks a number between the two.
 Roll = Callable[[float, float], float]
@@ -39,7 +46,11 @@ def _at(x: float, y: float, far: float, turn: float) -> tuple[float, float]:
 
 def _blob(roll: Roll, x: float, y: float, radius: float) -> str:
     """A round shape with an uneven rim."""
-    points = [_at(x, y, radius * roll(0.65, 1.3), n * math.tau / 9) for n in range(9)]
+    return _round([_at(x, y, radius * roll(0.65, 1.3), n * math.tau / 9) for n in range(9)])
+
+
+def _round(points: Sequence[_Point]) -> str:
+    """A closed path that bends around the points."""
     pairs = zip(points, [*points[1:], points[0]], strict=True)
     middles = [((a + c) / 2, (b + d) / 2) for (a, b), (c, d) in pairs]
     path = f"M{middles[-1][0]:.1f} {middles[-1][1]:.1f}"
@@ -118,14 +129,15 @@ def _bone(roll: Roll, fell: bool) -> str:
 
 
 def _rubble(roll: Roll, fell: bool) -> str:
-    chips = []
-    for x, y in _strewn(roll, 9 if fell else 5, 15, 24):
-        size, turn = roll(2, 4.6 if fell else 3.6), roll(0, math.tau)
-        corners = [_at(x, y, size * roll(0.6, 1.2), turn + n * math.tau / 4) for n in range(4)]
-        path = "M" + "L".join(f"{a:.1f} {b:.1f}" for a, b in corners) + "z"
-        chips.append(_fill(path, "#8d8a83", ' stroke="#2a2825" stroke-width="1"'))
-    specks = "".join(_dot(x, y, roll(0.6, 1.2), "#57544e") for x, y in _strewn(roll, 10, 12, 25))
-    return f'<g opacity="0.85">{"".join(chips)}{specks}</g>'
+    powder = "".join(
+        _fill(_blob(roll, x, y, roll(3.5, 6.5 if fell else 5)), "#8d8a83", ' opacity="0.4"')
+        for x, y in _strewn(roll, 4 if fell else 2, 13, 18)
+    )
+    crumbs = "".join(
+        _dot(x, y, roll(0.7, 2.4 if fell else 2), "#b3afa6" if n % 2 else "#55524b")
+        for n, (x, y) in enumerate(_strewn(roll, 22 if fell else 12, 13, 25))
+    )
+    return f'<g opacity="0.85">{powder}{crumbs}</g>'
 
 
 def _dust(roll: Roll, fell: bool) -> str:
@@ -179,102 +191,262 @@ _LEFT: dict[str, Callable[[Roll, bool], str]] = {
 
 # ── what areas do to the ground ──────────────────────────────────────────────
 
+# Each draws one of the few details that are strewn over an area, around a point of it. ``fresh``:
+# in the round it happened, and the next.
 
-def _burnt(roll: Roll) -> str:
-    flecks = "".join(
-        _fill(_blob(roll, x, y, roll(1, 3)), "#140d08") for x, y in _strewn(roll, 3, 3, 18)
+
+def _burnt(roll: Roll, x: float, y: float, fresh: bool) -> str:
+    soot = "".join(
+        _fill(_blob(roll, x + roll(-12, 12), y + roll(-12, 12), roll(1.5, 4)), "#120a05")
+        for _ in range(2)
     )
-    embers = "".join(_dot(x, y, roll(0.7, 1.3), "#e0671c") for x, y in _strewn(roll, 3, 4, 18))
-    return f"{flecks}{embers}"
+    ash = _dot(x + roll(-14, 14), y + roll(-14, 14), roll(0.8, 1.6), "#a8988a")
+    if not fresh:
+        return f"{soot}{ash}"
+    embers = "".join(
+        _dot(x + roll(-13, 13), y + roll(-13, 13), roll(0.8, 1.6), "#f07a1c") for _ in range(2)
+    )
+    return f"{soot}{ash}{embers}"
 
 
-def _frost(roll: Roll) -> str:
-    stars = []
-    for x, y in _strewn(roll, 4, 5, 17):
-        long, turn = roll(2.6, 5), roll(0, 1)
-        rays = "".join(
-            f"M{x:.1f} {y:.1f}L{a:.1f} {b:.1f}"
-            for a, b in (_at(x, y, long, turn + n * math.tau / 6) for n in range(6))
+def _star(x: float, y: float, long: float, turn: float) -> str:
+    rays = "".join(
+        f"M{x:.1f} {y:.1f}L{a:.1f} {b:.1f}"
+        for a, b in (_at(x, y, long, turn + n * math.tau / 6) for n in range(6))
+    )
+    return f"{_stroke(rays, '#2f6489', 2.4)}{_stroke(rays, '#ffffff', 1.1)}"
+
+
+def _frost(roll: Roll, x: float, y: float, fresh: bool) -> str:
+    large = _star(x + roll(-6, 6), y + roll(-6, 6), roll(4.5, 7), roll(0, 1))
+    small = _star(x + roll(-16, 16), y + roll(-16, 16), roll(2, 3.2), roll(0, 1))
+    return f"{large}{small}"
+
+
+def _pitted(roll: Roll, x: float, y: float, fresh: bool) -> str:
+    """Holes eaten into the ground, with a pale lip."""
+    found = []
+    for radius in (roll(3, 6.5), roll(1.2, 2.6)):
+        hole = _blob(roll, x + roll(-12, 12), y + roll(-12, 12), radius)
+        found.append(_fill(hole, "#232604", ' stroke="#9a9c5c" stroke-width="1"'))
+    return "".join(found)
+
+
+def _withered(roll: Roll, x: float, y: float, fresh: bool) -> str:
+    return "".join(
+        _fill(
+            _blob(roll, x + roll(-15, 15), y + roll(-15, 15), roll(1, 2.8)),
+            "#2b2630" if n % 3 else "#d6d2da",
         )
-        stars.append(f"{_stroke(rays, '#3d7397', 2)}{_stroke(rays, '#ffffff', 1)}")
-    return "".join(stars)
-
-
-def _pitted(roll: Roll) -> str:
-    return "".join(
-        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{roll(1.4, 3.8):.1f}" fill="#b4c81e" '
-        'stroke="#3f4a06" stroke-width="1.4"/>'
-        for x, y in _strewn(roll, 6, 3, 18)
-    )
-
-
-def _struck(roll: Roll) -> str:
-    branches = []
-    x, y = _at(20, 20, roll(2, 8), roll(0, math.tau))
-    for n in range(3):
-        turn = n * math.tau / 3 + roll(-0.5, 0.5)
-        path, (a, b) = f"M{x:.1f} {y:.1f}", (x, y)
-        for step in range(3):
-            a, b = _at(a, b, roll(4, 7), turn + roll(-0.9, 0.9))
-            path += f"L{a:.1f} {b:.1f}"
-            if step == 1:
-                c, d = _at(a, b, roll(4, 7), turn + roll(0.8, 1.4))
-                path += f"L{c:.1f} {d:.1f}M{a:.1f} {b:.1f}"
-        branches.append(path)
-    path = "".join(branches)
-    soot = "".join(_dot(x, y, roll(0.8, 1.8), "#1b1430") for x, y in _strewn(roll, 5, 4, 18))
-    halo = f'<g opacity="0.65">{_stroke(path, "#d5e6ff", 4.5)}</g>'
-    return f"{halo}{_stroke(path, '#1b1430', 2)}{soot}"
-
-
-def _withered(roll: Roll) -> str:
-    return "".join(
-        _fill(_blob(roll, x, y, roll(1, 2.6)), "#2b2630" if n % 3 else "#d6d2da")
-        for n, (x, y) in enumerate(_strewn(roll, 11, 2, 19))
+        for n in range(4)
     )
 
 
 @dataclass(frozen=True)
 class _Damage:
-    # Of the soft stain, and how strong it all is.
+    # Of the patch, and how strong it is.
     color: str
     strength: float
-    # What lies in the stain.
-    within: Callable[[Roll], str]
+    within: Callable[[Roll, float, float, bool], str]
 
 
 _DONE = {
-    "fire": _Damage("#140b05", 0.55, _burnt),
-    "cold": _Damage("#cfe6f5", 0.4, _frost),
-    "acid": _Damage("#7f9410", 0.55, _pitted),
-    "lightning": _Damage("#231d3f", 0.6, _struck),
-    "necrotic": _Damage("#3e3846", 0.6, _withered),
+    "fire": _Damage("#130a04", 0.42, _burnt),
+    "cold": _Damage("#cfe6f5", 0.28, _frost),
+    "acid": _Damage("#56601c", 0.32, _pitted),
+    "necrotic": _Damage("#3e3846", 0.4, _withered),
 }
+_BOLT = "lightning"
 
 
-def _stains(damage: str, seed: int) -> str:
-    """A few looks of one square, to be used over and over. Each reaches well into the squares
-    beside it, so that a filled area has no rows and columns of its own."""
-    done = _DONE[damage]
-    looks = []
-    for n in range(_LOOKS):
-        roll = _rolls(seed, damage, n)
-        x, y = 20 + roll(-4, 4), 20 + roll(-4, 4)
-        stain = _fill(_blob(roll, x, y, 32), f"url(#stain-{damage})")
-        looks.append(f'<g id="trace-{damage}-{n}">{stain}{done.within(roll)}</g>')
-    stops = "".join(
-        f'<stop offset="{at}" stop-color="{done.color}" stop-opacity="{share}"/>'
-        for at, share in ((0, 0.75), (0.45, 0.6), (1, 0))
+def _outline(cells: Collection[_Cell]) -> list[list[_Point]]:
+    """The loops around the squares, clockwise around the outside, two points a side."""
+    sides: dict[_Cell, list[_Cell]] = {}
+    for x, y in sorted(cells):
+        for beyond, a, b in (
+            ((x, y - 1), (x, y), (x + 1, y)),
+            ((x + 1, y), (x + 1, y), (x + 1, y + 1)),
+            ((x, y + 1), (x + 1, y + 1), (x, y + 1)),
+            ((x - 1, y), (x, y + 1), (x, y)),
+        ):
+            if beyond not in cells:
+                sides.setdefault(a, []).append(b)
+    loops = []
+    while sides:
+        start = at = min(sides)
+        loop: list[_Point] = []
+        while True:
+            ends = sides[at]
+            to = ends.pop()
+            if not ends:
+                del sides[at]
+            loop.append((at[0] * _C, at[1] * _C))
+            loop.append(((at[0] + to[0]) * _C / 2, (at[1] + to[1]) * _C / 2))
+            at = to
+            if at == start:
+                break
+        loops.append(loop)
+    return loops
+
+
+def _ragged(roll: Roll, loop: list[_Point]) -> list[_Point]:
+    """The loop with round corners, pushed in and out."""
+    for _ in range(max(1, min(7, len(loop) // 8))):
+        around = zip([loop[-1], *loop[:-1]], loop, [*loop[1:], loop[0]], strict=True)
+        loop = [((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4) for a, b, c in around]
+    found = []
+    for a, (x, y), c in zip([loop[-1], *loop[:-1]], loop, [*loop[1:], loop[0]], strict=True):
+        across, down = c[0] - a[0], c[1] - a[1]
+        push = roll(-5, 9) / (math.hypot(across, down) or 1)
+        found.append((x + down * push, y - across * push))
+    return found
+
+
+def _patch(roll: Roll, cells: Collection[_Cell], color: str, strength: float) -> str:
+    """One stain over all the squares, soft at its edge."""
+    path = "".join(_round(_ragged(roll, loop)) for loop in _outline(cells))
+    soft = (
+        f' fill-opacity="{strength}" stroke="{color}" stroke-width="13" '
+        f'stroke-opacity="{strength / 4:.2f}" stroke-linejoin="round"'
     )
-    return f'<radialGradient id="stain-{damage}">{stops}</radialGradient>{"".join(looks)}'
+    return _fill(path, color, soft)
 
 
-def draw(traces: Sequence[Trace], here: Collection[tuple[int, int]]) -> str:
-    """The traces on the squares ``here``, in the order given."""
+def _chosen(seed: int, kind: str, cells: Sequence[_Cell]) -> list[_Cell]:
+    """The few squares that get a detail: about one of three, spread by chance."""
+    many = max(2, min(16, round(len(cells) / 3)))
+    return sorted(cells, key=lambda cell: _rolls(seed, kind, cell)(0, 1))[:many]
+
+
+def _middle(cells: Collection[_Cell]) -> _Point:
+    columns, rows = zip(*cells, strict=True)
+    return sum(columns) / len(columns), sum(rows) / len(rows)
+
+
+def _course(cells: Sequence[_Cell]) -> tuple[_Point, bool]:
+    """The direction in which the squares reach furthest, and whether they make a line."""
+    mx, my = _middle(cells)
+    xx = sum((x - mx) ** 2 for x, _ in cells)
+    yy = sum((y - my) ** 2 for _, y in cells)
+    xy = sum((x - mx) * (y - my) for x, y in cells)
+    turn = math.atan2(2 * xy, xx - yy) / 2
+    ux, uy = math.cos(turn), math.sin(turn)
+    along = [(x - mx) * ux + (y - my) * uy for x, y in cells]
+    across = [(y - my) * ux - (x - mx) * uy for x, y in cells]
+    long, wide = max(along) - min(along), max(across) - min(across)
+    return (ux, uy), long >= 2 and wide <= max(1.5, long / 4)
+
+
+def _jagged(roll: Roll, points: Sequence[_Point]) -> str:
+    """A crooked path through about these points."""
+    path = f"M{points[0][0]:.1f} {points[0][1]:.1f}"
+    side = 1
+    for (a, b), (c, d) in pairwise(points):
+        long = math.hypot(c - a, d - b) or 1
+        for share in (0.33, 0.67):
+            side = -side
+            out = side * roll(3, 10) / long
+            x, y = a + (c - a) * share - (d - b) * out, b + (d - b) * share + (c - a) * out
+            path += f"L{x:.1f} {y:.1f}"
+        path += f"L{c:.1f} {d:.1f}"
+    return path
+
+
+def _runs(cells: Sequence[_Cell], direction: _Point, low: Collection[_Cell]) -> list[list[_Point]]:
+    """The points of a line, a square at a time, broken where it has no square to lie on."""
+    ux, uy = direction
+    step = 1 / max(abs(ux), abs(uy))
+    bins: dict[int, list[_Cell]] = {}
+    for x, y in cells:
+        if (x, y) not in low:
+            bins.setdefault(round((x * ux + y * uy) / step), []).append((x, y))
+    runs: list[list[_Point]] = []
+    last = None
+    for key in sorted(bins):
+        column, row = _middle(bins[key])
+        if last is None or key - last > 1:
+            runs.append([])
+        runs[-1].append((column * _C + 20, row * _C + 20))
+        last = key
+    # Each run reaches to the edges of its first and last square.
+    for run in runs:
+        (a, b), (c, d) = run[0], run[-1]
+        run.insert(0, (a - ux * 17, b - uy * 17))
+        run.append((c + ux * 17, d + uy * 17))
+    return runs
+
+
+def _bolt(roll: Roll, cells: Sequence[_Cell], low: Collection[_Cell], fresh: bool) -> str:
+    """One burn along the line of the area, or forked from its middle if it is no line."""
+    direction, line = _course(cells)
+    under = ""
+    if line:
+        runs = _runs(cells, direction, low)
+    else:
+        under = _patch(roll, set(cells), "#231d3f", 0.2)
+        mx, my = _middle(cells)
+        middle = (mx * _C + 20, my * _C + 20)
+        # Toward the furthest square of each fifth of the way round.
+        ends: dict[int, _Cell] = {}
+        for x, y in sorted(cells, key=lambda c: math.dist(c, (mx, my))):
+            if (x, y) not in low:
+                ends[int((math.atan2(y - my, x - mx) / math.tau + 0.5) * 5) % 5] = (x, y)
+        runs = []
+        for _, (x, y) in sorted(ends.items()):
+            end = (x * _C + 20, y * _C + 20)
+            halfway = ((middle[0] + end[0]) / 2, (middle[1] + end[1]) / 2)
+            runs.append([middle, halfway, end])
+    trunk, spurs, sparks = "", "", []
+    for run in runs:
+        trunk += _jagged(roll, run)
+        for n, (px, py) in enumerate(run[1:-1]):
+            if n % 2:
+                continue
+            a, b = run[n], run[n + 2]
+            turn = math.atan2(b[1] - a[1], b[0] - a[0]) + (1 if n % 4 else -1) * roll(0.7, 1.2)
+            spurs += _jagged(roll, [(px, py), _at(px, py, roll(12, 21), turn)])
+            sparks.append((px + roll(-9, 9), py + roll(-9, 9)))
+    glow = ""
+    if fresh:
+        glow = "".join(_dot(x, y, roll(0.9, 1.7), "#e4d6ff") for x, y in sparks[:8])
+    return (
+        f'{under}<g opacity="0.3">{_stroke(trunk, "#1b1430", 15)}</g>'
+        f'<g opacity="0.9">{_stroke(spurs, "#130d22", 2.2)}{_stroke(trunk, "#130d22", 4)}</g>'
+        f"{glow}"
+    )
+
+
+def _area(trace: Trace, cells: Sequence[_Cell], low: Collection[_Cell]) -> str:
+    roll = _rolls(trace.seed, trace.kind, min(trace.cells))
+    fresh = trace.age <= _FRESH
+    if trace.kind == _BOLT:
+        return _bolt(roll, cells, low, fresh)
+    done = _DONE[trace.kind]
+    found = _patch(roll, set(cells), done.color, done.strength)
+    if trace.kind == "fire":
+        # An ashen rim, wide and faint, shows it on ground as dark as itself.
+        rim = "".join(_round(_ragged(roll, loop)) for loop in _outline(set(cells)))
+        found += f'<g opacity="0.25">{_stroke(rim, "#9a8170", 7)}</g>'
+        # Blackest in the middle.
+        x, y = _middle(cells)
+        radius = min(70, 9 * math.sqrt(len(cells)))
+        found += _fill(_blob(roll, x * _C + 20, y * _C + 20, radius), done.color, ' opacity="0.25"')
+    # Nothing on a cart or a crate, which would look pasted there.
+    for x, y in _chosen(trace.seed, trace.kind, [cell for cell in cells if cell not in low]):
+        own = _rolls(trace.seed, trace.kind, x, y)
+        found += done.within(own, x * _C + 20 + own(-6, 6), y * _C + 20 + own(-6, 6), fresh)
+    return found
+
+
+def _on(trace: Trace, here: Collection[_Cell]) -> list[_Cell]:
+    return sorted(cell for cell in map(parse_cell, trace.cells) if cell in here)
+
+
+def draw(traces: Sequence[Trace], here: Collection[_Cell], low: Collection[_Cell]) -> str:
+    """The traces on the squares ``here``, in the order given. ``low``: those with low cover."""
     found: list[str] = []
-    stains: dict[str, str] = {}
     for trace in traces:
-        cells = sorted(cell for cell in map(parse_cell, trace.cells) if cell in here)
+        cells = _on(trace, here)
         if not cells:
             continue
         if trace.kind in _LEFT:
@@ -284,24 +456,53 @@ def draw(traces: Sequence[Trace], here: Collection[tuple[int, int]]) -> str:
             left = _LEFT[trace.kind](roll, trace.fell)
             found.append(f'<g data-trace="{trace.kind}" {at}>{left}</g>')
             continue
-        stains.setdefault(trace.kind, _stains(trace.kind, trace.seed))
-        uses = "".join(
-            f'<use href="#trace-{trace.kind}-{int(_rolls(trace.seed, x, y)(0, _LOOKS - 0.01))}" '
-            f'x="{x * _C}" y="{y * _C}"/>'
-            for x, y in cells
+        marked = " ".join(f"{x},{y}" for x, y in cells)
+        strength = _FADING[min(trace.age, len(_FADING) - 1)]
+        found.append(
+            f'<g data-trace="{trace.kind}" data-cells="{marked}" opacity="{strength}">'
+            f"{_area(trace, cells, low)}</g>"
         )
-        # The group's opacity: where squares overlap, it gets no darker.
-        strength = _DONE[trace.kind].strength
-        found.append(f'<g data-trace="{trace.kind}" opacity="{strength}">{uses}</g>')
-    if not found:
-        return ""
-    defs = f"<defs>{''.join(stains.values())}</defs>" if stains else ""
-    return f'<g class="traces">{defs}{"".join(found)}</g>'
+    return f'<g class="traces">{"".join(found)}</g>' if found else ""
 
 
-def sample() -> str:
-    """For the legend."""
-    return _blood(_rolls("legend"), True)
+# In the legend, each by what it looks like.
+_NAMES = {
+    "fire": "scorch",
+    "cold": "frost",
+    "acid": "acid pits",
+    "lightning": "lightning burns",
+    "necrotic": "ash",
+    "blood": "blood",
+    "bone": "bone chips",
+    "dust": "dust",
+    "embers": "embers",
+    "leaves": "leaves",
+    "rubble": "crumbs",
+    "slime": "slime",
+    "water": "puddles",
+}
 
 
-__all__ = ["draw", "sample"]
+def kinds(traces: Sequence[Trace], here: Collection[_Cell]) -> list[tuple[str, str]]:
+    """What kinds lie on the squares ``here``, each with its name: areas first, the newest first."""
+    there = [trace.kind for trace in traces if _on(trace, here)]
+    areas = [kind for kind in there if kind not in _LEFT][::-1]
+    creatures = [kind for kind in there if kind in _LEFT]
+    return [(kind, _NAMES[kind]) for kind in dict.fromkeys([*areas, *creatures])]
+
+
+def sample(kind: str) -> str:
+    """For the legend: one square's worth."""
+    roll = _rolls("legend", kind)
+    if kind in _LEFT:
+        return _LEFT[kind](roll, True)
+    if kind == _BOLT:
+        path = _jagged(roll, [(3, 34), (19, 22), (37, 5)])
+        spur = _jagged(roll, [(19, 22), (33, 31)])
+        return f"{_stroke(spur, '#130d22', 2.4)}{_stroke(path, '#130d22', 4.5)}"
+    done = _DONE[kind]
+    stain = _fill(_blob(roll, 20, 20, 17), done.color, f' opacity="{done.strength + 0.15:.2f}"')
+    return stain + done.within(roll, 20, 20, True)
+
+
+__all__ = ["draw", "kinds", "sample"]

@@ -75,6 +75,8 @@ class Trace:
     fell: bool
     # For the look of it, the same for every viewer.
     seed: int
+    # Of an area's, the rounds since it was placed.
+    age: int = 0
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,8 @@ def shown(campaign: Campaign, battle: Battle) -> Shown:
 
 def _traces(battle: Battle, looks: faces.Faces, seed: int) -> tuple[Trace, ...]:
     trail = battle.trail
-    areas = (Trace(s.damage, s.cells, False, seed) for s in trail.areas)
+    now = battle.view.round_number
+    areas = (Trace(s.damage, s.cells, False, seed, now - s.round) for s in trail.areas)
     spots = (
         Trace(looks.remains(s.creature, s.form), frozenset({s.cell}), s.fell, seed)
         for s in trail.spots.values()
