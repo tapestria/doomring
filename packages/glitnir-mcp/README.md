@@ -374,6 +374,12 @@ behind it draws the map in color and follows the fight by itself, on a phone too
   does for spells.
   The assistant's replies still name every foe, so whoever plays and wants a surprise looks at the
   page and not at the list in the chat.
+- Squares that no hero can see now lie under a light shade with fine dots, and the ground still shows
+  through. It follows the heroes with each action, and the legend says what it is. It comes from the
+  heroes and the ground alone, so it tells nothing of who stands there. The ground itself is no
+  secret: the chat has the whole map. A bright square isn't always a safe one, as an Invisible foe can
+  stand on it. The page doesn't know of a Fog Cloud or a Darkness, which the table plays, so those
+  squares stay bright.
 - Of a bigger map than 26 squares on a side, and of the open field, it shows the part around the
   creatures and spells it shows.
 - A campaign keeps its link. After a fight the page says that it is over, and shows the next one when
@@ -933,6 +939,9 @@ The id of that client is the option's value. The service must say where its addr
   whether there is anything new, down to every 10 when nothing happens for a while, and not at all in
   a tab that nobody looks at. While there is nothing new, the answer is an empty 304 that reads only
   the campaign's version and who may look.
+- What a hero sees from a square is remembered, for the 1,000 squares used last, which takes 3 MB at
+  most. So on a large map with many walls or heights, where six heroes take a third of a second and
+  more, only one who moved costs anything.
 - Each page answers 6,000 requests a minute, which is 300 viewers, and all together 20,000, apart from
   the limits on calls. The requests of a page's owner are counted by themselves, so that no crowd keeps
   the owner from making it private. So are those for pages that don't exist, up to 2,000: whoever tries

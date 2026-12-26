@@ -31,6 +31,9 @@ The characters keep the Hit Points, spell slots and items they had after the las
   left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
   throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
   sheet.
+- The page of a fight shades the squares that no hero can see now, with fine dots, so that an empty
+  corner and an unseen one look different. The ground shows through, the legend has a line for it,
+  and the shade tells nothing of unseen foes.
 
 ### Changed
 

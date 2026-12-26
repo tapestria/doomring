@@ -41,6 +41,12 @@ _MAGIC = ("#7b3fb5", "#00798a", "#b5491c")
 _DASHES = ("", "9 11", "0.1 8", "13 9 0.1 9")
 # What a spell has put on one square.
 _FORCE = "#a3195b"
+# The look of the squares that no hero sees now: a tint, and fine dots on it that tell it from a
+# floor that is dark by itself. No strokes: walls have those.
+_UNSEEN_TINT, _UNSEEN_STRENGTH = "#1a1c28", 0.36
+_UNSEEN_DOT, _UNSEEN_DOTS = _PAPER, 0.5
+# From dot to dot, and how large one is.
+_UNSEEN_GAP, _UNSEEN_SIZE = 8, 1.0
 
 # The engine gives every creature ONE square, so a base covers no more. A larger creature is
 # drawn larger, upward.
@@ -95,6 +101,7 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
     wide, high = len(ground.columns) * _C, len(ground.rows) * _C
     taken = {parse_cell(c.cell) for c in shown.creatures}
     patterns = "" if painted else f"{_slow_pattern(theme)}{_plank_pattern(theme)}"
+    patterns += _unseen_pattern()
     parts = [
         f"<defs>{patterns}"
         f'<clipPath id="part"><path d="M{left} {top}h{wide}v{high}h{-wide}z"/></clipPath></defs>',
@@ -120,6 +127,7 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
 def _drawn(shown: Shown, ground: _Ground, theme: Theme) -> Iterator[str]:
     """The ground and all on it, in the map's colors."""
     yield from _floor(ground, theme, _traces(shown, ground))
+    yield _unseen(_out_of_sight(shown, ground))
     # Below all that blocks the way, which has to stay plain.
     yield from _magic(shown, ground)
     yield from _ledges(ground)
@@ -143,6 +151,7 @@ def _marked(shown: Shown, ground: _Ground, theme: Theme, painted: str) -> Iterat
     # A dark line and a light one in it: one of them shows on any ground.
     yield _line(lines, "#000000", 2, 0.3)
     yield _line(lines, _PAPER, 0.7, 0.25)
+    yield _unseen(_out_of_sight(shown, ground))
     slow, low, solid = ground.slow & here - ground.solid, ground.low & here, ground.solid & here
     steps = [(a, b) for a, b in ground.steps.items() if a in ground]
     # Both sets of marks are on the page, and its switch says which shows: the calm ones leave
@@ -222,8 +231,15 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         entries.append((floor + drop, "A drop, crossed by steps alone"))
     if any(ground.height(cell) for cell in here - ground.solid):
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
-    entries += _spells(shown, floor)
+    entries += [*_shade(shown, ground, floor), *_spells(shown, floor)]
     return [(_small(body), words) for body, words in entries] + _left_by_it(shown, ground, floor)
+
+
+def _shade(shown: Shown, ground: _Ground, floor: str) -> Iterator[tuple[str, str]]:
+    if _out_of_sight(shown, ground):
+        # Larger than on the map: the dots are too fine to be read otherwise.
+        shade = f'<g transform="scale(2.5)">{_unseen({(0, 0)})}</g>'
+        yield floor + shade, "No hero sees these squares now"
 
 
 def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
@@ -401,6 +417,30 @@ def _plank_pattern(theme: Theme) -> str:
 def _traces(shown: Shown, ground: _Ground) -> str:
     """What the fight left, on the ground and below the grid."""
     return traces.draw(shown.traces, set(ground.cells()) - ground.solid, ground.low)
+
+
+def _out_of_sight(shown: Shown, ground: _Ground) -> set[_Cell]:
+    """The open squares of the drawn part that no hero sees now."""
+    return set(map(parse_cell, shown.unseen)) & set(ground.cells())
+
+
+def _unseen(cells: set[_Cell]) -> str:
+    """The shade over ground out of sight. All that lies there shows through it."""
+    path = _path(cells)
+    return f"{_fill(path, _UNSEEN_TINT, _UNSEEN_STRENGTH)}{_fill(path, 'url(#unseen)')}"
+
+
+def _unseen_pattern() -> str:
+    """Rows of dots, every other one half a step to the side."""
+    gap, half, quarter = _UNSEEN_GAP, _UNSEEN_GAP / 2, _UNSEEN_GAP / 4
+    dots = "".join(
+        f'<circle cx="{x:g}" cy="{y:g}" r="{_UNSEEN_SIZE}" fill="{_UNSEEN_DOT}"/>'
+        for x, y in ((quarter, quarter), (quarter + half, quarter + half))
+    )
+    return (
+        f'<pattern id="unseen" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse">'
+        f'<g opacity="{_UNSEEN_DOTS}">{dots}</g></pattern>'
+    )
 
 
 def _floor(ground: _Ground, theme: Theme, left: str) -> Iterator[str]:

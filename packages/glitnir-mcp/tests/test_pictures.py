@@ -120,8 +120,8 @@ async def test_a_fight_on_a_map_with_a_picture_shows_it(
     page = await watched.page()
     assert image_of(page) == address(name, _PICTURES[f"{name}.png"])
     assert "A" in letters(page)
-    # The drawn ground is gone: the picture has it.
-    assert "url(#" not in page.replace('clip-path="url(#part)"', "")
+    # The drawn ground is gone: the picture has it. Only the shade out of sight is still drawn.
+    assert set(re.findall(r"url\(#(\w+)\)", page)) <= {"part", "unseen"}
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,7 @@ from glitnir_mcp.battle import Battle
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.fights import health_of, is_ally, letters_of
 from glitnir_mcp.maps import level
-from glitnir_mcp.sight import SENSELESS, sees, sees_cell
+from glitnir_mcp.sight import SENSELESS, sees, sees_cell, unseen
 
 _BIG = frozenset({"large", "huge", "gargantuan"})
 # The spells that stay on the ground they fill for as long as their caster concentrates.
@@ -90,6 +90,9 @@ class Shown:
     magic: tuple[Magic, ...]
     # Areas first, the oldest first, then what creatures left.
     traces: tuple[Trace, ...]
+    # The open squares that no hero sees now. They come from the ground and the heroes alone, so
+    # they are the same wherever an unseen foe stands.
+    unseen: frozenset[str]
 
 
 def shown(campaign: Campaign, battle: Battle) -> Shown:
@@ -116,6 +119,11 @@ def shown(campaign: Campaign, battle: Battle) -> Shown:
         ),
         magic=(*_on_the_ground(battle, eyes, seen), *_forces(battle, eyes, seen)),
         traces=_traces(battle, looks),
+        unseen=unseen(
+            fight.scene,
+            battle.ground,
+            [(eye, view.actor_zone[eye.entity_id], _conditions(view, eye)) for eye in eyes],
+        ),
     )
 
 
