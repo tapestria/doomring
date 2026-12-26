@@ -607,11 +607,11 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: "extra_actions_remaining" in _src("views.py"),
         "Action Surge's extra action (C20",
     ),
-    # C20: the Bonus-Action Dash/Disengage read the Cunning Action feature,
-    # not the class slug.
+    # C20: the Bonus-Action Dash/Disengage read the granted features (Cunning
+    # Action, Monk's Focus), not the class slug.
     "| Dash, Disengage |": (
         lambda: (
-            "_CUNNING_ACTION not in _granted_feature_slugs(current)" in _src("orchestrator.py")
+            "_CUNNING_ACTION not in granted" in _src("orchestrator.py")
             and 'class_slug != "rogue"' not in _src("orchestrator.py")
         ),
         "Cunning Action",

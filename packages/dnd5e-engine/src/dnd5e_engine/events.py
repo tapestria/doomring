@@ -117,6 +117,20 @@ CastFailedReason = Literal[
     "concentration_blocked",
     "components_missing",
     "no_action_economy",
+    # SRD 5.2 Steady Aim: "only if you haven't moved during this turn".
+    "already_moved",
+    # SRD 5.2 Sacred Weapon imbues "one Melee weapon that you are holding",
+    # "When you take the Attack action".
+    "invalid_weapon",
+    "no_attack_action",
+    # SRD 5.2 Quickened Spell: only a spell whose casting time is an action, not
+    # after a level 1+ spell this turn, and no level 1+ spell after it.
+    "not_an_action_spell",
+    "leveled_spell_cast",
+    "quickened_this_turn",
+    # SRD 5.2 Stunning Strike: "when you hit a creature with a Monk weapon or an
+    # Unarmed Strike".
+    "no_qualifying_hit",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
     # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,
@@ -505,6 +519,9 @@ class DamageApplied(BaseModel):
     # SRD 5.2 Sneak Attack: whether its dice are among this damage's. The engine
     # adds them by itself, once a turn, to a hit that qualifies.
     sneak_attack: bool = False
+    # SRD 5.2 Frenzy: whether its dice are among this damage's, added by itself
+    # like Sneak Attack's.
+    frenzy: bool = False
     # What of the target's own changed ``amount``, in the order it was applied: halved
     # by Resistance, doubled by Vulnerability, nothing left by Immunity.
     adjustments: list[DamageAdjustment] = Field(default_factory=list)
@@ -826,6 +843,11 @@ class AttackFailed(BaseModel):
         # reaction-attack path exists, so action/bonus/reaction collapse
         # to the turn boundary). (C15)
         "weapon_already_fired",
+        # SRD 5.2 Reckless Attack is decided "When you make your first attack
+        # roll on your turn".
+        "not_first_attack",
+        # The attack named a feature the attacker does not have.
+        "feature_not_granted",
         # SRD 5.2 Bardic Inspiration — the attack asked to redeem a die
         # (``PlayerIntent.redeem_granted_die``) its attacker does not hold, or
         # whose bard is not in this combat. (C20)

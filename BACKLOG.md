@@ -58,7 +58,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
   reads two item-change keys (`system.magicalBonus`, `system.properties`);
-  Sacred Weapon, Shillelagh, True Strike, Contingency, Pact of the Blade and
+  Shillelagh, True Strike, Contingency, Pact of the Blade and
   40 item enchantments need a general item-change interpreter (a damage die,
   an attack ability, a damage type) and a carrier naming their item. True
   Polymorph, Animal Shapes and Shapechange ship no `transform` activity.
@@ -755,21 +755,23 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   lasts for 10 minutes".
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::start_combat`,
   `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/persistent-rage.json`)
-- **Monk's Focus features other than Flurry of Blows don't reach the action
-  economy (2026-09-24, C20 scope cut).** SRD 5.2 Patient Defense: "You can take
-  the Disengage action as a Bonus Action. Alternatively, you can expend 1
-  Focus Point to take both the Disengage and the Dodge actions as a Bonus
-  Action." Step of the Wind: "You can take the Dash action as a Bonus Action.
-  Alternatively, you can expend 1 Focus Point to take both the Disengage and
-  Dash actions as a Bonus Action, and your jump distance is doubled for the
-  turn." Their corpus effects are markers (a "Disengaged" effect, a `dodging`
-  status) that never set `Combatant.disengaging_this_turn` or `dodging`, Step
-  of the Wind adds no movement, and the corpus ships only its Focus Point
-  version, so `use_feature` refuses both (`unsupported_activity`) before
-  anything is spent (amended 2026-12-03). Stunning Strike's Focus Point is
-  another feature's pool (see "Feature options that spend another feature's
-  use").
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
+- **Step of the Wind takes nobody along (2026-12-26).** Monk 10's Heightened
+  Focus: "When you expend a Focus Point to use Step of the Wind, you can choose a
+  willing creature within 5 feet of yourself that is Large or smaller." The
+  engine moves only the monk. The doubled jump distance isn't part of a fight.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_monks_focus`)
+- **Stunning Strike isn't open on an Opportunity Attack's hit (2026-12-26).** SRD
+  5.2 Stunning Strike: "Once per turn when you hit a creature with a Monk weapon
+  or an Unarmed Strike". A hit on another creature's turn can't be followed by
+  `use_feature`, which is taken on the monk's own turn.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_stunning_strike_failure`)
+- **Sacred Weapon is partly modelled (2026-12-26).** SRD 5.2: "The weapon also
+  emits Bright Light in a 20-foot radius" and "You can end this effect early (no
+  action required)": neither is modelled. An Opportunity Attack with the weapon
+  gets the Charisma modifier and deals its normal damage type, as no choice can
+  be named there. It can be imbued and another action taken instead of the Attack
+  action.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_imbue_weapon`)
 - **A Monk's Self-Restoration is text only (2026-12-24).** SRD 5.2: "you can remove one of the
   following conditions from yourself at the end of each of your turns: Charmed, Frightened, or
   Poisoned". The engine doesn't offer it; a host ends the condition with `adjudicate`.
@@ -850,8 +852,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   chosen attack roll hits, the target takes an extra 1d10 damage of the same
   type dealt by the weapon or Unarmed Strike, and you can cause one Brutal
   Strike effect of your choice." The corpus carries it as a
-  `special`-activation damage activity, and Reckless Attack has no activity,
-  so nothing binds it to an attack roll: `use_feature brutal-strike` is
+  `special`-activation damage activity, and Reckless Attack, which the engine
+  applies, has no link to it, so nothing forgoes the Advantage or adds the
+  damage: `use_feature brutal-strike` is
   refused (`unsupported_activity`) before anything is spent (amended
   2026-12-03).
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`,
@@ -892,18 +895,20 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
   Hunter's Prey, Superior Hunter's Prey, Foe Slayer, Frenzy, Brutal Strike and
-  Improved Brutal Strike, Stunning Strike, Open Hand Technique, Quivering
+  Improved Brutal Strike, Open Hand Technique, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
   Elemental Affinity, Empowered Evocation, Overchannel, Improved Blessed Strikes, Dark One's Blessing, Land's
   Aid's healing, and the picks Blessed Strikes (Divine Strike, Potent
-  Spellcasting), Elemental Fury's Primal Strike, every Metamagic option
-  ("When you cast a spell"), Eldritch Smite, Lifedrinker ("when you hit a
+  Spellcasting), Elemental Fury's Primal Strike, every Metamagic option but
+  Quickened Spell ("When you cast a spell"), Eldritch Smite, Lifedrinker ("when you hit a
   creature with your pact weapon") and the Goliath's Fire's Burn, Frost's
   Chill and Hill's Tumble add to a hit, a spell or another activity. Their corpus
   activities carry no such link, so they are refused rather than resolved on
   their own; several also use formula shapes the activity layer cannot
-  evaluate (see "Feature formula shapes" below).
+  evaluate (see "Feature formula shapes" below). Frenzy counts by itself on the
+  hit, and Quickened Spell is named with the cast in `feature_id` (2026-12-26);
+  `use_feature` refuses both.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
   Words, Countercharm, Deflect Attacks, Deflect Energy, Slow Fall, Uncanny
@@ -927,9 +932,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   and no event reports a regained slot or point (see "Event stream
   observability"); Font of Magic is the one resolved conversion.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_feature_resources`)
-- **Enchantments other than Magic Weapon (2026-12-03).** Sacred Weapon ("imbue
-  one Melee weapon that you are holding with positive energy"),
-  Martial Arts' Master weapons, Spell Mastery's and Signature Spells' choices,
+- **Enchantments other than Magic Weapon (2026-12-03).** Martial Arts' Master
+  weapons, Spell Mastery's and Signature Spells' choices,
   and the picks Eldritch Spear and Repelling Blast (a chosen cantrip) and Pact
   of the Blade (a bonded pact weapon, and its attack with that weapon) change
   a weapon or a spell the engine does not change mid-combat; they are
@@ -957,14 +961,14 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Undead and Preserve Life (a use of Channel Divinity), Abjure Foes ("expend
   one use of this class's Channel Divinity") and Land's Aid ("expend a use of
   your Wild Shape") name another feature's pool in their
-  `consumption.targets`; `_feature_activity_cost` charges only the feature's
-  own pool, so they are refused rather than resolved for free. Sear Undead
+  `consumption.targets`, which `_feature_activity_cost` does not charge
+  (`_POOL_OF` names the pools it does), so they are refused rather than resolved
+  for free. Sear Undead
   also needs its "minimum of 1d8" on a Wisdom modifier of 0 or less.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
 - **Feature effects the engine does not apply (2026-12-03).** Turn Undead
   ("Each Undead of your choice within 30 feet of you": the activity hits one
-  named creature of any type), Divine Sense, Innate Sorcery, Steady Aim ("You
-  can use this feature only if you haven't moved during this turn"), Aura of
+  named creature of any type), Divine Sense, Innate Sorcery, Aura of
   Protection, Aura of Courage, Holy Nimbus, Nature's Sanctuary, Nature's Veil,
   Tireless, Restoring Touch, Superior Defense, Quivering Palm's End
   Vibrations, Intimidating Presence, Dragon Wings, Fast Hands' Use an Object,
@@ -1003,7 +1007,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
     `activities/save.py::_resolve_dc` refuses — SRD 5.2 Monk's Focus: "Some
     features that use Focus Points require your target to make a saving
     throw. The save DC equals 8 plus your Wisdom modifier and Proficiency
-    Bonus.": Stunning Strike, Open Hand Technique (2 activities), Deflect
+    Bonus.": Open Hand Technique (2 activities), Deflect
     Attacks, Deflect Energy and Quivering Palm; Cunning Strike: "If a Cunning
     Strike effect requires a saving throw, the DC equals 8 plus your
     Dexterity modifier and Proficiency Bonus." (2), and Devious Strikes (3),

@@ -24,6 +24,7 @@ from dnd5e_engine import (
     preview_area,
     unread_changes,
 )
+from dnd5e_engine.activities.attack import is_monk_weapon
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, SUMMONS
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS
 from dnd5e_engine.death_saves import DeathSaveState
@@ -42,7 +43,7 @@ from dnd5e_engine.events import (
     SpellCast,
     Unconscious,
 )
-from dnd5e_engine.rest import SLOTLESS_CAST_COUNTER_PREFIX
+from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.spellcasting import LEAPS_FT, on_hit_extra_damage
@@ -429,6 +430,11 @@ async def _take(
         _free_cast(campaign, battle, scene.actor) if free else "",
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
+        _monks_focus(campaign, request, command.intent, scene, battle),
+        _what_now(command.intent, scene, battle),
+        _sacred_weapon(campaign, command.intent, scene, battle),
+        _quickened(campaign, command.intent, scene, battle),
+        _stunning_strike(campaign, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -467,8 +473,59 @@ def _in_plain_words(detail: str, scene: Scene) -> str:
     return f"{said}."
 
 
+# Why a class feature was refused, by the engine's one word for it.
+_WHY_NOT_NOW = {
+    "not_first_attack": (
+        "Reckless Attack is decided with the first attack roll of a turn: leave it out."
+    ),
+    "already_moved": "Steady Aim is for a turn without movement: use it before moving.",
+    "invalid_weapon": "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`.",
+    "no_attack_action": (
+        "Sacred Weapon goes with the Attack action: use it before the attack that ends the action."
+    ),
+    "no_qualifying_hit": (
+        "Stunning Strike follows a hit with a Monk weapon or an Unarmed Strike: attack first, "
+        "and name the creature just hit."
+    ),
+    "not_an_action_spell": "Quickened Spell is for a spell that takes an action to cast.",
+    "leveled_spell_cast": (
+        "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
+        "quicken first: a spell cast with the Action ends the turn."
+    ),
+    "quickened_this_turn": "A spell was quickened this turn, so only a cantrip can follow.",
+}
+
+
+def _why_not_now(reason: str, scene: Scene) -> str:
+    """Why a Speed of 0, or a class feature, stands in the way."""
+    if reason == "speed_zero" and scene.actor.speed_held:
+        return "Steady Aim: the Speed is 0 until this turn ends."
+    way = _own_way_out(scene.view, scene.actor.entity_id)
+    if reason == "speed_zero" and way is not None:
+        return f"{_held_by(way)}: use escape_grapple first."
+    return _WHY_NOT_NOW.get(reason, "")
+
+
+def _why_the_rider_failed(reason: str, intent: PlayerIntent, scene: Scene) -> str:
+    """What is missing for the feature named with an attack or a cast."""
+    if intent.feature_id not in ("reckless-attack", "quickened-spell"):
+        return ""
+    name = srd.name_of("features", intent.feature_id)
+    who = scene.names[scene.actor.entity_id]
+    if reason == "feature_not_granted":
+        return f"{who} doesn't have {name}: leave `feature` out."
+    if reason == "no_uses_remaining":
+        return (
+            f"{name} costs 2 Sorcery Points, more than {who} has left. Without `feature` "
+            "the spell is cast as usual."
+        )
+    return ""
+
+
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
+    if why := _why_not_now(reason, scene) or _why_the_rider_failed(reason, intent, scene):
+        return why
     me = scene.actor.entity_id
     if reason == "out_of_range" and intent.intent_type == "attack" and intent.spell_id:
         force, spec = scene.view.constructs, CONSTRUCTS[intent.spell_id]
@@ -483,8 +540,6 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return NOT_PLAYED.format("this").partition(". ")[2]
     if reason == "no_action_economy":
         return "What it takes was used this turn already."
-    if reason == "speed_zero" and (way := _own_way_out(scene.view, me)) is not None:
-        return f"{_held_by(way)}: use escape_grapple first."
     if reason == "no_spellcasting" and me in scene.view.transformations:
         return "Nobody casts spells in the form of a Beast."
     if reason == "no_spellcasting" and "rage" in scene.features:
@@ -573,6 +628,142 @@ def _free_cast(campaign: Campaign, battle: Battle, actor: Combatant) -> str:
         chosen = next((c.picks for c in campaign.characters if c.id == actor.entity_id), [])
         return f"{spell.name} was cast {grants.slotless(chosen, spell.slug, total, spent)}."
     return ""
+
+
+# What a feature leaves for the rest of the turn or longer, which no event tells.
+_WHAT_NOW = {
+    "steady-aim": (
+        "{who} has Advantage on the next attack roll this turn, and can't move for the rest of it."
+    ),
+    "reckless-attack": (
+        "{who} attacks recklessly: attack rolls against them have Advantage until their next turn."
+    ),
+}
+
+
+def _sacred_weapon(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """What Sacred Weapon gives its weapon, which no event tells."""
+    if intent.feature_id != "sacred-weapon":
+        return ""
+    owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
+    left, most = _uses_left("channel-divinity-paladin", campaign, scene, battle)
+    bonus = max(1, derive(owner.build).ability_modifiers["charisma"])
+    return (
+        f"{srd.name_of('items', intent.weapon_id or '')} is a Sacred Weapon until the fight ends "
+        f"or the feature is used again: +{bonus} to attack rolls with it, and an attack with "
+        "`damage_type` 'radiant' deals that in place of its normal damage. "
+        f"{left} of {most} Channel Divinity left."
+    )
+
+
+def _quickened(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    if intent.feature_id != "quickened-spell":
+        return ""
+    left, most = _uses_left("font-of-magic", campaign, scene, battle)
+    return (
+        "Quickened Spell: cast with the Bonus Action. Only a cantrip can follow this turn. "
+        f"{left} of {most} Sorcery Points left."
+    )
+
+
+def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """What a Stunning Strike left that no event tells, and after a hit that it is open."""
+    if "stunning-strike" not in scene.features:
+        return ""
+    name = scene.names[scene.actor.entity_id]
+    if intent.feature_id == "stunning-strike":
+        target = scene.names[intent.target_id or ""]
+        saved = any(isinstance(event, SaveRolled) and event.succeeded for event in battle.events)
+        struck = next(c for c in battle.view.initiative if c.entity_id == intent.target_id)
+        if saved:
+            after = (
+                f"{target} saved: until {name}'s next turn its Speed is halved, and the next "
+                "attack roll against it has Advantage."
+            )
+        elif "stunned" in struck.condition_immunities:
+            after = f"{target} is immune to being Stunned: the failed save does nothing to it."
+        else:
+            after = f"{target} is Stunned until {name}'s next turn."
+        left, most = _uses_left("monks-focus", campaign, scene, battle)
+        return f"{after} {left} of {most} Focus Points left."
+    if intent.intent_type != "attack" or scene.actor.stunning_strike_used_this_turn:
+        return ""
+    hit = [
+        battle.names[event.target_id]
+        for event in battle.events
+        if isinstance(event, AttackRolled)
+        and event.attacker_id == scene.actor.entity_id
+        and event.is_hit
+        and is_monk_weapon(srd.library().get_weapon(event.weapon_id or ""))
+        and event.target_id not in battle.view.dead_ids
+    ]
+    if not hit or not _uses_left("monks-focus", campaign, scene, battle)[0]:
+        return ""
+    return f"Stunning Strike is open on {hit[-1]}: `use_feature` with `targets`, this turn."
+
+
+def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    said = _WHAT_NOW.get(intent.feature_id or "", "")
+    me = scene.actor.entity_id
+    ended = (
+        intent.feature_id == "reckless-attack"
+        and not next(c for c in battle.view.initiative if c.entity_id == me).reckless
+    )
+    if ended:
+        said = (
+            "{who} attacked recklessly: attack rolls against them had Advantage until this "
+            "turn of theirs began."
+        )
+    if intent.feature_id == "reckless-attack" and not any(
+        "Reckless Attack" in event.causes
+        for event in battle.events
+        if isinstance(event, AttackRolled) and event.attacker_id == me
+    ):
+        said += " This attack didn't use Strength, so it got no Advantage from it."
+    return said.format(who=scene.names[me])
+
+
+# Monk's Focus by the engine's name for each way that costs a point: what it does.
+_WITH_A_POINT = {
+    "Patient Defense (Focus Point)": "Patient Defense with a Focus Point: Disengage and Dodge",
+    "Step of the Wind": "Step of the Wind with a Focus Point: Disengage and Dash",
+}
+
+
+def _monks_focus(
+    campaign: Campaign, request: Request, intent: PlayerIntent, scene: Scene, battle: Battle
+) -> str:
+    """Which way of Patient Defense or Step of the Wind was taken, and the points left."""
+    free = request.action == "use_feature" and intent.intent_type in ("dash", "disengage")
+    if free:
+        name, does, adds = (
+            ("Step of the Wind", "the Dash", "Disengage")
+            if intent.intent_type == "dash"
+            else ("Patient Defense", "the Disengage", "Dodge")
+        )
+        way = (
+            f"{name} without a Focus Point: {does}, as a Bonus Action. With one (`option`: "
+            f"'Focus Point') it is the {adds} action as well."
+        )
+    elif intent.feature_id == "monks-focus":
+        activities = srd.lookup("features", "monks-focus").activities
+        chosen = next((a.name for a in activities if a.id == intent.activity_id), "")
+        if chosen not in _WITH_A_POINT:
+            return ""
+        way = f"{_WITH_A_POINT[chosen]}, as one Bonus Action."
+    else:
+        return ""
+    left, most = _uses_left("monks-focus", campaign, scene, battle)
+    return f"{way} {left} of {most} Focus Points left."
+
+
+def _uses_left(pool: str, campaign: Campaign, scene: Scene, battle: Battle) -> tuple[int, int]:
+    """What is left of the uses of ``pool`` to the one whose turn it was, and the most."""
+    owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
+    most = grants.feature_uses(owner.build, derive(owner.build))[pool]
+    counters = battle.view.custom_counters_by_entity.get(owner.id, {})
+    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + pool, {}).get("spent", 0)
+    return most - spent, most
 
 
 # What a hit with the weapon left behind, in the numbers of a later turn.
@@ -900,6 +1091,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
         not effect.changes
         and not _hits_harder(spell)
         and not effect.flags.get("concentration_anchor")
+        and not effect.flags.get("sacred_weapon")
         and not any(status in real for status in effect.statuses)
     )
 
@@ -1381,11 +1573,26 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
         f"at {zone}{_height(zone, ground)}" + (f", {away} ft away" if away else ""),
         *_hidden(here, zone, battle),
         *sorted(view.active_conditions.get(entity_id, set())),
+        *_left_on(view, creature),
         *(["fleeing"] if creature.has_fled else []),
     ]
     if entity_id in view.knocked_out_ids:
         parts.append("knocked out")
     return f"- {battle.names[entity_id]}{mark}: {', '.join(parts)}"
+
+
+def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
+    """What a class feature has left on a creature that is no condition."""
+    weapon = view.sacred_weapons.get(creature.entity_id)
+    told = {
+        "reckless (attacks against them have Advantage)": creature.reckless,
+        "Speed halved": creature.speed_halved_by is not None,
+        "the next attack on it has Advantage": creature.open_to_attack_by is not None,
+    }
+    left = [text for text, holds in told.items() if holds]
+    if weapon is not None:
+        left.append(f"Sacred Weapon on {srd.name_of('items', weapon)} (`damage_type` 'radiant')")
+    return left
 
 
 def _height(zone: str, ground: GridTopology) -> str:

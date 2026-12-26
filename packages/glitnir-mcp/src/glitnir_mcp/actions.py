@@ -116,19 +116,28 @@ _NAMES_ITS_TARGET = {
 }
 # Features that change a roll, an attack or the turn itself, for which the engine has no rule
 # and no other tool a place.
-_NO_PLACE = frozenset(
-    {
-        "brutal-strike",
-        "frenzy",
-        "patient-defense",
-        "quickened-spell",
-        "reckless-attack",
-        "sacred-weapon",
-        "steady-aim",
-        "step-of-the-wind",
-        "stunning-strike",
-    }
+_NO_PLACE = frozenset({"brutal-strike"})
+# The features that go with an attack or a cast, and with which. The same call carries
+# the targets and the weapon, or the spell.
+_RIDERS = {"reckless-attack": "attack", "quickened-spell": "cast_spell"}
+# The two ways to use a Monk's Focus that are also free. The plain name is the free one,
+# so that no Focus Point is spent unasked: the action it is, and the engine's name for
+# the way that costs a point.
+_MONK_FORMS = {
+    "patient defense": ("disengage", "Patient Defense (Focus Point)"),
+    "step of the wind": ("dash", "Step of the Wind"),
+}
+# What says that one of them is to cost a Focus Point, or is not. Any other words are
+# asked about, so that neither the point nor the Bonus Action goes on a guess.
+_WITH_POINT_SAID = frozenset(
+    f"{lead}focus point"
+    for lead in ("", "1 ", "a ", "one ", "with ", "with a ", "spend a ", "spend 1 ", "use a ")
 )
+_FREE_SAID = frozenset(
+    {"", "free", "no point", "no focus point", "without focus point", "without a focus point"}
+)
+# What players call the features that go with an attack or a cast.
+_SHORT_FOR = {"reckless": "reckless-attack", "quickened": "quickened-spell"}
 # What the engine does by itself with a feature that a player may want to use.
 _BY_ITSELF = {
     "sneak-attack": "It counts by itself, once a turn, on a hit that qualifies: with a Finesse or "
@@ -138,9 +147,12 @@ _BY_ITSELF = {
         ("extra-attack", "two-extra-attacks", "three-extra-attacks"),
         "It counts by itself: use attack again while the Attack action has attacks left",
     ),
+    "frenzy": "It counts by itself, on the first hit with Strength after Reckless Attack made "
+    "while raging. The story says when it did, so never add its dice again",
     "potent-cantrip": "It counts by itself with every cantrip",
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
 }
+_SCULPTS = "sculpt-spells"
 _STRIKES = frozenset({"attack", "grapple", "shove"})
 _CREATURES = frozenset({"ally", "any", "creature", "creatureOrObject", "enemy", "willing"})
 
@@ -237,6 +249,7 @@ class Scene:
 def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     """The engine's intent. Raises ``GameError`` for a request that names
     something that isn't there; the rules themselves stay the engine's."""
+    request, rider = _riding(_monk_form(request, scene), scene)
     if (request.cell or request.preview) and request.action not in _ON_THE_MAP:
         raise GameError(f"{request.action} takes no `cell` and no `preview`. Leave them out.")
     if (request.spare or request.willing) and request.action not in _WITH_A_SAVE:
@@ -257,8 +270,86 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     write = _FIELDS.get(request.action)
     if write is not None:
         fields |= write(request, scene, targets)
+    if rider is not None:
+        fields["feature_id"] = rider
     kind = "pass" if request.action == "end_turn" else request.action
     return PlayerIntent(intent_type=cast(IntentType, kind), **fields)
+
+
+def _monk_form(request: Request, scene: Scene) -> Request:
+    """``request`` for Patient Defense or Step of the Wind as what the engine takes: the
+    Bonus Action Disengage or Dash, or with a Focus Point the way of Monk's Focus."""
+    if request.action != "use_feature":
+        return request
+    said, option = (request.feature or "").casefold(), (request.option or "").casefold()
+    way, _, aside = said.partition(" (")
+    if way not in _MONK_FORMS:
+        way, _, aside = option.partition(" (")
+        option = ""
+        if way not in _MONK_FORMS or key(said) != "monks focus":
+            return request
+    if "monks-focus" not in scene.features:
+        raise GameError(
+            f"{way.capitalize()} comes with Monk's Focus, at Monk level 2: "
+            f"{scene.actor.name} doesn't have it. Nothing was spent."
+        )
+    action, with_point = _MONK_FORMS[way]
+    words = key(f"{aside} {option}")
+    if words in _WITH_POINT_SAID:
+        return replace(request, feature="monks-focus", option=with_point)
+    if words not in _FREE_SAID and words != action:
+        raise GameError(
+            f"Nothing was spent. For {way.capitalize()} with a Focus Point, `option` is "
+            "'Focus Point'; without one, leave `option` out."
+        )
+    plain = replace(request, feature=None, option=None, bonus_action=True)
+    return replace(plain, action=cast(Action, action))
+
+
+def _riding(request: Request, scene: Scene) -> tuple[Request, str | None]:
+    """``request`` as the attack or the cast it is, and the feature that goes with it:
+    said as a use of the feature, or named beside the attack or cast."""
+    if request.feature is None or request.action not in ("use_feature", *_RIDERS.values()):
+        return request, None
+    said, option = key(request.feature), key(request.option or "")
+    if said == "metamagic" and option == "quickened spell":
+        said, request = option, replace(request, option=None)
+    slug = said.replace(" ", "-")
+    slug = _SHORT_FOR.get(slug, slug)
+    with_what = _RIDERS.get(slug)
+    if with_what is None:
+        if request.action == "use_feature":
+            return request, None
+        _check_beside(request, scene)
+        return replace(request, feature=None), None
+    if request.action not in ("use_feature", with_what):
+        raise GameError(f"{srd.name_of('features', slug)} goes with `{with_what}`.")
+    return replace(request, action=cast(Action, with_what), feature=None), slug
+
+
+def _check_beside(request: Request, scene: Scene) -> None:
+    """A feature named beside an attack or a cast that it doesn't go with. It passes where
+    it counts there anyway, so that leaving `feature` out would change nothing."""
+    slug, option = _feature_named(request.feature or "", scene)
+    name, who = srd.name_of("features", slug), scene.actor.name
+    if slug not in scene.features:
+        raise GameError(f"{who} doesn't have {name}. Leave `feature` out: nothing was spent.")
+    # Sculpt Spells does nothing for a friend who isn't named in `spare`.
+    if slug in _BY_ITSELF and (slug != _SCULPTS or request.spare is not None):
+        return
+    flurry = option is not None and "flurry" in srd.key(option)
+    if flurry and request.action == "attack" and scene.actor.flurry_strikes_remaining:
+        return
+    if slug == _SCULPTS:
+        raise GameError(f"{name}: {_BY_ITSELF[slug]}. Nothing was spent.")
+    as_use = replace(request, action="use_feature", feature=option or name, option=None)
+    _check_usable(slug, as_use, scene)
+    after = " after a hit" if slug == "stunning-strike" else " before or after"
+    raise GameError(
+        f"{request.action} takes no `feature` {name}: nothing was spent. Leave `feature` out, "
+        f"and use {option or name} by itself,{after}, as `use_feature` (unless it is in force "
+        "already)."
+    )
 
 
 def _check_wanted_dead(request: Request, dead: list[str]) -> None:
@@ -621,8 +712,16 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         "activity_id": activity,
         "pool_points": request.amount,
         "form_id": form,
+        **_imbued(slug, request, scene),
         **aim,
     }
+
+
+def _imbued(slug: str, request: Request, scene: Scene) -> dict[str, str]:
+    """SRD 5.2 Sacred Weapon is a choice of weapon."""
+    if slug != "sacred-weapon":
+        return {}
+    return {"weapon_id": _carried_weapon(request.weapon, scene)}
 
 
 def _check_usable(slug: str, request: Request, scene: Scene) -> None:
@@ -635,9 +734,10 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
     if len(feature.activities) > 1 and request.option:
         called = request.option.partition(" (")[0]
     if srd.key(called).replace(" ", "-") in _NO_PLACE:
+        instead = " Reckless Attack they do play." if "brutal" in srd.key(called) else ""
         raise GameError(
             f"These fights don't play {called}, and no other tool can. Nothing was spent: say so, "
-            "and let the player choose something else."
+            f"and let the player choose something else.{instead}"
         )
     if slug in _BY_ITSELF:
         raise GameError(f"{feature.name} is no action. {_BY_ITSELF[slug]}.")

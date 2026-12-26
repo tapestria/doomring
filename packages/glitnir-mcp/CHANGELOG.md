@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `plan_story` with the title as `premise`.
 - A new campaign's first reply now asks for a story, and offers the ready adventures. The reply of a
   fight that is over and of a Long Rest says when to note a scene, in a campaign with a story.
+- Fights play Patient Defense, Step of the Wind, Steady Aim, Reckless Attack, Frenzy, Sacred Weapon,
+  Quickened Spell and Stunning Strike. Patient Defense and Step of the Wind cost a Focus Point only
+  when `option` says so.
+- `fight_action` takes `feature` beside `attack` (Reckless Attack) and `cast_spell` (Quickened
+  Spell). One that counts by itself (Sneak Attack, Frenzy, Extra Attack) may still be named there
+  and changes nothing; another is refused with what to do instead.
+- A spell cast from an item counts as a level 1+ spell for Quickened Spell.
+- `get_campaign` shows who attacks recklessly, who Stunning Strike left slowed or open, and which
+  weapon is a Sacred Weapon.
 
 ### Changed
 

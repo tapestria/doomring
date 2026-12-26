@@ -606,6 +606,26 @@ def _attack_roll_sources(
     if heavy_disadvantage:
         dis_sources.append("trait")
         causes.append("Heavy weapon")
+    # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
+    # turn". Collecting the sources is followed by the roll, which uses it up.
+    if ctx.caster.steady_aim and "steady_aim" not in ctx.spent_once:
+        ctx.spent_once.add("steady_aim")
+        adv_sources.append("trait")
+        causes.append("Steady Aim")
+    # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
+    # target before then has Advantage".
+    opening = f"open:{target.entity_id}"
+    if target.open_to_attack_by is not None and opening not in ctx.spent_once:
+        ctx.spent_once.add(opening)
+        adv_sources.append("trait")
+        causes.append("Stunning Strike")
+    # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
+    # the start of your next turn, but attack rolls against you have Advantage
+    # during that time."
+    swings = ctx.caster.reckless and _governing_ability(activity, ctx, weapon) == "str"
+    if swings or target.reckless:
+        adv_sources.append("trait")
+        causes.append("Reckless Attack")
     # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: "giving
     # Advantage to the next attack roll by one of your allies against
     # that enemy". ``target_help_advantage`` is already gated to an
@@ -819,6 +839,7 @@ def _governing_ability(
        (``_weapon_default_ability``): a melee non-finesse weapon uses STR, a
        ranged weapon uses DEX, and a finesse weapon uses whichever of STR/DEX
        has the higher modifier.
+    A wielder attacking recklessly takes Strength wherever there is that choice.
     3. else for a stat block's own attack (``_is_stat_block_attack``) → DEX for
        a ranged attack, STR otherwise;
     4. else (a spell attack with no weapon) → the caster's spellcasting ability.
@@ -829,6 +850,8 @@ def _governing_ability(
     if _martial_arts_applies(ctx, weapon):
         # Dexterous Attacks: DEX instead of STR — the Unarmed Strike's own
         # ``attack.ability`` is "str"; ties keep STR, as for Finesse.
+        if ctx.caster.reckless:
+            return "str"  # the choice Reckless Attack's Advantage needs
         return "dex" if ctx.ability_mod("dex") > ctx.ability_mod("str") else "str"
     if activity.attack.ability:
         return activity.attack.ability
@@ -990,6 +1013,8 @@ def _weapon_default_ability(weapon: Weapon, ctx: ActivityResolutionContext) -> s
     that finesse always grants the STR/DEX choice.
     """
     if WeaponProperty.FINESSE in weapon.properties:
+        if ctx.caster.reckless:
+            return "str"  # SRD 5.2 Reckless Attack's Advantage is for Strength
         return "str" if ctx.ability_mod("str") >= ctx.ability_mod("dex") else "dex"
     if weapon.weapon_category in _RANGED_CATEGORIES:
         return "dex"
@@ -1220,6 +1245,25 @@ def _apply_on_hit_damage(
                 sneak_attack_type = first_type
                 ctx.sneak_attack_spent[ctx.caster.entity_id] = True
 
+        # SRD 5.2 Frenzy: "If you use Reckless Attack while your Rage is active,
+        # you deal extra damage to the first target you hit on your turn with a
+        # Strength-based attack", as many d6s as the Rage Damage bonus, of the
+        # weapon's type.
+        frenzy_type: str | None = None
+        if (
+            first_type is not None
+            and weapon is not None
+            and not half_on_miss
+            and governing_ability == "str"
+            and ctx.caster.frenzy_ready
+            and not ctx.is_opportunity_attack
+            and "frenzy" not in ctx.spent_once
+        ):
+            dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
+            by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit)
+            frenzy_type = first_type
+            ctx.spent_once.add("frenzy")
+
         on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
         for part in on_hit:
             by_type[part.types[0]] += rolled_damage_part(part, ctx.rng, crit=is_crit)
@@ -1238,6 +1282,7 @@ def _apply_on_hit_damage(
             knock_out=_pulls_blow(activity, ctx, weapon, target),
             rolls=by_type,
             sneak_attack_type=sneak_attack_type,
+            frenzy_type=frenzy_type,
         )
     finally:
         if is_crit:
@@ -1487,6 +1532,10 @@ def _roll_base_weapon_damage(
 
     if _martial_arts_applies(ctx, weapon):
         parts = _martial_arts_parts(parts, ctx.scale_values.get("monk.die"))
+
+    if ctx.weapon_damage_type is not None:
+        # The first part is the weapon's normal damage; what follows is extra.
+        parts = [parts[0].model_copy(update={"damage_type": ctx.weapon_damage_type}), *parts[1:]]
 
     rolls = _roll_weapon_dice(parts, ctx, is_crit=is_crit, die_floor=die_floor)
     if _savage_attacker_applies(ctx, weapon) and any("d" in part.dice for part in parts):

@@ -275,6 +275,30 @@ class Combatant(BaseModel):
     # creature's turn can deal Sneak Attack again. Defaults False (rider may
     # fire) for every combatant.
     sneak_attack_spent_this_turn: bool = False
+    # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
+    # turn" and "your Speed is 0 until the end of the current turn". Both are
+    # cleared at every TurnStarted; the Advantage also by the roll that uses it.
+    steady_aim: bool = False
+    speed_held: bool = False
+    # SRD 5.2 Reckless Attack, "until the start of your next turn": Advantage on
+    # the creature's attack rolls using Strength, and on attack rolls against it.
+    reckless: bool = False
+    # SRD 5.2 Frenzy: Reckless Attack was used while raging, and the first
+    # target hit with a Strength-based attack this turn is still to come.
+    frenzy_ready: bool = False
+    # SRD 5.2 Quickened Spell: "You can't modify a spell in this way if you've
+    # already cast a level 1+ spell on the current turn, nor can you cast a
+    # level 1+ spell on this turn after modifying a spell in this way." Both are
+    # cleared at every TurnStarted.
+    cast_leveled_spell_this_turn: bool = False
+    quickened_this_turn: bool = False
+    # SRD 5.2 Stunning Strike, "Once per turn"; cleared at every TurnStarted.
+    stunning_strike_used_this_turn: bool = False
+    # What Stunning Strike leaves on a creature that saved, "until the start of
+    # your next turn": the monk whose next turn ends it. The second also ends
+    # with the next attack roll against the creature.
+    speed_halved_by: str | None = None
+    open_to_attack_by: str | None = None
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into

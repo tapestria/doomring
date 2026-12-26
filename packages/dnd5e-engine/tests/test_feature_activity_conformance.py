@@ -40,6 +40,7 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     DamageApplied,
     DashTaken,
+    EffectApplied,
     HealingApplied,
     IntentSubmitted,
     SaveRolled,
@@ -111,6 +112,21 @@ def _spend(feature: str, amount: int) -> Setup:
         counters[f"{FEATURE_USE_COUNTER_PREFIX}{feature}"] = {"spent": amount}
 
     return setup
+
+
+def _hit_the_foe(live: _LiveCombat) -> None:
+    _emit(
+        live,
+        AttackRolled(
+            attacker_id=HERO,
+            target_id=FOE,
+            roll_total=15,
+            advantage="normal",
+            is_crit=False,
+            is_hit=True,
+            weapon_id="unarmed-strike",
+        ),
+    )
 
 
 def _poison_hero(live: _LiveCombat) -> None:
@@ -238,8 +254,10 @@ def _rage_bonus(bonus: int) -> Check:
 
 SELF = {"target_id": HERO}
 
-# Cunning Action's activities -> the intent type each one reports.
-CUNNING_ACTIONS = {
+# The activities that run as a standard action (Cunning Action's, the free
+# Patient Defense) -> the intent type each one reports.
+ROUTED_ACTIONS = {
+    "EFzidO6yAapw8d60": "disengage",
     "NtS3iThuWWwm8O62": "dash",
     "AeCciDTvw3kS583a": "disengage",
     "NiI5qEhg9TepZxMh": "hide",
@@ -249,7 +267,6 @@ CUNNING_ACTIONS = {
 RIDES = Refuses("unsupported_activity", "Features that ride a hit, a spell or another activity")
 TRIGGER = Refuses("unsupported_activity", "Reaction and triggered features have no trigger")
 REGAIN = Refuses("unsupported_activity", "Activities that regain or convert a resource")
-FOCUS = Refuses("unsupported_activity", "Monk's Focus features other than Flurry of Blows")
 ENCHANT = Refuses("unsupported_activity", "Enchantments other than Magic Weapon")
 SPELL = Refuses("unsupported_activity", "Features that cast a spell")
 POOL = Refuses("unsupported_activity", "Feature options that spend another feature's use")
@@ -330,6 +347,33 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
             _paid("bonus_action"),
             _spent("monks-focus", 1),
         )
+    ),
+    # Patient Defense: "You can take the Disengage action as a Bonus Action.
+    # Alternatively, you can expend 1 Focus Point to take both the Disengage and
+    # the Dodge actions". Step of the Wind with a point: "both the Disengage and
+    # Dash actions".
+    ("monks-focus", "EFzidO6yAapw8d60"): Resolves(
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and not _hero(live).dodging,
+            _paid("bonus_action"),
+            _spent("monks-focus", 0),
+        )
+    ),
+    ("monks-focus", "7xj7b6e8tDznDSrE"): Resolves(
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and _hero(live).dodging,
+            _paid("bonus_action"),
+            _spent("monks-focus", 1),
+        )
+    ),
+    ("monks-focus", "0MuRZ0Ur95xQTKFq"): Resolves(
+        events=(DashTaken,),
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and not _hero(live).dodging,
+            lambda live: _hero(live).movement_remaining == 2 * _hero(live).base_speed,
+            _paid("bonus_action"),
+            _spent("monks-focus", 1),
+        ),
     ),
     # Wild Shape: "As a Bonus Action, you shape-shift into a Beast form".
     ("wild-shape", "FsDnynyqno8XNHgf"): Resolves(
@@ -416,9 +460,6 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("survivor", "5Fo0QwzexIPyLP3W"): TRIGGER,
     ("martial-arts", "x7fKZy0kgRTMACTa"): ENCHANT,  # Master Simple Weapon
     ("martial-arts", "uCIVkZurvxHYJ0h0"): ENCHANT,  # Master Light Martial Weapon
-    ("monks-focus", "7xj7b6e8tDznDSrE"): FOCUS,  # Patient Defense (Focus Point)
-    ("monks-focus", "EFzidO6yAapw8d60"): FOCUS,  # Patient Defense
-    ("monks-focus", "0MuRZ0Ur95xQTKFq"): FOCUS,  # Step of the Wind
     ("uncanny-metabolism", "RfyAj9VDmzAJkTL3"): REGAIN,  # Uncanny Metabolism
     ("deflect-attacks", "rQwRKkuZ7WhnB7v7"): TRIGGER,  # Reduce
     ("deflect-attacks", "dJv36KHyIVsbD00p"): TRIGGER,  # Redirect
@@ -426,7 +467,13 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("open-hand-technique", "XoaS0RtDCGAqrQsf"): RIDES,  # Push
     ("open-hand-technique", "5Qgc0K3TfuonkPIG"): RIDES,  # Topple
     ("slow-fall", "cWpSb7kUmzdpFoc4"): TRIGGER,  # Reduce
-    ("stunning-strike", "Xto99a8Zt46VLwaR"): RIDES,
+    # "Once per turn when you hit a creature with a Monk weapon or an Unarmed
+    # Strike, you can expend 1 Focus Point".
+    ("stunning-strike", "Xto99a8Zt46VLwaR"): Resolves(
+        events=(SaveRolled,),
+        setup=_hit_the_foe,
+        check=_all(_paid("none"), _spent("monks-focus", 1)),
+    ),
     ("empowered-strikes", "fBW26ceybofkx8Ua"): RIDES,  # Empowered Strike
     # Wholeness of Body: "As a Bonus Action, you can roll your Martial Arts die.
     # You regain a number of Hit Points equal to the number rolled plus your
@@ -443,7 +490,13 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("quivering-palm", "O1mQr2rPpzRpB3yJ"): RIDES,  # Instill Vibrations
     ("superior-defense", "tED3Z5V5ZlCkyzWU"): EFFECT,
     ("channel-divinity-paladin", "kjHydAAcspH9wVPI"): EFFECT,  # Divine Sense
-    ("sacred-weapon", "Ew70lNTD8dR3vREt"): ENCHANT,
+    # "you can expend one use of your Channel Divinity to imbue one Melee weapon
+    # that you are holding": no action of its own.
+    ("sacred-weapon", "Ew70lNTD8dR3vREt"): Resolves(
+        events=(EffectApplied,),
+        intent={"weapon_id": "longsword"},
+        check=_all(_paid("none"), _spent("channel-divinity-paladin", 1)),
+    ),
     ("aura-of-protection", "nwLsJcC3bXA6i7QZ"): EFFECT,  # Aura of Protection
     ("abjure-foes", "coLSoQzZ6lGbXtIw"): POOL,
     ("aura-of-courage", "1z8NAZt2O22XPbGw"): EFFECT,  # Aura of Courage
@@ -468,7 +521,14 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ),
     ("fast-hands", "g6OUYMMm32iPjgCB"): TOOL,  # Thieves' Tools
     ("fast-hands", "5pHgM0ZQStN6rIGE"): EFFECT,  # Use an Object
-    ("steady-aim", "VGVYnecMRcu0f5Sq"): EFFECT,  # Steady Aim
+    # "you give yourself Advantage on your next attack roll on the current turn
+    # ... your Speed is 0 until the end of the current turn."
+    ("steady-aim", "VGVYnecMRcu0f5Sq"): Resolves(
+        check=_all(
+            lambda live: _hero(live).steady_aim and _hero(live).movement_remaining == 0,
+            _paid("bonus_action"),
+        )
+    ),
     ("cunning-strike", "n64fvJMT9fPUy7DH"): RIDES,  # Poison
     ("cunning-strike", "dWcCw1vTWRMx4YzD"): RIDES,  # Trip
     ("cunning-strike", "jR7KqMuPOZYUCDyO"): RIDES,  # Cunning Sneak Attack
@@ -808,7 +868,7 @@ def test_feature_activity_resolves_or_refuses_before_spending(
     assert new[0] is submitted
     assert (submitted.actor_id, submitted.intent_type) == (
         HERO,
-        CUNNING_ACTIONS.get(activity_id, "use_feature"),
+        ROUTED_ACTIONS.get(activity_id, "use_feature"),
     )
     for kind in expected.events:
         assert any(isinstance(e, kind) for e in new), f"no {kind.__name__} in {new}"
@@ -837,8 +897,8 @@ def test_every_corpus_activity_is_classified_and_the_engine_agrees() -> None:
     listed = {(p.values[5], p.values[6]) for p in CASES}
     assert listed == universe
     resolved = {key for key, value in EXPECTED.items() if isinstance(value, Resolves)}
-    cunning = {key for key in resolved if key[0] == "cunning-action"}
-    assert resolved - cunning == _RESOLVED_FEATURE_ACTIVITIES
+    routed = {key for key in resolved if key[1] in ROUTED_ACTIONS}
+    assert resolved - routed == _RESOLVED_FEATURE_ACTIVITIES
 
 
 def test_the_public_list_and_the_refusal_gate_agree_for_every_feature_activity() -> None:
