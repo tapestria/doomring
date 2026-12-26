@@ -90,7 +90,7 @@ async def test_the_map_tools_are_listed_beside_the_others(
     destroys = {
         name: tool.annotations.destructive_hint for name, tool in tools.items() if tool.annotations
     }
-    assert len(destroys) == 30 and None not in destroys.values()
+    assert len(destroys) == 32 and None not in destroys.values()
     # What the map server says stands. Where it says nothing, a tool that only reads
     # destroys nothing, and any other one may.
     assert {name: destroys[name] for name in _MAP_TOOLS} == {

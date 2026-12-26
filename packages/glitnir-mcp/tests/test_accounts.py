@@ -320,7 +320,7 @@ async def test_every_reading_tool_says_it_destroys_nothing(glitnir: Glitnir) -> 
     async with Client(glitnir.url) as client:
         tools = (await client.list_tools()).tools
     reading = [tool for tool in tools if tool.annotations and tool.annotations.read_only_hint]
-    assert len(reading) == 8
+    assert len(reading) == 9
     assert all(tool.annotations.destructive_hint is False for tool in reading if tool.annotations)
 
 

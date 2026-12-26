@@ -25,7 +25,7 @@ SHRIEKER = "shrieker fungus"  # It hurts nobody.
 
 async def begin(player: Player, hero: dict[str, Any], feet: int = 60, foes: int = 1) -> None:
     await player.begin(hero)
-    await player.play("start_fight", monsters=[SHRIEKER] * foes, distance_ft=feet)
+    await player.play("start_fight", map="open-field", monsters=[SHRIEKER] * foes, distance_ft=feet)
     await turn_of(player, hero["name"])
 
 
@@ -459,7 +459,7 @@ async def test_no_wand_casts_a_leveled_spell_after_a_quickened_one(
     dice(3)
     await player.begin(ZIA)
     await player.play("change_inventory", character="Zia", gain={"wand of magic missiles": 1})
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=60)
+    await player.play("start_fight", map="open-field", monsters=[SHRIEKER], distance_ft=60)
     await turn_of(player, "Zia")
     await use(player, "quickened spell", **BOLT | {"targets": ["shrieker"]})
     text = await player.denied(
@@ -473,7 +473,9 @@ async def test_stunning_strike_on_a_creature_immune_to_stunned(player: Player, d
     for seed in range(1, 80):
         dice(seed)
         await player.begin(SU)
-        await player.play("start_fight", monsters=["swarm of rats"], distance_ft=5)
+        await player.play(
+            "start_fight", map="open-field", monsters=["swarm of rats"], distance_ft=5
+        )
         await turn_of(player, "Su")
         if "Stunning Strike is open" in await player.play("fight_action", **fist):
             text = await use(player, "stunning strike", targets=["Swarm of Rats"])
@@ -515,7 +517,7 @@ async def test_radiant_leaves_the_extra_damage_of_a_magic_weapon(
             extra_damage="1d6 fire",
         )
         await player.play("change_inventory", character="Ana", gain={"Emberfang": 1})
-        await player.play("start_fight", monsters=[SHRIEKER] * 3, distance_ft=5)
+        await player.play("start_fight", map="open-field", monsters=[SHRIEKER] * 3, distance_ft=5)
         await turn_of(player, "Ana")
         await use(player, "sacred weapon", weapon="Emberfang")
         text = await player.play("fight_action", **swing, damage_type="radiant")
