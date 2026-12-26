@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0]
+
+The page of a fight shows creatures as small pictures, and the ground as a finished picture where the
+server has one. A fight leaves its traces on the map.
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+The characters keep the Hit Points, spell slots and items they had after the last action.
+
 ### Added
 
 - Creatures on the page of a fight have small pictures, from public-domain tiles (CC0) and from
