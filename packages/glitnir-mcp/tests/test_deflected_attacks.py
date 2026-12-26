@@ -124,3 +124,24 @@ async def test_nobody_takes_it_as_an_action(player: Player, dice: Dice) -> None:
     assert "THE FIGHT WAITS" not in text
     text = await player.denied("fight_action", action="use_feature", feature="deflect attacks")
     assert "the fight stops and asks the player" in text
+
+
+async def test_a_bite_thrown_back_knocks_down_whom_it_hit(player: Player, dice: Dice) -> None:
+    """And not the wolf, which fails its save against its own bite."""
+    for seed in range(1, 60):
+        dice(seed)
+        await player.begin(MONK)
+        text = await player.play(
+            "start_fight", monsters=["dire wolf"], distance_ft=5, map="open-field"
+        )
+        while (THROWS not in text and "turn: has" in text) or DEFLECTS in text:
+            text = await _act(player, "react" if DEFLECTS in text else "end_turn")
+        if THROWS in text:
+            text = await _act(player, "react")
+            if re.search(
+                r"Dire Wolf 1 rolls a dex save: \d+ vs DC 13 \(Deflect Attacks\), fails", text
+            ):
+                assert "Wren is now prone" in text
+                assert "Dire Wolf 1 is now prone" not in text
+                return
+    raise AssertionError("no wolf fails its save")

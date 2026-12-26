@@ -26,9 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
   the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
   turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
-  the same way. `LiveCombatView.emanations` (`EmanationView`) shows it.
+  the same way, and so does an item, against its own DC. `LiveCombatView.emanations`
+  (`EmanationView`) shows it.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
   `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
+- `GridTopology.reachable_cells` takes `away_from`: cells that no step leads nearer to.
 - Reactions to damage: Deflect Attacks (Deflect Energy from Monk level 13) and the Goliath's Stone's
   Endurance. `choose_reaction` is asked before the damage lands, with `ReactionOffer.feature_id`,
   `damage` and `uses_left`, on the triggers `"damaged_by_attack"` and `"damaged"`. When nothing is
@@ -40,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A push through an Emanation that lasts emits one `CombatantMoved` for each part of the way: up to
+  where it enters or leaves the area, and on from there.
 - `ReactionOffer.spell_id` is `None` when the offer is a feature's, and a `choose_reaction` may
   answer with the id of one of `target_ids`. A host that reads `spell_id` as a name has to look at
   `feature_id` first, or answer no to an offer it doesn't know.

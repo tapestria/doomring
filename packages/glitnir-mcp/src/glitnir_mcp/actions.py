@@ -271,7 +271,7 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
         raise GameError(f"{request.action} takes no `spare` and no `willing`. Leave them out.")
     targets = _called(request.targets, scene)
     if dead := [scene.names[i] for i in targets if i in scene.view.dead_ids]:
-        _check_wanted_dead(request, dead)
+        _check_wanted_dead(request, dead, scene)
     if not targets and request.action in _NAMES_ITS_TARGET:
         raise GameError(f"Name in `targets` {_NAMES_ITS_TARGET[request.action]}.")
     fields: dict[str, Any] = {
@@ -367,7 +367,7 @@ def _check_beside(request: Request, scene: Scene) -> None:
     )
 
 
-def _check_wanted_dead(request: Request, dead: list[str]) -> None:
+def _check_wanted_dead(request: Request, dead: list[str], scene: Scene) -> None:
     """Refuse to strike the dead, which the engine would spend the turn on. A spell such
     as Gentle Repose is for them, and an area may be aimed at where one lies."""
     if request.action == "cast_spell":
@@ -376,11 +376,26 @@ def _check_wanted_dead(request: Request, dead: list[str]) -> None:
             return
         if not {a.kind for a in spell.activities} & {"attack", "damage", "save"}:
             return
-    elif request.action not in _STRIKES and "flurry" not in srd.key(
-        f"{request.feature} {request.option}"
-    ):
+    elif request.action == "use_feature":
+        if not _harms_a_creature(request, scene):
+            return
+    elif request.action not in _STRIKES:
         return
     raise GameError(f"{_listed(dead)}: dead already. Name someone who still stands.")
+
+
+def _harms_a_creature(request: Request, scene: Scene) -> bool:
+    """Whether the use of a feature is against the creatures it names."""
+    slug, option = _feature_named(request.feature or "", scene)
+    option = srd.key(option or request.option or "")
+    if slug == OPEN_HAND or "flurry" in option:
+        return True
+    return any(
+        activity.kind in ("attack", "damage", "save")
+        and not _lands_on_a_cell("features", slug, activity.id)
+        for activity in srd.lookup("features", slug).activities
+        if option in srd.key(activity.name)
+    )
 
 
 def _called(names: tuple[str, ...], scene: Scene) -> tuple[str, ...]:

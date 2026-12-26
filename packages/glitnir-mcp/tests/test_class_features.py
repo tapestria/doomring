@@ -33,6 +33,11 @@ async def use(player: Player, feature: str, **rest: Any) -> str:
     return await player.play("fight_action", action="use_feature", feature=feature, **rest)
 
 
+async def crush(player: Player, name: str) -> None:
+    hit = {"kind": "damage", "dice": "20d6", "damage_type": "bludgeoning"}
+    await player.play("make_ruling", target=name, reason="A rock falls from above.", **hit)
+
+
 @pytest.mark.parametrize(
     ("feature", "told"),
     [("patient defense", "the Disengage, as"), ("step of the wind", "the Dash, as")],
@@ -616,6 +621,24 @@ async def test_turn_undead_is_refused_where_it_does_nothing(player: Player, dice
         assert "Turn Undead reaches 30 ft: Skeleton 1 is 60 ft away." in text
 
 
+async def test_nobody_turns_the_dead(player: Player, dice: Dice) -> None:
+    dice(3)
+    await player.begin(CLERIC)
+    await player.play(
+        "start_fight", map="open-field", monsters=["skeleton", "zombie", "rat"], distance_ft=15
+    )
+    for name in ("Skeleton 1", "Rat 3"):
+        await crush(player, name)
+    await turn_of(player, "Odo")
+    for named in (["Skeleton 1"], ["Rat 3"], ["Skeleton 1", "Zombie 2"]):
+        for preview in (False, True):
+            ask = {"action": "use_feature", "feature": "turn undead", "preview": preview}
+            text = await player.denied("fight_action", **ask, targets=named)
+            assert f"{named[0]}: dead already. Name someone who still stands." in text
+    text = await use(player, "turn undead", spare=["Skeleton 1"])
+    assert "Zombie 2 rolls a wis save" in text and "1 of 2 Channel Divinity left." in text
+
+
 @pytest.mark.parametrize("chosen", [{"targets": ["Zombie 2"]}, {"spare": ["Skeleton 1"]}])
 async def test_the_cleric_chooses_whom_to_turn(
     player: Player, dice: Dice, chosen: dict[str, Any]
@@ -692,6 +715,39 @@ async def test_an_open_hand_addles_and_says_which_ways_there_are(
     text = await use(player, "addle", **FUNGUS)
     assert "Shrieker Fungus 1 makes no Opportunity Attacks until its next turn." in text
     assert "doesn't work out" not in text
+
+
+async def test_a_push_with_no_room_says_so(player: Player, dice: Dice) -> None:
+    """The second shrieker fungus stands right behind the first."""
+    for seed in range(1, 80):
+        dice(seed)
+        await begin(player, SU, feet=5, foes=2)
+        where = await player.play("get_campaign")
+        spots = dict(re.findall(r"Shrieker Fungus (\d): unhurt, at (\d+,\d+)", where))
+        (col, row), (_, other) = (map(int, spots[n].split(",")) for n in "12")
+        await player.play("fight_action", action="move", cell=f"{col},{2 * row - other}")
+        await use(player, "flurry of blows")
+        text = await player.play("fight_action", action="attack", weapon="unarmed-strike", **FUNGUS)
+        if "Open Hand Technique is open" in text:
+            text = await use(player, "push", **FUNGUS)
+            if ", fails" in text:
+                assert "is pushed" not in text
+                assert "Shrieker Fungus 1 stays where it is: the way behind it isn't free." in text
+                return
+            assert "stays where it is" not in text
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail("no seed gives a hit and a failed save")
+
+
+async def test_no_open_hand_and_no_stunning_strike_on_the_dead(player: Player, dice: Dice) -> None:
+    dice(1)
+    await begin(player, SU, feet=5, foes=2)
+    fallen = FUNGUS["targets"][0]
+    await crush(player, fallen)
+    for feature in ("addle", "push", "topple", "stunning strike"):
+        text = await player.denied("fight_action", action="use_feature", feature=feature, **FUNGUS)
+        assert "Shrieker Fungus 1: dead already. Name someone who still stands." in text
 
 
 async def test_an_open_hand_needs_a_flurry(player: Player, dice: Dice) -> None:

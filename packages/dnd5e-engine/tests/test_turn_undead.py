@@ -140,6 +140,31 @@ def test_it_runs_into_the_corner_and_not_past_the_cleric() -> None:
     assert live.actor_zone["mon:foe"].startswith("0,")
 
 
+def test_no_step_of_the_run_leads_closer_to_the_cleric() -> None:
+    """The only way on past the bend is 5 feet nearer: "can't willingly move closer"."""
+    way = [(12, 5), (13, 5), (14, 5), (15, 5), (15, 6), (15, 7), (14, 7), (14, 8), (14, 9)]
+    way += [(15, 9), (16, 9), (17, 9), (18, 9)]
+    open_cells = {(10, 5), (11, 5), *way}
+    walls = [cell_id(c, r) for c in range(20) for r in range(11) if (c, r) not in open_cells]
+    scene = GridScene(width=20, height=11, blocked_cells=walls)
+    for seed in range(1, 80):
+        started = asyncio.run(
+            start_combat(
+                session_id=f"bend-{seed}",
+                party=[pc(**CLERIC, zone_id=cell_id(10, 5))],
+                encounter=[undead(at=(12, 5), base_speed=60)],
+                grid_scene=scene,
+                rng_seed=seed,
+            )
+        )
+        live = _get_live(started.handle)
+        act(started.handle, "char:hero", **TURN)
+        if conditions(live, "mon:foe"):
+            break
+    monster_turn(started.handle)
+    assert live.actor_zone["mon:foe"] == cell_id(15, 5)
+
+
 def test_any_damage_ends_it_and_the_creature_fights_again() -> None:
     handle, live = turned(undead(at=(1, 0), damage_dice="1d4"))
     adjudicate(

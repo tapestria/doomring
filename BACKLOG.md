@@ -362,7 +362,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (a turn, a monster's stat block, a Ready) but not at `use_item`, whose fold
   gets no spell: a Staff of Frost's Fog Cloud leaves no concentration, while a
   Necklace of Prayer Beads' Bless, which applies a concentration effect, does
-  concentrate. Potions are the SRD's stated exception (see "A potion's spell
+  concentrate, and so does Spirit Guardians, whose Emanation needs it
+  (`_what_was_cast`, 2026-12-26). Potions are the SRD's stated exception (see "A potion's spell
   concentrates").
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_resolution_outcome`)
 - **A user with several spellcasting abilities can't choose one for an item

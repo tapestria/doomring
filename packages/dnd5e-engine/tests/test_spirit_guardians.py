@@ -331,6 +331,43 @@ def test_a_recast_takes_the_place_of_the_first() -> None:
     assert _savers(live, before) == []
 
 
+@pytest.mark.parametrize("dies", [False, True])
+def test_a_push_through_a_corner_of_it_enters_it(dies: bool) -> None:
+    """ "whenever a creature enters the Emanation": Thunderwave drives the foe 10 feet,
+    over one cell of the area and out again. One that dies there lies there."""
+    mage = {"spells_known": ["thunderwave"], "spell_slots": {1: 1}, "class_slug": "wizard"}
+    hp = 17 if dies else 900
+    for seed in range(1, 80):
+        party = [_cleric(), _hero_foe(15, row=6, **mage)]
+        handle, live = _begin(party, _foe(14, row=7, hp_current=hp, hp_max=hp), seed=seed)
+        _cast(handle)
+        assert _savers(live) == []
+        wave = {"intent_type": "cast_spell", "spell_id": "thunderwave", "slot_level": 1}
+        act(handle, FRIEND, target_id=FOE, **wave)
+        pushed = [e.to_zone for e in events(live, CombatantMoved)]
+        if pushed and (FOE in get_live(handle).dead_ids) is dies:
+            break
+    saves = [e.source_id for e in events(live, SaveRolled)]
+    assert saves == ["thunderwave", SPELL]
+    assert pushed == [cell_id(13, 8), cell_id(12, 9)][: 1 if dies else 2]
+    assert live.actor_zone[FOE] == pushed[-1]
+
+
+@pytest.mark.parametrize("slots", [(3, 5), (5, 3)])
+def test_of_two_entered_at_once_the_stronger_one_counts(slots: tuple[int, int]) -> None:
+    """SRD 5.2 Combining Spell Effects: "the most potent effect"."""
+    other = _cleric().model_copy(
+        update={"entity_id": FRIEND, "zone_id": cell_id(10, 6), "initiative": 15}
+    )
+    party = [_cleric(spell_slots={3: 1, 5: 1}, zone_id=cell_id(10, 4)), other]
+    handle, live = _begin(party, _foe(15))
+    act(handle, CLERIC, intent_type="cast_spell", spell_id=SPELL, slot_level=slots[0])
+    act(handle, FRIEND, intent_type="cast_spell", spell_id=SPELL, slot_level=slots[1])
+    monster_turn(handle)
+    [save] = events(live, SaveRolled)
+    assert save.source_entity_id == (CLERIC if slots[0] == 5 else FRIEND)
+
+
 def test_a_creature_that_dies_walking_in_stops_there() -> None:
     handle, live = _begin(
         [_cleric()],

@@ -458,7 +458,7 @@ the campaign or the account is deleted.
   the reply gives its text to apply.
 - **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
   caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
-  alone, and without it the caster's own side is spared.
+  alone, and without it the caster's own side is spared. The same goes for an item that casts it.
 - **A teleport.** Misty Step, Dimension Door, the Goliath's Cloud's Jaunt and a Cape of the Mountebank
   move the character to the cell, if it is free, in range and, for all but Dimension Door, in sight.
   Nobody gets an Opportunity Attack. Dimension Door takes along a friend within 5 feet, named in

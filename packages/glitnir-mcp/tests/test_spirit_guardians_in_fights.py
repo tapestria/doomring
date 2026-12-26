@@ -6,6 +6,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import pytest
+
 from tests.conftest import BROM, MIRA, Player
 
 Dice = Callable[[int], None]
@@ -105,3 +107,52 @@ async def test_walking_up_to_a_creature_stops_where_the_halved_speed_ends(
     text = await _act(player, "move", targets=["priest"])
     assert "- Priest 1: unhurt, at 8,7, 15 ft away" in text
     assert "ft of movement" not in text.partition("Mira's turn")[2].partition("\n")[0]
+
+
+@pytest.mark.parametrize(("foe", "feet"), [("Ogre", 5), ("Shrieker Fungus", 50)])
+async def test_an_item_that_casts_it_keeps_it_up_too(
+    player: Player, dice: Dice, foe: str, feet: int
+) -> None:
+    """Around its user, against the DC of the item, for as long as they concentrate."""
+    dice(3)
+    await player.begin(BROM)
+    wand = {"name": "Wand of Spirits", "kind": "wand", "rarity": "rare", "charges": 3}
+    made = await player.play(
+        "create_item", **wand, description="It hums.", casts="spirit guardians"
+    )
+    dc = re.findall(r"save DC (\d+)", made)[0]
+    await player.play("change_inventory", character="Brom", gain={"Wand of Spirits": 1})
+    text = await player.play("start_fight", monsters=[foe], distance_ft=feet, map="open-field")
+    while "Brom's turn: has" not in text:
+        text = await _act(player, "end_turn")
+    text = await _act(player, "use_item", item="Wand of Spirits")
+    assert "Brom concentrates on Spirit Guardians." in text
+    assert "doesn't work out" not in text and "make_ruling" not in text
+    save = rf"{foe} 1 rolls a wis save: -?\d+ vs DC {dc} \(Spirit Guardians\)"
+    if feet == 50:
+        assert "In it now: nobody it affects." in text
+        assert not re.search(save, text)
+        return
+    assert "radiant damage" in text and "necrotic" not in text
+    assert f"In it now: {foe} 1." in text
+    # At the cast, and as the ogre ends its turn there.
+    assert len(re.findall(save, text)) == 2
+    assert len(re.findall(save, await _act(player, "dodge"))) == 1
+
+
+async def test_a_push_out_of_it_is_told_as_one(player: Player, dice: Dice) -> None:
+    """Thunderwave, on a creature that stands at the edge of the area."""
+    post = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(GUARDED | {"spells": ["spirit guardians", "thunderwave"]})
+        await player.play("create_monster", based_on="shrieker fungus", **post)
+        text = await player.play("start_fight", monsters=["Post"], distance_ft=15, map="open-field")
+        assert "Mira's turn: has" in text
+        assert "In it now: Post 1." in await _cast(player)
+        text = await _act(player, "cast_spell", spell="thunderwave", targets=["Post 1"])
+        if "is pushed" in text:
+            assert text.count("is pushed") == 1 and "Post 1 is pushed 10 ft" in text
+            assert "In it now: nobody it affects." in text
+            return
+    raise AssertionError("it never fails its save")

@@ -113,6 +113,7 @@ from dnd5e_engine.activities.attack import (
     is_monk_weapon,
 )
 from dnd5e_engine.activities.build_context import build_activity_context, spell_attack_magnitudes
+from dnd5e_engine.activities.cast import delegate_cast
 from dnd5e_engine.activities.conjuration import (
     CONJURATION_ALLOWLIST,
     CONSTRUCTS,
@@ -2091,7 +2092,9 @@ def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance
     for the distance actually covered. Consumes no movement budget and
     provokes no opportunity attack (SRD 5.2 §Opportunity Attacks). A dead or
     untracked target is never moved, and a target sharing ``origin_cell`` with
-    the pusher has no direction to be pushed along: no move and no event."""
+    the pusher has no direction to be pushed along: no move and no event. The
+    event is split where the way leads into or out of an Emanation that lasts,
+    and a target that dies there lies there."""
     topology = live.topology
     target_cell = live.actor_zone.get(target_id)
     if target_cell is None or target_id in live.dead_ids:
@@ -2100,17 +2103,26 @@ def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance
     path = topology.push_path(origin_cell, target_cell, distance_ft, occupied_cells=occupied)
     if not path:
         return
-    live.actor_zone[target_id] = path[-1]
-    _emit(
-        live,
-        CombatantMoved(
-            actor_id=target_id,
-            from_zone=target_cell,
-            to_zone=path[-1],
-            distance_ft=len(path) * topology.cell_size_ft,
-            forced=True,
-        ),
-    )
+    start, pushed_ft = target_cell, 0
+    for cell in path:
+        live.actor_zone[target_id] = cell
+        pushed_ft += topology.cell_size_ft
+        if cell != path[-1] and not (live.emanations and _emanations_would_change(live)):
+            continue
+        _emit(
+            live,
+            CombatantMoved(
+                actor_id=target_id,
+                from_zone=start,
+                to_zone=cell,
+                distance_ft=pushed_ft,
+                forced=True,
+            ),
+        )
+        start, pushed_ft = cell, 0
+        target = _find_combatant(live, target_id)
+        if target is None or not target.is_alive:
+            return
 
 
 def _apply_forced_movement_riders(
@@ -2197,12 +2209,13 @@ def _plan_flee_route(
     enemy_cells: Collection[str],
     occupied_cells: Collection[str],
     slow_cells: Collection[str] = (),
+    away_from: Collection[str] = (),
     budget_at: Callable[[str], int] | None = None,
 ) -> list[str] | None:
     """The route a fleeing monster standing on ``start`` walks to get as far
     from its threats as ``budget_ft`` allows (``route[0]`` is ``start``), or
     ``None`` when it holds: cornered, out of movement, or nowhere farther.
-    ``budget_at`` is ``GridTopology.reachable_cells``'s.
+    ``away_from`` and ``budget_at`` are ``GridTopology.reachable_cells``'s.
     Monster AI, DM-adjudicated rather than SRD text; it draws no dice.
 
     The candidates are the cells ``GridTopology.reachable_cells`` reaches
@@ -2219,7 +2232,12 @@ def _plan_flee_route(
         return min(grid.distance_ft(cell, threat) or 0 for threat in threat_cells)
 
     reached = grid.reachable_cells(
-        start, budget_ft, avoid=enemy_cells, slow=slow_cells, budget_at=budget_at
+        start,
+        budget_ft,
+        avoid=enemy_cells,
+        slow=slow_cells,
+        away_from=away_from,
+        budget_at=budget_at,
     )
     occupied = set(occupied_cells)
     baseline = nearest_threat_ft(start)
@@ -2470,12 +2488,12 @@ def _walk_away(
     monster: Combatant,
     threat_cells: Sequence[str],
     *,
-    never: Collection[str] = (),
+    never_nearer: bool = False,
     goes_on: Callable[[], object] = lambda: True,
 ) -> None:
     """Spend ``monster``'s movement to get as far from ``threat_cells`` as it goes
-    (``_plan_flee_route``), without entering a cell of ``never``, for as long as
-    ``goes_on`` holds."""
+    (``_plan_flee_route``), for as long as ``goes_on`` holds; with ``never_nearer``
+    without a step that brings it closer to one of them."""
     start = live.actor_zone.get(monster.entity_id)
     if start is None:
         return
@@ -2485,9 +2503,10 @@ def _walk_away(
         start,
         threat_cells,
         monster.movement_remaining,
-        enemy_cells={*barred, *never},
+        enemy_cells=barred,
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
+        away_from=threat_cells if never_nearer else (),
         budget_at=_movement_by_cell(live, monster),
     )
     if route is not None:
@@ -4297,8 +4316,9 @@ def _apply_action_outcome(
     since: int,
 ) -> None:
     """Resolve ``action.outcome`` for the creatures the events from ``since`` on
-    say it hit, that failed its save, or that it hurt without either. ``actx`` is
-    the context the action itself resolved in."""
+    say it hit, that failed its save, or that it hurt without either. A save that
+    ``actor`` didn't force, against its own blow thrown back (Deflect Attacks), is none
+    of the action's. ``actx`` is the context the action itself resolved in."""
     outcome = action.outcome
     if outcome is None:
         return
@@ -4324,7 +4344,10 @@ def _apply_action_outcome(
     failed = {
         event.target_id: event
         for event in results
-        if isinstance(event, SaveRolled) and event.cause == "activity" and not event.succeeded
+        if isinstance(event, SaveRolled)
+        and event.cause == "activity"
+        and event.source_entity_id == actor.entity_id
+        and not event.succeeded
     }
     left_to_host: list[str] = []
     for target_id in dict.fromkeys([*hit, *failed]):
@@ -4521,9 +4544,10 @@ def _hold(
     statuses: Sequence[ConditionType],
 ) -> bool:
     """A stat-block action's grapple, unless ``source_id`` holds ``target`` with
-    it already or has no limb left ("from one of two claws")."""
+    it already, has no limb left ("from one of two claws"), or was felled by its own blow
+    (SRD 5.2: a grapple ends "if the grappler has the Incapacitated condition")."""
     grappler = _find_combatant(live, source_id)
-    if grappler is None:
+    if grappler is None or _fell(live, grappler):
         return False
     holding = _held_by(live, source_id, action.slug)
     if target.entity_id in holding or (given.at_most is not None and len(holding) >= given.at_most):
@@ -5090,18 +5114,22 @@ class _Emanation:
     Spirit Guardians: "When you cast this spell, you can designate creatures to be
     unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
     concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
-    ends when that effect expires. ``inside`` are the creatures it affects that stand in
-    it, as of the last movement (``_follow_emanations``)."""
+    ends when that effect expires. ``save_dc`` is the DC of the item that cast it, ``None``
+    for the caster's own. ``inside`` are the creatures it affects that stand in it, as of
+    the last movement (``_follow_emanations``), and ``covers`` the cells it last covered,
+    by the cell of its caster (``_emanation_cells``)."""
 
     owner_id: str
     spell_id: str
     slot_level: int
     spellcasting_ability: str | None
+    save_dc: int | None
     damage_type_choices: dict[str, str]
     spared_ids: frozenset[str]
     halves_speed: bool
     anchor: tuple[str, str, str]
     inside: set[str] = field(default_factory=set)
+    covers: tuple[str, frozenset[str]] | None = None
 
 
 @dataclass
@@ -9151,7 +9179,8 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
     wrapper: CastActivity | None = None
     delegated = _delegated_cast(intent, activities)
     if delegated is not None:
-        [wrapper], activities = activities, delegated[0].activities
+        lasting = lasting_emanation(delegated[0])
+        [wrapper], activities = activities, [lasting] if lasting else delegated[0].activities
     if any(a.kind == "attack" for a in activities):
         return None
     activity = area_activity(activities)
@@ -12452,25 +12481,18 @@ def _end_turning_by(
 
 def _run_from_turners(live: _LiveCombat, creature: Combatant) -> None:
     """SRD 5.2 Turn Undead: "For that duration, it tries to move as far from you as it can
-    on its turns", on its feet if it can, and never past the cleric: Frightened, it "can't
-    willingly move closer to the source of fear". Damage on the way, as in another
-    cleric's Spirit Guardians, ends the turning and the run."""
+    on its turns", on its feet if it can. Frightened, it "can't willingly move closer to
+    the source of fear", by no step of the way. Damage on the way, as in another cleric's
+    Spirit Guardians, ends the turning and the run."""
     creature = _stand_monster_up(live, creature, turned=True)
-    start = live.actor_zone.get(creature.entity_id)
     cells = [c for t in _turned_by(live, creature.entity_id) if (c := live.actor_zone.get(t))]
-    if start is None or not cells:
+    if not cells:
         return
-    grid = live.topology
-    nearer = {
-        cell
-        for cell in grid.cells_from(start)
-        if any((grid.distance_ft(cell, c) or 0) < (grid.distance_ft(start, c) or 0) for c in cells)
-    }
     _walk_away(
         live,
         creature,
         cells,
-        never=nearer,
+        never_nearer=True,
         goes_on=lambda: _turned_by(live, creature.entity_id),
     )
 
@@ -13678,6 +13700,7 @@ def _raise_emanation(
         spell_id=spell.slug,
         slot_level=actx.slot_level or spell.level,
         spellcasting_ability=actx.spellcasting_ability,
+        save_dc=actx.save_dc_override if actx.parent_chain else None,
         damage_type_choices=dict(actx.damage_type_choices),
         spared_ids=frozenset({*spared, caster.entity_id}),
         halves_speed=emanation_halves_speed(spell),
@@ -13706,10 +13729,14 @@ def _emanation_cells(live: _LiveCombat, emanation: _Emanation) -> frozenset[str]
     """The cells ``emanation`` covers now, around the cell of its caster and with it: only
     its caster is the origin SRD 5.2 leaves out, not a creature in the same space."""
     origin = live.actor_zone.get(emanation.owner_id)
+    if origin is not None and emanation.covers is not None and emanation.covers[0] == origin:
+        return emanation.covers[1]
     template = area_template(_emanation_save_activity(emanation))
     if origin is None or template is None:  # pragma: no cover - its caster is on the map
         return frozenset()
-    return area_cells(live.topology, template, origin, None) | {origin}
+    cells = area_cells(live.topology, template, origin, None) | {origin}
+    emanation.covers = (origin, cells)
+    return cells
 
 
 def _emanation_view(live: _LiveCombat, emanation: _Emanation) -> EmanationView:
@@ -13737,6 +13764,12 @@ def _caught_in(live: _LiveCombat, emanation: _Emanation) -> set[str]:
     return {entity_id for entity_id, cell in exposed.items() if cell in cells}
 
 
+def _strongest_first(live: _LiveCombat) -> list[_Emanation]:
+    """The Emanations in the order their saves are due. Of two castings of one spell "the
+    most potent effect" counts, the one of the higher slot, and a creature saves once a turn."""
+    return sorted(live.emanations.values(), key=lambda e: -e.slot_level)
+
+
 def _follow_emanations(live: _LiveCombat) -> None:
     """After any creature has moved or arrived: who stands in each Emanation now, what
     movement that leaves the current actor, and the saves of whoever is newly in one.
@@ -13746,7 +13779,7 @@ def _follow_emanations(live: _LiveCombat) -> None:
         return
     before = _current_movement_cap(live)
     entered: list[tuple[_Emanation, set[str]]] = []
-    for emanation in live.emanations.values():
+    for emanation in _strongest_first(live):
         now = _caught_in(live, emanation)
         entered.append((emanation, now - emanation.inside))
         emanation.inside = now
@@ -13762,9 +13795,8 @@ def _emanations_would_change(live: _LiveCombat) -> bool:
 
 
 def _hook_emanation_saves(live: _LiveCombat, actor_id: str | None) -> None:
-    """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there". Of two such
-    Emanations "the most potent effect" counts: the one of the higher slot."""
-    for emanation in sorted(live.emanations.values(), key=lambda e: -e.slot_level):
+    """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there"."""
+    for emanation in _strongest_first(live):
         if actor_id is not None and actor_id in _caught_in(live, emanation):
             _force_emanation_save(live, emanation, {actor_id})
 
@@ -13806,6 +13838,8 @@ def _force_emanation_save(
         damage_type_choices=emanation.damage_type_choices,
         **_monster_context_kwargs(live, owner, targets, payload),
     )
+    if emanation.save_dc is not None:
+        ctx = replace(ctx, save_dc_override=emanation.save_dc)
     resolve_activity(_emanation_save_activity(emanation), ctx)
     _sync_legendary_resistance(live, pre_event_count)
 
@@ -16526,6 +16560,20 @@ def _delegated_cast(
     return spell, activity.spell.level
 
 
+def _what_was_cast(
+    intent: PlayerIntent,
+    activities: Sequence[Any],
+    cast_spell: Spell | None,
+    actx: ActivityResolutionContext | None,
+) -> tuple[Spell | None, ActivityResolutionContext | None]:
+    """``cast_spell`` and its context, or the spell with an Emanation that lasts (Spirit
+    Guardians) that the item used casts, in the item's: its level and its DC."""
+    delegated = _delegated_cast(intent, activities)
+    if delegated is None or actx is None or lasting_emanation(delegated[0]) is None:
+        return cast_spell, actx
+    return delegate_cast(activities[0], actx) or (cast_spell, actx)
+
+
 def _counted_cast(
     intent: PlayerIntent, activities: list[Any], cast_spell: Spell | None
 ) -> tuple[Any, int] | None:
@@ -18195,6 +18243,7 @@ async def _resolve_player_intent(
         use_versatile_damage = intent.two_handed and _versatile_grip_applies(
             fetched_weapon, _primary_distance_ft
         )
+        casting = _spell_and_level(intent, activities, cast_spell)
         actx = build_activity_context(
             current,
             targets,
@@ -18270,7 +18319,9 @@ async def _resolve_player_intent(
             # that an evil one casts Spirit Guardians.
             damage_type_choices=(
                 _feature_damage_type_choices(current, intent, feature_invocation)
-                | _damage_by_alignment(cast_spell, evil=intent.damage_type == "necrotic")
+                | _damage_by_alignment(
+                    casting[0] if casting else None, evil=intent.damage_type == "necrotic"
+                )
             ),
             healing_minimums=_feature_healing_minimums(intent, feature_invocation),
             # "Each time you hit with it, you cause it to deal its normal damage
@@ -18404,6 +18455,7 @@ async def _resolve_player_intent(
     # SRD §Concentration — the concentration anchor, then C13's writeback of
     # ``Combatant.concentration_effect_id`` and its persistent lifecycle links
     # (concentration ownership, effect→condition bijection, ways out).
+    cast_spell, actx = _what_was_cast(intent, activities, cast_spell, actx)
     _fold_resolution_outcome(
         live,
         current,

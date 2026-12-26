@@ -167,8 +167,9 @@ def apply_damage(
 
     dealt = modified()
     reduction = None
+    landing: dict[str, int] = {}
     if ctx.damage_reaction is not None:
-        landing: dict[str, int] = {kind: rolled[kind] for kind, amount in dealt if amount}
+        landing = {kind: rolled[kind] for kind, amount in dealt if amount}
         reduction = ctx.damage_reaction(target, landing, attack) if landing else None
     if reduction is not None:
         less = reduction.amount
@@ -198,7 +199,12 @@ def apply_damage(
         )
     if held_on:
         target.hp_current = 1
-    if reduction is not None and reduction.none_left is not None and total_dealt == 0:
+    # The reduction itself has to leave none: Resistance rounds a last point down to 0.
+    if (
+        reduction is not None
+        and reduction.none_left is not None
+        and reduction.amount >= sum(landing.values())
+    ):
         reduction.none_left()
     return total_dealt
 

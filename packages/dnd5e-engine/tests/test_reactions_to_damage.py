@@ -12,7 +12,9 @@ from dnd5e_srd_data import BundledAssetLoader
 
 from dnd5e_engine import CombatHandle, ReactionOffer
 from dnd5e_engine.events import (
+    ActionOutcomeText,
     AttackRolled,
+    ConditionApplied,
     DamageApplied,
     DamageReduced,
     ReactionTriggered,
@@ -263,6 +265,40 @@ def test_the_reduction_comes_before_resistance() -> None:
     """20 less 14 is 6, and Resistance halves that to 3."""
     _, _, live = _fight("ogre", _monk(damage_resistances=["bludgeoning"]), others=8)
     assert [d.amount for d in events(live, DamageApplied)] == [3]
+
+
+def test_a_point_that_resistance_rounds_away_is_not_deflected() -> None:
+    """ "If you reduce the damage to 0": 10 less 9 is 1, and only Resistance makes that 0."""
+    offers, _, live = _fight("ogre", _monk(damage_resistances=["bludgeoning"]), others=3)
+    [reduced] = events(live, DamageReduced)
+    assert (reduced.damage_before, reduced.damage_left) == (10, 1)
+    assert [d.amount for d in events(live, DamageApplied)] == [0]
+    assert [o.trigger for o in offers] == ["damaged_by_attack"]
+
+
+def test_the_attacks_own_condition_is_for_whom_it_hit() -> None:
+    """Wolf, Bite: "the target has the Prone condition". The wolf that fails its save
+    against its own bite stays up."""
+    _, _, live = _fight("wolf", _monk(), d20s=[15, 5])
+    assert [s.succeeded for s in events(live, SaveRolled)] == [False]
+    assert [(c.target_id, c.condition) for c in events(live, ConditionApplied)] == [(MONK, "prone")]
+
+
+def test_the_attacks_own_text_is_for_whom_it_hit() -> None:
+    """Specter, Life Drain: "the target's Hit Point maximum decreases"."""
+    _, _, live = _fight("specter", _monk(character_level=13), d20s=[15, 5])
+    assert [s.target_id for s in events(live, SaveRolled)] == ["mon:foe"]
+    [told] = events(live, ActionOutcomeText)
+    assert told.target_ids == [MONK]
+
+
+@pytest.mark.parametrize(("hp", "held"), [(5, set()), (50, {"grappled", "restrained"})])
+def test_an_attacker_felled_by_its_own_blow_holds_nobody(hp: int, held: set[str]) -> None:
+    """Crocodile, Bite: "the target has the Grappled condition"."""
+    monk = _monk(character_level=9)
+    _, _, live = _fight("crocodile", monk, d20s=[15, 5], hp_current=hp, hp_max=50)
+    assert (combatant(live, "mon:foe").hp_current == 0) is (hp == 5)
+    assert {c.condition for c in combatant(live, MONK).conditions} == held
 
 
 @pytest.mark.parametrize(("level", "asked"), [(2, 0), (12, 0), (13, 1)])

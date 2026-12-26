@@ -25,7 +25,7 @@ The characters keep the Hit Points, spell slots and items they had after the las
   on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`
   names the creatures it leaves alone (without it, the caster's side). Its damage ends Turn Undead
   on a creature, and an ally that casts it spares who is turned then. Each reply says who is in it,
-  and the page of the fight marks its ground.
+  and the page of the fight marks its ground. An item that casts it does the same.
 - A Monk's Deflect Attacks (Deflect Energy from level 13) and a Goliath's Stone's Endurance. The
   fight stops before the damage lands and asks the player, as it does for Shield. When nothing is
   left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
@@ -40,6 +40,8 @@ The characters keep the Hit Points, spell slots and items they had after the las
 
 - Phantasmal Killer and Ensnaring Strike end when their target succeeds on the first save. The caster
   went on concentrating on nothing.
+- A feature aimed at a dead creature is refused with the reason, such as Stunning Strike. The refusal
+  said only that the target was invalid.
 
 ## [0.16.0]
 

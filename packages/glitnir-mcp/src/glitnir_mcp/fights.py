@@ -829,8 +829,8 @@ def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, bat
 
 
 def _open_hand(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
-    """After a hit of a Flurry of Blows, that Open Hand Technique is open, and what Addle
-    left, which no event tells."""
+    """After a hit of a Flurry of Blows, that Open Hand Technique is open, and what no
+    event tells: what Addle left, and that a Push had nowhere to go."""
     if OPEN_HAND not in scene.features:
         return ""
     if intent.feature_id == OPEN_HAND:
@@ -839,7 +839,13 @@ def _open_hand(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
             isinstance(event, EffectApplied) and event.effect.name == "Addled"
             for event in battle.events
         )
-        return f"{target} makes no Opportunity Attacks until its next turn." if addled else ""
+        if addled:
+            return f"{target} makes no Opportunity Attacks until its next turn."
+        stuck = any(
+            isinstance(event, SaveRolled) and event.ability == "str" and not event.succeeded
+            for event in battle.events
+        ) and not any(isinstance(event, CombatantMoved) for event in battle.events)
+        return f"{target} stays where it is: the way behind it isn't free." if stuck else ""
     me = next(c for c in battle.view.initiative if c.entity_id == scene.actor.entity_id)
     if (
         intent.intent_type != "attack"
@@ -1308,8 +1314,8 @@ def _story(campaign: Campaign, battle: Battle) -> str:
         if not narrate([event], battle.names):
             continue  # nothing to say, so it doesn't make a turn look used
         if (
-            isinstance(event, ActorMoved)
-            and isinstance(last, ActorMoved)
+            isinstance(event, ActorMoved | CombatantMoved)
+            and isinstance(last, type(event))
             and last.actor_id == event.actor_id
         ):
             told[-1] = event.model_copy(

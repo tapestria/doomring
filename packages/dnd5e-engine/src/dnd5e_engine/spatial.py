@@ -911,6 +911,7 @@ class GridTopology:
         *,
         avoid: Collection[str] = (),
         slow: Collection[str] = (),
+        away_from: Collection[str] = (),
         budget_at: Callable[[str], int] | None = None,
     ) -> dict[str, tuple[int, str | None]]:
         """Every cell a creature standing on ``start`` can walk to for at most
@@ -923,7 +924,8 @@ class GridTopology:
         Dijkstra over the same legal steps as ``shortest_path`` (walls, blocked
         cells, cut corners); ``avoid`` cells are never entered (an enemy's
         space, SRD 5.2 §Moving Around Other Creatures), ``slow`` cells are
-        Difficult Terrain. Ties keep the route
+        Difficult Terrain, and no step shortens the distance to a cell of
+        ``away_from`` (``never_nearer_to`` of ``shortest_path``). Ties keep the route
         found first, popping equal costs in ``(column, row)`` order, so the
         result is deterministic. Bounded by the budget: at most
         ``(2 * budget_ft // cell_size_ft + 1) ** 2`` cells, whatever the grid
@@ -945,6 +947,11 @@ class GridTopology:
                 if nb in slow:
                     step = 2 * self._cell_size_ft
                 if nb in avoid_set or cost + step > limit:
+                    continue
+                if any(
+                    (self._chebyshev(nb, c) or 0) < (self._chebyshev(cid, c) or 0)
+                    for c in away_from
+                ):
                     continue
                 known = reached.get(nb)
                 if known is None or cost + step < known[0]:
