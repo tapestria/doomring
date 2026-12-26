@@ -172,9 +172,8 @@ async def test_channel_divinity_goes_by_the_name_of_its_effects(player: Player) 
     await player.begin(CLERIC)
     await player.play("start_fight", monsters=["zombie"], distance_ft=5, map="open-field")
     use = {"action": "use_feature", "targets": ["Zombie"]}
-    turning = await player.denied("fight_action", **use, feature="turn undead")
-    assert "can't work out Turn Undead of Channel Divinity" in turning
-    assert "make_ruling" in turning
+    turning = await player.play("fight_action", **use, feature="turn undead", preview=True)
+    assert "would catch Zombie 1." in turning
     ways = await player.denied("fight_action", **use, feature="divine spark")
     assert "Divine Spark: Save" in ways
     asked = await player.denied(

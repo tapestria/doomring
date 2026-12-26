@@ -56,6 +56,7 @@ from dnd5e_engine.orchestrator import (
     _granted_feature_slugs,
     _live_effect,
     _LiveCombat,
+    _update_combatant,
     start_combat,
     submit_player_intent,
 )
@@ -127,6 +128,10 @@ def _hit_the_foe(live: _LiveCombat) -> None:
             weapon_id="unarmed-strike",
         ),
     )
+
+
+def _foe_is_undead(live: _LiveCombat) -> None:
+    _update_combatant(live, FOE, creature_type="undead")
 
 
 def _poison_hero(live: _LiveCombat) -> None:
@@ -435,10 +440,17 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("font-of-inspiration", "MTIru0Pv58RveWan"): REGAIN,  # Recharge with Spell Slot
     ("countercharm", "dnd5eactivity000"): TRIGGER,
     ("peerless-skill", "dnd5eactivity000"): TRIGGER,
-    ("channel-divinity-cleric", "aOptL5pMaj3WtR8S"): EFFECT,  # Turn Undead
+    # Turn Undead: "Each Undead of your choice within 30 feet of you must make a
+    # Wisdom saving throw."
+    ("channel-divinity-cleric", "aOptL5pMaj3WtR8S"): Resolves(
+        setup=_foe_is_undead,
+        events=(SaveRolled,),
+        check=_all(_paid("action"), _spent("channel-divinity-cleric", 1)),
+    ),
     ("disciple-of-life", "Dm91WPfNiRty1bXv"): RIDES,
     ("preserve-life", "dnd5eactivity000"): POOL,
-    ("sear-undead", "fW3U8L8Ca9a6O9Wx"): POOL,  # Channel Divinity: Turn Undead
+    # Its damage counts by itself in Turn Undead.
+    ("sear-undead", "fW3U8L8Ca9a6O9Wx"): POOL,
     ("blessed-healer", "65RBpJDqkywCR90I"): RIDES,
     ("divine-intervention", "dnd5eactivity000"): SPELL,
     ("improved-blessed-strikes", "Uy2oHO5lqVlXgVaE"): RIDES,  # Potent Spellcasting: Heal

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.conftest import BROM, MIRA, Player
-from tests.test_told_in_a_fight import ANY_LIST, Dice, turn_of
+from tests.test_told_in_a_fight import ANY_LIST, CLERIC, Dice, turn_of
 
 MOE: dict[str, Any] = {
     **BROM,
@@ -544,3 +544,99 @@ async def test_a_second_quickened_spell_is_refused_for_the_first(
     )
     assert "A spell was quickened this turn, so only a cantrip can follow." in text
     assert "quicken first" not in text
+
+
+# ── Turn Undead ──────────────────────────────────────────────────────────────
+
+
+async def turning(
+    player: Player, dice: Dice, *foes: str, level: int = 2, allies: tuple[str, ...] = ()
+) -> str:
+    """Odo turns the ``foes`` 15 ft away, in the first fight where the first one fails."""
+    await player.begin(CLERIC | {"class_levels": {"cleric": level}, "subclass": None})
+    for seed in range(1, 60):
+        dice(seed)
+        await player.play(
+            "start_fight",
+            map="open-field",
+            monsters=list(foes),
+            allies=list(allies),
+            distance_ft=15,
+            surprised="foes",
+        )
+        text = await player.play("get_campaign")
+        if "Round 1, Odo's turn" in text:
+            text = await use(player, "turn undead")
+            if "Turned for a minute: Skeleton" in text:
+                return text
+        if "The fight is over" not in text:
+            await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    raise AssertionError("no skeleton was turned")
+
+
+async def test_turn_undead_drives_the_undead_off(player: Player, dice: Dice) -> None:
+    text = await turning(player, dice, "skeleton")
+    assert "Skeleton 1 rolls a wis save" in text
+    assert "1 of 2 Channel Divinity left." in text
+    assert "doesn't work out" not in text
+    assert "turned (runs, until damaged)" in text
+    assert "Every foe left is turned or fleeing: if nobody goes after them, end_fight fits." in text
+    # A reload replays the fight, and it is still turned.
+    text = await player.play("fight_action", action="end_turn")
+    assert "Skeleton 1 moves 30 ft" in text and "Skeleton 1 attacks" not in text
+    assert "frightened, incapacitated, turned" in text
+    await player.play("end_fight")
+
+
+async def test_turn_undead_is_refused_where_it_does_nothing(player: Player, dice: Dice) -> None:
+    dice(1)
+    await player.begin(CLERIC)
+    await player.play(
+        "start_fight", map="open-field", monsters=["skeleton", SHRIEKER], distance_ft=40
+    )
+    await turn_of(player, "Odo")
+    ask = {"action": "use_feature", "feature": "turn undead"}
+    text = await player.denied("fight_action", **ask, targets=["Shrieker Fungus"])
+    assert "affects Undead alone, and not Shrieker Fungus" in text
+    text = await player.denied("fight_action", action="use_feature", feature="sear undead")
+    assert "counts by itself when Turn Undead is used" in text
+    await player.play("end_fight")
+    await player.play("start_fight", map="open-field", monsters=[SHRIEKER], distance_ft=5)
+    await turn_of(player, "Odo")
+    text = await player.denied("fight_action", **ask)
+    assert "No Undead stands against the party" in text and "Nothing was spent" in text
+    await player.play("end_fight")
+    await player.play(
+        "start_fight", map="open-field", monsters=["skeleton"], distance_ft=60, surprised="foes"
+    )
+    text = await player.play("get_campaign")
+    if "Odo's turn" in text:
+        text = await player.denied("fight_action", **ask)
+        assert "Turn Undead reaches 30 ft: Skeleton 1 is 60 ft away." in text
+
+
+@pytest.mark.parametrize("chosen", [{"targets": ["Zombie 2"]}, {"spare": ["Skeleton 1"]}])
+async def test_the_cleric_chooses_whom_to_turn(
+    player: Player, dice: Dice, chosen: dict[str, Any]
+) -> None:
+    dice(3)
+    await player.begin(CLERIC)
+    await player.play(
+        "start_fight", map="open-field", monsters=["skeleton", "zombie"], distance_ft=15
+    )
+    await turn_of(player, "Odo")
+    text = await use(player, "turn undead", preview=True)
+    assert "would catch Skeleton 1, Zombie 2." in text
+    text = await use(player, "turn undead", **chosen)
+    assert "Zombie 2 rolls a wis save" in text
+    assert "Skeleton 1 rolls a wis save" not in text
+
+
+async def test_sear_undead_adds_its_damage_and_an_ally_leaves_the_turned_alone(
+    player: Player, dice: Dice
+) -> None:
+    text = await turning(player, dice, "skeleton", level=5, allies=("guard",))
+    assert "radiant damage" in text and "Turned on Skeleton 1 ends" not in text
+    text = await player.play("fight_action", action="end_turn")
+    assert "Guard 2 attacks" not in text and "turned (runs, until damaged)" in text

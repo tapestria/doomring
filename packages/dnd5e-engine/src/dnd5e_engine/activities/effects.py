@@ -87,6 +87,12 @@ _MOMENT_BY_SOURCE: dict[str, tuple[str, str]] = {
 }
 
 
+# Effects that end when their target takes damage, by their id in the dataset, which has no
+# field for it. SRD 5.2 Turn Undead: "This effect ends early on the creature if it takes any
+# damage".
+_ENDS_ON_DAMAGE: frozenset[str] = frozenset({"iUeSbfduM7K8XrCF"})
+
+
 def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[str] = ()) -> bool:
     """SRD 5.2 §Immunity: "If you have Immunity to a damage type or a
     condition, it doesn't affect you in any way." A target immune to
@@ -247,6 +253,7 @@ def passive_effect_to_active_effect(
         statuses=set(pe.statuses),
         flags={
             **(ends or ({"concentration": True} if concentration else {})),
+            **({"ends_on_damage": True} if pe.id in _ENDS_ON_DAMAGE else {}),
             **(extra_flags or {}),
         },
         source=ctx.effect_source if ctx is not None else None,

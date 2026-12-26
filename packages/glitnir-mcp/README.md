@@ -194,9 +194,12 @@ their own way:
 | Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
 | Stunning Strike | `use_feature` on the creature just hit |
+| Turn Undead | `use_feature`. Every Undead foe within 30 ft, or those in `targets`, or all but those in `spare`. Sear Undead's damage comes with it |
 
 The replies say what each gave and what it left to spend, and after a hit that Stunning Strike is
-open. What isn't played of them is under [What isn't covered](#what-isnt-covered).
+open. Any damage ends Turn Undead, so allies that the server plays leave the turned alone, and nobody
+on the Cleric's side takes an Opportunity Attack on one. What isn't played of them is under [What isn't
+covered](#what-isnt-covered).
 
 ## What a hit does besides damage
 

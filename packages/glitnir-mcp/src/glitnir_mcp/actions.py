@@ -153,8 +153,12 @@ _BY_ITSELF = {
     "strike is an `attack` with `bonus_action`",
     "potent-cantrip": "It counts by itself with every cantrip",
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
+    "sear-undead": "It counts by itself when Turn Undead is used",
 }
 _SCULPTS = "sculpt-spells"
+# The way to use a Cleric's Channel Divinity that is Turn Undead.
+TURN_UNDEAD = "aOptL5pMaj3WtR8S"
+_TURNS_FT = 30
 _STRIKES = frozenset({"attack", "grapple", "shove"})
 _CREATURES = frozenset({"ally", "any", "creature", "creatureOrObject", "enemy", "willing"})
 
@@ -719,7 +723,9 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
     if slug == "monks-focus" and activity is None:
         raise GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
     aim: dict[str, Any] = {}
-    if used := activity or next(iter(options), None):
+    if activity == TURN_UNDEAD and slug in scene.features:
+        aim = _turn_undead(request, scene, targets)
+    elif used := activity or next(iter(options), None):
         _check_damage_type(slug, used, request)
         aim = _aim("features", slug, request, scene, targets, used, called=options[used])
     form = _form(request)
@@ -736,6 +742,34 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         **_imbued(slug, request, scene),
         **aim,
     }
+
+
+def _turn_undead(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    """SRD 5.2 Turn Undead: "Each Undead of your choice within 30 feet of you". Those named
+    in ``targets``, or every Undead foe that `spare` doesn't name. The engine takes the
+    choice as who is left out."""
+    if request.cell:
+        raise GameError("Turn Undead surrounds the Cleric: leave `cell` out.")
+    here = scene.view.actor_zone[scene.actor.entity_id]
+    present = {c.entity_id: c for c in scene.view.initiative if c.is_alive}
+    if living := [scene.names[i] for i in targets if present[i].creature_type != "undead"]:
+        raise GameError(f"Turn Undead affects Undead alone, and not {_listed(living)}.")
+    spared = _called(request.spare or (), scene)
+    chosen = set(targets) or {
+        i
+        for i, c in present.items()
+        if c.creature_type == "undead" and i not in scene.friends and i not in spared
+    }
+    away = {i: scene.ground.distance_ft(here, scene.view.actor_zone[i]) or 0 for i in chosen}
+    if not away:
+        raise GameError("No Undead stands against the party here. Nothing was spent.")
+    if min(away.values()) > _TURNS_FT:
+        nearest = min(away, key=away.__getitem__)
+        raise GameError(
+            f"Turn Undead reaches {_TURNS_FT} ft: {scene.names[nearest]} is {away[nearest]} ft "
+            "away. Nothing was spent."
+        )
+    return {"excluded_target_ids": tuple(i for i in present if i not in chosen)}
 
 
 def _imbued(slug: str, request: Request, scene: Scene) -> dict[str, str]:

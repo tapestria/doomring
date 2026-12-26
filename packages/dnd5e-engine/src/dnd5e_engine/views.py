@@ -236,6 +236,8 @@ class LiveCombatView:
     sacred_weapons: dict[str, str] = field(default_factory=dict)
     # SRD 5.2 Rage: who is raging now.
     raging_ids: set[str] = field(default_factory=set)
+    # SRD 5.2 Turn Undead: entity_id -> the clerics it runs from.
+    turned_by_entity: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def from_live(cls, live: _LiveCombat) -> LiveCombatView:
@@ -244,6 +246,7 @@ class LiveCombatView:
             _condition_sources,
             _rage_effect,
             _sacred_weapons,
+            _turned_by,
             _ways_out,
         )
 
@@ -338,6 +341,11 @@ class LiveCombatView:
             sacred_weapons=_sacred_weapons(live),
             raging_ids={
                 c.entity_id for c in live.initiative if _rage_effect(live, c.entity_id) is not None
+            },
+            turned_by_entity={
+                c.entity_id: turners
+                for c in live.initiative
+                if c.is_alive and (turners := _turned_by(live, c.entity_id))
             },
             ways_out_by_entity={
                 c.entity_id: ways

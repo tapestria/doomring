@@ -63,6 +63,7 @@ from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
     NOT_PLAYED,
     ONE_OF_ITS_AREA,
+    TURN_UNDEAD,
     UNARMED,
     Request,
     Scene,
@@ -468,6 +469,7 @@ async def _take(
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
         _stunning_strike(campaign, command.intent, scene, battle),
+        _turn_undead(campaign, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -781,6 +783,23 @@ def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, bat
     if not hit or not _uses_left("monks-focus", campaign, scene, battle)[0]:
         return ""
     return f"Stunning Strike is open on {hit[-1]}: `use_feature` with `targets`, this turn."
+
+
+def _turn_undead(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """How long the turned stay turned, which no event tells."""
+    if intent.activity_id != TURN_UNDEAD:
+        return ""
+    me = scene.actor.entity_id
+    turned = [battle.names[i] for i, by in battle.view.turned_by_entity.items() if me in by]
+    lasts = (
+        f"Turned for a minute: {', '.join(turned)}. On their turns they run from "
+        f"{scene.names[me]} and do nothing else. Any damage ends it, and so does "
+        f"{scene.names[me]} being Incapacitated or dying. "
+        if turned
+        else ""
+    )
+    left, most = _uses_left("channel-divinity-cleric", campaign, scene, battle)
+    return f"{lasts}{left} of {most} Channel Divinity left."
 
 
 def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
@@ -1607,8 +1626,10 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         for c in present
         if c.entity_id in view.encounter_ids - out and not _at_zero(c.entity_id, battle)
     ]
-    if foes and all(c.has_fled for c in foes):
-        lines.append("Every foe left is fleeing: if nobody goes after them, end_fight fits.")
+    turned = [c for c in foes if c.entity_id in view.turned_by_entity]
+    if foes and all(c.has_fled or c in turned for c in foes):
+        what = "turned or fleeing" if turned else "fleeing"
+        lines.append(f"Every foe left is {what}: if nobody goes after them, end_fight fits.")
     return "\n".join(lines)
 
 
@@ -1717,6 +1738,7 @@ def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
     weapon = view.sacred_weapons.get(creature.entity_id)
     told = {
         "raging": creature.entity_id in view.raging_ids,
+        "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,
         "dodging": creature.dodging,
         "concentrating on a spell": creature.concentration_effect_id is not None,

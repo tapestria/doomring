@@ -1529,7 +1529,8 @@ def _cleave_candidate(
     ``attacker``) other than the first target, within 5 ft of the FIRST
     target AND within the attacker's melee reach (5 ft, or 10 ft with the
     Reach property); among several, the one NEAREST TO THE ATTACKER, ties
-    broken by ascending ``entity_id``. ``None`` when the weapon is not a
+    broken by ascending ``entity_id``. Never an Undead the attacker's side has
+    turned (``_spares_turned``). ``None`` when the weapon is not a
     cleave weapon, positions are untracked, or nothing qualifies. A pure
     spatial read owned here so ``attack.py`` never touches the seam.
     """
@@ -1553,6 +1554,8 @@ def _cleave_candidate(
             continue
         other_zone = live.actor_zone.get(other.entity_id)
         if other_zone is None or not live.topology.within_range(first_zone, other_zone, 5):
+            continue
+        if _spares_turned(live, attacker.entity_id, other.entity_id):
             continue
         distance = live.topology.distance_ft(attacker_zone, other_zone)
         if distance is None or distance > reach:
@@ -2371,11 +2374,24 @@ def _execute_flee_retreat(
     ``_monster_is_fleeing`` decides the monster wants to get away; this gives
     that decision teeth. A monster with nowhere farther to go stays.
     """
-    start = live.actor_zone.get(monster.entity_id)
     threat_cells = [
         cell for enemy in enemies if (cell := live.actor_zone.get(enemy.entity_id)) is not None
     ]
-    if start is None or not threat_cells:
+    if threat_cells:
+        _walk_away(live, monster, threat_cells)
+
+
+def _walk_away(
+    live: _LiveCombat,
+    monster: Combatant,
+    threat_cells: Sequence[str],
+    *,
+    never: Collection[str] = (),
+) -> None:
+    """Spend ``monster``'s movement to get as far from ``threat_cells`` as it goes
+    (``_plan_flee_route``), without entering a cell of ``never``."""
+    start = live.actor_zone.get(monster.entity_id)
+    if start is None:
         return
     barred, slow = _spaces_in_the_way(live, monster.entity_id)
     route = _plan_flee_route(
@@ -2383,7 +2399,7 @@ def _execute_flee_retreat(
         start,
         threat_cells,
         monster.movement_remaining,
-        enemy_cells=barred,
+        enemy_cells={*barred, *never},
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
     )
@@ -2745,11 +2761,11 @@ def _monster_aim(
     within ``range_ft`` — and picks the aim with the most of those targets
     minus allies, never the monster itself, requiring at least one of them
     among the affected. An area that harms is never placed where it affects a
-    character on the monster's own side, down or not: that is an ally's judgment,
-    not a rule. That scored selection is valid only for the
-    population it was scored against: once an origin and direction are
-    chosen this way, whom the area actually affects is recomputed at that
-    placement against every living creature it catches there, 0 Hit Points
+    character on the monster's own side, down or not, or an Undead that side has
+    turned (``_spares_turned``): that is an ally's judgment, not a rule. That
+    scored selection is valid only for the population it was scored against: once
+    an origin and direction are chosen this way, whom the area actually affects
+    is recomputed at that placement against every living creature it catches there, 0 Hit Points
     included (SRD 5.2: a creature at 0 Hit Points in an area still makes its
     save or takes its damage). There an enemy is any creature on the other
     side; a charmer is spared only where the monster chooses whom the area
@@ -2771,10 +2787,11 @@ def _monster_aim(
     ]
     enemy_ids = {c.entity_id for c in enemies}
     allies = _allied_ids(live, monster.entity_id)
-    heroes = {
+    spared = {
         c.entity_id
         for c in live.initiative
-        if c.entity_type == "Character" and c.entity_id in allies
+        if (c.entity_type == "Character" and c.entity_id in allies)
+        or _spares_turned(live, monster.entity_id, c.entity_id)
     }
     aim = best_aim(
         live.topology,
@@ -2786,7 +2803,7 @@ def _monster_aim(
         creatures=creatures,
         is_enemy=enemy_ids.__contains__,
         is_ally=allies.__contains__,
-        never=heroes if is_harmful([activity]) else (),
+        never=spared if is_harmful([activity]) else (),
     )
     if aim is None:
         return None
@@ -2991,12 +3008,15 @@ def _mark_monster_action_used(live: _LiveCombat, current: Combatant, action: Mon
         entry.uses_remaining[action.slug] = max(0, entry.uses_remaining[action.slug] - 1)
 
 
-def _select_monster_targets(live: _LiveCombat, current: Combatant) -> list[Combatant]:
+def _select_monster_targets(
+    live: _LiveCombat, current: Combatant, *, turned_too: bool = False
+) -> list[Combatant]:
     """Target pool for ``current``'s attack/legendary action: every living
     enemy of ``current`` — the party's members and the summons they own
     (C21: "The creature is an ally to you and your allies") — minus a
     knocked-out creature and a
-    charmer (SRD 5.2 Charmed — "You can't attack the charmer"). Extracted
+    charmer (SRD 5.2 Charmed — "You can't attack the charmer"), and, unless
+    ``turned_too``, an Undead its own side turned (``_spares_turned``). Extracted
     from the main-turn targeting block so a legendary action can share it
     byte-for-byte.
     """
@@ -3008,6 +3028,7 @@ def _select_monster_targets(live: _LiveCombat, current: Combatant) -> list[Comba
         and c.hp_current > 0
         # SRD 5.2 Knocking Out a Creature: out of the fight until it wakes.
         and c.entity_id not in live.knocked_out_ids
+        and (turned_too or not _spares_turned(live, current.entity_id, c.entity_id))
     ]
     charmer_id = _condition_source_entity(live, current, "charmed")
     if charmer_id is not None:
@@ -3026,14 +3047,15 @@ def _validated_monster_target(
 ) -> Combatant | None:
     """The creature a host named for ``actor``'s attack or cast, or ``None``
     when it named none. Legal means in ``actor``'s own target pool
-    (``_select_monster_targets``); a summon's turn never takes one (SRD 5.2
-    Summon Dragon: uncommanded, "it takes the Dodge action"). Callers run
+    (``_select_monster_targets``), a turned Undead included; a summon's turn
+    never takes one (SRD 5.2 Summon Dragon: uncommanded, "it takes the Dodge
+    action"). Callers run
     this before anything is rolled or emitted, so a refusal spends nothing.
     """
     if target_id is None:
         return None
     if actor.entity_id not in live.summons:
-        for c in _select_monster_targets(live, actor):
+        for c in _select_monster_targets(live, actor, turned_too=True):
             if c.entity_id == target_id:
                 return c
     raise IntentRejectedError(
@@ -5638,6 +5660,7 @@ def _end_what_incapacitation_ends(live: _LiveCombat, entity_id: str, condition: 
     # SRD 5.2 Wild Shape: the form lasts "until you ... have the Incapacitated
     # condition".
     _end_wild_shape(live, entity_id, "incapacitated")
+    _end_turning_by(live, entity_id, "incapacitated")
 
 
 def _strip_condition_from_combatant(live: _LiveCombat, entity_id: str, condition: str) -> None:
@@ -6359,6 +6382,11 @@ _PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
 _STEADY_AIM: Final = ("steady-aim", "VGVYnecMRcu0f5Sq")
 _SACRED_WEAPON: Final = ("sacred-weapon", "Ew70lNTD8dR3vREt")
 _STUNNING_STRIKE: Final = ("stunning-strike", "Xto99a8Zt46VLwaR")
+_TURN_UNDEAD: Final = ("channel-divinity-cleric", "aOptL5pMaj3WtR8S")
+_SEAR_UNDEAD: Final = "sear-undead"
+# What Turn Undead leaves on a creature that failed its save (the id from the
+# effect's name, "Turned").
+_TURNED_EFFECT_ID: Final = "effect:turned"
 # The data's effect of the failed save. Its other one, a Speed, is what a
 # successful save leaves and is carried out here (``_after_stunning_strike``).
 _STUNNED_EFFECT_REF: Final = "vofnieSTB0l8rpRg"
@@ -6704,9 +6732,10 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant, intent: PlayerIntent
     _emit(live, ConditionRemoved(target_id=actor_id, condition="prone"))
 
 
-def _stand_monster_up(live: _LiveCombat, current: Combatant) -> Combatant:
+def _stand_monster_up(live: _LiveCombat, current: Combatant, *, turned: bool = False) -> Combatant:
     """A Prone creature the engine plays rights itself as its turn begins, when
-    it can act and has the movement (``_handle_stand_up`` states the rule). On
+    it can act, or is ``turned`` and runs, and has the movement
+    (``_handle_stand_up`` states the rule). On
     its feet it attacks without the Disadvantage of Prone and walks as far on
     the movement left as it would have crawled on all of it. Emits
     ``ConditionRemoved`` alone: the turn's one ``IntentSubmitted`` names what it
@@ -6717,7 +6746,7 @@ def _stand_monster_up(live: _LiveCombat, current: Combatant) -> Combatant:
         "prone" not in names
         or not current.is_alive
         or current.hp_current <= 0
-        or conditions_block_actions(names)
+        or (conditions_block_actions(names) and not turned)
         or speed == 0
         or current.movement_remaining < speed // 2
     ):
@@ -8114,6 +8143,7 @@ def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> 
     # SRD 5.2 Wild Shape: "...or die"; shape-shifting: "You revert to your true
     # form if you die."
     _end_wild_shape(live, event.target_id, "source_dead")
+    _end_turning_by(live, event.target_id, "source_dead")
 
 
 # ── Sidecar hydration (per-evaluation projection of session state) ──────────
@@ -9216,6 +9246,11 @@ def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str 
     )
 
 
+#: ``target.affects.special`` where it names the one creature type an area affects (Turn
+#: Undead, the Helm of Brilliance's Diamond Light).
+_AREA_CREATURE_TYPES: Final[Mapping[str, str]] = {"Undead": "undead"}
+
+
 def _placed_area(
     live: _LiveCombat,
     actor: Combatant,
@@ -9228,7 +9263,8 @@ def _placed_area(
     nothing, draws no dice and changes nothing.
 
     The template is placed at its point of origin, aimed and trimmed to the
-    cells with line of effect; ``areas.select_affected`` then applies the
+    cells with line of effect, and holds only creatures of the type its text names
+    (``_AREA_CREATURE_TYPES``); ``areas.select_affected`` then applies the
     activity's ``affects`` (an "each enemy" type, "of your choice", "up to N"),
     the caster included only where the geometry and the choice say so —
     Fireball still hits the caster in its own radius.
@@ -9240,10 +9276,12 @@ def _placed_area(
         _aoe_direction(live, actor.entity_id, intent, template) if template.directional else None
     )
     cells = area_cells(live.topology, template, origin, direction)
+    only = _AREA_CREATURE_TYPES.get(plan.activity.target.affects.special)
     in_area = [
         c.entity_id
         for c in live.initiative
         if c.is_alive
+        and (only is None or c.creature_type == only)
         and live.actor_zone.get(c.entity_id) in cells
         and not (plan.spares_actor and c.entity_id == actor.entity_id)
     ]
@@ -11959,6 +11997,7 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         _STEADY_AIM,
         _SACRED_WEAPON,
         _STUNNING_STRIKE,
+        _TURN_UNDEAD,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -12116,6 +12155,9 @@ def _resolve_feature_invocation(
             activities=[selected.model_copy(update={"effects": stunned})],
             passive_effects=[e for e in feature.passive_effects if e.id == _STUNNED_EFFECT_REF],
         )
+    if (feature_id, selected.id) == _TURN_UNDEAD:
+        assert isinstance(selected, SaveActivity)
+        invocation = replace(invocation, activities=[_turn_undead(caster, selected)])
     if (feature_id, selected.id) == _FONT_OF_MAGIC_CREATE:
         # A slot the table refuses costs nothing here: ``_feature_activity_failure``
         # refuses it, as ``invalid_slot_level``, before anything is spent.
@@ -12131,6 +12173,70 @@ def _resolve_feature_invocation(
     if leaving_form and feature_id == _WILD_SHAPE_FEATURE:
         return replace(invocation, use_cost=0, leaves_form=True)
     return invocation
+
+
+def _turn_undead(cleric: Combatant, activity: SaveActivity) -> SaveActivity:
+    """SRD 5.2 Turn Undead: "Each Undead of your choice within 30 feet of you". Only
+    Sear Undead's activity carries that area in the dataset, so it is read from there,
+    and for a cleric who has Sear Undead its damage too: "a number of d8s equal to your
+    Wisdom modifier (minimum of 1d8)", in full to each Undead that fails."""
+    sear = get_lib_loader().get_feature(_SEAR_UNDEAD)
+    assert sear is not None
+    area = sear.activities[0]
+    assert isinstance(area, SaveActivity)
+    update: dict[str, Any] = {"target": area.target, "range": area.range}
+    if _SEAR_UNDEAD in _granted_feature_slugs(cleric):
+        dice = f"{max(1, ability_modifier_of(cleric, 'wis'))}d8"
+        [part] = area.damage.parts
+        custom = part.custom.model_copy(update={"formula": dice})
+        parts = [part.model_copy(update={"custom": custom})]
+        update["damage"] = area.damage.model_copy(update={"parts": parts})
+    return activity.model_copy(update=update)
+
+
+def _turned_by(live: _LiveCombat, entity_id: str) -> list[str]:
+    """The creatures whose Turn Undead ``entity_id`` is under."""
+    return [
+        turner
+        for effect in live.active_effects.get(entity_id, [])
+        if effect.id == _TURNED_EFFECT_ID and (turner := _origin_entity(effect.origin))
+    ]
+
+
+def _spares_turned(live: _LiveCombat, entity_id: str, other_id: str) -> bool:
+    """Whether ``entity_id`` leaves ``other_id`` alone because their own side turned it:
+    any damage ends that. The rules allow the blow, so a creature somebody plays may still
+    strike it on its turn. What the engine chooses never does."""
+    turners = _turned_by(live, other_id)
+    return bool(turners) and not _allied_ids(live, entity_id).isdisjoint(turners)
+
+
+def _end_turning_by(
+    live: _LiveCombat, cleric_id: str, reason: Literal["incapacitated", "source_dead"]
+) -> None:
+    """SRD 5.2 Turn Undead ends "if you have the Incapacitated condition, or if you
+    die"."""
+    for effect in [e for held in live.active_effects.values() for e in held]:
+        if effect.id == _TURNED_EFFECT_ID and _origin_entity(effect.origin) == cleric_id:
+            _expire_effect(live, effect, reason)
+
+
+def _run_from_turners(live: _LiveCombat, creature: Combatant) -> None:
+    """SRD 5.2 Turn Undead: "For that duration, it tries to move as far from you as it can
+    on its turns", on its feet if it can, and never past the cleric: Frightened, it "can't
+    willingly move closer to the source of fear"."""
+    creature = _stand_monster_up(live, creature, turned=True)
+    start = live.actor_zone.get(creature.entity_id)
+    cells = [c for t in _turned_by(live, creature.entity_id) if (c := live.actor_zone.get(t))]
+    if start is None or not cells:
+        return
+    grid = live.topology
+    nearer = {
+        cell
+        for cell in grid.cells_from(start)
+        if any((grid.distance_ft(cell, c) or 0) < (grid.distance_ft(start, c) or 0) for c in cells)
+    }
+    _walk_away(live, creature, cells, never=nearer)
 
 
 def _intent_feature_invocation(
@@ -17641,7 +17747,8 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer"). The step provokes when ``from_cell`` is within
+    can't attack the charmer"). Nobody takes it against an Undead that their own
+    side turned (``_spares_turned``). The step provokes when ``from_cell`` is within
     that attack's reach, with line of sight and short of total cover, and
     ``to_cell`` is not: reach is Chebyshev, so stepping around inside it never
     provokes. A mover that took the Disengage action
@@ -17675,6 +17782,8 @@ def _opportunity_attackers(
         if not _combatant_can_see(live, reactor, mover):
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
+            continue
+        if _spares_turned(live, reactor_id, mover_id):
             continue
         reactors.append(reactor_id)
     return reactors
@@ -18157,6 +18266,10 @@ async def advance_monster_turn(
         _run_uncommanded_summon_turn(live, current)
         return
 
+    if current.is_alive and current.hp_current > 0 and _turned_by(live, current.entity_id):
+        _run_from_turners(live, current)
+        current = _current_actor(live)
+
     # Dead / unconscious monsters skip with a no-op record. A fleeing one joins
     # them below, once it has run.
     skip_to_record_pass = (
@@ -18176,7 +18289,7 @@ async def advance_monster_turn(
     # not flee the creature that has charmed you) and SRD-silent, but it is
     # a second consequence of this one filter.
     enemies = _select_monster_targets(live, current)
-    if not enemies:
+    if not enemies and host_target is None:
         skip_to_record_pass = True
 
     # ── Fleeing retreat ──────────────────────────────────────────
@@ -18468,7 +18581,7 @@ def _derive_ended_reason(live: _LiveCombat) -> Literal["victory", "defeat_tpk", 
 
     - every encounter member out → victory
     - every party member out → defeat_tpk
-    - every foe still in the fight has fled (``Combatant.has_fled``) → flee
+    - every foe still in the fight has fled (``Combatant.has_fled``) or is turned → flee
     - otherwise → forced (caller closed mid-combat)
     """
     out = _out_of_the_fight(live)
@@ -18479,7 +18592,7 @@ def _derive_ended_reason(live: _LiveCombat) -> Literal["victory", "defeat_tpk", 
     living_foes = [
         c for c in live.initiative if c.entity_id in live.encounter_ids and c.entity_id not in out
     ]
-    if living_foes and all(c.has_fled for c in living_foes):
+    if living_foes and all(c.has_fled or _turned_by(live, c.entity_id) for c in living_foes):
         return "flee"
     return "forced"
 

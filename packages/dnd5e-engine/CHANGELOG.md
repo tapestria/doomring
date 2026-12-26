@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `use_feature` resolves Turn Undead: every Undead foe within 30 feet (or those left by
+  `excluded_target_ids`) makes one Wisdom save. A turned creature runs from the cleric on its turns
+  and does nothing else, until a minute is over, it takes damage, or the cleric is Incapacitated or
+  dies. Sear Undead's Radiant damage counts by itself and doesn't end it.
+- What the engine plays on the cleric's side leaves a turned creature alone: no attack, no harmful
+  area over it, no Cleave and no Opportunity Attack, unless the host names it as the target. A fight
+  whose last foes are turned ends as `flee`.
+- `LiveCombatView.turned_by_entity`.
+
+### Fixed
+
+- The Helm of Brilliance's Diamond Light affects Undead alone, as its text says.
+
 ## [0.13.0]
 
 Lockstep release with `dnd5e-srd-data` 0.13.0 and `nat20-bridge` 0.13.0. The floors

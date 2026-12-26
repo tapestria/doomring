@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+The characters keep the Hit Points, spell slots and items they had after the last action.
+
+### Added
+
+- Turn Undead in a fight, with Sear Undead's damage from Cleric level 5. The turned run for a minute
+  or until something hurts them, allies leave them alone, and the reply says when `end_fight` fits.
+
+### Changed
+
+- "The Quiet Guests of Eelwick" uses Turn Undead by its rule. Before, it asked for no roll.
+
 ## [0.16.0]
 
 A campaign now keeps its story: what it is about, its acts and scenes, and what came of them, for

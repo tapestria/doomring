@@ -958,18 +958,16 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   needs Dim Light or Darkness, which nothing checks; and the slots that
   Natural Recovery, Arcane Recovery and Magical Cunning give back.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/cast.py`)
-- **Feature options that spend another feature's use (2026-12-03).** Sear
-  Undead and Preserve Life (a use of Channel Divinity), Abjure Foes ("expend
+- **Feature options that spend another feature's use (2026-12-03; amended
+  2026-12-26).** Preserve Life (a use of Channel Divinity), Abjure Foes ("expend
   one use of this class's Channel Divinity") and Land's Aid ("expend a use of
   your Wild Shape") name another feature's pool in their
   `consumption.targets`, which `_feature_activity_cost` does not charge
   (`_POOL_OF` names the pools it does), so they are refused rather than resolved
-  for free. Sear Undead
-  also needs its "minimum of 1d8" on a Wisdom modifier of 0 or less.
+  for free. Sear Undead's damage counts by itself in Turn Undead; `use_feature`
+  refuses its own activity.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
-- **Feature effects the engine does not apply (2026-12-03).** Turn Undead
-  ("Each Undead of your choice within 30 feet of you": the activity hits one
-  named creature of any type), Divine Sense, Innate Sorcery, Aura of
+- **Feature effects the engine does not apply (2026-12-03).** Divine Sense, Innate Sorcery, Aura of
   Protection, Aura of Courage, Holy Nimbus, Nature's Sanctuary, Nature's Veil,
   Tireless, Restoring Touch, Superior Defense, Quivering Palm's End
   Vibrations, Intimidating Presence, Dragon Wings, Fast Hands' Use an Object,
@@ -1044,16 +1042,13 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   creator — see above), so it can't heal itself ("which can include you"),
   and the "no more than half its Hit Point maximum" cap is not applied.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`)
-- **`affects.special` creature-type restrictions are not honoured
-  (2026-10-04, C26a).** Sear Undead's save and the Helm of Brilliance's
-  Diamond Light both carry `target.affects.special == "Undead"`; a Calm
-  Emotions-style "Each Humanoid" is narrower still — its restriction lives
-  only in description prose, with no typed field at all. `select_affected`
-  reads `affects_type` (`"enemy"`/`"ally"`), `choice` and `count`, but never
-  `special`, so now that these feature and item areas resolve (C26a), they
-  catch every creature, or every enemy, in range rather than only the
-  named creature type.
-  (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::select_affected`)
+- **A creature type that only an area's description names is not honoured
+  (2026-10-04, C26a; amended 2026-12-26).** An area whose
+  `target.affects.special` is "Undead" (Turn Undead, the Helm of Brilliance's
+  Diamond Light) affects Undead alone. A Calm Emotions-style "Each Humanoid"
+  lives only in description prose, with no typed field at all, so such an area
+  still catches every creature it holds.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_AREA_CREATURE_TYPES`)
 - **Item text that changes whom a delegated spell targets is not honoured
   (2026-11-14; amended 2026-12-22).** An item's one `cast` places the template
   its own `target.override` states (the Cloak of Arachnida's 40-foot Cube, the
