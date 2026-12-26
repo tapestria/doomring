@@ -7,6 +7,7 @@ Doomring, the 5e rules engine for Python, is **split-licensed**. Which license a
 | Engine code, examples, tooling, docs | **MIT** | [`LICENSE`](LICENSE) |
 | The SRD 5.2 dataset (`packages/dnd5e-srd-data`) | **CC-BY-4.0** | [`packages/dnd5e-srd-data/LICENSE`](packages/dnd5e-srd-data/LICENSE) |
 | The entry vectors of `glitnir-mcp` (`entry_vectors.npz`), computed from that dataset | **CC-BY-4.0** | [`packages/dnd5e-srd-data/LICENSE`](packages/dnd5e-srd-data/LICENSE) |
+| The pictures of creatures of `glitnir-mcp` (`tokens.png`), from the Dungeon Crawl Stone Soup tiles | **CC0 1.0** | [`packages/glitnir-mcp/LICENSE-CC0-1.0`](packages/glitnir-mcp/LICENSE-CC0-1.0) |
 | The models behind `glitnir-mcp`'s search by meaning, which this repository doesn't contain | **Apache-2.0** | [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
 The root [`LICENSE`](LICENSE) is the MIT license covering this repository's

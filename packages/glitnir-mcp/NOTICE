@@ -14,3 +14,10 @@ Attribution for the dataset:
   5e-bits/5e-database project (https://github.com/5e-bits/5e-database), MIT.
 - Original source: System Reference Document 5.1, 5.2 and 5.2.1 by Wizards of the
   Coast LLC, CC-BY-4.0.
+
+tokens.png holds small pictures of creatures. Token art from the Dungeon Crawl Stone
+Soup tiles (https://github.com/crawl/tiles), by the Crawl Stone Soup artists and the
+rltiles project, released under CC0 (see LICENSE-CC0-1.0). Recoloured and combined by
+us. No endorsement by those authors is implied. CC0 is the project's own statement
+about its tiles: no file there names who drew it. Tiles that the project lists as of
+unknown license are not used.
