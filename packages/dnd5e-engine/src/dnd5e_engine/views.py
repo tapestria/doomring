@@ -234,11 +234,18 @@ class LiveCombatView:
     ways_out_by_entity: dict[str, list[WayOut]] = field(default_factory=dict)
     # SRD 5.2 Sacred Weapon: entity_id -> the slug of the weapon it has imbued.
     sacred_weapons: dict[str, str] = field(default_factory=dict)
+    # SRD 5.2 Rage: who is raging now.
+    raging_ids: set[str] = field(default_factory=set)
 
     @classmethod
     def from_live(cls, live: _LiveCombat) -> LiveCombatView:
         # Imported here: the orchestrator imports this module at load time.
-        from dnd5e_engine.orchestrator import _condition_sources, _sacred_weapons, _ways_out
+        from dnd5e_engine.orchestrator import (
+            _condition_sources,
+            _rage_effect,
+            _sacred_weapons,
+            _ways_out,
+        )
 
         turn = TurnCombatView(attacks_remaining=0)
         if not live.ended and 0 <= live.current_turn_index < len(live.initiative):
@@ -329,6 +336,9 @@ class LiveCombatView:
                 if (sources := _condition_sources(live, c))
             },
             sacred_weapons=_sacred_weapons(live),
+            raging_ids={
+                c.entity_id for c in live.initiative if _rage_effect(live, c.entity_id) is not None
+            },
             ways_out_by_entity={
                 c.entity_id: ways
                 for c in live.initiative

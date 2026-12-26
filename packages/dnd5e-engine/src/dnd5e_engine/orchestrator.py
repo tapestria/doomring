@@ -3780,6 +3780,22 @@ def _monster_cast_level(activity: CastActivity, spell: Spell) -> int:
     return activity.spell.level if activity.spell.level is not None else spell.level
 
 
+def _damage_by_alignment(spell: Spell | None, *, evil: bool) -> dict[str, str]:
+    """``damage_type_choices`` of a spell whose damage its caster's alignment
+    decides. SRD 5.2 Spirit Guardians: "3d8 Radiant damage (if you are good or
+    neutral) or 3d8 Necrotic damage (if you are evil)"."""
+    if spell is None or spell.slug != "spirit-guardians":
+        return {}
+    return {a.id: "necrotic" if evil else "radiant" for a in spell.activities}
+
+
+def _is_evil(live: _LiveCombat, creature: Combatant) -> bool:
+    """By the alignment in its stat block."""
+    slug = _current_stat_block_slug(live, creature.entity_id)
+    template = get_lib_loader().get_monster(slug) if slug else None
+    return template is not None and "evil" in (template.alignment or "").casefold()
+
+
 def _monster_cast_context(
     live: _LiveCombat,
     current: Combatant,
@@ -3806,6 +3822,7 @@ def _monster_cast_context(
         source_passive_effects=list(spell.passive_effects),
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
         spell_book=_build_cast_spell_book(spell.activities),
+        damage_type_choices=_damage_by_alignment(spell, evil=_is_evil(live, current)),
         **_monster_context_kwargs(live, current, target_list, payload, origin_cell=cover_origin),
     )
 
@@ -17409,7 +17426,12 @@ async def _resolve_player_intent(
             # own ``attack`` only (``_reject_knock_out_not_melee`` vetted it).
             knock_out=intent.knock_out and intent.intent_type == "attack",
             knock_out_exempt_ids=frozenset(live.summons),
-            damage_type_choices=_feature_damage_type_choices(current, intent, feature_invocation),
+            # A character has no alignment here: ``damage_type`` "necrotic" says
+            # that an evil one casts Spirit Guardians.
+            damage_type_choices=(
+                _feature_damage_type_choices(current, intent, feature_invocation)
+                | _damage_by_alignment(cast_spell, evil=intent.damage_type == "necrotic")
+            ),
             healing_minimums=_feature_healing_minimums(intent, feature_invocation),
             # "Each time you hit with it, you cause it to deal its normal damage
             # type or Radiant damage", chosen with the attack.

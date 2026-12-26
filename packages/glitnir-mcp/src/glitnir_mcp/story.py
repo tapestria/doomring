@@ -144,7 +144,13 @@ def _close_act(story: Story, ended: str, last: list[str]) -> list[str]:
     story.over.append(ended)
     story.acts, story.happened, story.ready = story.acts[1:], last, ""
     _retire(story)
-    return ["The act is over. A good moment for level_up.", *_pushed_out(story.over)]
+    return [_ACT_OVER, *_pushed_out(story.over)]
+
+
+_ACT_OVER = (
+    "The act is over. A good moment for level_up, and for the people it changed: save_npc with a "
+    "new `description` or `attitude`, remove_creation for one who is gone for good."
+)
 
 
 def _retire(story: Story) -> None:
@@ -171,7 +177,10 @@ def _keep_scene(story: Story, name: str, text: str) -> list[str]:
             return [f"There is no scene {name!r} to take out."]
         story.scenes = [s for s in story.scenes if s is not old]
         story.past = [s for s in story.past if s is not old]
-        return []
+        if old is not story.now:
+            return []
+        story.now = None
+        return [f"{old.name!r} was the scene being played. It is out: `now` begins another."]
     if old is not None and not played:
         old.plan = text
         return []
@@ -257,7 +266,8 @@ def _bring(campaign: Campaign, story: Story, scene: Scene) -> list[str]:
         coming = [n for n in story.waiting if n.id in scene.people]
     else:
         text = _plain(f"{scene.name} {scene.plan}")
-        coming = [n for n in story.waiting if _is_named(n, text)]
+        everyone = [*campaign.npcs, *story.waiting]
+        coming = [n for n in story.waiting if _is_named(n, text, everyone)]
     return [line for npc in coming for line in _join(campaign, story, npc)]
 
 
@@ -393,7 +403,9 @@ def _people(campaign: Campaign, scene: Scene) -> list[str]:
     for npc in campaign.npcs:
         if npc.id in scene.people:
             named_in = named_in.replace(npc.name, " ").replace(cast.get(npc.id, npc.name), " ")
-    named = [n for n in campaign.npcs if n.id in scene.people or _is_named(n, named_in)]
+    named = [
+        n for n in campaign.npcs if n.id in scene.people or _is_named(n, named_in, campaign.npcs)
+    ]
     lines = [
         f"- {n.name} ({'dead' if n.dead else n.attitude}): {n.secrets or n.description}"
         for n in named[:_MOST_PEOPLE]
@@ -403,15 +415,24 @@ def _people(campaign: Campaign, scene: Scene) -> list[str]:
     return lines
 
 
-def _is_named(npc: Npc, text: str) -> bool:
+# Short words that begin a sentence or a title as well as a name. Any other of three letters,
+# as in Brother Osk, names somebody.
+_NO_NAMES = frozenset({"And", "Big", "Del", "Den", "Der", "Mad", "Old", "Red", "Sir", "The", "Von"})
+
+
+def _is_named(npc: Npc, text: str, everyone: Iterable[Npc]) -> bool:
     """By the whole name, or by a capitalized word of it: "Dabb" is Constable Dabb, and "a
-    guard" is not the Captain of the Guard."""
+    guard" is not the Captain of the Guard. A first word that two of ``everyone`` have is a
+    title: "Brother Bert" is not Brother Osk."""
     if (name := srd.key(npc.name)) and f" {name} " in f" {srd.key(text)} ":
         return True
+    words = npc.name.split()
+    if any(n.id != npc.id and n.name.split()[0] == words[0] for n in everyone):
+        words = words[1:]
     return any(
         re.search(rf"\b{re.escape(word)}\b", text)
-        for word in npc.name.split()
-        if len(word) > 3 and word[0].isupper()
+        for word in words
+        if len(word) > 2 and word[0].isupper() and word not in _NO_NAMES
     )
 
 

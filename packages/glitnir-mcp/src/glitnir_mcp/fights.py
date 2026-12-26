@@ -191,7 +191,7 @@ async def start(
         foes=[*foes, *helpers],
     )
     async with replayed(campaign.fight) as battle:
-        lead = [_initiative(battle, surprised), *_allies(battle, helpers)]
+        lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
         if map_file is not None:
             lead.append(_NOT_PLAYED_THERE)
         else:
@@ -286,6 +286,28 @@ def _allies(battle: Battle, helpers: Sequence[EncounterMemberSpec]) -> list[str]
     return said
 
 
+# Class features that take a word nobody would guess, told once as a fight starts.
+_WAYS = {
+    "monks-focus": (
+        "Patient Defense and Step of the Wind are free, and with `option` 'Focus Point' they "
+        "spend one and do more"
+    ),
+    "reckless-attack": (
+        "Reckless Attack goes with the first attack of a turn: `attack` with `feature` 'reckless "
+        "attack'"
+    ),
+    "quickened-spell": "Quickened Spell goes with `cast_spell`, as `feature`",
+}
+
+
+def _ways(party: Sequence[Character]) -> list[str]:
+    said = []
+    for hero in party:
+        features = derive(hero.build).features
+        said += [f"{hero.name}: {how}." for slug, how in _WAYS.items() if slug in features]
+    return said
+
+
 def _initiative(battle: Battle, surprised: Literal["party", "foes"] | None) -> str:
     """SRD 5.2 Surprise: "that combatant has Disadvantage on their Initiative roll"."""
     order = ", ".join(f"{battle.names[c.entity_id]} {c.initiative}" for c in battle.view.initiative)
@@ -353,7 +375,8 @@ def _asked(character: str | None, battle: Battle) -> ReactionOffer:
     if battle.question is None:
         raise GameError(
             "No Reaction is being asked about. The fight stops by itself and asks when a "
-            "character could cast Shield or Counterspell to some use."
+            "character could cast Shield or Counterspell to some use. Another Reaction, such as "
+            "one of a class, is yours to judge: make_ruling records what it changes."
         )
     who = battle.names[battle.question.reactor_id]
     if character is not None and not _means(character, battle.question.reactor_id, battle):
@@ -436,6 +459,8 @@ async def _take(
     notes = [
         _free_cast(campaign, battle, scene.actor) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
+        _fell_short(request, scene, battle),
+        _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
@@ -446,6 +471,38 @@ async def _take(
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
+    )
+
+
+def _fell_short(request: Request, scene: Scene, battle: Battle) -> str:
+    """Of a move to a creature that looked near enough and wasn't: the distance shown is as the
+    crow flies."""
+    me = scene.actor.entity_id
+    steps = [e for e in battle.events if isinstance(e, ActorMoved) and e.actor_id == me]
+    if request.action != "move" or request.cell or not steps or battle.current().entity_id != me:
+        return ""
+    target = find_creature(request.targets[0], battle.view, battle.names)
+    there = battle.view.actor_zone[target]
+    shown, away = (
+        battle.ground.distance_ft(cell, there) or 0
+        for cell in (steps[0].from_zone, steps[-1].to_zone)
+    )
+    if away <= 5 or sum(step.distance_ft for step in steps) + 5 < shown:
+        return ""
+    return (
+        f"{scene.names[me]} hasn't reached {battle.names[target]}, still {away} ft away: the way "
+        "round is longer than the distance shown."
+    )
+
+
+def _no_frenzy(request: Request, scene: Scene) -> str:
+    if request.action != "attack" or srd.key(request.feature or "") != "frenzy":
+        return ""
+    if scene.actor.reckless:
+        return ""
+    return (
+        "No Frenzy in this attack: it follows Reckless Attack while raging, which is named in "
+        "`feature` with the first attack of a turn."
     )
 
 
@@ -530,9 +587,23 @@ def _why_the_rider_failed(reason: str, intent: PlayerIntent, scene: Scene) -> st
     return ""
 
 
+def _why_the_item_is_gone(reason: str, intent: PlayerIntent, scene: Scene) -> str:
+    if reason not in ("no_uses_remaining", "no_charges_remaining") or not intent.item_id:
+        return ""
+    return (
+        f"{scene.names[scene.actor.entity_id]} has used up every "
+        f"{srd.name_of('items', intent.item_id)} they carry. One that somebody else carries is "
+        "for that hero's turn: use_item with `targets`."
+    )
+
+
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
-    if why := _why_not_now(reason, scene) or _why_the_rider_failed(reason, intent, scene):
+    if why := (
+        _why_not_now(reason, scene)
+        or _why_the_rider_failed(reason, intent, scene)
+        or _why_the_item_is_gone(reason, intent, scene)
+    ):
         return why
     me = scene.actor.entity_id
     if reason == "out_of_range" and intent.intent_type == "attack" and intent.spell_id:
@@ -1638,10 +1709,13 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
 
 
 def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
-    """What a class feature has left on a creature that is no condition."""
+    """What lasts on a creature and is no condition."""
     weapon = view.sacred_weapons.get(creature.entity_id)
     told = {
+        "raging": creature.entity_id in view.raging_ids,
         "reckless (attacks against them have Advantage)": creature.reckless,
+        "dodging": creature.dodging,
+        "concentrating on a spell": creature.concentration_effect_id is not None,
         "Speed halved": creature.speed_halved_by is not None,
         "the next attack on it has Advantage": creature.open_to_attack_by is not None,
     }

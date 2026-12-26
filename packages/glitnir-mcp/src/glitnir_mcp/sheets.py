@@ -57,6 +57,7 @@ def full_sheet(character: Character) -> str:
         "Features": ", ".join(sheet.features),
         "Feats": ", ".join(sheet.feats),
         **_feature_uses(character, sheet),
+        _UNASKED: ", ".join(_unasked_reactions(sheet)),
         "Spellcasting": "; ".join(_spellcasting(character, sheet)),
         "Spells": ", ".join(character.spells),
         "Always prepared": ", ".join(always_prepared(character)),
@@ -179,6 +180,31 @@ def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
     }
 
 
+def left_to_the_table(slug: str) -> bool:
+    """Whether it is a feature with a number of uses that no fight plays."""
+    feature = srd.lookup("features", slug) if srd.has("features", slug) else None
+    if feature is None or feature.uses is None or not feature.uses.max or not feature.activities:
+        return False
+    return slug not in {played for played, _ in resolved_feature_activities()}
+
+
+# A fight stops for Shield and Counterspell alone, so whoever runs it has to think of these.
+_UNASKED = (
+    "Reactions that no fight asks about (say when one fits, and record what it changes with "
+    "make_ruling)"
+)
+
+
+def _unasked_reactions(sheet: DerivedSheet) -> list[str]:
+    played = {feature for feature, _ in resolved_feature_activities()}
+    return [
+        slug
+        for slug in sheet.features
+        if slug not in played
+        and any(a.activation.type == "reaction" for a in srd.lookup("features", slug).activities)
+    ]
+
+
 def _slotless(character: Character) -> str:
     """The spells cast without a slot, and how many of those casts are left."""
     return ", ".join(
@@ -250,4 +276,4 @@ def belongings(character: Character) -> str:
     return f"{summary(character)}\n{_owned(character)}"
 
 
-__all__ = ["belongings", "full_sheet", "spell_save_dcs", "taken_off"]
+__all__ = ["belongings", "full_sheet", "left_to_the_table", "spell_save_dcs", "taken_off"]

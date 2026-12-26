@@ -149,6 +149,8 @@ _BY_ITSELF = {
     ),
     "frenzy": "It counts by itself, on the first hit with Strength after Reckless Attack made "
     "while raging. The story says when it did, so never add its dice again",
+    "martial-arts": "It counts by itself with an Unarmed Strike or a Monk weapon. Its extra "
+    "strike is an `attack` with `bonus_action`",
     "potent-cantrip": "It counts by itself with every cantrip",
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
 }
@@ -408,6 +410,11 @@ def _damage_type(name: str | None) -> str | None:
 
 
 def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    if request.option:
+        raise GameError(
+            "attack takes no `option`. Nothing was spent. A feature that goes with an attack, such "
+            "as Reckless Attack, is named in `feature`."
+        )
     if not targets:
         raise GameError("Name the target of the attack.")
     if request.spell is not None:
@@ -747,6 +754,9 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
             f"counted, apply its text yourself: {srd.text_of('features', slug)}"
         )
     usable = {activity for name, activity in resolved_feature_activities() if name == slug}
+    if not usable and len(feature.activities) > 1:
+        # Asked to name a way, the player would hear only then that none is played.
+        raise GameError(f"{NOT_PLAYED.format(feature.name)} Nothing was spent.")
     wanted = srd.key(request.option or "")
     unplayed = [a.name for a in feature.activities if usable and a.id not in usable]
     if wanted and wanted in map(srd.key, unplayed):

@@ -14,7 +14,7 @@ between the three rise to `>=0.13.0`: upgrade them together.
 Eight class features work in fights: Patient Defense, Step of the Wind, Steady Aim, Reckless Attack,
 Frenzy, Sacred Weapon, Quickened Spell and Stunning Strike. Brutal Strike is still refused.
 `PlayerIntent` has no new field. Recorded fights that use none of these features replay with the same
-dice.
+dice, unless Spirit Guardians struck a creature that resists Radiant or Necrotic damage.
 
 ### Added
 
@@ -35,12 +35,20 @@ dice.
 - `CastFailed` reasons `already_moved`, `invalid_weapon`, `no_attack_action`,
   `not_an_action_spell`, `leveled_spell_cast`, `quickened_this_turn`, `no_qualifying_hit`;
   `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
-- `LiveCombatView.sacred_weapons`: who has imbued which weapon.
+- `LiveCombatView.sacred_weapons`: who has imbued which weapon. `LiveCombatView.raging_ids`: who is
+  raging.
 - `nat20-bridge` narrates Frenzy's dice on the damage line.
 - `EncounterMemberSpec.like_a_character`: a monster or NPC that falls Unconscious and makes death
   saves at 0 Hit Points instead of dying (SRD 5.2 Monster Death). `docs/concepts/combat.md` has the
   rest.
 - `DamageApplied.bloodied` and `AttackRolled.thrown`. `nat20-bridge` narrates the first.
+
+### Fixed
+
+- Spirit Guardians deals Radiant damage, or Necrotic when an evil creature casts it, by the alignment
+  in its stat block. It was Necrotic for everybody. A character's is Radiant, and Necrotic with
+  `PlayerIntent.damage_type="necrotic"`. The dice are the same; the damage can differ where a creature
+  resists or is immune to one of the two.
 
 ## [0.12.0]
 

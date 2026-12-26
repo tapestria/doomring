@@ -38,8 +38,11 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
   (Quickened Spell). One that counts by itself (Sneak Attack, Frenzy, Extra Attack) may still be named
   there and changes nothing; another is refused with what to do instead.
 - A spell cast from an item counts as a level 1+ spell for Quickened Spell.
-- `get_campaign` shows who attacks recklessly, who Stunning Strike left slowed or open, and which
-  weapon is a Sacred Weapon.
+- `get_campaign` and the list of a fight show who rages, dodges, concentrates on a spell or attacks
+  recklessly, who Stunning Strike left slowed or open, and which weapon is a Sacred Weapon.
+- A hero's sheet names their Reactions that no fight asks about, such as Deflect Attacks. The start of
+  a fight says how to call Reckless Attack, Quickened Spell and a Monk's Focus Point. A question about
+  a species' option marks what the table plays and counts.
 - On a server with sign-in, each tool in the list says whether it needs an account, in
   `_meta["securitySchemes"]`.
 - A call of ChatGPT's that needs an account and has no token gets a tool result that asks it to sign
@@ -61,6 +64,12 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
 - The line of the damage says "now Bloodied" when a blow makes a creature so. A `dash` with `targets`
   says that it only added movement. The end of a fight names the weapons that were thrown and are
   still on the sheet, and no longer counts a round that nobody played.
+- Refusals say more of what to do: a class feature that no fight plays, a potion that is used up, an
+  `option` beside `attack`, a Reaction that nobody asked about, a check against a spell's DC in a
+  fight. A move that fell short because the way round is longer says so, and so does an attack that
+  named Frenzy and didn't get it.
+- `make_check` names Powerful Build only for Athletics and Acrobatics.
+- Spirit Guardians deals Radiant damage, or Necrotic when an evil creature casts it.
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
   on its first save; heroes and people stay.
 

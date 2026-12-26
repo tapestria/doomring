@@ -21,7 +21,7 @@ from glitnir_mcp.campaign import Character, Npc, ScoreMethod
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.owed import audit
 from glitnir_mcp.rooms import BY_NAME, IMPROVEMENT, MASTERY, SHOWN, Room
-from glitnir_mcp.sheets import taken_off
+from glitnir_mcp.sheets import left_to_the_table, taken_off
 
 Answer = dict[str, Any]
 _ABILITIES = tuple(ABILITY_NAME_BY_CODE.values())
@@ -359,7 +359,9 @@ def _options(room: Room, options: tuple[str, ...]) -> tuple[str, ...]:
     if not options:
         return ()
     if len(options) <= SHOWN or room.kind in ("skill", MASTERY):
-        return (", ".join(options),)
+        own = [slug for slug in options if room.kind == BY_NAME and left_to_the_table(slug)]
+        mark = (f"played and counted by the table, not by the server: {', '.join(own)}",)
+        return (", ".join(options), *(mark if own else ()))
     if room.kind == BY_NAME:
         return ("get_srd_entry on the class lists them",)
     if room.kind == "form":

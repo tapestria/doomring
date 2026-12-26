@@ -407,7 +407,10 @@ def _ask(
         if room.kind == IMPROVEMENT
     ]
     if spare := [*spare, *feats.left_open(who.build)]:
-        lines.append(f"Earlier levels left these open, and they can be filled: {'; '.join(spare)}.")
+        lines.append(
+            "Earlier levels left these open, or a spell that is always prepared now freed them. "
+            f"They can be filled: {'; '.join(spare)}."
+        )
     if swaps := _swap_kinds(who, level):
         lines.append(f"With `swaps` the player may also trade one {', one '.join(swaps)}.")
     return "\n".join(lines)
