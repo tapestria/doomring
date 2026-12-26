@@ -101,3 +101,69 @@ async def test_steady_aim_gives_advantage_once_and_holds_the_rogue_still(player:
     await player.play("fight_action", action="move", cell=cell)
     text = await player.denied("fight_action", action="use_feature", feature="steady aim")
     assert "use it before moving" in text and "nothing was spent" in text.lower()
+
+
+GRETA: dict[str, Any] = {
+    **BROM,
+    "name": "Greta",
+    "class_levels": {"barbarian": 3},
+    "subclass": "berserker",
+    "equipment": ["greataxe", "shortbow"],
+    "choices": [],
+}
+AXE = {"weapon": "greataxe", "targets": ["Shrieker Fungus 1"]}
+
+
+async def test_reckless_attack_goes_with_the_first_attack_and_frenzy_by_itself(
+    player: Player, dice: Dice
+) -> None:
+    for seed in range(1, 40):
+        dice(seed)
+        await begin(player, GRETA, feet=5, foes=3)
+        await use(player, "rage")
+        text = await use(player, "reckless attack", **AXE)
+        assert "(Advantage: Reckless Attack)" in text
+        assert "against them have Advantage until their next turn" in text
+        if ", hits" in text:
+            assert "Frenzy included" in text
+            return
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail("Greta never hit")
+
+
+async def test_reckless_attack_lasts_until_the_next_turn_starts(player: Player) -> None:
+    await begin(player, GRETA, feet=5, foes=3)
+    text = await player.play("fight_action", action="attack", feature="Reckless Attack", **AXE)
+    assert "(Advantage: Reckless Attack)" in text
+    assert "Frenzy" not in text
+    await turn_of(player, "Greta")
+    text = await player.play(
+        "fight_action", action="attack", weapon="greataxe", targets=["Shrieker Fungus 2"]
+    )
+    assert "Reckless" not in text
+
+
+async def test_reckless_attack_is_refused_after_the_first_attack(player: Player) -> None:
+    await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
+    await player.play("fight_action", action="attack", **AXE)
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="reckless attack", **AXE
+    )
+    assert "decided with the first attack roll" in text and "nothing was spent" in text.lower()
+    await player.play("fight_action", action="attack", **AXE)
+
+
+async def test_reckless_attack_with_dexterity_says_it_gave_nothing(player: Player) -> None:
+    await begin(player, GRETA, foes=1)
+    text = await use(player, "reckless attack", weapon="shortbow", targets=["shrieker"])
+    assert "didn't use Strength" in text
+    assert "no `feature`" not in text
+
+
+async def test_an_attack_takes_no_other_feature(player: Player) -> None:
+    await begin(player, GRETA, feet=5)
+    text = await player.denied("fight_action", action="attack", feature="rage", **AXE)
+    assert "takes no `feature`" in text
+    text = await player.denied("fight_action", action="use_feature", feature="frenzy")
+    assert "never add its dice again" in text

@@ -119,13 +119,14 @@ _NAMES_ITS_TARGET = {
 _NO_PLACE = frozenset(
     {
         "brutal-strike",
-        "frenzy",
         "quickened-spell",
-        "reckless-attack",
         "sacred-weapon",
         "stunning-strike",
     }
 )
+# The features that go with an attack or a cast, and with which. The same call carries
+# the targets and the weapon, or the spell.
+_RIDERS = {"reckless-attack": "attack"}
 # The two ways to use a Monk's Focus that are also free. The plain name is the free one,
 # so that no Focus Point is spent unasked: the action it is, and the engine's name for
 # the way that costs a point.
@@ -142,6 +143,8 @@ _BY_ITSELF = {
         ("extra-attack", "two-extra-attacks", "three-extra-attacks"),
         "It counts by itself: use attack again while the Attack action has attacks left",
     ),
+    "frenzy": "It counts by itself, on the first hit with Strength after Reckless Attack made "
+    "while raging. The story says when it did, so never add its dice again",
     "potent-cantrip": "It counts by itself with every cantrip",
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
 }
@@ -241,7 +244,7 @@ class Scene:
 def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     """The engine's intent. Raises ``GameError`` for a request that names
     something that isn't there; the rules themselves stay the engine's."""
-    request = _monk_form(request, scene)
+    request, rider = _riding(_monk_form(request, scene))
     if (request.cell or request.preview) and request.action not in _ON_THE_MAP:
         raise GameError(f"{request.action} takes no `cell` and no `preview`. Leave them out.")
     if (request.spare or request.willing) and request.action not in _WITH_A_SAVE:
@@ -262,6 +265,8 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     write = _FIELDS.get(request.action)
     if write is not None:
         fields |= write(request, scene, targets)
+    if rider is not None:
+        fields["feature_id"] = rider
     kind = "pass" if request.action == "end_turn" else request.action
     return PlayerIntent(intent_type=cast(IntentType, kind), **fields)
 
@@ -281,6 +286,25 @@ def _monk_form(request: Request, scene: Scene) -> Request:
     if "focus point" in f"{said} {option}":
         return replace(request, feature="monks-focus", option=with_point)
     return replace(request, action=cast(Action, action), feature=None, option=None, bonus_action=True)
+
+
+def _riding(request: Request) -> tuple[Request, str | None]:
+    """``request`` as the attack or the cast it is, and the feature that goes with it:
+    said as a use of the feature, or named beside the attack or cast."""
+    if request.feature is None or request.action not in ("use_feature", *_RIDERS.values()):
+        return request, None
+    slug = key(request.feature).replace(" ", "-")
+    with_what = _RIDERS.get(slug)
+    if with_what is None:
+        if request.action == "use_feature":
+            return request, None
+        raise GameError(
+            f"{request.action} takes no `feature` {request.feature[:40]!r}. Use it by itself, "
+            "as `use_feature`."
+        )
+    if request.action not in ("use_feature", with_what):
+        raise GameError(f"{srd.name_of('features', slug)} goes with `{with_what}`.")
+    return replace(request, action=cast(Action, with_what), feature=None), slug
 
 
 def _check_wanted_dead(request: Request, dead: list[str]) -> None:

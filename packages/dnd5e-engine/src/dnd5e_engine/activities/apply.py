@@ -92,6 +92,7 @@ def apply_damage(
     knock_out: bool = False,
     rolls: Mapping[str, RolledDice] | None = None,
     sneak_attack_type: str | None = None,
+    frenzy_type: str | None = None,
 ) -> int:
     """Apply a per-damage-type rolled amount to ``target`` and emit one
     ``DamageApplied`` per valid type.
@@ -125,7 +126,8 @@ def apply_damage(
     save's halving is in it and not in ``rolls``.
 
     ``sneak_attack_type`` — the damage type Sneak Attack's dice were added to,
-    ``None`` when none were (``DamageApplied.sneak_attack``).
+    ``None`` when none were (``DamageApplied.sneak_attack``). ``frenzy_type``
+    is the same for Frenzy's (``DamageApplied.frenzy``).
 
     Returns the TOTAL final (post-modifier) amount actually dealt across every
     valid type — Vex: "hit a creature ... and deal damage to the
@@ -173,6 +175,7 @@ def apply_damage(
                 hit_continues=part < len(dealt),
                 roll=roll.as_damage_roll() if roll is not None else None,
                 sneak_attack=srd_type == sneak_attack_type,
+                frenzy=srd_type == frenzy_type,
                 adjustments=_adjustments(srd_type, resistances, immunities, vulnerabilities),
             )
         )

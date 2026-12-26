@@ -612,6 +612,13 @@ def _attack_roll_sources(
         ctx.spent_once.add("steady_aim")
         adv_sources.append("trait")
         causes.append("Steady Aim")
+    # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
+    # the start of your next turn, but attack rolls against you have Advantage
+    # during that time."
+    swings = ctx.caster.reckless and _governing_ability(activity, ctx, weapon) == "str"
+    if swings or target.reckless:
+        adv_sources.append("trait")
+        causes.append("Reckless Attack")
     # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: "giving
     # Advantage to the next attack roll by one of your allies against
     # that enemy". ``target_help_advantage`` is already gated to an
@@ -1226,6 +1233,25 @@ def _apply_on_hit_damage(
                 sneak_attack_type = first_type
                 ctx.sneak_attack_spent[ctx.caster.entity_id] = True
 
+        # SRD 5.2 Frenzy: "If you use Reckless Attack while your Rage is active,
+        # you deal extra damage to the first target you hit on your turn with a
+        # Strength-based attack", as many d6s as the Rage Damage bonus, of the
+        # weapon's type.
+        frenzy_type: str | None = None
+        if (
+            first_type is not None
+            and weapon is not None
+            and not half_on_miss
+            and governing_ability == "str"
+            and ctx.caster.frenzy_ready
+            and not ctx.is_opportunity_attack
+            and "frenzy" not in ctx.spent_once
+        ):
+            dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
+            by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit)
+            frenzy_type = first_type
+            ctx.spent_once.add("frenzy")
+
         on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
         for part in on_hit:
             by_type[part.types[0]] += rolled_damage_part(part, ctx.rng, crit=is_crit)
@@ -1244,6 +1270,7 @@ def _apply_on_hit_damage(
             knock_out=_pulls_blow(activity, ctx, weapon, target),
             rolls=by_type,
             sneak_attack_type=sneak_attack_type,
+            frenzy_type=frenzy_type,
         )
     finally:
         if is_crit:

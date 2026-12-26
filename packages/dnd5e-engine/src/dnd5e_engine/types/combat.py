@@ -280,6 +280,12 @@ class Combatant(BaseModel):
     # cleared at every TurnStarted; the Advantage also by the roll that uses it.
     steady_aim: bool = False
     speed_held: bool = False
+    # SRD 5.2 Reckless Attack, "until the start of your next turn": Advantage on
+    # the creature's attack rolls using Strength, and on attack rolls against it.
+    reckless: bool = False
+    # SRD 5.2 Frenzy: Reckless Attack was used while raging, and the first
+    # target hit with a Strength-based attack this turn is still to come.
+    frenzy_ready: bool = False
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into

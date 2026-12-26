@@ -2054,6 +2054,9 @@ def _record_sneak_attack_spent(
     creature's turn can deal Sneak Attack again."""
     if actx.sneak_attack_spent.get(caster.entity_id):
         _update_combatant(live, caster.entity_id, sneak_attack_spent_this_turn=True)
+    # Frenzy's one target has been hit, too.
+    if "frenzy" in actx.spent_once:
+        _update_combatant(live, caster.entity_id, frenzy_ready=False)
 
 
 def _record_savage_attacker_spent(
@@ -5109,6 +5112,7 @@ def preview_area(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> A
         )
     if intent.intent_type not in _AREA_INTENTS:
         return None
+    intent, _ = _split_rider(intent)
     invocation = _intent_feature_invocation(live, actor, intent) if intent.feature_id else None
     if isinstance(invocation, str):
         return None
@@ -7175,8 +7179,10 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
-        if c.steady_aim or c.speed_held:
-            live.initiative[idx] = c.model_copy(update={"steady_aim": False, "speed_held": False})
+        if c.steady_aim or c.speed_held or c.frenzy_ready:
+            live.initiative[idx] = c.model_copy(
+                update={"steady_aim": False, "speed_held": False, "frenzy_ready": False}
+            )
     # SRD §Action Economy — refresh the actor's per-turn budgets on the
     # start of their own turn. The reaction line ("You regain your
     # reaction at the start of your turn") and the Action/Bonus Action
@@ -7215,6 +7221,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
                     # your next turn". The reset here, at the dodger's OWN
                     # turn start, is the exact SRD expiry point.
                     "dodging": False,
+                    "reckless": False,
                     # SRD 5.2 §Actions in Combat — Hide (F3): one attempt per
                     # turn; the gate resets alongside Dodge at the actor's own
                     # TurnStarted.
@@ -16573,11 +16580,60 @@ async def submit_player_intent(
         live.submitted_intent = None
 
 
+# A feature that goes with an attack or a cast rides it: the same intent names it
+# in ``feature_id``, and is otherwise the attack or cast it would be without.
+_RECKLESS_ATTACK: Final = "reckless-attack"
+_RIDERS: Final = frozenset({("attack", _RECKLESS_ATTACK)})
+
+
+def _split_rider(intent: PlayerIntent) -> tuple[PlayerIntent, str | None]:
+    """``intent`` without the feature riding it, and that feature."""
+    if (intent.intent_type, intent.feature_id) not in _RIDERS:
+        return intent, None
+    return intent.model_copy(update={"feature_id": None}), intent.feature_id
+
+
+def _rider_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> CombatEvent | None:
+    """Why the feature riding ``intent`` can't, before anything is spent."""
+    if rider != _RECKLESS_ATTACK:
+        return None
+    reason: Literal["feature_not_granted", "not_first_attack"]
+    if rider not in _granted_feature_slugs(current):
+        reason = "feature_not_granted"
+    elif _attacked_this_turn(live, current.entity_id):
+        reason = "not_first_attack"
+    else:
+        return None
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
+
+
+def _attacked_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+    for event in reversed(live.event_log):
+        if isinstance(event, TurnStarted):
+            break
+        if isinstance(event, AttackRolled) and event.attacker_id == actor_id:
+            return True
+    return False
+
+
+def _take_rider(live: _LiveCombat, current: Combatant, rider: str | None) -> Combatant:
+    """Put the riding feature in force for the attack about to be made."""
+    if rider != _RECKLESS_ATTACK:
+        return current
+    actor_id = current.entity_id
+    frenzy = "frenzy" in _granted_feature_slugs(current) and _rage_effect(live, actor_id)
+    _update_combatant(live, actor_id, reckless=True, frenzy_ready=bool(frenzy))
+    return _current_actor(live)
+
+
 async def _resolve_player_intent(
     live: _LiveCombat, current: Combatant, actor_id: str, intent: PlayerIntent
 ) -> None:
     """Refuse or resolve an ``intent`` whose actor may act now: the body of
     ``submit_player_intent``."""
+    intent, rider = _split_rider(intent)
     _reject_knock_out_not_melee(live, current, intent)
     _reject_ready_that_never_fires(intent)
 
@@ -16682,6 +16738,7 @@ async def _resolve_player_intent(
     # The first gate whose failure-builder returns a non-``None`` event wins; that
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
+        lambda: _rider_failure(live, current, intent, rider),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
         lambda: _attack_out_of_range_failure(live, actor_id, intent),
         lambda: _loading_weapon_already_fired_failure(current, actor_id, intent, attack_weapon),
@@ -16755,9 +16812,10 @@ async def _resolve_player_intent(
             spell_id=intent.spell_id,
             target_id=intent.target_id,
             item_id=intent.item_id,
-            feature_id=intent.feature_id,
+            feature_id=rider or intent.feature_id,
         ),
     )
+    current = _take_rider(live, current, rider)
 
     # SRD §Actions in Combat — Dodge / Help / Unarmed Strike Grapple/Shove /
     # "Ending a Grapple". Every one is Action-cost (already spent above),

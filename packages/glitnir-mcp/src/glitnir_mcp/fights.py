@@ -423,9 +423,7 @@ async def _take(
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
-        _WHAT_NOW.get(command.intent.feature_id or "", "").format(
-            who=scene.names[scene.actor.entity_id]
-        ),
+        _what_now(command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -482,6 +480,8 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return "What it takes was used this turn already."
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "not_first_attack":
+        return "Reckless Attack is decided with the first attack roll of a turn: leave it out."
     if reason == "already_moved":
         return "Steady Aim is for a turn without movement: use it before moving."
     if reason == "speed_zero" and (way := _own_way_out(scene.view, me)) is not None:
@@ -581,7 +581,22 @@ _WHAT_NOW = {
     "steady-aim": (
         "{who} has Advantage on the next attack roll this turn, and can't move for the rest of it."
     ),
+    "reckless-attack": (
+        "{who} attacks recklessly: attack rolls against them have Advantage until their next turn."
+    ),
 }
+
+
+def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    said = _WHAT_NOW.get(intent.feature_id or "", "")
+    me = scene.actor.entity_id
+    if intent.feature_id == "reckless-attack" and not any(
+        "Reckless Attack" in event.causes
+        for event in battle.events
+        if isinstance(event, AttackRolled) and event.attacker_id == me
+    ):
+        said += " This attack didn't use Strength, so it got no Advantage from it."
+    return said.format(who=scene.names[me])
 
 # Monk's Focus by the engine's name for each way that costs a point: what it does.
 _WITH_A_POINT = {
