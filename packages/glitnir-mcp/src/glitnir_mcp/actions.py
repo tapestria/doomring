@@ -120,15 +120,20 @@ _NO_PLACE = frozenset(
     {
         "brutal-strike",
         "frenzy",
-        "patient-defense",
         "quickened-spell",
         "reckless-attack",
         "sacred-weapon",
         "steady-aim",
-        "step-of-the-wind",
         "stunning-strike",
     }
 )
+# The two ways to use a Monk's Focus that are also free. The plain name is the free one,
+# so that no Focus Point is spent unasked: the action it is, and the engine's name for
+# the way that costs a point.
+_MONK_FORMS = {
+    "patient defense": ("disengage", "Patient Defense (Focus Point)"),
+    "step of the wind": ("dash", "Step of the Wind"),
+}
 # What the engine does by itself with a feature that a player may want to use.
 _BY_ITSELF = {
     "sneak-attack": "It counts by itself, once a turn, on a hit that qualifies: with a Finesse or "
@@ -237,6 +242,7 @@ class Scene:
 def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     """The engine's intent. Raises ``GameError`` for a request that names
     something that isn't there; the rules themselves stay the engine's."""
+    request = _monk_form(request, scene)
     if (request.cell or request.preview) and request.action not in _ON_THE_MAP:
         raise GameError(f"{request.action} takes no `cell` and no `preview`. Leave them out.")
     if (request.spare or request.willing) and request.action not in _WITH_A_SAVE:
@@ -259,6 +265,23 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
         fields |= write(request, scene, targets)
     kind = "pass" if request.action == "end_turn" else request.action
     return PlayerIntent(intent_type=cast(IntentType, kind), **fields)
+
+
+def _monk_form(request: Request, scene: Scene) -> Request:
+    """``request`` for Patient Defense or Step of the Wind as what the engine takes: the
+    Bonus Action Disengage or Dash, or with a Focus Point the way of Monk's Focus."""
+    if request.action != "use_feature" or "monks-focus" not in scene.features:
+        return request
+    said, option = (request.feature or "").casefold(), (request.option or "").casefold()
+    way = said.partition(" (")[0]
+    if way not in _MONK_FORMS:
+        way = option.partition(" (")[0]
+        if way not in _MONK_FORMS or key(said) != "monks focus":
+            return request
+    action, with_point = _MONK_FORMS[way]
+    if "focus point" in f"{said} {option}":
+        return replace(request, feature="monks-focus", option=with_point)
+    return replace(request, action=cast(Action, action), feature=None, option=None, bonus_action=True)
 
 
 def _check_wanted_dead(request: Request, dead: list[str]) -> None:

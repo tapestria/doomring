@@ -137,7 +137,7 @@ from dnd5e_engine.activities.conjuration import (
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import roll_damage_part
+from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
 from dnd5e_engine.activities.effects import effect_id_from_name, is_condition_immune
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
@@ -5062,7 +5062,8 @@ def resolved_feature_activities() -> frozenset[tuple[str, str]]:
     engine's version.
     """
     return _RESOLVED_FEATURE_ACTIVITIES | {
-        (_CUNNING_ACTION, activity_id) for activity_id in _CUNNING_ACTION_ACTIVITIES
+        _PATIENT_DEFENSE_FREE,
+        *((_CUNNING_ACTION, activity_id) for activity_id in _CUNNING_ACTION_ACTIVITIES),
     }
 
 
@@ -6318,26 +6319,39 @@ def _dispatch_simple_turn_ending_intent(
 
 
 _CUNNING_ACTION: Final = "cunning-action"
+_MONKS_FOCUS: Final = "monks-focus"
+# SRD 5.2 Monk's Focus, the two forms that cost a Focus Point, and the free
+# Patient Defense (Foundry ids). The data has no activity for the free Dash of
+# Step of the Wind: that is the ``dash`` intent with ``use_bonus_action``.
+_PATIENT_DEFENSE_POINT: Final = (_MONKS_FOCUS, "7xj7b6e8tDznDSrE")
+_STEP_OF_THE_WIND_POINT: Final = (_MONKS_FOCUS, "0MuRZ0Ur95xQTKFq")
+_PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
 
 
-def _require_cunning_action(
+def _require_bonus_action_form(
     current: Combatant, action: Literal["Dash", "Disengage", "Hide"]
 ) -> None:
     """SRD 5.2 Cunning Action (Rogue 2): "On your turn, you can take one of the
     following actions as a Bonus Action: Dash, Disengage, or Hide." Taking
     ``action`` as a Bonus Action needs the feature among the granted ones —
     each class at its own level, so neither a Rogue 1 nor a non-Rogue has it —
-    and an unspent Bonus Action; else ``IntentRejectedError("no_action_economy")``."""
+    and an unspent Bonus Action; else ``IntentRejectedError("no_action_economy")``.
+
+    Monk's Focus (Monk 2) gives the same Dash and Disengage, never Hide: "You
+    can take the Disengage action as a Bonus Action" and "You can take the Dash
+    action as a Bonus Action", each without a Focus Point."""
     actor_id = current.entity_id
-    if _CUNNING_ACTION not in _granted_feature_slugs(current):
+    granted = _granted_feature_slugs(current)
+    if _CUNNING_ACTION not in granted and (action == "Hide" or _MONKS_FOCUS not in granted):
+        without = "Cunning Action" if action == "Hide" else "Cunning Action or Monk's Focus"
         raise IntentRejectedError(
             "no_action_economy",
-            f"actor_id={actor_id!r} cannot {action} as a Bonus Action without Cunning Action",
+            f"actor_id={actor_id!r} cannot {action} as a Bonus Action without {without}",
         )
     if not current.bonus_action_available:
         raise IntentRejectedError(
             "no_action_economy",
-            f"actor_id={actor_id!r} has no Bonus Action remaining for Cunning Action {action}",
+            f"actor_id={actor_id!r} has no Bonus Action remaining to {action}",
         )
 
 
@@ -6355,11 +6369,17 @@ def _cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIn
     ``use_bonus_action``: the same handlers, gates and events as those intents,
     each paid with the Bonus Action. ``None`` for
     every other intent, and for a Cunning Action the actor lacks, which the
-    ``use_feature`` path refuses."""
-    if intent.intent_type != "use_feature" or intent.feature_id != _CUNNING_ACTION:
+    ``use_feature`` path refuses. The free Patient Defense is such a Disengage
+    too."""
+    if intent.intent_type != "use_feature":
         return None
-    action = _CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
-    if action is None or _CUNNING_ACTION not in _granted_feature_slugs(current):
+    if intent.feature_id == _CUNNING_ACTION:
+        action = _CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
+    elif (intent.feature_id, intent.activity_id) == _PATIENT_DEFENSE_FREE:
+        action = "disengage"
+    else:
+        return None
+    if action is None or intent.feature_id not in _granted_feature_slugs(current):
         return None
     return intent.model_copy(
         update={
@@ -6375,7 +6395,7 @@ def _disengage_as_bonus_action(live: _LiveCombat, current: Combatant) -> None:
     """Cunning Action's Disengage: the Bonus Action instead of the Action, with
     the same effect — movement provokes no Opportunity Attacks for the rest of
     the turn."""
-    _require_cunning_action(current, "Disengage")
+    _require_bonus_action_form(current, "Disengage")
     _update_combatant(
         live, current.entity_id, bonus_action_available=False, disengaging_this_turn=True
     )
@@ -6393,13 +6413,13 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
 
     Rejections raise ``IntentRejectedError("no_action_economy")``:
       * ``use_bonus_action=True`` without Cunning Action among the granted
-        features (``_require_cunning_action``)
+        features (``_require_bonus_action_form``)
       * the chosen budget slot is already spent
     """
     actor_id = current.entity_id
     budget_consumed: Literal["action", "bonus_action"]
     if intent.use_bonus_action:
-        _require_cunning_action(current, "Dash")
+        _require_bonus_action_form(current, "Dash")
         budget_consumed = "bonus_action"
     elif not (current.action_available or _extra_action_funds(current, "dash")):
         raise IntentRejectedError(
@@ -6527,7 +6547,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     """
     actor_id = current.entity_id
     if intent.use_bonus_action:
-        _require_cunning_action(current, "Hide")
+        _require_bonus_action_form(current, "Hide")
     if current.hide_attempted_this_turn:
         raise IntentRejectedError(
             "no_action_economy",
@@ -11787,12 +11807,19 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("lay-on-hands", "gXZh9aGHcywV9huC"),  # Heal
         ("lay-on-hands", "K6UeXQwTyDHWvis8"),  # Remove Poison
         ("monks-focus", "2ghJTBhilLrFn9xT"),  # Flurry of Blows
+        _PATIENT_DEFENSE_POINT,
+        _STEP_OF_THE_WIND_POINT,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
         ("wild-shape", "FsDnynyqno8XNHgf"),
     }
 )
+
+
+# The feature activities whose whole effect the orchestrator carries out
+# (``_apply_feature_resources``), so none reaches the activity resolver.
+_CARRIED_OUT_HERE: Final = frozenset({_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT})
 
 
 def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | None:
@@ -14660,9 +14687,14 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
       the invocation's ``use_cost``); a converted slot is expended, and its
       level in Sorcery Points is regained, no more than were expended.
     * Lay on Hands, Remove Poison: the target's Poisoned condition ends.
+    * Patient Defense and Step of the Wind with a Focus Point
+      (``_take_monks_focus``).
     """
     actor_id = current.entity_id
     selected = (intent.feature_id, intent.activity_id)
+    if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
+        _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+        return
     if selected == _FONT_OF_MAGIC_CREATE and intent.slot_level is not None:
         pool = live.spell_slots_by_entity.setdefault(actor_id, {})
         pool[intent.slot_level] = int(pool.get(intent.slot_level, 0)) + 1
@@ -14672,6 +14704,35 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
         _increment_feature_use(live, actor_id, _FONT_OF_MAGIC, -min(spent, intent.slot_level))
     elif selected == _LAY_ON_HANDS_REMOVE_POISON and intent.target_id:
         _remove_condition(live, intent.target_id, "poisoned")
+
+
+def _take_monks_focus(live: _LiveCombat, actor_id: str, *, patient: bool) -> None:
+    """SRD 5.2 Monk's Focus, with a Focus Point, as one Bonus Action. Patient
+    Defense: "both the Disengage and the Dodge actions". Step of the Wind: "both
+    the Disengage and Dash actions". Heightened Focus adds to Patient Defense
+    "Temporary Hit Points equal to two rolls of your Martial Arts die"; taking a
+    creature along with Step of the Wind, and the doubled jump, are not
+    modelled."""
+    _update_combatant(live, actor_id, disengaging_this_turn=True)
+    monk = _current_actor(live)
+    if patient:
+        _update_combatant(live, actor_id, dodging=True)
+        die = _scale_values_of(monk).get("monk.die")
+        if isinstance(die, str) and _HEIGHTENED_FOCUS in _granted_feature_slugs(monk):
+            two = roll_expr(f"2{die}" if die.startswith("d") else die, live.rng)
+            _emit(live, TempHpApplied(target_id=actor_id, amount=two))
+        return
+    movement = monk.movement_remaining + _effective_speed(monk, live)
+    _update_combatant(live, actor_id, movement_remaining=movement)
+    live.dashes_this_turn += 1
+    _emit(
+        live,
+        DashTaken(
+            actor_id=actor_id,
+            doubled_movement_remaining=movement,
+            budget_consumed="bonus_action",
+        ),
+    )
 
 
 def _remove_condition(live: _LiveCombat, target_id: str, condition: ConditionType) -> None:
@@ -15284,10 +15345,13 @@ def _resolve_intent_activities(
         # the resolved activity + its PassiveEffect riders.
         assert feature_invocation is not None
         # A Rage extension or a Wild Shape leave resolves nothing: the Rage it
-        # extends is already on the caster, and the form's end is committed.
+        # extends is already on the caster, and the form's end is committed. Nor
+        # does what the orchestrator carries out itself (``_CARRIED_OUT_HERE``).
         activities = (
             []
-            if feature_invocation.extends_rage or feature_invocation.leaves_form
+            if feature_invocation.extends_rage
+            or feature_invocation.leaves_form
+            or (intent.feature_id, feature_invocation.activities[0].id) in _CARRIED_OUT_HERE
             else feature_invocation.activities
         )
         source_passive_effects = feature_invocation.passive_effects

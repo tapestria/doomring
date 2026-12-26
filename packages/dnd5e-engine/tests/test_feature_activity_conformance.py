@@ -238,8 +238,10 @@ def _rage_bonus(bonus: int) -> Check:
 
 SELF = {"target_id": HERO}
 
-# Cunning Action's activities -> the intent type each one reports.
-CUNNING_ACTIONS = {
+# The activities that run as a standard action (Cunning Action's, the free
+# Patient Defense) -> the intent type each one reports.
+ROUTED_ACTIONS = {
+    "EFzidO6yAapw8d60": "disengage",
     "NtS3iThuWWwm8O62": "dash",
     "AeCciDTvw3kS583a": "disengage",
     "NiI5qEhg9TepZxMh": "hide",
@@ -249,7 +251,6 @@ CUNNING_ACTIONS = {
 RIDES = Refuses("unsupported_activity", "Features that ride a hit, a spell or another activity")
 TRIGGER = Refuses("unsupported_activity", "Reaction and triggered features have no trigger")
 REGAIN = Refuses("unsupported_activity", "Activities that regain or convert a resource")
-FOCUS = Refuses("unsupported_activity", "Monk's Focus features other than Flurry of Blows")
 ENCHANT = Refuses("unsupported_activity", "Enchantments other than Magic Weapon")
 SPELL = Refuses("unsupported_activity", "Features that cast a spell")
 POOL = Refuses("unsupported_activity", "Feature options that spend another feature's use")
@@ -330,6 +331,33 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
             _paid("bonus_action"),
             _spent("monks-focus", 1),
         )
+    ),
+    # Patient Defense: "You can take the Disengage action as a Bonus Action.
+    # Alternatively, you can expend 1 Focus Point to take both the Disengage and
+    # the Dodge actions". Step of the Wind with a point: "both the Disengage and
+    # Dash actions".
+    ("monks-focus", "EFzidO6yAapw8d60"): Resolves(
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and not _hero(live).dodging,
+            _paid("bonus_action"),
+            _spent("monks-focus", 0),
+        )
+    ),
+    ("monks-focus", "7xj7b6e8tDznDSrE"): Resolves(
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and _hero(live).dodging,
+            _paid("bonus_action"),
+            _spent("monks-focus", 1),
+        )
+    ),
+    ("monks-focus", "0MuRZ0Ur95xQTKFq"): Resolves(
+        events=(DashTaken,),
+        check=_all(
+            lambda live: _hero(live).disengaging_this_turn and not _hero(live).dodging,
+            lambda live: _hero(live).movement_remaining == 2 * _hero(live).base_speed,
+            _paid("bonus_action"),
+            _spent("monks-focus", 1),
+        ),
     ),
     # Wild Shape: "As a Bonus Action, you shape-shift into a Beast form".
     ("wild-shape", "FsDnynyqno8XNHgf"): Resolves(
@@ -416,9 +444,6 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("survivor", "5Fo0QwzexIPyLP3W"): TRIGGER,
     ("martial-arts", "x7fKZy0kgRTMACTa"): ENCHANT,  # Master Simple Weapon
     ("martial-arts", "uCIVkZurvxHYJ0h0"): ENCHANT,  # Master Light Martial Weapon
-    ("monks-focus", "7xj7b6e8tDznDSrE"): FOCUS,  # Patient Defense (Focus Point)
-    ("monks-focus", "EFzidO6yAapw8d60"): FOCUS,  # Patient Defense
-    ("monks-focus", "0MuRZ0Ur95xQTKFq"): FOCUS,  # Step of the Wind
     ("uncanny-metabolism", "RfyAj9VDmzAJkTL3"): REGAIN,  # Uncanny Metabolism
     ("deflect-attacks", "rQwRKkuZ7WhnB7v7"): TRIGGER,  # Reduce
     ("deflect-attacks", "dJv36KHyIVsbD00p"): TRIGGER,  # Redirect
@@ -808,7 +833,7 @@ def test_feature_activity_resolves_or_refuses_before_spending(
     assert new[0] is submitted
     assert (submitted.actor_id, submitted.intent_type) == (
         HERO,
-        CUNNING_ACTIONS.get(activity_id, "use_feature"),
+        ROUTED_ACTIONS.get(activity_id, "use_feature"),
     )
     for kind in expected.events:
         assert any(isinstance(e, kind) for e in new), f"no {kind.__name__} in {new}"
@@ -837,8 +862,8 @@ def test_every_corpus_activity_is_classified_and_the_engine_agrees() -> None:
     listed = {(p.values[5], p.values[6]) for p in CASES}
     assert listed == universe
     resolved = {key for key, value in EXPECTED.items() if isinstance(value, Resolves)}
-    cunning = {key for key in resolved if key[0] == "cunning-action"}
-    assert resolved - cunning == _RESOLVED_FEATURE_ACTIVITIES
+    routed = {key for key in resolved if key[1] in ROUTED_ACTIONS}
+    assert resolved - routed == _RESOLVED_FEATURE_ACTIVITIES
 
 
 def test_the_public_list_and_the_refusal_gate_agree_for_every_feature_activity() -> None:

@@ -294,7 +294,6 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
         ({"barbarian": 3}, "berserker", "reckless attack"),
         ({"barbarian": 3}, "berserker", "frenzy"),
         ({"monk": 5}, "warrior-of-the-open-hand", "stunning strike"),
-        ({"monk": 5}, "warrior-of-the-open-hand", "step of the wind"),
         ({"paladin": 3}, "devotion", "sacred weapon"),
     ],
 )

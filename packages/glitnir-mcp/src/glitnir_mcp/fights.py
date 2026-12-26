@@ -42,7 +42,7 @@ from dnd5e_engine.events import (
     SpellCast,
     Unconscious,
 )
-from dnd5e_engine.rest import SLOTLESS_CAST_COUNTER_PREFIX
+from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.spellcasting import LEAPS_FT, on_hit_extra_damage
@@ -422,6 +422,7 @@ async def _take(
         _free_cast(campaign, battle, scene.actor) if free else "",
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
+        _monks_focus(campaign, request, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -566,6 +567,43 @@ def _free_cast(campaign: Campaign, battle: Battle, actor: Combatant) -> str:
         chosen = next((c.picks for c in campaign.characters if c.id == actor.entity_id), [])
         return f"{spell.name} was cast {grants.slotless(chosen, spell.slug, total, spent)}."
     return ""
+
+
+# Monk's Focus by the engine's name for each way that costs a point: what it does.
+_WITH_A_POINT = {
+    "Patient Defense (Focus Point)": "Patient Defense with a Focus Point: Disengage and Dodge",
+    "Step of the Wind": "Step of the Wind with a Focus Point: Disengage and Dash",
+}
+
+
+def _monks_focus(
+    campaign: Campaign, request: Request, intent: PlayerIntent, scene: Scene, battle: Battle
+) -> str:
+    """Which way of Patient Defense or Step of the Wind was taken, and the points left."""
+    free = request.action == "use_feature" and intent.intent_type in ("dash", "disengage")
+    if free:
+        name, does, adds = (
+            ("Step of the Wind", "the Dash", "Disengage")
+            if intent.intent_type == "dash"
+            else ("Patient Defense", "the Disengage", "Dodge")
+        )
+        way = (
+            f"{name} without a Focus Point: {does}, as a Bonus Action. With one (`option`: "
+            f"'Focus Point') it is the {adds} action as well."
+        )
+    elif intent.feature_id == "monks-focus":
+        activities = srd.lookup("features", "monks-focus").activities
+        chosen = next((a.name for a in activities if a.id == intent.activity_id), "")
+        if chosen not in _WITH_A_POINT:
+            return ""
+        way = f"{_WITH_A_POINT[chosen]}, as one Bonus Action."
+    else:
+        return ""
+    owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
+    most = grants.feature_uses(owner.build, derive(owner.build))["monks-focus"]
+    counters = battle.view.custom_counters_by_entity.get(owner.id, {})
+    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + "monks-focus", {}).get("spent", 0)
+    return f"{way} {most - spent} of {most} Focus Points left."
 
 
 # What a hit with the weapon left behind, in the numbers of a later turn.
