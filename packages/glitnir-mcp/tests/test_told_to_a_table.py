@@ -110,11 +110,10 @@ async def test_a_feature_of_many_ways_that_no_fight_plays(
     player: Player, option: str | None
 ) -> None:
     await _begin(player, WREN)
-    for feature in ("open hand technique", "deflect attacks"):
-        text = await player.denied(
-            "fight_action", action="use_feature", feature=feature, option=option
-        )
-        assert "can't work out" in text and "make_ruling" in text and "Nothing was spent" in text
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="deflect attacks", option=option
+    )
+    assert "can't work out" in text and "make_ruling" in text and "Nothing was spent" in text
 
 
 async def test_a_fight_starts_with_the_words_for_a_feature(player: Player) -> None:

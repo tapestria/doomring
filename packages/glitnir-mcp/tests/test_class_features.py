@@ -640,3 +640,64 @@ async def test_sear_undead_adds_its_damage_and_an_ally_leaves_the_turned_alone(
     assert "radiant damage" in text and "Turned on Skeleton 1 ends" not in text
     text = await player.play("fight_action", action="end_turn")
     assert "Guard 2 attacks" not in text and "turned (runs, until damaged)" in text
+
+
+# ── Open Hand Technique ──────────────────────────────────────────────────────
+
+FUNGUS = {"targets": ["Shrieker Fungus 1"]}
+
+
+async def flurried(player: Player, dice: Dice, seed: int, feet: int = 5) -> str:
+    """Su's first strike of a Flurry of Blows, in a fight of the ``seed``."""
+    dice(seed)
+    await begin(player, SU, feet=feet, foes=2)
+    await use(player, "flurry of blows")
+    return await player.play("fight_action", action="attack", weapon="unarmed-strike", **FUNGUS)
+
+
+@pytest.mark.parametrize(
+    ("way", "failed"),
+    [("topple", "Shrieker Fungus 1 is now prone"), ("push", "Shrieker Fungus 1 is pushed 15 ft")],
+)
+async def test_an_open_hand_topples_or_pushes_after_a_flurry_hit(
+    player: Player, dice: Dice, way: str, failed: str
+) -> None:
+    for seed in range(1, 80):
+        text = await flurried(player, dice, seed)
+        if "Open Hand Technique is open on Shrieker Fungus 1" in text:
+            text = await use(player, "open hand technique", option=way, **FUNGUS)
+            assert "doesn't work out" not in text and "vs DC 13" in text
+            again = await player.denied("fight_action", action="use_feature", feature=way, **FUNGUS)
+            assert "once for each hit" in again and "nothing was spent" in again.lower()
+            if ", fails" in text:
+                assert failed in text, text
+                return
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    pytest.fail("no seed gives a hit and a failed save")
+
+
+async def test_an_open_hand_addles_and_says_which_ways_there_are(
+    player: Player, dice: Dice
+) -> None:
+    for seed in range(1, 80):
+        text = await flurried(player, dice, seed)
+        if "Open Hand Technique is open" in text:
+            break
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")
+    ask = {"action": "use_feature", "feature": "open hand technique"}
+    text = await player.denied("fight_action", **ask, **FUNGUS)
+    assert "as `option`: Addle, Push, Topple" in text
+    text = await use(player, "addle", **FUNGUS)
+    assert "Shrieker Fungus 1 makes no Opportunity Attacks until its next turn." in text
+    assert "doesn't work out" not in text
+
+
+async def test_an_open_hand_needs_a_flurry(player: Player, dice: Dice) -> None:
+    dice(1)
+    await begin(player, SU, feet=5)
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="topple", targets=["Shrieker Fungus"]
+    )
+    assert "follows a strike of Flurry of Blows" in text and "Stunning Strike" not in text

@@ -14,6 +14,8 @@ The characters keep the Hit Points, spell slots and items they had after the las
 
 - Turn Undead in a fight, with Sear Undead's damage from Cleric level 5. The turned run for a minute
   or until something hurts them, allies leave them alone, and the reply says when `end_fight` fits.
+- Open Hand Technique: Addle, Push or Topple after a strike of Flurry of Blows that hit. The reply
+  to the hit says that it is open.
 
 ### Changed
 

@@ -156,6 +156,7 @@ _BY_ITSELF = {
     "sear-undead": "It counts by itself when Turn Undead is used",
 }
 _SCULPTS = "sculpt-spells"
+OPEN_HAND = "open-hand-technique"
 # The way to use a Cleric's Channel Divinity that is Turn Undead.
 TURN_UNDEAD = "aOptL5pMaj3WtR8S"
 _TURNS_FT = 30
@@ -350,7 +351,7 @@ def _check_beside(request: Request, scene: Scene) -> None:
         raise GameError(f"{name}: {_BY_ITSELF[slug]}. Nothing was spent.")
     as_use = replace(request, action="use_feature", feature=option or name, option=None)
     _check_usable(slug, as_use, scene)
-    after = " after a hit" if slug == "stunning-strike" else " before or after"
+    after = " after a hit" if slug in ("stunning-strike", OPEN_HAND) else " before or after"
     raise GameError(
         f"{request.action} takes no `feature` {name}: nothing was spent. Leave `feature` out, "
         f"and use {option or name} by itself,{after}, as `use_feature` (unless it is in force "

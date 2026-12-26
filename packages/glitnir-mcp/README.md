@@ -194,12 +194,13 @@ their own way:
 | Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
 | Stunning Strike | `use_feature` on the creature just hit |
+| Open Hand Technique | `use_feature` with `option` Addle, Push or Topple, on the creature that a strike of Flurry of Blows just hit |
 | Turn Undead | `use_feature`. Every Undead foe within 30 ft, or those in `targets`, or all but those in `spare`. Sear Undead's damage comes with it |
 
-The replies say what each gave and what it left to spend, and after a hit that Stunning Strike is
-open. Any damage ends Turn Undead, so allies that the server plays leave the turned alone, and nobody
-on the Cleric's side takes an Opportunity Attack on one. What isn't played of them is under [What isn't
-covered](#what-isnt-covered).
+The replies say what each gave and what it left to spend, and after a hit that Stunning Strike or Open
+Hand Technique is open. Any damage ends Turn Undead, so allies that the server plays leave the turned
+alone, and nobody on the Cleric's side takes an Opportunity Attack on one. What isn't played of them is
+under [What isn't covered](#what-isnt-covered).
 
 ## What a hit does besides damage
 
@@ -743,9 +744,10 @@ once it is made anew.
 
 - Brutal Strike and Improved Brutal Strike. A fight refuses them before anything is spent.
 - Parts of the class features a fight does play: Step of the Wind takes no other creature along and
-  doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; a Sacred Weapon sheds no
-  light, can't be ended early, and deals its normal damage type on an Opportunity Attack; after it is
-  taken up, another action can be chosen in place of the Attack action, which the SRD doesn't allow.
+  doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; Open Hand Technique's Push
+  goes the whole 15 feet, or as far as there is room; a Sacred Weapon sheds no light, can't be ended
+  early, and deals its normal damage type on an Opportunity Attack; after it is taken up, another
+  action can be chosen in place of the Attack action, which the SRD doesn't allow.
 - The choice of Strength or Dexterity, which is made for the player: the better one, and Strength for
   a Finesse weapon or a Monk's strike once they attack recklessly. No tool spends Channel Divinity on
   Divine Sense: the table keeps count.

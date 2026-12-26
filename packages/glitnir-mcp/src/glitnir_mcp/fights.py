@@ -63,6 +63,7 @@ from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
     NOT_PLAYED,
     ONE_OF_ITS_AREA,
+    OPEN_HAND,
     TURN_UNDEAD,
     UNARMED,
     Request,
@@ -469,6 +470,7 @@ async def _take(
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
         _stunning_strike(campaign, command.intent, scene, battle),
+        _open_hand(command.intent, scene, battle),
         _turn_undead(campaign, command.intent, scene, battle),
     ]
     return _report(
@@ -554,6 +556,10 @@ _WHY_NOT_NOW = {
         "Stunning Strike follows a hit with a Monk weapon or an Unarmed Strike: attack first, "
         "and name the creature just hit."
     ),
+    "no_flurry_hit": (
+        "Open Hand Technique follows a strike of Flurry of Blows that hit, once for each hit: "
+        "use Flurry of Blows, attack with an Unarmed Strike, and name the creature just hit."
+    ),
     "not_an_action_spell": "Quickened Spell is for a spell that takes an action to cast.",
     "leveled_spell_cast": (
         "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
@@ -563,12 +569,14 @@ _WHY_NOT_NOW = {
 }
 
 
-def _why_not_now(reason: str, scene: Scene) -> str:
+def _why_not_now(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """Why a Speed of 0, or a class feature, stands in the way."""
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
     if reason == "leveled_spell_cast" and scene.actor.quickened_this_turn:
         reason = "quickened_this_turn"
+    if reason == "no_qualifying_hit" and intent.feature_id == OPEN_HAND:
+        reason = "no_flurry_hit"
     way = _own_way_out(scene.view, scene.actor.entity_id)
     if reason == "speed_zero" and way is not None:
         return f"{_held_by(way)}: use escape_grapple first."
@@ -604,7 +612,7 @@ def _why_the_item_is_gone(reason: str, intent: PlayerIntent, scene: Scene) -> st
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
     if why := (
-        _why_not_now(reason, scene)
+        _why_not_now(reason, intent, scene)
         or _why_the_rider_failed(reason, intent, scene)
         or _why_the_item_is_gone(reason, intent, scene)
     ):
@@ -783,6 +791,31 @@ def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, bat
     if not hit or not _uses_left("monks-focus", campaign, scene, battle)[0]:
         return ""
     return f"Stunning Strike is open on {hit[-1]}: `use_feature` with `targets`, this turn."
+
+
+def _open_hand(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """After a hit of a Flurry of Blows, that Open Hand Technique is open, and what Addle
+    left, which no event tells."""
+    if OPEN_HAND not in scene.features:
+        return ""
+    if intent.feature_id == OPEN_HAND:
+        target = battle.names[intent.target_id or ""]
+        addled = any(
+            isinstance(event, EffectApplied) and event.effect.name == "Addled"
+            for event in battle.events
+        )
+        return f"{target} makes no Opportunity Attacks until its next turn." if addled else ""
+    me = next(c for c in battle.view.initiative if c.entity_id == scene.actor.entity_id)
+    if (
+        intent.intent_type != "attack"
+        or me.open_hand_on is None
+        or me.open_hand_on in battle.view.dead_ids
+    ):
+        return ""
+    return (
+        f"Open Hand Technique is open on {battle.names[me.open_hand_on]}: `use_feature` with "
+        "`option` Addle, Push or Topple and `targets`, before the next strike."
+    )
 
 
 def _turn_undead(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
@@ -1057,8 +1090,10 @@ def _unapplied(intent: PlayerIntent, battle: Battle) -> str:
         return f"On later turns it attacks with the Bonus Action: `attack` with `spell`: {slug!r}."
     if silent and any(a.kind == "heal" for a in srd.lookup(category, slug).activities):
         return "It was used, and healed nothing."
-    if slug == "rage":
-        return ""  # what is left is Advantage on Strength checks, which make_check counts
+    # What is left of Rage is Advantage on Strength checks, which make_check counts, and
+    # of Open Hand Technique nothing.
+    if slug in ("rage", OPEN_HAND):
+        return ""
     where = f" at {intent.target_zone_id}" if intent.target_zone_id else ""
     name = srd.name_of(category, slug)
     missing = [f"what it does{where}"] if silent else _missing(own, battle, name)

@@ -6384,9 +6384,15 @@ _SACRED_WEAPON: Final = ("sacred-weapon", "Ew70lNTD8dR3vREt")
 _STUNNING_STRIKE: Final = ("stunning-strike", "Xto99a8Zt46VLwaR")
 _TURN_UNDEAD: Final = ("channel-divinity-cleric", "aOptL5pMaj3WtR8S")
 _SEAR_UNDEAD: Final = "sear-undead"
+_OPEN_HAND: Final = "open-hand-technique"
+_ADDLE: Final = (_OPEN_HAND, "1jdSaWanuRrdkVs3")
+_PUSH: Final = (_OPEN_HAND, "XoaS0RtDCGAqrQsf")
+_TOPPLE: Final = (_OPEN_HAND, "5Qgc0K3TfuonkPIG")
 # What Turn Undead leaves on a creature that failed its save (the id from the
 # effect's name, "Turned").
 _TURNED_EFFECT_ID: Final = "effect:turned"
+# What Addle leaves: no Opportunity Attacks until the start of the creature's next turn.
+_ADDLED_EFFECT_ID: Final = "effect:addled"
 # The data's effect of the failed save. Its other one, a Speed, is what a
 # successful save leaves and is carried out here (``_after_stunning_strike``).
 _STUNNED_EFFECT_REF: Final = "vofnieSTB0l8rpRg"
@@ -7251,6 +7257,8 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
             live.initiative[idx] = live.initiative[idx].model_copy(
                 update={"stunning_strike_used_this_turn": False}
             )
+        if c.open_hand_on is not None:
+            live.initiative[idx] = live.initiative[idx].model_copy(update={"open_hand_on": None})
         if event.actor_id in (c.speed_halved_by, c.open_to_attack_by):
             live.initiative[idx] = live.initiative[idx].model_copy(
                 update={"speed_halved_by": None, "open_to_attack_by": None}
@@ -11998,6 +12006,9 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         _SACRED_WEAPON,
         _STUNNING_STRIKE,
         _TURN_UNDEAD,
+        _ADDLE,
+        _PUSH,
+        _TOPPLE,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -12140,7 +12151,7 @@ def _resolve_feature_invocation(
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
         or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT
         # Part of the hit it follows.
-        or (feature_id, selected.id) == _STUNNING_STRIKE,
+        or feature_id in (_STUNNING_STRIKE[0], _OPEN_HAND),
         use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
         pool=pool,
         use_cost=_feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
@@ -14800,6 +14811,9 @@ def _feature_activity_failure(
             reason = "nothing_to_regain"
     elif intent.feature_id == _STUNNING_STRIKE[0]:
         reason = _stunning_strike_failure(live, current, intent.target_id)
+    elif intent.feature_id == _OPEN_HAND:
+        if current.open_hand_on != intent.target_id:
+            reason = "no_qualifying_hit"
     elif intent.feature_id == _SACRED_WEAPON[0]:
         reason = _sacred_weapon_failure(current, intent.weapon_id)
     elif intent.feature_id == _STEADY_AIM[0]:
@@ -14848,6 +14862,29 @@ def _after_stunning_strike(
             live, intent.target_id, speed_halved_by=actor_id, open_to_attack_by=actor_id
         )
         _clamp_movement_budget(live, intent.target_id)
+
+
+def _after_open_hand(
+    live: _LiveCombat,
+    actor_id: str,
+    intent: PlayerIntent,
+    pre_event_count: int,
+    funding: AttackFunding,
+) -> None:
+    """SRD 5.2 Open Hand Technique. An attack opens it on the creature it hit when Flurry
+    of Blows granted it, and closes it on any other. Push: "The target must succeed on a
+    Strength saving throw or be pushed up to 15 feet away from you", here the whole way."""
+    since = live.event_log[pre_event_count:]
+    if intent.intent_type == "attack":
+        hit = funding == "flurry" and any(
+            isinstance(event, AttackRolled) and event.attacker_id == actor_id and event.is_hit
+            for event in since
+        )
+        _update_combatant(live, actor_id, open_hand_on=intent.target_id if hit else None)
+    elif (intent.feature_id, intent.activity_id) == _PUSH and intent.target_id is not None:
+        saved = next(event for event in since if isinstance(event, SaveRolled))
+        if not saved.succeeded:
+            push_combatant(live, intent.target_id, live.actor_zone[actor_id], 15)
 
 
 def _sacred_weapon_failure(
@@ -14958,6 +14995,9 @@ _CREATURE_TARGET_ACTIVITIES: Final[Mapping[tuple[str, str], bool]] = {
     ("channel-divinity-cleric", "UdbUwbvrWwgDuNy9"): False,
     ("channel-divinity-cleric", "OY9UrTXvlRL0JUoI"): False,
     _STUNNING_STRIKE: False,
+    _ADDLE: False,
+    _PUSH: False,
+    _TOPPLE: False,
     ("lay-on-hands", "gXZh9aGHcywV9huC"): True,
     _LAY_ON_HANDS_REMOVE_POISON: True,
 }
@@ -15127,6 +15167,9 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
         return
     if intent.feature_id == _STUNNING_STRIKE[0]:
         _update_combatant(live, actor_id, stunning_strike_used_this_turn=True)
+        return
+    if intent.feature_id == _OPEN_HAND:
+        _update_combatant(live, actor_id, open_hand_on=None)
         return
     if intent.feature_id == _SACRED_WEAPON[0]:
         _imbue_weapon(live, actor_id, intent.weapon_id or "")
@@ -17636,6 +17679,7 @@ async def _resolve_player_intent(
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
         _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
+        _after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 
         # SRD 5.2 §Two-Weapon Fighting — after a resolved MAIN-HAND swing
         # (never the off-hand swing itself) with a Light weapon, record its
@@ -17747,11 +17791,11 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer"). Nobody takes it against an Undead that their own
-    side turned (``_spares_turned``). The step provokes when ``from_cell`` is within
-    that attack's reach, with line of sight and short of total cover, and
-    ``to_cell`` is not: reach is Chebyshev, so stepping around inside it never
-    provokes. A mover that took the Disengage action
+    can't attack the charmer") or under a monk's Addle. Nobody takes it against an
+    Undead that their own side turned (``_spares_turned``). The step provokes when
+    ``from_cell`` is within that attack's reach, with line of sight and short of
+    total cover, and ``to_cell`` is not: reach is Chebyshev, so stepping around
+    inside it never provokes. A mover that took the Disengage action
     this turn provokes nothing, from either side ("Your movement doesn't
     provoke Opportunity Attacks for the rest of the turn").
     """
@@ -17782,6 +17826,8 @@ def _opportunity_attackers(
         if not _combatant_can_see(live, reactor, mover):
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
+            continue
+        if _live_effect(live, reactor_id, _ADDLED_EFFECT_ID) is not None:
             continue
         if _spares_turned(live, reactor_id, mover_id):
             continue

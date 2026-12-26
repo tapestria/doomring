@@ -17,9 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   area over it, no Cleave and no Opportunity Attack, unless the host names it as the target. A fight
   whose last foes are turned ends as `flee`.
 - `LiveCombatView.turned_by_entity`.
+- `use_feature` resolves Open Hand Technique: Addle, Push or Topple on the creature that a strike of
+  Flurry of Blows has just hit (`Combatant.open_hand_on`), one effect for each hit.
 
 ### Fixed
 
+- A creature that an effect did no more than knock Prone can stand up again: Ball Bearings, the
+  Shield of the Cavalier and the Thunderous Greatclub gave a Prone that stayed. Such an effect emits
+  `ConditionApplied` and no `EffectApplied`.
 - The Helm of Brilliance's Diamond Light affects Undead alone, as its text says.
 
 ## [0.13.0]

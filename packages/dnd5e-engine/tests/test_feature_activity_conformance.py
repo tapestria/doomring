@@ -130,6 +130,10 @@ def _hit_the_foe(live: _LiveCombat) -> None:
     )
 
 
+def _hit_with_a_flurry(live: _LiveCombat) -> None:
+    _update_combatant(live, HERO, open_hand_on=FOE)
+
+
 def _foe_is_undead(live: _LiveCombat) -> None:
     _update_combatant(live, FOE, creature_type="undead")
 
@@ -475,9 +479,20 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ("uncanny-metabolism", "RfyAj9VDmzAJkTL3"): REGAIN,  # Uncanny Metabolism
     ("deflect-attacks", "rQwRKkuZ7WhnB7v7"): TRIGGER,  # Reduce
     ("deflect-attacks", "dJv36KHyIVsbD00p"): TRIGGER,  # Redirect
-    ("open-hand-technique", "1jdSaWanuRrdkVs3"): RIDES,  # Addle
-    ("open-hand-technique", "XoaS0RtDCGAqrQsf"): RIDES,  # Push
-    ("open-hand-technique", "5Qgc0K3TfuonkPIG"): RIDES,  # Topple
+    # "Whenever you hit a creature with an attack granted by your Flurry of
+    # Blows, you can impose one of the following effects": Addle, Push, Topple.
+    ("open-hand-technique", "1jdSaWanuRrdkVs3"): Resolves(
+        setup=_hit_with_a_flurry,
+        check=_all(
+            _paid("none"), lambda live: _live_effect(live, FOE, "effect:addled") is not None
+        ),
+    ),
+    ("open-hand-technique", "XoaS0RtDCGAqrQsf"): Resolves(
+        setup=_hit_with_a_flurry, events=(SaveRolled,), check=_paid("none")
+    ),
+    ("open-hand-technique", "5Qgc0K3TfuonkPIG"): Resolves(
+        setup=_hit_with_a_flurry, events=(SaveRolled,), check=_paid("none")
+    ),
     ("slow-fall", "cWpSb7kUmzdpFoc4"): TRIGGER,  # Reduce
     # "Once per turn when you hit a creature with a Monk weapon or an Unarmed
     # Strike, you can expend 1 Focus Point".

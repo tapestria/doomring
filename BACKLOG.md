@@ -315,7 +315,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (2026-10-03, C24).** The trigger knows only Disengage, sight, Charmed and
   Incapacitated. Unmodelled: the Agile trait (Deer, Rat: "doesn't provoke an
   Opportunity Attack when it moves out of an enemy's reach"); "can't make
-  Opportunity Attacks" riders (Shocking Grasp, Open Hand Technique's Addle,
+  Opportunity Attacks" riders other than a monk's Addle (Shocking Grasp,
   Improved Brutal Strike's Staggering Blow, Mace of Terror); moves "without
   provoking Opportunity Attacks" (Tactical Shift, Cunning Strike's Withdraw,
   Brutal Strike's Forceful Blow, Remarkable Athlete); Disadvantage on
@@ -896,7 +896,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
   Hunter's Prey, Superior Hunter's Prey, Foe Slayer, Frenzy, Brutal Strike and
-  Improved Brutal Strike, Open Hand Technique, Quivering
+  Improved Brutal Strike, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
   Elemental Affinity, Empowered Evocation, Overchannel, Improved Blessed Strikes, Dark One's Blessing, Land's
@@ -997,32 +997,19 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   this turn.
   (`packages/dnd5e-engine/src/dnd5e_engine/views.py`)
 - **Feature formula shapes the activity layer cannot evaluate (2026-09-25;
-  predates C20; amended 2026-12-21).** Until 0.8.5 these 19 feature
-  activities raised `ValueError` out of `submit_player_intent` after their
+  predates C20; amended 2026-12-26).** Until 0.8.5 such a feature
+  activity raised `ValueError` out of `submit_player_intent` after its
   cost was spent; `use_feature` now refuses them before anything is spent
   (they are outside its allowlist), but each needs its formula shape before
-  it can resolve. By cause:
-  - a save DC by ability (`save.dc.calculation` `wis`, `dex` or empty), which
-    `activities/save.py::_resolve_dc` refuses — SRD 5.2 Monk's Focus: "Some
-    features that use Focus Points require your target to make a saving
-    throw. The save DC equals 8 plus your Wisdom modifier and Proficiency
-    Bonus.": Open Hand Technique (2 activities), Deflect
-    Attacks, Deflect Energy and Quivering Palm; Cunning Strike: "If a Cunning
-    Strike effect requires a saving throw, the DC equals 8 plus your
-    Dexterity modifier and Proficiency Bonus." (2), and Devious Strikes (3),
-    whose effects "are now among your Cunning Strike options"; Relentless
-    Rage: "you can make a DC 10 Constitution saving throw … Each time you use
-    this feature after the first, the DC increases by 5."; and Intimidating
-    Presence: "a Wisdom saving throw (DC 8 plus your Strength modifier and
-    Proficiency Bonus)";
+  it can resolve. A save DC by ability ("8 plus your Wisdom modifier and
+  Proficiency Bonus") is read. By cause:
   - an unhandled roll-data token in `activities/formula.py`: `@scaling` in
     Disciple of Life and Blessed Healer, which the engine applies to a cast itself, and in
     Cunning Strike, `@item.uses.spent` in
-    Overchannel;
+    Overchannel and in Relentless Rage's DC;
   - a dice expression `activities/dice.py` can't parse: `max(…)` in Tireless
     and Dark One's Blessing.
-  (`packages/dnd5e-engine/src/dnd5e_engine/activities/save.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/activities/formula.py`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/activities/formula.py`,
   `packages/dnd5e-engine/src/dnd5e_engine/activities/dice.py`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
 - **An Emanation never includes its creature of origin, even when its text

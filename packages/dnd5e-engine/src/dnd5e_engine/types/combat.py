@@ -428,6 +428,11 @@ class Combatant(BaseModel):
     # Strike attacks spend them instead of any action. Reset to 0 at the
     # actor's own TurnStarted (unused strikes lapse).
     flurry_strikes_remaining: int = 0
+    # SRD 5.2 Open Hand Technique: "Whenever you hit a creature with an attack
+    # granted by your Flurry of Blows, you can impose one of the following
+    # effects on that target." The creature that the actor's last attack hit so;
+    # cleared by the effect, by the next attack and at every TurnStarted.
+    open_hand_on: str | None = None
     # SRD 5.2 Action Surge: "On your turn, you can take one additional action,
     # except the Magic action." The additional actions a committed surge left
     # unspent this turn, and whether one was used this turn ("only once on a

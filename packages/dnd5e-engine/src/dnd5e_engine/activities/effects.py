@@ -76,6 +76,8 @@ _MOMENT_BY_SOURCE: dict[str, tuple[str, str]] = {
     "blink": ("start", "your"),
     "caltrops": ("start", "its"),
     "holy-aura": ("end", "its"),
+    # Addle: "The target can't make Opportunity Attacks until the start of its next turn."
+    "open-hand-technique": ("start", "its"),
     "ring-of-elemental-command": ("start", "your"),
     "staff-of-thunder-and-lightning": ("end", "your"),
     # "... or have the Stunned condition until the start of your next turn."
@@ -260,6 +262,18 @@ def passive_effect_to_active_effect(
     )
 
 
+def _only_a_fall(effect: ActiveEffect) -> bool:
+    """Whether ``effect`` does no more than knock its target Prone (Open Hand Technique's
+    Topple). Nothing of it lasts, and an effect that held the condition would keep the
+    creature from standing up."""
+    return (
+        effect.statuses == {"prone"}
+        and not effect.changes
+        and not effect.flags
+        and effect.duration == ActiveEffectDuration()
+    )
+
+
 def apply_activity_effects(
     activity: _ActivityBaseWithEffects,
     ctx: ActivityResolutionContext,
@@ -276,7 +290,7 @@ def apply_activity_effects(
     effects``). For every ref that resolves and passes the level + on_save gates,
     one ``EffectApplied`` is emitted (the translated runtime ``ActiveEffect``),
     followed by one ``ConditionApplied`` per status that names a valid SRD
-    condition.
+    condition. An effect that is ``_only_a_fall`` is the condition alone.
 
     The EffectApplied-then-ConditionApplied emit order is load-bearing: the
     orchestrator pairs each condition to its effect by emit order.
@@ -328,7 +342,8 @@ def apply_activity_effects(
             effect_target=target,
             extra_flags=extra_flags,
         )
-        ctx.event_emitter(EffectApplied(effect=ae))
+        if not _only_a_fall(ae):
+            ctx.event_emitter(EffectApplied(effect=ae))
 
         # Conditions land AFTER the EffectApplied (load-bearing order), in a
         # deterministic (sorted) sequence. A status that isn't a valid SRD
