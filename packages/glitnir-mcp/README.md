@@ -614,8 +614,10 @@ once it is made anew.
 
 ## What isn't covered
 
-- Steady Aim, Reckless Attack, Frenzy, Brutal Strike, Sacred Weapon, Quickened Spell, Patient Defense,
-  Step of the Wind and Stunning Strike. A fight refuses them before anything is spent.
+- Brutal Strike and Improved Brutal Strike. A fight refuses them before anything is spent.
+- Parts of the class features a fight does play: Step of the Wind takes no other creature along and
+  doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; a Sacred Weapon sheds no
+  light, can't be ended early, and deals its normal damage type on an Opportunity Attack.
 - Moving or using a Bonus Action after the action, when that is a cast, a Dodge, a Help or a character's
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.

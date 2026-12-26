@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Eight class features work in fights; Brutal Strike is still refused. `PlayerIntent` has no new
+field.
+
+### Added
+
+- `use_feature`: Patient Defense and Step of the Wind, with and without a Focus Point; Steady Aim;
+  Sacred Weapon; Stunning Strike. A Monk Dashes or Disengages with `use_bonus_action`.
+- `attack` with `feature_id="reckless-attack"`, and `cast_spell` with
+  `feature_id="quickened-spell"`. Frenzy adds its dice by itself (`DamageApplied.frenzy`).
+- A feature can spend another feature's uses (Channel Divinity, Sorcery Points, Focus Points).
+- `Combatant`: `steady_aim`, `speed_held`, `reckless`, `frenzy_ready`,
+  `cast_leveled_spell_this_turn`, `quickened_this_turn`, `stunning_strike_used_this_turn`,
+  `speed_halved_by`, `open_to_attack_by`.
+- `CastFailed` reasons `already_moved`, `invalid_weapon`, `no_attack_action`,
+  `not_an_action_spell`, `leveled_spell_cast`, `quickened_this_turn`, `no_qualifying_hit`;
+  `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
+- `nat20-bridge` narrates Frenzy's dice on the damage line.
+
 ## [0.12.0]
 
 Lockstep release with `dnd5e-srd-data` 0.12.0 and `nat20-bridge` 0.12.0. The floors

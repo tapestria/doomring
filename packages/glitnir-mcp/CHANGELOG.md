@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Fights play Patient Defense, Step of the Wind, Steady Aim, Reckless Attack, Frenzy, Sacred Weapon,
+  Quickened Spell and Stunning Strike. Patient Defense and Step of the Wind cost a Focus Point only
+  when `option` says so.
+- `fight_action` takes `feature` beside `attack` (Reckless Attack) and `cast_spell` (Quickened
+  Spell). Another `feature` there is refused instead of ignored.
+
+This needs the engine release after 0.12.0.
+
 ## [0.15.0]
 
 The page of a fight shows creatures as small pictures, and the ground as a finished picture where the
