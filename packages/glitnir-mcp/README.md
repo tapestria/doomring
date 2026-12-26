@@ -34,7 +34,7 @@ Notes on working on the code are under [Development](#development).
 | `roll_dice` | Rolls any dice |
 | `make_check` | Rolls a skill check, an ability check or a saving throw for heroes, NPCs and monsters, against a DC or another creature: see [Checks](#checks) |
 | `change_hp` | Damages or heals a character or an NPC outside a fight |
-| `cast_or_use` | Spends a spell slot, a charge, a potion or a use of Second Wind outside a fight, and gives the rules text to apply |
+| `cast_or_use` | Spends a spell slot, a charge, a potion, a use of Second Wind or points of Lay on Hands (`item` "Lay on Hands 10") outside a fight, and gives the rules text to apply |
 | `change_inventory` | Adds and removes items and gold of characters and NPCs, puts on armor, attunes to magic items |
 | `find_items` | Finds the SRD's items and [homebrew](#homebrew) by name or by what they do, and lists them by kind, rarity and price |
 | `create_item` | Makes a new item |

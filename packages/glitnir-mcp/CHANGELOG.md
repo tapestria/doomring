@@ -16,6 +16,8 @@ The characters keep the Hit Points, spell slots and items they had after the las
   or until something hurts them, allies leave them alone, and the reply says when `end_fight` fits.
 - Open Hand Technique: Addle, Push or Topple after a strike of Flurry of Blows that hit. The reply
   to the hit says that it is open.
+- `cast_or_use` draws on Lay on Hands outside a fight, with the points in the name: `item` "Lay on
+  Hands 10".
 
 ### Changed
 

@@ -413,7 +413,10 @@ def _spend_slot(character: Character, spell: Any, wanted: int | None) -> tuple[i
 
 def use_item(character: Character, item: str) -> str:
     """Use up one potion, or one charge, outside a fight, and give the item's text."""
-    if feature := _feature_called(character, item):
+    pool = _LAY_ON_HANDS.fullmatch(srd.key(item))
+    if feature := _feature_called(character, "lay on hands" if pool else item):
+        if pool:
+            return _lay_on_hands(character, int(pool["before"] or pool["after"] or 0))
         return _use_feature(character, feature)
     slug = srd.find("items", item)
     copies = character.build.equipment.count(slug)
@@ -446,6 +449,11 @@ def use_item(character: Character, item: str) -> str:
 
 # The features that heal their user and spend one use for it, as in a fight.
 _HEAL_ONESELF = ("second-wind", "wholeness-of-body")
+# Lay on Hands, with the points to draw from its pool: "Lay on Hands 10".
+_LAY_ON_HANDS = re.compile(
+    r"((?P<before>\d{1,3}) )?((hit )?points? |hp )?((of|from) )?lay on hands"
+    r"( (?P<after>\d{1,3}))?( (hit )?points?| hp)?"
+)
 
 
 def _feature_called(character: Character, name: str) -> str | None:
@@ -481,6 +489,25 @@ def _use_feature(character: Character, slug: str) -> str:
     level = (character.build.classes or {}).get("fighter")
     dice = f", healing 1d10+{level}" if slug == "second-wind" else ""
     return f"{text}\nNobody is healed yet: call change_hp for that{dice}."
+
+
+def _lay_on_hands(character: Character, points: int) -> str:
+    """Draw ``points`` from a Paladin's pool outside a fight, as many as a fight would."""
+    slug = "lay-on-hands"
+    key = FEATURE_USE_COUNTER_PREFIX + slug
+    spent = character.counters.get(key, {}).get("spent", 0)
+    left = grants.feature_uses(character.build, sheet_of(character))[slug] - spent
+    if not 0 < points <= left:
+        raise GameError(
+            f"{character.name} has {left} Hit Points left in the pool of Lay on Hands, and nothing "
+            "was spent. Say how many to draw with the name, such as `item` 'Lay on Hands 5'."
+        )
+    character.counters[key] = {"spent": spent + points}
+    return (
+        f"{character.name} uses Lay on Hands: {points} drawn from the pool, {left - points} left.\n"
+        f"{srd.text_of('features', slug)}\nNobody is healed yet: call change_hp for whom "
+        f"{character.name} touches, healing {points}."
+    )
 
 
 def _not_healed_yet(entry: Any) -> str:

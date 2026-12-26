@@ -13,6 +13,8 @@ import pytest
 
 from tests.conftest import BROM, Player
 from tests.test_items import EMBERFANG
+from tests.test_rules_in_fights import PALADIN
+from tests.test_told_in_a_fight import turn_of
 
 _FALLEN = "down and Unconscious, not dead, and kept with 1 HP."
 
@@ -202,6 +204,28 @@ async def test_second_wind_is_spent_between_fights(player: Player) -> None:
     assert "second-wind 0/3" in await player.play("get_campaign")
     await player.play("take_rest", kind="short")
     assert "second-wind 1/3" in await player.play("get_campaign")
+
+
+async def test_lay_on_hands_draws_points_between_fights(player: Player) -> None:
+    await player.begin(PALADIN)
+    use = {"character": "Ana", "item": "Lay on Hands"}
+    refusal = await player.denied("cast_or_use", **use)
+    assert "Ana has 25 Hit Points left in the pool" in refusal and "'Lay on Hands 5'" in refusal
+    text = await player.play("cast_or_use", **use | {"item": "Lay On Hands (20 points)"})
+    assert "20 drawn from the pool, 5 left." in text and "healing 20." in text
+    refusal = await player.denied("cast_or_use", **use | {"item": "6 HP of lay-on-hands"})
+    assert "Ana has 5 Hit Points left" in refusal and "nothing was spent" in refusal
+    assert "lay-on-hands 5/25" in await player.play("get_campaign")
+    # A fight draws on the same pool.
+    await player.play("start_fight", monsters=["shrieker fungus"], map="open-field")
+    await turn_of(player, "Ana")
+    touch = {"action": "use_feature", "feature": "lay on hands", "option": "Lay on Hands"}
+    text = await player.denied("fight_action", **touch, targets=["Ana"], amount=6)
+    assert "nothing was spent" in text
+    await player.play("fight_action", **touch, targets=["Ana"], amount=5)
+    await player.play("end_fight")
+    await player.play("take_rest", kind="long")
+    assert "lay-on-hands 25/25" in await player.play("get_campaign")
 
 
 async def test_a_feature_no_tool_spends_says_what_to_do(player: Player) -> None:
