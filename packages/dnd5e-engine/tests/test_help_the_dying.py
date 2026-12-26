@@ -168,3 +168,32 @@ def test_a_foe_leaves_its_own_dying_to_the_host() -> None:
     handle, live = start([pc()], seed=1, encounter=[priest, fallen])
     monster_turn(handle)
     assert not events(live, HealingApplied)
+
+
+@pytest.mark.parametrize(
+    ("hp", "fallen_at", "walked", "helps"),
+    [
+        (38, 6, 15, True),
+        (1, 6, 10, False),  # the spirits drop it as it comes in
+        (38, 8, 30, False),  # too far at half its Speed, so it Dashes at the priest instead
+    ],
+)
+def test_an_ally_goes_to_the_dying_among_a_foes_spirit_guardians(
+    hp: int, fallen_at: int, walked: int, helps: bool
+) -> None:
+    fallen = pc(DOWN, initiative=1, hp_current=0, zone_id=cell_id(fallen_at, 0))
+    hero = pc(zone_id=cell_id(fallen_at + 1, 1), hp_current=300, hp_max=300)
+    priest = foe(
+        entity_id="mon:priest",
+        monster_template_slug="priest",
+        initiative=30,
+        zone_id=cell_id(fallen_at + 1, 0),
+    )
+    commoner = _ally("commoner", hp_current=hp, zone_id=cell_id(2, 0))
+    handle, live = start([hero, fallen], seed=1, encounter=[priest, commoner])
+    monster_turn(handle)
+    assert [e.spell_id for e in events(live, SpellCast)] == ["spirit-guardians"]
+    act(handle, "char:hero", intent_type="pass")
+    monster_turn(handle)
+    assert sum(e.distance_ft for e in _of_ally(live, ActorMoved)) == walked
+    assert bool(_of_ally(live, CheckRolled)) == helps

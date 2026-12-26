@@ -4,6 +4,7 @@ import warnings
 import dnd5e_engine
 
 TOP_LEVEL = {
+    "REACTION_FEATURES",
     "AbilityScores",
     "ActiveEffect",
     "ActiveEffectChange",
@@ -60,6 +61,7 @@ TOP_LEVEL = {
     "get_live",
     "later_activities",
     "make_build_spec",
+    "movement_by_cell",
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",

@@ -129,6 +129,7 @@
       "04Wa4xUzjA31kPno"
     ],
     "ends_on_damage": "any",
+    "first_success_ends_spell": false,
     "save": {
       "ability": "wis",
       "advantage_on_damage": false,

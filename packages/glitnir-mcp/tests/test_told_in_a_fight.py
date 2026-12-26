@@ -41,12 +41,13 @@ def caster(*spells: str, **changes: Any) -> dict[str, Any]:
 
 
 async def turn_of(player: Player, name: str) -> str:
-    """Pass until it is the turn of ``name``."""
-    for _ in range(4):
+    """Pass until it is the turn of ``name``, without a Reaction."""
+    for _ in range(8):
         text = await player.play("get_campaign")
         if f"{name}'s turn: has" in text:
             return text
-        await player.play("fight_action", action="end_turn")
+        asked = "THE FIGHT WAITS FOR A PLAYER" in text
+        await player.play("fight_action", action="no_reaction" if asked else "end_turn")
     raise AssertionError(text)
 
 
@@ -238,25 +239,23 @@ async def test_a_spell_for_one_type_of_creature_is_not_wasted_on_another(
 
 async def test_more_names_than_a_spell_affects_are_refused(player: Player, dice: Dice) -> None:
     dice(2)
-    await player.begin(caster("ray of sickness", "hold person", "spirit guardians"))
+    await player.begin(caster("ray of sickness", "hold person", "stinking cloud"))
     await player.play(
         "start_fight", monsters=["bandit", "bandit"], distance_ft=30, map="open-field"
     )
     both = ["Bandit 1", "Bandit 2"]
     assert "affects 1 creature here" in await no_cast(player, "ray of sickness", *both)
     assert "`slot_level` 3" in await no_cast(player, "hold person", *both, slot_level=2)
-    assert "plays Spirit Guardians for one creature" in await no_cast(
-        player, "spirit guardians", *both
-    )
+    assert "plays Stinking Cloud for one creature" in await no_cast(player, "stinking cloud", *both)
     text = await cast(player, "hold person", *both, slot_level=3)
     assert text.count("(Hold Person)") >= 2
 
 
-async def test_spirit_guardians_leaves_the_others_to_the_table(player: Player, dice: Dice) -> None:
+async def test_a_stinking_cloud_leaves_the_others_to_the_table(player: Player, dice: Dice) -> None:
     dice(2)
-    await player.begin(caster("spirit guardians"))
+    await player.begin(caster("stinking cloud"))
     await player.play("start_fight", monsters=["bandit", "bandit"], distance_ft=5, map="open-field")
-    text = await cast(player, "spirit guardians", "Bandit 1")
+    text = await cast(player, "stinking cloud", "Bandit 1")
     assert f"{BY_HAND} the saves of the others in its area" in text
 
 

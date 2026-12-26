@@ -72,6 +72,8 @@ _SHAKEN = re.compile(
 _SPELL_ENDS = re.compile(
     r"(?<!until )(?<![Ww]hen )[Tt]h(?:e|is) spell (?:also )?ends|ending the spell"
 )
+# The save at the cast. The one it repeats has "On a successful save, the spell ends."
+_FIRST_SUCCESS_ENDS = re.compile(r"On a successful save, [^.]+, and the spell ends\.")
 
 #: Effects upstream lists beside the failure's, which the text gives on a success.
 _ON_A_SUCCESS: Final = {"yril8uhQgO1dR507"}  # Ray of Enfeeblement: Brief Enfeeblement
@@ -195,4 +197,7 @@ def spell_ending(
                 found |= {name: value for name, value in read.items() if value}
                 found["effects"] = _held(said, before, effects)
                 found["spell_goes_on"] = concentration and not _SPELL_ENDS.search(paragraph)
-    return SpellEnding(**found) if found else None
+    if not found:
+        return None
+    first = _FIRST_SUCCESS_ENDS.search(_plain(description)) is not None
+    return SpellEnding(**found, first_success_ends_spell=first)

@@ -20,6 +20,7 @@ from dnd5e_engine import (
     ReactionOffer,
     can_use_mastery,
     later_activities,
+    movement_by_cell,
     open_bonus_attacks,
     preview_area,
     unread_changes,
@@ -47,12 +48,13 @@ from dnd5e_engine.events import (
     Unconscious,
 )
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
+from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.spellcasting import LEAPS_FT, on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
-from dnd5e_engine.views import WayOut
+from dnd5e_engine.views import EmanationView, WayOut
 from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
@@ -354,11 +356,16 @@ async def act(campaign: Campaign, character: str | None, request: Request) -> st
                 return await _take(campaign, fight, battle, character, request)
             asked = _asked(character, battle)
             told = len(battle.events)
-        answered = [*fight.reactions, request.action == "react"]
-        async with replayed(fight.model_copy(update={"reactions": answered})) as battle:
-            fight.reactions = answered
+            answered = [*fight.reactions, request.action == "react"]
+            chosen = dict(fight.chosen)
+            if request.action == "react" and (whom := _chosen(request, asked, battle)):
+                chosen[len(fight.reactions)] = whom
+        async with replayed(
+            fight.model_copy(update={"reactions": answered, "chosen": chosen})
+        ) as battle:
+            fight.reactions, fight.chosen = answered, chosen
             battle.told(told)
-            free = request.action == "react" and asked.slot_level is None
+            free = request.action == "react" and asked.spell_id and asked.slot_level is None
             note = _free_cast(campaign, battle, _reactor(battle, asked)) if free else ""
             return _report(campaign, battle, note=note)
     except ReplayError:
@@ -377,13 +384,24 @@ def _asked(character: str | None, battle: Battle) -> ReactionOffer:
     if battle.question is None:
         raise GameError(
             "No Reaction is being asked about. The fight stops by itself and asks when a "
-            "character could cast Shield or Counterspell to some use. Another Reaction, such as "
-            "one of a class, is yours to judge: make_ruling records what it changes."
+            "character could use Shield, Counterspell, Deflect Attacks or Stone's Endurance. "
+            "Another Reaction is yours to judge: make_ruling records what it changes."
         )
     who = battle.names[battle.question.reactor_id]
     if character is not None and not _means(character, battle.question.reactor_id, battle):
         raise GameError(f"This Reaction is {who}'s to answer, not {character[:60]}'s.")
     return battle.question
+
+
+def _chosen(request: Request, asked: ReactionOffer, battle: Battle) -> str | None:
+    """Whom the player wants a deflected attack thrown back at, if they say."""
+    if not asked.target_ids or not request.targets:
+        return None
+    named = [find_creature(target, battle.view, battle.names) for target in request.targets]
+    if len(named) > 1 or named[0] not in asked.target_ids:
+        may = ", ".join(battle.names[i] for i in asked.target_ids)
+        raise GameError(f"It is thrown at one of these: {may}.")
+    return named[0]
 
 
 async def rule(campaign: Campaign, target: str, decided: dict[str, Any], *, most: int) -> str:
@@ -528,8 +546,25 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
         told = [said + there]
         if intent.intent_type == "move" and scene.ground.has_heights:
             told.append(over_an_edge(intent.target_zone_id or "", scene))
+        if intent.intent_type == "move" and "insufficient_movement" in reasons:
+            told.append(_slowed(scene))
         told += [_what_stands_in_the_way(reason, intent, scene) for reason in sorted(reasons)]
         raise GameError(_refused(scene, " ".join(filter(None, told)), left))
+
+
+def _slowed(scene: Scene) -> str:
+    """What halves the Speed of the one whose turn it is on a part of the map."""
+    halving = [
+        f"the {srd.name_of('spells', e.spell_id)} of {scene.names[e.owner_id]}"
+        for e in scene.view.emanations.values()
+        if e.halves_speed and scene.actor.entity_id not in e.spared_ids
+    ]
+    if not halving:
+        return ""
+    return (
+        f"Speed is halved in {' and in '.join(halving)}, and what was walked before counts "
+        "against the half."
+    )
 
 
 def _in_plain_words(detail: str, scene: Scene) -> str:
@@ -944,6 +979,7 @@ def _scene(campaign: Campaign, battle: Battle) -> Scene:
         forms=tuple(picks.named(owner.picks, "form")) if owner else (),
         on_oneself=frozenset(grants.on_oneself(sheet) if sheet else ()),
         features=tuple(sheet.features) if sheet else (),
+        movement=movement_by_cell(battle.handle, actor.entity_id),
     )
 
 
@@ -1432,6 +1468,8 @@ def _question(battle: Battle, asked: ReactionOffer) -> str:
     view, who = battle.view, battle.names[asked.reactor_id]
     health = health_of(battle, _reactor(battle, asked))
     foe = battle.names[asked.triggering_actor_id]
+    if asked.spell_id is None:
+        return _asked_of_a_feature(battle, asked, f"{who} ({health})", foe)
     spell = srd.lookup("spells", asked.spell_id).name
     if asked.trigger == "hit_by_attack":
         happens = f"{foe}'s attack roll of {asked.attack_total} hits {who}'s AC {asked.armor_class}"
@@ -1453,6 +1491,38 @@ def _question(battle: Battle, asked: ReactionOffer) -> str:
         f"{who} ({health}) can cast {spell} as a Reaction ({pays}): {does}.\n"
         f"Ask {who}'s player and wait for the answer. Then call fight_action with action react to "
         "cast it, or no_reaction to let it happen."
+    )
+
+
+def _asked_of_a_feature(battle: Battle, asked: ReactionOffer, who: str, foe: str) -> str:
+    actor = _reactor(battle, asked)
+    name = battle.names[asked.reactor_id]
+    if asked.trigger == "attack_deflected":
+        first, *others = [battle.names[i] for i in asked.target_ids]
+        others_too = (
+            f", or in `targets` one of these instead: {', '.join(others)}" if others else ""
+        )
+        return (
+            f"THE FIGHT WAITS FOR A PLAYER. Nothing is left of {foe}'s attack.\n"
+            f"{who} can throw it back for a Focus Point ({asked.uses_left} left): a Dexterity "
+            "saving throw, or damage of two Martial Arts dice + the Dexterity modifier.\n"
+            f"Ask {name}'s player and wait for the answer. Then call fight_action with action "
+            f"react to throw it at {first}{others_too}. no_reaction keeps the point."
+        )
+    damage = asked.damage or {}
+    kinds = " and ".join(f"{amount} {kind}" for kind, amount in damage.items())
+    if asked.feature_id == "stones-endurance":
+        called, die = "Stone's Endurance", 12
+        bonus, pays = ability_modifier(actor.constitution), f", {asked.uses_left} uses left"
+    else:
+        called, die, pays = "Deflect Attacks", 10, ""
+        level = actor.classes.get("monk", actor.character_level)
+        bonus = ability_modifier(actor.dexterity) + level
+    return (
+        f"THE FIGHT WAITS FOR A PLAYER. {foe} is about to deal {name} {kinds} damage.\n"
+        f"{who} can take a Reaction, {called} (1d{die} {bonus:+} less damage{pays}).\n"
+        f"Ask {name}'s player and wait for the answer. Then call fight_action with action react "
+        "to take it, or no_reaction to let it happen."
     )
 
 
@@ -1653,6 +1723,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         f"{_height(f.zone_id, battle.ground)}"
         for f in view.constructs.values()
     ]
+    lines += [_around(battle, e) for e in view.emanations.values()]
     if fallen := [battle.names[i] for i in sorted(view.dead_ids)]:
         lines.append(f"Dead: {', '.join(fallen)}.")
     out = view.dead_ids | view.knocked_out_ids
@@ -1666,6 +1737,21 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         what = "turned or fleeing" if turned else "fleeing"
         lines.append(f"Every foe left is {what}: if nobody goes after them, end_fight fits.")
     return "\n".join(lines)
+
+
+def _around(battle: Battle, emanation: EmanationView) -> str:
+    """The line of the area that a spell keeps around its caster."""
+    names = battle.names
+    inside = [
+        names[c.entity_id] for c in battle.view.initiative if c.entity_id in emanation.affected_ids
+    ]
+    spell = srd.name_of("spells", emanation.spell_id)
+    owner = names[emanation.owner_id]
+    return (
+        f"- {spell} within {emanation.size_ft} ft of {owner} on every side: it moves along"
+        f"{', and halves Speed there' if emanation.halves_speed else ''}. "
+        f"In it now: {', '.join(inside) or 'nobody it affects'}."
+    )
 
 
 def _homebrew(fight: Fight) -> set[str]:

@@ -177,6 +177,9 @@ class SpellEnding(BaseModel, frozen=True):
     spell_goes_on: bool = False
     """The caster still concentrates on the spell once nobody is held any more: only the
     hold ended, not the spell (Entangle's plants stay)."""
+    first_success_ends_spell: bool = False
+    """A success on the save at the cast ends the spell at once, so that its caster has
+    nothing to concentrate on (Phantasmal Killer)."""
 
 
 class Spell(BaseModel):

@@ -157,8 +157,10 @@ async def test_a_spell_on_oneself_takes_nobody_else(player: Player, spell: str) 
 
 async def test_spirit_guardians_reach_15_feet(player: Player) -> None:
     await begin(player, "spirit-guardians")
+    before = await slots(player)
     text = await no_cast(player, "spirit-guardians", "shrieker")
-    assert "out of range" in text and "is 60 ft away" in text
+    assert "The 15-ft emanation" in text and "wouldn't reach Shrieker Fungus 1" in text
+    assert await slots(player) == before
 
 
 async def test_a_wall_is_no_distance(player: Player) -> None:

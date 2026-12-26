@@ -12,15 +12,17 @@ import pytest
 from dnd5e_engine import GridScene
 from mcp import Client
 
+from glitnir_mcp.kept import SHELF
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
 from tests.conftest import BROM, MIRA, Player
 from tests.map_service import CODE, MapService
 from tests.test_accounts import Glitnir
+from tests.test_deflected_attacks import DEFLECTS, MONK, THROWS
 from tests.test_guided_creation import ready, row
 from tests.test_map_server import beside, maps, server, service, the_key  # noqa: F401
 from tests.test_maps import cell_of
-from tests.test_told_in_a_fight import cast, turn_of
+from tests.test_told_in_a_fight import CLERIC, cast, turn_of
 
 Dice = Callable[[int], None]
 
@@ -204,3 +206,70 @@ async def test_an_npc_ally_spares_a_hero_with_an_area(
         assert re.search(r"Ilsa Thorn (casts|attacks)", text), text
         assert ("Fireball" in text) is not among_them
         assert "Brom rolls a dex save" not in text
+
+
+# ── class features, spells and allies in one fight ───────────────────────────
+
+
+@pytest.mark.parametrize("spared", [False, True])
+async def test_spirit_guardians_brought_to_a_turned_creature(
+    player: Player, dice: Dice, spared: bool
+) -> None:
+    """Their damage ends the turning, unless the cast spared the creature."""
+    dice(2)
+    await player.begin(CLERIC | {"spells": ["spirit guardians"]})
+    await player.play("start_fight", monsters=["ogre zombie"], distance_ft=15, map="open-field")
+    await turn_of(player, "Odo")
+    text = await player.play("fight_action", action="use_feature", feature="turn undead")
+    assert "Turned for a minute: Ogre Zombie 1." in text
+    await turn_of(player, "Odo")
+    await cast(player, "spirit guardians", **({"spare": ["Ogre Zombie 1"]} if spared else {}))
+    text = ""
+    for _ in range(4):
+        await turn_of(player, "Odo")
+        text += await player.play("fight_action", action="move", targets=["ogre zombie"])
+        if ", 5 ft away" in text:
+            break
+        await player.play("fight_action", action="end_turn")
+    assert ", 5 ft away" in text
+    assert ("Ogre Zombie 1 rolls a wis save" in text) != spared
+    assert ("Turned on Ogre Zombie 1 ends (damage)." in text) != spared
+    standing = text.rpartition("On the map")[2]
+    assert ("turned (runs, until damaged)" in standing) == spared
+    assert f"In it now: {'nobody it affects' if spared else 'Ogre Zombie 1'}." in standing
+
+
+async def test_an_ally_heals_while_a_monk_deflects(player: Player, dice: Dice) -> None:
+    """The questions stop the bear's turn, and the priest's turn comes with the last answer."""
+    dice(1)
+    await player.begin(MONK, BROM)
+    await player.play("save_npc", name="Sister Ana", stat_block="priest")
+    await player.play(
+        "start_fight",
+        monsters=["brown bear"],
+        allies=["Sister Ana"],
+        distance_ft=5,
+        map="open-field",
+    )
+    await turn_of(player, "Wren")
+    await player.play(
+        "make_ruling",
+        target="Brom",
+        kind="damage",
+        dice=f"1d4+{await player.hp('Brom')}",
+        damage_type="force",
+        reason="A chandelier falls on him.",
+    )
+    text = await player.play("fight_action", action="end_turn")
+    assert DEFLECTS in text and "Sister Ana" not in text
+    text = await player.play("fight_action", action="react")
+    assert THROWS in text
+    SHELF.clear()  # The rest is played from the start of the fight.
+    text = await player.play("fight_action", action="react")
+    thrown = text.index("Brown Bear 1 rolls a dex save")
+    assert thrown < text.index("Sister Ana casts Healing Word") < text.index("Brom heals")
+    assert "Sister Ana attacks Brown Bear 1" in text  # It took a Bonus Action alone.
+    assert "Brown Bear 1 rolls a wis save: 20 vs DC 13 (Spirit Guardians)" in text
+    assert "Round 2, Wren's turn" in text
+    assert await player.hp("Brom") > 0
+    assert "monks-focus 4/5" in await player.play("get_campaign")

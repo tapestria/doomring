@@ -30,6 +30,13 @@ HALLA: dict[str, Any] = {
     "ability_scores": {"str": 15, "dex": 13, "con": 14, "int": 8, "wis": 12, "cha": 10},
     "equipment": ["greataxe"],
 }
+ROOK: dict[str, Any] = WREN | {
+    "name": "Rook",
+    "species": "human",
+    "class_levels": {"rogue": 5},
+    "subclass": "thief",
+    "equipment": ["dagger"],
+}
 CLERIC = MIRA | {
     "class_levels": {"cleric": 5},
     "subclass": "life",
@@ -102,16 +109,16 @@ async def test_the_sheet_names_the_reactions_no_fight_asks_about(player: Player)
     shown = await player.play("get_campaign")
     rows = [line for line in shown.splitlines() if "Reactions that no fight asks about" in line]
     assert len(rows) == 1  # Brom has none
-    assert rows[0].endswith("deflect-attacks, slow-fall")
+    assert rows[0].endswith("): slow-fall")
 
 
-@pytest.mark.parametrize("option", [None, "Topple"])
+@pytest.mark.parametrize("option", [None, "Trip"])
 async def test_a_feature_of_many_ways_that_no_fight_plays(
     player: Player, option: str | None
 ) -> None:
-    await _begin(player, WREN)
+    await _begin(player, ROOK)
     text = await player.denied(
-        "fight_action", action="use_feature", feature="deflect attacks", option=option
+        "fight_action", action="use_feature", feature="cunning strike", option=option
     )
     assert "can't work out" in text and "make_ruling" in text and "Nothing was spent" in text
 
@@ -143,7 +150,8 @@ async def test_a_choice_says_what_the_table_plays(player: Player) -> None:
     text = await player.play("add_character", replaces="Wren", gold=0)
     assert "clouds-jaunt, fires-burn" in text
     marked = next(line for line in text.splitlines() if "played and counted by the table" in line)
-    assert "stones-endurance" in marked and "clouds-jaunt" not in marked
+    assert "storms-thunder" in marked
+    assert "stones-endurance" not in marked and "clouds-jaunt" not in marked
 
 
 # ── what stands in the list ──────────────────────────────────────────────────

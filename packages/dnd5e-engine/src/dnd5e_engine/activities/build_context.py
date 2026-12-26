@@ -21,7 +21,7 @@ from dnd5e_engine.activities.actor_stats import (
     ability_scores_of,
     proficiency_bonus_of,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import Ability, CombatEvent
 from dnd5e_engine.rules.conditions import active_condition_names
@@ -272,6 +272,7 @@ def build_activity_context(
     target_grappled_by_attacker: dict[str, bool] | None = None,
     attacker_in_sunlight: bool = False,
     undead_fortitude_holds: dict[str, bool] | None = None,
+    damage_reaction: DamageReaction | None = None,
     scaling_value: int | None = None,
     martial_arts: bool = False,
     potent_cantrip: bool = False,
@@ -702,6 +703,7 @@ def build_activity_context(
         undead_fortitude_holds=(
             undead_fortitude_holds if undead_fortitude_holds is not None else {}
         ),
+        damage_reaction=damage_reaction,
         scaling_value=scaling_value,
         martial_arts=martial_arts,
         potent_cantrip=potent_cantrip,

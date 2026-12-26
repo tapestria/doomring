@@ -154,20 +154,23 @@ finished and how often a hero dies.
 
 ## Reactions
 
-A character who has Shield or Counterspell ready is asked at the moment it matters, in the middle of
-a monster's turn if need be. The fight stops there, and the reply says what happens, what the spell
-would do and which slot it takes. The player decides, and `fight_action` with `react` or
+A character who has one of these ready is asked at the moment it matters, in the middle of
+a monster's turn if need be. The fight stops there, and the reply says what happens, what the
+Reaction would do and what it costs. The player decides, and `fight_action` with `react` or
 `no_reaction` goes on from exactly that point.
 
-| Spell | When the fight asks |
-|-------|---------------------|
+| Reaction | When the fight asks |
+|----------|---------------------|
 | Shield | An attack roll has hit, and 5 more Armor Class would make it a miss. Not for a natural 20, or a roll that hits anyway. Also when Magic Missile is cast at the character |
 | Counterspell | A foe within 60 feet that the character can see casts a spell, on its turn or as a Legendary Action. The question names the spell |
+| Deflect Attacks (Monk 3) | An attack has hit, and part of its damage is Bludgeoning, Piercing or Slashing. From level 13 (Deflect Energy) of any type. When nothing is left of the damage, the fight asks again whether to throw it back for a Focus Point: `react` alone means the attacker, and `targets` can name another creature the question lists |
+| Stone's Endurance (Goliath) | Damage of any kind is about to land, and a use is left. Not for damage dealt with [`make_ruling`](#rulings) |
 
-Nobody is asked who has no slot or free cast left, has used the Reaction, is Incapacitated or has
-another shape, or is raging. Nor does anyone counter a cast that takes "no spell components", such as a
-Vampire's Charm. While a question is open the fight takes no other action and no
-[rulings](#rulings), but `end_fight` can close it. The question is part of the saved fight, so it can wait for days.
+Nobody is asked who has no slot, free cast or use left, has used the Reaction or is Incapacitated,
+nor about a spell in another shape or while raging. Nor does anyone counter a cast that takes "no
+spell components", such as a Vampire's Charm. While a question is open the fight takes no other
+action and no [rulings](#rulings), but `end_fight` can close it. The question is part of the saved
+fight, so it can wait for days.
 
 Opportunity Attacks are taken for you when a foe leaves a character's reach, and use up the Reaction.
 Hellish Rebuke is cast on the caster's own next turn instead of at once.
@@ -199,8 +202,10 @@ their own way:
 
 The replies say what each gave and what it left to spend, and after a hit that Stunning Strike or Open
 Hand Technique is open. Any damage ends Turn Undead, so allies that the server plays leave the turned
-alone, and nobody on the Cleric's side takes an Opportunity Attack on one. What isn't played of them is
-under [What isn't covered](#what-isnt-covered).
+alone, and nobody on the Cleric's side takes an Opportunity Attack on one. The damage of Spirit
+Guardians ends it too: name the turned in `spare` when it is cast, together with the friends it should
+spare, or keep away from them. What isn't played of these features is under [What isn't
+covered](#what-isnt-covered).
 
 ## What a hit does besides damage
 
@@ -362,7 +367,8 @@ behind it draws the map in color and follows the fight by itself, on a phone too
 - It shows the campaign's name, the round, whose turn it is, and everyone with the letter the chat
   uses, their place, health and conditions. Heroes and allies have their Hit Points as a number, foes
   only words such as "hurt" and "Bloodied". The ground under Web, Entangle and Black Tentacles is
-  marked while the caster concentrates on the spell, and a Spiritual Weapon on its square.
+  marked while the caster concentrates on the spell, the ground around a caster of Spirit Guardians
+  too, and a Spiritual Weapon on its square.
 - A foe that no hero can see isn't there at all: one behind a wall, one that is Invisible, or any while
   the heroes are Blinded or down. What only an ally sees doesn't count. The engine decides that, as it
   does for spells.
@@ -450,6 +456,9 @@ the campaign or the account is deleted.
   `targets` names, or the cell, nothing is cast, and the reply says what is out of its reach. A cloud
   that the engine works out nothing for, such as Silence or Fog Cloud, takes a cell and no `targets`;
   the reply gives its text to apply.
+- **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
+  caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
+  alone, and without it the caster's own side is spared.
 - **A teleport.** Misty Step, Dimension Door, the Goliath's Cloud's Jaunt and a Cape of the Mountebank
   move the character to the cell, if it is free, in range and, for all but Dimension Door, in sight.
   Nobody gets an Opportunity Attack. Dimension Door takes along a friend within 5 feet, named in
@@ -765,19 +774,18 @@ once it is made anew.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
 - Care for oneself among allies that the server plays: a Commoner with 1 Hit Point left still attacks.
-  They heal the dying, never the wounded, and only with a Bonus Action's spell.
+  They heal the dying, never the wounded, and only with a Bonus Action's spell. An ally whose Spirit
+  Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, moving a Hunter's Mark, and Reactions other than [Shield and
-  Counterspell](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
+- Ready actions, moving a Hunter's Mark, and Reactions other than [the four that a fight asks
+  about](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
   only waste its slot is refused.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
   it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,
   aren't quoted: `find_monsters` shows them.
 - What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
-  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is cast. A Spiritual
-  Weapon does attack again.
-- The end of Phantasmal Killer when its target succeeds on the first save: the caster keeps
-  concentrating on it, and nothing more comes of it.
+  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is
+  cast. A Spiritual Weapon does attack again, and Spirit Guardians stays around its caster.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
   spent.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and

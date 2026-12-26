@@ -20,10 +20,26 @@ The characters keep the Hit Points, spell slots and items they had after the las
   Hands 10".
 - Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
   Humanoid next to the fallen, or near enough to walk there, tries first aid.
+- Fights play Spirit Guardians for as long as it lasts, for heroes and for the monsters and NPCs the
+  server plays: it moves with its caster, halves the Speed of whoever is inside, and forces its save
+  on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`
+  names the creatures it leaves alone (without it, the caster's side). Its damage ends Turn Undead
+  on a creature, and an ally that casts it spares who is turned then. Each reply says who is in it,
+  and the page of the fight marks its ground.
+- A Monk's Deflect Attacks (Deflect Energy from level 13) and a Goliath's Stone's Endurance. The
+  fight stops before the damage lands and asks the player, as it does for Shield. When nothing is
+  left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
+  throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
+  sheet.
 
 ### Changed
 
 - "The Quiet Guests of Eelwick" uses Turn Undead by its rule. Before, it asked for no roll.
+
+### Fixed
+
+- Phantasmal Killer and Ensnaring Strike end when their target succeeds on the first save. The caster
+  went on concentrating on nothing.
 
 ## [0.16.0]
 

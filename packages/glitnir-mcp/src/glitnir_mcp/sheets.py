@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from dnd5e_engine import DerivedSheet, resolved_feature_activities
+from dnd5e_engine import REACTION_FEATURES, DerivedSheet, resolved_feature_activities
 from dnd5e_engine.events import Ability
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX
 from dnd5e_engine.rules.character import ABILITY_NAME_BY_CODE
@@ -157,7 +157,7 @@ def _weapons(proficiencies: Iterable[str]) -> list[str]:
 def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
     """What is left of each feature with a number of uses. The engine counts the
     ones it resolves; the rest are the table's to count."""
-    played = {feature for feature, _ in resolved_feature_activities()}
+    played = _played()
     # Another feature's uses that one of those spends.
     if "sacred-weapon" in sheet.features:
         played.add("channel-divinity-paladin")
@@ -185,10 +185,16 @@ def left_to_the_table(slug: str) -> bool:
     feature = srd.lookup("features", slug) if srd.has("features", slug) else None
     if feature is None or feature.uses is None or not feature.uses.max or not feature.activities:
         return False
-    return slug not in {played for played, _ in resolved_feature_activities()}
+    return slug not in _played()
 
 
-# A fight stops for Shield and Counterspell alone, so whoever runs it has to think of these.
+def _played() -> set[str]:
+    """The features that the fights play: as an action somebody chooses, or as a Reaction
+    they ask about."""
+    return {feature for feature, _ in resolved_feature_activities()} | REACTION_FEATURES
+
+
+# Reactions a fight never stops for, so whoever runs it has to think of them.
 _UNASKED = (
     "Reactions that no fight asks about (say when one fits, and record what it changes with "
     "make_ruling)"
@@ -196,7 +202,7 @@ _UNASKED = (
 
 
 def _unasked_reactions(sheet: DerivedSheet) -> list[str]:
-    played = {feature for feature, _ in resolved_feature_activities()}
+    played = _played()
     return [
         slug
         for slug in sheet.features

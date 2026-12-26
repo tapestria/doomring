@@ -130,6 +130,7 @@
       "78JcD7wFiSCOfmns"
     ],
     "ends_on_damage": "casters_side",
+    "first_success_ends_spell": false,
     "save": null,
     "spell_goes_on": false
   },

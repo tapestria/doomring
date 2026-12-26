@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
@@ -22,6 +22,25 @@ if TYPE_CHECKING:
     )
     from dnd5e_engine.spatial import CoverDegree
     from dnd5e_engine.types.effects import ActiveEffect, EffectSource
+
+
+#: Whether the damage of an attack roll that hit is a melee or a ranged attack's.
+AttackKind = Literal["melee", "ranged"]
+
+
+class DamageReduction(NamedTuple):
+    """What a Reaction to damage does to it: ``amount`` off the total, and what follows
+    when that leaves none."""
+
+    amount: int
+    none_left: Callable[[], None] | None = None
+
+
+#: ``(target, the damage of each type that is about to hurt it, the attack's kind)`` to
+#: what the target's Reaction takes off, ``None`` for nothing.
+type DamageReaction = Callable[
+    [Combatant, Mapping[str, int], AttackKind | None], DamageReduction | None
+]
 
 
 @dataclass(frozen=True)
@@ -695,6 +714,10 @@ class ActivityResolutionContext:
     # bonus to AC, including against the triggering attack". The orchestrator's
     # ``_shield_reaction``; ``None`` asks nobody.
     hit_reaction: Callable[[Combatant, int, int, Callable[[int], bool]], int] | None = None
+    # Asked before damage lands on a creature. SRD 5.2 Deflect Attacks: "you can take a
+    # Reaction to reduce the attack's total damage against you". The orchestrator's
+    # ``_damage_reaction``; ``None`` asks nobody.
+    damage_reaction: DamageReaction | None = None
     # Who fails every save asked here without rolling: SRD 5.2 Saving Throws, "If
     # you don't want to resist the effect, you can choose to fail the save without
     # rolling." (``PlayerIntent.willing_target_ids``)

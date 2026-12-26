@@ -11,7 +11,7 @@ from __future__ import annotations
 import heapq
 import math
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from functools import lru_cache
 from typing import Literal, Protocol, runtime_checkable
 
@@ -854,6 +854,7 @@ class GridTopology:
         avoid: Collection[str] = (),
         slow: Collection[str] = (),
         never_nearer_to: str | None = None,
+        budget_at: Callable[[str], int] | None = None,
     ) -> list[str]:
         """The cheapest path from ``a`` to ``b`` over LEGAL steps, by the sum of
         ``edge_distance`` (difficult terrain costs double). Between paths of one
@@ -863,7 +864,9 @@ class GridTopology:
         §Moving Around Other Creatures), ``slow`` cells are Difficult Terrain (the
         space of one it may pass); ``b`` in ``avoid`` ⇒ ``[]``. No step
         shortens the distance to ``never_nearer_to`` (a Frightened creature's
-        source of fear)."""
+        source of fear). With ``budget_at``, only a path the mover can pay for counts:
+        no step leads on from a cell once more than ``budget_at(cell)`` feet would be
+        spent, where the movement left depends on where it stands."""
         if not self._in_bounds(a) or not self._in_bounds(b):
             return []
         if a == b:
@@ -893,6 +896,8 @@ class GridTopology:
                     continue
                 if nb in slow:
                     step = 2 * self._cell_size_ft
+                if budget_at is not None and cost + step > budget_at(here):
+                    continue
                 onward = (cost + step, cells + 1, [*path, parse_cell(nb)])
                 if nb not in best or onward < best[nb]:
                     best[nb] = onward
@@ -906,6 +911,7 @@ class GridTopology:
         *,
         avoid: Collection[str] = (),
         slow: Collection[str] = (),
+        budget_at: Callable[[str], int] | None = None,
     ) -> dict[str, tuple[int, str | None]]:
         """Every cell a creature standing on ``start`` can walk to for at most
         ``budget_ft`` of movement, mapped to ``(cost_ft, previous_cell)``:
@@ -921,8 +927,9 @@ class GridTopology:
         found first, popping equal costs in ``(column, row)`` order, so the
         result is deterministic. Bounded by the budget: at most
         ``(2 * budget_ft // cell_size_ft + 1) ** 2`` cells, whatever the grid
-        size. ``{}`` for an out-of-bounds ``start``. Grid-only; not part of
-        ``SpatialTopology``."""
+        size. ``budget_at`` takes the place of ``budget_ft`` where the movement left
+        depends on the cell a step leads on from. ``{}`` for an out-of-bounds
+        ``start``. Grid-only; not part of ``SpatialTopology``."""
         if not self._in_bounds(start):
             return {}
         avoid_set = set(avoid)
@@ -933,10 +940,11 @@ class GridTopology:
             cost, _, _, cid = heapq.heappop(frontier)
             if cost > reached[cid][0]:
                 continue
+            limit = budget_ft if budget_at is None else budget_at(cid)
             for nb, step in self._neighbors(cid):
                 if nb in slow:
                     step = 2 * self._cell_size_ft
-                if nb in avoid_set or cost + step > budget_ft:
+                if nb in avoid_set or cost + step > limit:
                     continue
                 known = reached.get(nb)
                 if known is None or cost + step < known[0]:

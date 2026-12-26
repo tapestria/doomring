@@ -408,13 +408,22 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   monster), and a Polymorph on a PC ally charges the ally.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_effect_applied`)
 - **"Of your choice" targeting is unmodelled on a `utility` activity or a
-  templateless save (2026-10-04, C26a).** Spirit Guardians, Holy Aura and
+  templateless save (2026-10-04, C26a).** Holy Aura and
   Nature's Sanctuary carry their `affects.choice` flag on a `utility`
   activity, and Rod of Rulership's choice save carries no measured template;
-  none of the four resolves an area, so `PlayerIntent.excluded_target_ids`
-  sent with any of them is refused with `target_invalid`. Spirit Guardians'
-  "designate creatures to be unaffected" stays unexpressed until a persistent
-  emanation is modelled (see "No ongoing-damage producer").
+  none of the three resolves an area, so `PlayerIntent.excluded_target_ids`
+  sent with any of them is refused with `target_invalid`.
+- **Only Spirit Guardians is an Emanation that lasts (2026-12-26).** `_Emanation` keeps
+  one save, its damage and the halved Speed around a caster for as long as it
+  concentrates. Conjure Woodland Beings has the same kind of text and would need a line in
+  `_LASTING_EMANATIONS`, and what its bonus action gives. An area on the ground (Moonbeam,
+  Cloudkill) and what starts a creature's turn rather than ends it (Stinking Cloud) need an
+  origin and a moment of their own. A monster doesn't walk round one, whether that costs
+  its Speed or not, and a cast released by a readied Reaction emits no `AreaTargeted`. An
+  ally spares the Undead that its side has turned by then, but one turned later is caught
+  when the ally walks near it, and that damage ends the turning.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_raise_emanation`,
+  `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_emanation`)
 - **Sculpt Spells protects from a cast only (2026-12-24).** An Evoker who casts an
   Evocation spell from an item can't name the creatures to protect: the intent is
   refused with `target_invalid`. SRD 5.2 doesn't say whether "when you cast an
@@ -589,7 +598,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   through a closed `ReactionTrigger` literal that names a specific spell
   (`"targeted_by_magic_missile"`), plus per-spell branches
   (`_apply_magic_missile_shield_carveout`, `_hellish_rebuke_target_invalid`,
-  `_drain_counterspell_reaction`, `_shield_reaction`). This contradicts the project's central design
+  `_drain_counterspell_reaction`, `_shield_reaction`), and `_damage_reaction` for
+  three features. This contradicts the project's central design
   claim that new content is a data change, not an engine change: The typed
   vocabulary now ships (`ActivationBlock.reaction_conditions` /
   `ReactionTriggerKind`, C22); the orchestrator's `ReactionTrigger` Literal and
@@ -912,17 +922,26 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `use_feature` refuses both.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
-  Words, Countercharm, Deflect Attacks, Deflect Energy, Slow Fall, Uncanny
+  Words, Countercharm, Slow Fall, Uncanny
   Dodge, Retaliation, Superior Hunter's Defense, Multiattack Defense,
   Relentless Rage, Relentless Endurance, Tactical Mind ("When you fail an
   ability check, you can expend a use of your Second Wind"), Indomitable,
   Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor, Disciplined
-  Survivor, and the picks Stone's Endurance and Storm's Thunder ("When you
+  Survivor, and the pick Storm's Thunder ("When you
   take damage"), Gift of the Protectors' protection and Investment of the
   Chain Master's Resistance act on an event (a hit, a failed save or check, a drop
   to 0 Hit Points) that `use_feature` on the user's own turn cannot name. They
-  are refused (see "Reactions are not data-driven").
+  are refused (see "Reactions are not data-driven"). Deflect Attacks, Deflect
+  Energy and Stone's Endurance are asked about through `choose_reaction`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+- **What the Reactions to damage leave out (2026-12-26).** `_damage_reaction`
+  asks for damage that an attack, a spell or another activity deals. Damage the
+  host deals by `adjudicate` asks nobody, though SRD 5.2 Stone's Endurance is
+  "When you take damage, you can take a Reaction". Several creatures damaged
+  by one Fireball are asked one after the other, each before its own damage. A
+  host without `choose_reaction` never sees these features used, and the monsters
+  that have such a Reaction (Parry) don't take it.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_damage_reaction`)
 - **Activities that regain or convert a resource (2026-12-03).** Uncanny
   Metabolism ("When you roll Initiative, you can regain all expended Focus
   Points"), Persistent Rage, Archdruid, Font of Inspiration's recharge, Intimidating Presence's, Holy Nimbus's, Dragon
@@ -1375,7 +1394,7 @@ zone + apply logic:
   `turn_start` / `turn_end` hooks off the single `_end_turn_and_advance` path —
   but the only registered hooks are the pre-existing duration tick and
   reaction-effect expiry, plus F3b's timed-effect expiry. Start-of-turn damage
-  (Acid Arrow, Spirit Guardians) still has no producer. (Regeneration and
+  (Acid Arrow) still has no producer. (Regeneration and
   recharge rolls closed C18 — they run at the head of a driven monster turn,
   `_run_monster_turn_start`, rather than as a registered `turn_start` hook;
   see `docs/migration/v0.5-to-v0.6.md`.)
@@ -1404,12 +1423,6 @@ zone + apply logic:
   Action spell can both spend one, and so can a Shield or Counterspell cast on one's own turn
   (against an opportunity attack, or another's Counterspell).
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_cast_payable`)
-- **Phantasmal Killer doesn't end with the first save (2026-12-26).** SRD 5.2: "On
-  a successful save, the target takes half as much damage, and the spell ends."
-  The damage is halved, and the caster goes on concentrating: a cast that caught
-  nobody is held by an anchor, as most such spells should be. Needs a field that says
-  a first success ends the spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_concentration_anchor`)
 - **Who is immune to Unconscious falls Unconscious at 0 Hit Points
   (2026-12-26).** An Air Elemental seated with
   `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.
@@ -1451,7 +1464,7 @@ zone + apply logic:
   "End of Turn Damage", Aura of Life's Hit Point, a wall's damage to who enters it, Storm of Vengeance's
   turns 2 to 5, Ensnaring Strike's and Searing Smite's start-of-turn damage, the
   Lethargy that follows Haste. `later_activities` names them so a host can tell
-  its table. Conjure Celestial, Spirit Guardians and Stinking Cloud, whose cast
+  its table. Conjure Celestial and Stinking Cloud, whose cast
   is their first use, still resolve it at the cast and never again, Stinking Cloud
   on a named creature only: it has no save for who stands in the cloud around a
   cell, and its Poisoned, "can't take an action or a Bonus Action", costs neither.
@@ -1908,10 +1921,6 @@ re-discovered.
   untested.** The exhaustion penalty is pinned on the ability branch only; the
   `return int(skills[key]) + penalty` line has no direct test.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/check.py`)
-- **`_monster_dash_movement_budget`'s parameter is still named `base_speed`**
-  although its caller now passes the condition/exhaustion-PROJECTED speed. A
-  rename to `effective_speed` is cosmetic but removes a real reading trap.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_dash_movement_budget`)
 - **The `enumerate(live.initiative)` → `model_copy` → slot-replace loop is
   still open-coded 38 times**, although `_update_combatant(live, entity_id,
   **fields)` now exists (C21) and 9 call sites use it.

@@ -248,6 +248,7 @@
       "tFGMG3cjQTEeAhv2"
     ],
     "ends_on_damage": null,
+    "first_success_ends_spell": true,
     "save": null,
     "spell_goes_on": false
   },

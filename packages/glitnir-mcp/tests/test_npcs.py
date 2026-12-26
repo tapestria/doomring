@@ -516,9 +516,17 @@ async def _fell_brom(player: Player) -> str:
 async def test_a_priest_brings_a_dying_hero_back_and_fights_on(player: Player) -> None:
     await player.begin(BROM)
     await player.play("save_npc", name="Sister Ana", stat_block="priest")
+    # It hurts nobody, and outlives the priest's Spirit Guardians.
+    await player.play(
+        "create_monster",
+        name="Old Shrieker",
+        description="It has stood here for a hundred years.",
+        based_on="shrieker fungus",
+        hit_points=500,
+    )
     await player.play(
         "start_fight",
-        monsters=["shrieker fungus"] * 6,
+        monsters=["old shrieker"],
         allies=["Sister Ana"],
         distance_ft=30,
         map="open-field",

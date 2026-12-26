@@ -23,7 +23,8 @@ from glitnir_mcp.sight import SENSELESS, sees, sees_cell
 
 _BIG = frozenset({"large", "huge", "gargantuan"})
 # The spells that stay on the ground they fill for as long as their caster concentrates.
-_FILLS_THE_GROUND = frozenset({"black-tentacles", "entangle", "web"})
+# The last one lies on the ground around its caster, and moves along.
+_FILLS_THE_GROUND = frozenset({"black-tentacles", "entangle", "web", "spirit-guardians"})
 
 
 @dataclass(frozen=True)
@@ -233,8 +234,11 @@ def _on_the_ground(
         }
         if event.source_id not in going_on:
             continue
-        cube = AreaTemplate(event.shape, "cube", event.size_ft, "target", includes_origin=True)
-        cells = area_cells(battle.ground, cube, event.origin, None)
+        if caster in view.emanations:
+            cells = frozenset(view.emanations[caster].cells)
+        else:
+            cube = AreaTemplate(event.shape, "cube", event.size_ft, "target", includes_origin=True)
+            cells = area_cells(battle.ground, cube, event.origin, None)
         name, cells = _told(battle, eyes, seen, caster, event.source_id, cells)
         found.append(Magic(name, cells, look))
     return [magic for magic in found if magic.cells]

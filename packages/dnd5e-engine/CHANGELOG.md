@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and does nothing else, until a minute is over, it takes damage, or the cleric is Incapacitated or
   dies. Sear Undead's Radiant damage counts by itself and doesn't end it.
 - What the engine plays on the cleric's side leaves a turned creature alone: no attack, no harmful
-  area over it, no Cleave and no Opportunity Attack, unless the host names it as the target. A fight
-  whose last foes are turned ends as `flee`.
+  area over it, no Cleave and no Opportunity Attack, unless the host names it as the target. Its cast
+  of Spirit Guardians spares who is turned then. A fight whose last foes are turned ends as `flee`.
 - `LiveCombatView.turned_by_entity`.
 - `use_feature` resolves Open Hand Technique: Addle, Push or Topple on the creature that a strike of
   Flurry of Blows has just hit (`Combatant.open_hand_on`), one effect for each hit.
@@ -23,6 +23,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a healing spell of its stat block's Bonus Action (a Priest's Divine Aid) and then acts as usual.
   Else a Humanoid takes the Help action's first aid instead of attacking. A host that names a
   `target_id` gets the attack. The encounter side is unchanged.
+- Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
+  the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
+  turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
+  the same way. `LiveCombatView.emanations` (`EmanationView`) shows it.
+- `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
+  `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
+- Reactions to damage: Deflect Attacks (Deflect Energy from Monk level 13) and the Goliath's Stone's
+  Endurance. `choose_reaction` is asked before the damage lands, with `ReactionOffer.feature_id`,
+  `damage` and `uses_left`, on the triggers `"damaged_by_attack"` and `"damaged"`. When nothing is
+  left of a deflected attack it is asked again, `"attack_deflected"`, whether to throw it back for a
+  Focus Point at one of `target_ids`: the attacker first, then the reactor's enemies, nearest first,
+  the turned last.
+- `DamageReduced`: what a Reaction took off, before Resistance, and its roll.
+- `REACTION_FEATURES`: the features `choose_reaction` is asked about.
+
+### Changed
+
+- `ReactionOffer.spell_id` is `None` when the offer is a feature's, and a `choose_reaction` may
+  answer with the id of one of `target_ids`. A host that reads `spell_id` as a name has to look at
+  `feature_id` first, or answer no to an offer it doesn't know.
+- A monster that falls in the middle of its own attacks, by a blow thrown back at it, makes no more
+  of them.
+- A cast of Spirit Guardians affects everyone in its area, not one named creature. It needs no
+  target, `excluded_target_ids` names who is unaffected, and the cast is no longer refused with
+  `out_of_range` when nobody is near. A fight recorded with this spell plays differently.
 
 ### Fixed
 
@@ -33,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Shield of the Cavalier and the Thunderous Greatclub gave a Prone that stayed. Such an effect emits
   `ConditionApplied` and no `EffectApplied`.
 - The Helm of Brilliance's Diamond Light affects Undead alone, as its text says.
+- Phantasmal Killer and Ensnaring Strike end when the target succeeds on the first save: the caster
+  no longer concentrates on a spell that is over.
+- A summoned creature that drops to 0 Hit Points as its own turn ends no longer costs the next
+  creature its turn.
 
 ## [0.13.0]
 

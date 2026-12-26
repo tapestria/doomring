@@ -960,6 +960,21 @@ class ReactionTriggered(BaseModel):
     trigger_event_uuid: str
 
 
+class DamageReduced(BaseModel):
+    """A Reaction took ``amount`` off damage, before Resistance: ``damage_before`` became
+    ``damage_left``, over all its types. SRD 5.2 Deflect Attacks: "The reduction equals
+    1d10 plus your Dexterity modifier and Monk level." The ``DamageApplied`` that follow
+    are of what is left; their ``roll`` is still the whole."""
+
+    type: Literal["damage_reduced"] = "damage_reduced"
+    target_id: str
+    source_id: str
+    amount: int
+    roll: DamageRoll
+    damage_before: int
+    damage_left: int
+
+
 # ── roster ──────────────────────────────────────────────────────────────────
 
 #: Why a summoned creature left the initiative order (C21). SRD 5.2 Summon
@@ -1082,6 +1097,7 @@ CombatEvent = Annotated[
     | CastFailed
     | SpellCast
     | ReactionTriggered
+    | DamageReduced
     | CombatEnded
     | RechargeRolled
     | LegendaryActionUsed
@@ -1132,6 +1148,7 @@ ALL_COMBAT_EVENT_TYPES: tuple[type[BaseModel], ...] = (
     CastFailed,
     SpellCast,
     ReactionTriggered,
+    DamageReduced,
     CombatEnded,
     RechargeRolled,
     LegendaryActionUsed,
@@ -1168,6 +1185,7 @@ __all__ = [
     "ConditionRemoved",
     "ConditionType",
     "DamageApplied",
+    "DamageReduced",
     "DamageRoll",
     "DamageType",
     "DashTaken",

@@ -43,6 +43,7 @@ from dnd5e_engine.check import CheckKind, CheckResult, CheckSpec, resolve_check
 from dnd5e_engine.events import AdvantageSource, CombatEvent, IntentType
 from dnd5e_engine.lib_loader import configure_lib_loader
 from dnd5e_engine.orchestrator import (
+    REACTION_FEATURES,
     CombatHandle,
     IntentRejectedError,
     LiveCombatView,
@@ -56,6 +57,7 @@ from dnd5e_engine.orchestrator import (
     freeze_combat,
     get_actor_active_effects,
     get_live,
+    movement_by_cell,
     narration_events,
     open_bonus_attacks,
     preview_area,
@@ -110,6 +112,7 @@ from dnd5e_engine.types.effects import (
 from dnd5e_engine.views import AreaPreview, BonusAttack
 
 __all__ = [
+    "REACTION_FEATURES",
     "AbilityScores",
     "ActiveEffect",
     "ActiveEffectChange",
@@ -166,6 +169,7 @@ __all__ = [
     "get_live",
     "later_activities",
     "make_build_spec",
+    "movement_by_cell",
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",

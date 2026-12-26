@@ -14,7 +14,14 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import Adjudication, PlayerIntent, adjudicate, end_combat, preview_area
+from dnd5e_engine import (
+    Adjudication,
+    PlayerIntent,
+    adjudicate,
+    end_combat,
+    get_live,
+    preview_area,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -215,3 +222,84 @@ def test_an_ally_leaves_the_turned_alone_unless_told() -> None:
     handle, live = turned(weak, ally)
     monster_turn(handle, target_id="mon:foe")
     assert [r.target_id for r in events(live, AttackRolled)] == ["mon:foe"]
+
+
+# ── With Spirit Guardians ────────────────────────────────────────────────────
+
+GUARDED: dict[str, Any] = {
+    "character_level": 5,
+    "spells_known": ["spirit-guardians"],
+    "spell_slots": {3: 2},
+}
+GUARD = {"intent_type": "cast_spell", "spell_id": "spirit-guardians", "slot_level": 3}
+
+
+def turned_among_spirits(**runner: Any):
+    """An Undead 10 feet from a cleric who cast Spirit Guardians and has just turned it."""
+    for seed in range(1, 80):
+        party = [pc(**(CLERIC | GUARDED))]
+        handle, live = start(party, seed=seed, encounter=[undead(at=(2, 0), **runner)])
+        act(handle, "char:hero", **GUARD)
+        monster_turn(handle)
+        act(handle, "char:hero", **TURN)
+        if live.current_actor_id == "mon:foe" and "incapacitated" in conditions(live, "mon:foe"):
+            return handle, live
+    raise AssertionError("no seed turns it")
+
+
+def test_a_turned_creature_that_gets_out_of_the_spirits_stays_turned() -> None:
+    handle, live = turned_among_spirits()
+    before = len(live.event_log)
+    monster_turn(handle)
+    walked = sum(e.distance_ft for e in live.event_log[before:] if isinstance(e, ActorMoved))
+    assert walked == 30  # its whole Speed again, once it is out
+    assert not [e for e in live.event_log[before:] if isinstance(e, SaveRolled)]
+    assert conditions(live, "mon:foe") == {"frightened", "incapacitated"}
+
+
+def test_one_that_ends_its_turn_among_the_spirits_is_turned_no_longer() -> None:
+    handle, live = turned_among_spirits(base_speed=5)
+    before = len(live.event_log)
+    monster_turn(handle)
+    [save] = [e for e in live.event_log[before:] if isinstance(e, SaveRolled)]
+    assert save.source_id == "spirit-guardians"
+    assert not conditions(live, "mon:foe")
+    assert get_live(handle).turned_by_entity == {}
+
+
+def test_a_run_into_another_clerics_spirits_ends_there() -> None:
+    """Hurt on the way, it stops running, and fights with the movement it has left."""
+    friend = pc("char:friend", **(CLERIC | GUARDED), initiative=30, zone_id=cell_id(9, 0))
+    for seed in range(1, 80):
+        party = [friend, pc(**CLERIC)]
+        encounter = [undead(at=(3, 0), base_speed=60)]
+        handle, live = start(party, seed=seed, encounter=encounter)
+        act(handle, "char:friend", **GUARD)
+        act(handle, "char:hero", **TURN)
+        if not conditions(live, "mon:foe"):
+            continue
+        monster_turn(handle)
+        kinds = [type(e) for e in live.event_log if getattr(e, "source_id", "") != "sear-undead"]
+        ran = kinds.index(ActorMoved)
+        assert not conditions(live, "mon:foe")
+        assert kinds[ran:].index(SaveRolled) < kinds[ran:].index(AttackRolled)
+        assert live.actor_zone["mon:foe"] in {cell_id(8, 0), cell_id(8, 1)}
+        return
+    raise AssertionError("no seed turns it")
+
+
+def test_an_ally_spares_the_turned_when_it_casts_spirit_guardians() -> None:
+    priest = foe(
+        entity_id="npc:ally",
+        entity_type="NPC",
+        side="party",
+        monster_template_slug="priest",
+        initiative=10,
+        zone_id=cell_id(1, 1),
+    )
+    living = foe(entity_id="mon:living", creature_type="humanoid", zone_id=cell_id(2, 1))
+    handle, _ = turned(undead(at=(6, 0)), living, priest)
+    monster_turn(handle)
+    [emanation] = get_live(handle).emanations.values()
+    assert emanation.spared_ids == {"char:hero", "npc:ally", "mon:foe"}
+    assert emanation.affected_ids == {"mon:living"}
