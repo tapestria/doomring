@@ -19,9 +19,10 @@ from dnd5e_srd_data import CreatureType
 from dnd5e_srd_data.schema.monster import Monster, MonsterAction
 from pydantic import BaseModel, Field
 
-from glitnir_mcp import srd
+from glitnir_mcp import srd, tokens
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.items import abilities, damage_type
+from glitnir_mcp.likeness import Likeness, choose
 from glitnir_mcp.prose import signed
 
 Ability = Literal["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
@@ -66,7 +67,7 @@ _BEARERS: dict[str, str] = {
 }
 _DAMAGE_LISTS = ("damage_vulnerabilities", "damage_resistances", "damage_immunities")
 _TEMPLATES = {"one creature": "", "emanation": "radius"}
-_LOOKS = {"slug", "name", "description", "based_on", "creature_type"}
+_LOOKS = {"slug", "name", "description", "based_on", "creature_type", "token"}
 
 
 class Attack(BaseModel, frozen=True):
@@ -154,6 +155,9 @@ class CustomMonster(BaseModel, frozen=True):
     save_effects: tuple[SaveEffect, ...] | None = None
     # Slugs of the base's traits and actions it doesn't have.
     without: tuple[str, ...] = ()
+    # Its picture on the map, chosen when it was made, so that a better table of pictures
+    # doesn't change the face of a creature that is known. None on one saved before that.
+    token: Likeness | None = None
 
 
 # ── making one ───────────────────────────────────────────────────────────────
@@ -191,8 +195,31 @@ def design(**choices: Any) -> CustomMonster:
         }
     )
     _check(monster, block)
-    build(monster)
-    return monster
+    return monster.model_copy(update={"token": _chosen(monster)})
+
+
+def looks(monster: CustomMonster) -> Likeness:
+    """Its picture on the map."""
+    kept = monster.token
+    if kept is not None and (kept.recipe is None or tokens.has_tiles(kept.recipe)):
+        return kept
+    return _chosen(monster)
+
+
+def _chosen(monster: CustomMonster) -> Likeness:
+    block = build(monster)
+    own: tuple[Attack | SaveEffect, ...] = (
+        *(monster.attacks or ()),
+        *(monster.save_effects or ()),
+    )
+    words = [act.name for act in block.actions] + [dice for act in own for dice in act.damage]
+    return choose(
+        monster.name,
+        str(block.creature_type),
+        str(block.creature_size),
+        words,
+        monster.based_on,
+    )
 
 
 def _unique(values: Iterable[str]) -> tuple[str, ...]:
@@ -697,5 +724,6 @@ __all__ = [
     "challenge_rating",
     "design",
     "lasting",
+    "looks",
     "sheet",
 ]
