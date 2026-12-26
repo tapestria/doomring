@@ -134,13 +134,15 @@ def instead(name: str) -> str:
 # ── beginning one ────────────────────────────────────────────────────────────
 
 
-def begin(campaign: Campaign, slug: str) -> str:
-    """Fill the campaign's story in. What happened before stays."""
+def begin(campaign: Campaign, slug: str, room: int | None) -> str:
+    """Fill the campaign's story in. What happened before stays. ``room`` is how many more
+    heroes the campaign can have, or None where there is no limit."""
     ready, old = every()[slug], campaign.story or Story()
     if old.now or old.acts or old.scenes:
         raise GameError(
             f"This campaign is in the middle of a story. {ready.title} can begin when that is over "
-            "(`act_ends`, and no `acts` ahead), or in a campaign of its own: start_campaign."
+            "(`act_ends`, no `acts` ahead, and every scene ahead taken out with an empty text), "
+            "or in a campaign of its own: start_campaign."
         )
     ties = [old.ties, *(f"{name}: {why}" for name, why in ready.ties.items())]
     campaign.story = Story(
@@ -168,8 +170,9 @@ def begin(campaign: Campaign, slug: str) -> str:
         for name, why in ready.ties.items()
         if not campaign.hero(name)
     ]
+    limit = f", {room} more at most" if room is not None and room < len(free) else ""
     heroes = [
-        f"Ask who they are. Ready heroes, level {ready.level}, for whoever has none:",
+        f"Ask who they are. Ready heroes, level {ready.level}, for whoever has none{limit}:",
         *free,
         "add_character with only that `name` brings one, finished. A hero of the player's own is "
         "made as usual.",
@@ -178,7 +181,7 @@ def begin(campaign: Campaign, slug: str) -> str:
         [
             f"{ready.title} is a ready adventure for one evening, for heroes of level "
             f"{ready.level}. What the players know: {ready.premise}",
-            *(heroes if free else []),
+            *(heroes if free and room != 0 else []),
             f"Then plan_story with `now` '{ready.scenes[0].name}' gives the opening to read out "
             "and the game master's notes.",
         ]

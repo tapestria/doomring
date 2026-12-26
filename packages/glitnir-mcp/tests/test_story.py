@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -176,3 +179,76 @@ async def test_a_ready_hero_who_dies_can_come_back(player: Player) -> None:
         target="Pim Larkfoot",
         reason="Nobody dies for good in this story.",
     )
+
+
+async def test_a_scene_played_out_of_order_with_the_constable_beside_the_hero(
+    player: Player,
+) -> None:
+    player.code = code_in(await player.call("start_campaign", name="No Rings at Pennyford"))
+    await player.play("add_character", name="Ilven")
+    notes = await player.play("plan_story", now="The roofs")
+    assert "Scenes ahead: 'The common room', 'The drains', 'The wedding'." in notes
+    assert "- Constable Dabb (friendly): " in notes
+    row = re.search(r'monsters \["Corvin Pell"\] and allies \["Constable Dabb"\]', notes)
+    assert row
+    started = await player.play(
+        "start_fight", map="rooftops", monsters=["Corvin Pell"], allies=["Constable Dabb"]
+    )
+    assert "Constable Dabb" in started
+
+
+_LIMITS = {
+    "premise": 600,
+    "truth": 1000,
+    "palette": 500,
+    "ties": 500,
+    "happened": 300,
+    "act_ends": 400,
+    "now": 80,
+}
+
+
+def _words(length: int) -> str:
+    return ("word " * length)[: length - 1] + "."
+
+
+async def test_every_field_at_its_limit_and_one_beyond(player: Player) -> None:
+    await player.begin(BROM)
+    full: dict[str, Any] = {field: _words(most) for field, most in _LIMITS.items()}
+    full["acts"] = [_words(300)] * 4
+    full["scenes"] = {f"Scene {number}": f"{number}{_words(699)}" for number in range(6)}
+    full["now"] = "Scene 0"
+    del full["act_ends"]
+    await player.play("plan_story", **full)
+    shown = await player.play("get_story")
+    for field in ("premise", "truth", "palette", "ties", "happened"):
+        assert _words(_LIMITS[field]) in shown
+    assert shown.count(_words(300)) >= 4
+    assert all(text in shown for text in full["scenes"].values())
+    await player.play("plan_story", act_ends=_words(400))
+    for field, most in _LIMITS.items():
+        await player.refused("plan_story", campaign=player.code, **{field: _words(most + 1)})
+    for field, value in (
+        ("acts", [_words(301)]),
+        ("acts", ["One."] * 5),
+        ("scenes", {"One": _words(701)}),
+        ("scenes", {f"Scene {number}": "Text." for number in range(7)}),
+    ):
+        await player.refused("plan_story", campaign=player.code, **{field: value})
+    # A seventh scene beyond the six that are planned is refused with their names.
+    await player.play("plan_story", scenes={f"Scene {number}": "Text." for number in range(1, 7)})
+    refused = await player.refused("plan_story", campaign=player.code, scenes={"One more": "Text."})
+    assert "'Scene 1'" in refused
+
+
+async def test_a_campaign_saved_before_there_were_stories_opens(
+    player: Player, database: Path
+) -> None:
+    await player.begin(BROM)
+    with sqlite3.connect(database) as saved:
+        changed = saved.execute("UPDATE campaigns SET state = json_remove(state, '$.story')")
+        assert changed.rowcount == 1
+    assert "Brom: " in await player.play("get_campaign")
+    assert "no story plan yet" in await player.play("get_story")
+    await player.play("plan_story", premise="A quiet harbor.")
+    assert "A quiet harbor." in await player.play("get_campaign")

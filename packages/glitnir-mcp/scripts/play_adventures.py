@@ -2,11 +2,12 @@
 
 Run it after a change to a story's foes or to the ready heroes:
 
-    uv run python scripts/play_adventures.py --parties 1 2 4 --evenings 30
+    uv run python scripts/play_adventures.py --parties 1 2 3 4 --evenings 100
 
 The players are simple. They attack the nearest foe, heal when hurt, never talk and never flee,
-and take a Short Rest after each fight. One or two heroes have the story's helper beside them. A
-story that they finish on fewer than 24 evenings of 30 is too hard.
+and take a Short Rest after each fight. Up to three heroes have the story's helper beside them. A
+story is too hard if they finish it on fewer than 4 evenings of 5. A light one is also too hard
+if a hero dies on more than 1 evening of 20.
 """
 
 from __future__ import annotations
@@ -41,15 +42,15 @@ class _Evening:
         result = await self.client.call_tool(tool, arguments)
         return result.content[0].text, bool(result.is_error)  # type: ignore[union-attr]
 
-    async def play(self, party: list[str]) -> tuple[int, int]:
-        """How many of the story's fights the party won before it lost one, and how many times a
-        hero died. Who dies is brought back, as the story says."""
+    async def play(self, party: list[str]) -> tuple[int, list[int]]:
+        """How many of the story's fights the party won before it lost one, and how many heroes
+        died in each fight it came to. Who dies is brought back, as the story says."""
         text, _ = await self.call("start_campaign", name=self.story.title)
         self.code = re.findall(r"code is (\S+)", text)[0]
         for name in party:
             text, refused = await self.call("add_character", name=name)
             assert not refused, text
-        won = deaths = 0
+        won, deaths = 0, []
         for scene in self.story.scenes:
             notes, refused = await self.call("plan_story", now=scene.name)
             assert not refused, notes
@@ -72,7 +73,7 @@ class _Evening:
             }
             dead = [n for n in party if re.search(r"(?i:dead)", lines[n])]
             up = [n for n in party if n not in dead and not re.search(r"\b0/\d+ HP", lines[n])]
-            deaths += len(dead)
+            deaths.append(len(dead))
             if not up:
                 break
             won += 1
@@ -177,14 +178,17 @@ async def _measure(slug: str, party_size: int, evenings: int, folder: Path) -> s
     return (
         f"{story.title}, {party_size} heroes of level {story.level}: finished "
         f"{sum(w == fights for w in won)}/{evenings}, won by fight {each}, "
-        f"evenings on which a hero died {sum(map(bool, deaths))}"
+        f"evenings on which a hero died {sum(map(any, deaths))}/{evenings}, by fight "
+        f"{[sum(len(d) > fight and d[fight] > 0 for d in deaths) for fight in range(fights)]}"
     )
 
 
 async def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0] if __doc__ else None)
-    parser.add_argument("--parties", type=int, nargs="+", default=[1, 2, 4], choices=[1, 2, 3, 4])
-    parser.add_argument("--evenings", type=int, default=30)
+    parser.add_argument(
+        "--parties", type=int, nargs="+", default=[1, 2, 3, 4], choices=[1, 2, 3, 4]
+    )
+    parser.add_argument("--evenings", type=int, default=100)
     parser.add_argument("--story", choices=list(adventures.every()), nargs="+")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:

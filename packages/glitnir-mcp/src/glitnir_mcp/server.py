@@ -1,4 +1,4 @@
-"""The MCP server: twenty-two tools over the campaign store and the rules, two more
+"""The MCP server: twenty-four tools over the campaign store and the rules, two more
 for a server with accounts, and those of a map server beside it."""
 
 from __future__ import annotations
@@ -306,12 +306,12 @@ def _brought(saved: Saved) -> str:
     )
 
 
-def _begun(title: str) -> tuple[Campaign, str]:
+def _begun(title: str, room: int | None) -> tuple[Campaign, str]:
     """A new campaign, with the ready adventure whose title is its name, and what comes next."""
     campaign = Campaign(name=title)
     slug = adventures.titled(title)
     if slug is not None:
-        return campaign, adventures.begin(campaign, slug)
+        return campaign, adventures.begin(campaign, slug, room)
     return campaign, adventures.ask()
 
 
@@ -426,6 +426,13 @@ class _Tools:
             return None
         return self._allowance.no_character(row.owner, [c.name for c in living])
 
+    def _room(self, row: Row) -> int | None:
+        """How many more living heroes the campaign can have, or None where there is no limit."""
+        most = self._allowance.living
+        if row.owner is None or most is None or not self._allowance.limited(row.owner):
+            return None
+        return max(0, most - len(row.campaign.living()))
+
     # ── campaigns ────────────────────────────────────────────────────────────
 
     async def start_campaign(
@@ -438,7 +445,7 @@ class _Tools:
         in progress. The code can't be recovered: the player needs to keep it."""
         self._limits.new_campaign()
         title = sanitize_name(name) or "Untitled campaign"
-        campaign, following = _begun(title)
+        campaign, following = _begun(title, None)
         code = self._store.create(campaign)
         return (
             f"Campaign {title!r} is ready. Its code is {code}\n"
@@ -555,7 +562,7 @@ class _Tools:
         row = self._open(campaign)
         slug = adventures.is_title(premise) if premise else None
         if slug is not None:
-            text = adventures.begin(row.campaign, slug)
+            text = adventures.begin(row.campaign, slug, self._room(row))
         else:
             text = plot.plan(
                 row.campaign,
@@ -1934,7 +1941,7 @@ class _AccountTools(_Tools):
             account
         )
         try:
-            campaign, following = _begun(title)
+            campaign, following = _begun(title, allowance.living if limited else None)
             code = self._store.create(
                 campaign, account, most=allowance.campaigns if limited else None
             )

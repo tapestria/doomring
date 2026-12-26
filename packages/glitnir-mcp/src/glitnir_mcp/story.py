@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from nat20_bridge.encounter import sanitize_name
 
 from glitnir_mcp import npcs, srd
-from glitnir_mcp.campaign import MAX_NPCS, Campaign, Npc, Scene, Story
+from glitnir_mcp.campaign import MAX_NPCS, Campaign, Npc, Scene, Story, free_id
 from glitnir_mcp.errors import GameError
 
 PREMISE, TRUTH, PALETTE, TIES = 600, 1000, 500, 500
@@ -199,41 +199,89 @@ def _bring(campaign: Campaign, story: Story, scene: Scene) -> list[str]:
     said = []
     for npc in [one for one in story.waiting if one.id in scene.people]:
         story.waiting.remove(npc)
-        if campaign.npc(npc.name) or campaign.hero(npc.name):
-            said.append(
-                f"The campaign has its own {npc.name}. The story means somebody else, so give them "
-                f"another name with save_npc, stat_block {npc.stat_block!r}: {npc.secrets}"
-            )
-        elif len(campaign.npcs) >= MAX_NPCS:
+        if len(campaign.npcs) >= MAX_NPCS:
             said.append(
                 f"No room to keep {npc.name}, as a campaign has {MAX_NPCS} NPCs at most: "
                 f"{npc.secrets}"
             )
-        else:
-            campaign.npcs.append(npc)
+            continue
+        if campaign.npc(npc.name) or campaign.hero(npc.name):
+            said.append(_under_another_name(campaign, story, scene, npc))
+        npc_id = free_id("npc", npc.name, (n.id for n in campaign.npcs))
+        _now_called(story, scene, npc.id, npc_id)
+        npc.id = npc_id
+        story.cast[npc_id] = npc.name
+        campaign.npcs.append(npc)
     return said
+
+
+def _under_another_name(campaign: Campaign, story: Story, scene: Scene, npc: Npc) -> str:
+    """The campaign has somebody of this name already, so the story's person gets another, and
+    the story says it everywhere. Else the fight would be fought by the wrong one."""
+    old = npc.name
+    npc.name = next(
+        name
+        for name in (f"{old} {number}" for number in ("II", "III", "IV", "V"))
+        if not campaign.npc(name) and not campaign.hero(name)
+    )
+    whole = rf"\b{re.escape(old)}\b"
+    story.truth = re.sub(whole, npc.name, story.truth)
+    for one in [scene, *story.scenes]:
+        one.plan = re.sub(whole, npc.name, one.plan)
+        one.fights = {
+            at: row.replace(f'"{old}"', f'"{npc.name}"') for at, row in one.fights.items()
+        }
+    return (
+        f"The campaign has its own {old}. The story means somebody else, who is kept as "
+        f"{npc.name!r}. save_npc with `new_name` gives them a better name."
+    )
+
+
+def _now_called(story: Story, scene: Scene, old: str, new: str) -> None:
+    for one in [scene, *story.scenes]:
+        one.people = [new if person == old else person for person in one.people]
 
 
 def _scene(campaign: Campaign, scene: Scene) -> list[str]:
     if scene.plan:
-        lines = [f"{scene.name!r} begins. {scene.plan}"]
+        lines = [f"{scene.name!r} begins. {_as_called(campaign, scene.plan)}"]
     else:
         lines = [f"{scene.name!r} begins, and wasn't planned.", _UNPLANNED]
     if scene.fights:
         levels = max(1, sum(sum((h.build.classes or {}).values()) for h in campaign.living()))
         row = scene.fights[max(at for at in scene.fights if at <= levels)]
+        for npc in campaign.npcs:
+            if npc.dead:
+                row = row.replace(f' and allies ["{_written(campaign, npc)}"]', "")
         lines.append(
-            f"If it comes to a fight: start_fight with {row}. That is for heroes whose levels add "
-            f"up to {levels}, as now."
+            f"If it comes to a fight: start_fight with {_as_called(campaign, row)}. That is for "
+            f"heroes whose levels add up to {levels}, as now."
         )
     if there := _people(campaign, scene):
         lines += ["In it:", *there]
     return lines
 
 
+def _written(campaign: Campaign, npc: Npc) -> str:
+    """The name under which the scenes of a ready adventure speak of this NPC."""
+    return (campaign.story.cast if campaign.story else {}).get(npc.id, npc.name)
+
+
+def _as_called(campaign: Campaign, text: str) -> str:
+    """With the names the people have now, for one whom save_npc has renamed."""
+    for npc in campaign.npcs:
+        if (written := _written(campaign, npc)) != npc.name:
+            text = text.replace(f'"{written}"', f'"{npc.name}"')
+    return text
+
+
 def _people(campaign: Campaign, scene: Scene) -> list[str]:
     """The NPCs whom the scene names, with what only the game master knows."""
     named_in = re.sub(r"['\u2019]s\b", "", f"{scene.name} {scene.plan}")
+    # "Button II" is not a mention of the campaign's own Button.
+    for npc in campaign.npcs:
+        if npc.id in scene.people:
+            named_in = named_in.replace(_written(campaign, npc), " ")
     words = f" {srd.key(named_in)} "
     named = [n for n in campaign.npcs if n.id in scene.people or _is_named(n, words)]
     lines = [

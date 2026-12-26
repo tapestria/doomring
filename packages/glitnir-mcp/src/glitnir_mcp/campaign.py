@@ -192,6 +192,8 @@ class Story(BaseModel):
     waiting: list[Npc] = Field(default_factory=list)
     # The slug of the ready adventure it began as.
     ready: str = ""
+    # Of a ready adventure: its people who have joined, by id, with the name its scenes give them.
+    cast: dict[str, str] = Field(default_factory=dict)
 
 
 class Campaign(BaseModel):
