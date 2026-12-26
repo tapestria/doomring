@@ -466,8 +466,43 @@ def _in_plain_words(detail: str, scene: Scene) -> str:
     return f"{said}."
 
 
+# Why a class feature was refused, by the engine's one word for it.
+_WHY_NOT_NOW = {
+    "not_first_attack": (
+        "Reckless Attack is decided with the first attack roll of a turn: leave it out."
+    ),
+    "already_moved": "Steady Aim is for a turn without movement: use it before moving.",
+    "invalid_weapon": "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`.",
+    "no_attack_action": (
+        "Sacred Weapon goes with the Attack action: use it before the attack that ends the action."
+    ),
+    "no_qualifying_hit": (
+        "Stunning Strike follows a hit with a Monk weapon or an Unarmed Strike: attack first, "
+        "and name the creature just hit."
+    ),
+    "not_an_action_spell": "Quickened Spell is for a spell that takes an action to cast.",
+    "leveled_spell_cast": (
+        "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
+        "quicken first: a spell cast with the Action ends the turn."
+    ),
+    "quickened_this_turn": "A spell was quickened this turn, so only a cantrip can follow.",
+}
+
+
+def _why_not_now(reason: str, scene: Scene) -> str:
+    """Why a Speed of 0, or a class feature, stands in the way."""
+    if reason == "speed_zero" and scene.actor.speed_held:
+        return "Steady Aim: the Speed is 0 until this turn ends."
+    way = _own_way_out(scene.view, scene.actor.entity_id)
+    if reason == "speed_zero" and way is not None:
+        return f"{_held_by(way)}: use escape_grapple first."
+    return _WHY_NOT_NOW.get(reason, "")
+
+
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
+    if why := _why_not_now(reason, scene):
+        return why
     me = scene.actor.entity_id
     if reason == "out_of_range" and intent.intent_type == "attack" and intent.spell_id:
         force, spec = scene.view.constructs, CONSTRUCTS[intent.spell_id]
@@ -482,35 +517,6 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return NOT_PLAYED.format("this").partition(". ")[2]
     if reason == "no_action_economy":
         return "What it takes was used this turn already."
-    if reason == "speed_zero" and scene.actor.speed_held:
-        return "Steady Aim: the Speed is 0 until this turn ends."
-    if reason == "no_qualifying_hit":
-        return (
-            "Stunning Strike follows a hit with a Monk weapon or an Unarmed Strike: attack first, "
-            "and name the creature just hit."
-        )
-    if reason == "not_an_action_spell":
-        return "Quickened Spell is for a spell that takes an action to cast."
-    if reason == "leveled_spell_cast":
-        return (
-            "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
-            "quicken first: a spell cast with the Action ends the turn."
-        )
-    if reason == "quickened_this_turn":
-        return "A spell was quickened this turn, so only a cantrip can follow."
-    if reason == "invalid_weapon":
-        return "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`."
-    if reason == "no_attack_action":
-        return (
-            "Sacred Weapon goes with the Attack action: use it before the attack that ends "
-            "the action."
-        )
-    if reason == "not_first_attack":
-        return "Reckless Attack is decided with the first attack roll of a turn: leave it out."
-    if reason == "already_moved":
-        return "Steady Aim is for a turn without movement: use it before moving."
-    if reason == "speed_zero" and (way := _own_way_out(scene.view, me)) is not None:
-        return f"{_held_by(way)}: use escape_grapple first."
     if reason == "no_spellcasting" and me in scene.view.transformations:
         return "Nobody casts spells in the form of a Beast."
     if reason == "no_spellcasting" and "rage" in scene.features:
@@ -637,9 +643,7 @@ def _quickened(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: B
     )
 
 
-def _stunning_strike(
-    campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle
-) -> str:
+def _stunning_strike(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
     """What a Stunning Strike left that no event tells, and after a hit that it is open."""
     if "stunning-strike" not in scene.features:
         return ""
@@ -681,6 +685,7 @@ def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
     ):
         said += " This attack didn't use Strength, so it got no Advantage from it."
     return said.format(who=scene.names[me])
+
 
 # Monk's Focus by the engine's name for each way that costs a point: what it does.
 _WITH_A_POINT = {

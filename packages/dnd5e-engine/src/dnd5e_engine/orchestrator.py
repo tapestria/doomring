@@ -12016,6 +12016,7 @@ def _resolve_feature_invocation(
         spellcasting_ability=_feature_spellcasting_ability(caster, feature_id),
     )
     if (feature_id, selected.id) == _STUNNING_STRIKE:
+        assert isinstance(selected, SaveActivity)
         stunned = [e for e in selected.effects if e.id == _STUNNED_EFFECT_REF]
         invocation = replace(
             invocation,
@@ -14623,7 +14624,7 @@ def _stunning_strike_failure(
 def _after_stunning_strike(
     live: _LiveCombat, actor_id: str, intent: PlayerIntent, pre_event_count: int
 ) -> None:
-    """"On a successful save, the target's Speed is halved until the start of
+    """ "On a successful save, the target's Speed is halved until the start of
     your next turn, and the next attack roll made against the target before
     then has Advantage." """
     if intent.feature_id != _STUNNING_STRIKE[0] or intent.target_id is None:

@@ -70,25 +70,30 @@ def test_action_surge_is_a_free_special_activation() -> None:
 
 
 @pytest.mark.parametrize(
-    ("member", "feature_id"),
+    ("member", "feature_id", "reason"),
     [
         (
             {"class_slug": "paladin", "subclass_slug": "devotion", "character_level": 3},
             "sacred-weapon",
+            "invalid_weapon",
         ),
-        ({"class_slug": "barbarian", "character_level": 9}, "brutal-strike"),
+        (
+            {"class_slug": "barbarian", "character_level": 9},
+            "brutal-strike",
+            "unsupported_activity",
+        ),
     ],
 )
 def test_a_special_activation_the_engine_cannot_resolve_is_refused(
-    member: dict[str, Any], feature_id: str
+    member: dict[str, Any], feature_id: str, reason: str
 ) -> None:
     """SRD 5.2 Brutal Strike rides a Reckless Attack hit ("If the chosen attack
     roll hits, the target takes an extra 1d10 damage"), and Sacred Weapon
-    enchants a weapon the engine does not change. A ``use_feature`` of either is
-    refused before anything is spent."""
+    enchants a weapon, here none named. A ``use_feature`` of either is refused
+    before anything is spent."""
     handle, live = start([pc(**member)], seed=1)
     act(handle, "char:hero", intent_type="use_feature", feature_id=feature_id, target_id="mon:foe")
-    assert [e.reason for e in events(live, CastFailed)] == ["unsupported_activity"]
+    assert [e.reason for e in events(live, CastFailed)] == [reason]
     hero = combatant(live)
     assert (hero.action_available, hero.bonus_action_available) == (True, True)
     assert live.current_actor_id == "char:hero"

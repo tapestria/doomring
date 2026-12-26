@@ -135,9 +135,7 @@ async def test_reckless_attack_goes_with_the_first_attack_and_frenzy_by_itself(
     pytest.fail("Greta never hit")
 
 
-async def test_reckless_attack_lasts_until_the_next_turn_starts(
-    player: Player, dice: Dice
-) -> None:
+async def test_reckless_attack_lasts_until_the_next_turn_starts(player: Player, dice: Dice) -> None:
     dice(3)
     await begin(player, GRETA, feet=5, foes=3)
     text = await player.play("fight_action", action="attack", feature="Reckless Attack", **AXE)
@@ -265,9 +263,7 @@ async def test_a_quickened_spell_leaves_the_action_for_a_cantrip(
 
 async def test_quickened_spell_is_named_with_the_cast_too(player: Player, dice: Dice) -> None:
     await sorcery(player, dice)
-    text = await player.play(
-        "fight_action", action="cast_spell", feature="Quickened Spell", **BOLT
-    )
+    text = await player.play("fight_action", action="cast_spell", feature="Quickened Spell", **BOLT)
     assert "3 of 5 Sorcery Points left." in text
     await player.play("fight_action", action="end_turn")
     await turn_of(player, "Zia")

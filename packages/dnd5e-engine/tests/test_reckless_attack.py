@@ -104,7 +104,6 @@ def test_frenzy_adds_the_rage_bonus_in_d6_to_the_first_hit_only() -> None:
     first, second = events(live, DamageApplied)
     assert (first.frenzy, second.frenzy) == (True, False)
     # 1d12 + 2d6, plus Strength 3 and Rage 2.
-    assert first.roll is not None and second.roll is not None
     assert _dice(first) == [6, 6, 12]
     assert _dice(second) == [12]
 

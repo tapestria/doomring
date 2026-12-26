@@ -60,7 +60,8 @@ def test_patient_defense_without_a_point_is_a_disengage() -> None:
     handle, live = start([pc(**MONK_2)], seed=1)
     _use(handle, PATIENT_FREE)
     monk = combatant(live)
-    assert monk.disengaging_this_turn and not monk.dodging
+    assert monk.disengaging_this_turn
+    assert not monk.dodging
     assert not monk.bonus_action_available
     assert _focus_spent(live) == 0
 
@@ -70,7 +71,8 @@ def test_patient_defense_with_a_point_disengages_and_dodges() -> None:
     handle, live = start([pc(**MONK_2)], seed=1)
     _use(handle, PATIENT_POINT)
     monk = combatant(live)
-    assert monk.disengaging_this_turn and monk.dodging
+    assert monk.disengaging_this_turn
+    assert monk.dodging
     assert (monk.bonus_action_available, monk.action_available) == (False, True)
     assert _focus_spent(live) == 1
     assert [e.intent_type for e in events(live, IntentSubmitted)] == ["use_feature"]
@@ -82,7 +84,8 @@ def test_step_of_the_wind_with_a_point_disengages_and_dashes() -> None:
     speed = combatant(live).movement_remaining
     _use(handle, STEP_POINT)
     monk = combatant(live)
-    assert monk.disengaging_this_turn and not monk.dodging
+    assert monk.disengaging_this_turn
+    assert not monk.dodging
     assert (monk.movement_remaining, monk.action_available) == (2 * speed, True)
     [dash] = events(live, DashTaken)
     assert dash.budget_consumed == "bonus_action"

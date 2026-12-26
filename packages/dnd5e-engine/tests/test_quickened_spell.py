@@ -82,8 +82,14 @@ def test_a_quickened_cantrip_rules_out_a_level_one_spell_too() -> None:
 def test_not_after_a_level_one_spell() -> None:
     """Misty Step is cast with the Bonus Action, which leaves the turn open."""
     handle, live = _hero()
-    act(handle, "char:hero", intent_type="cast_spell", spell_id="misty-step", slot_level=2,
-        target_zone_id="2,2")
+    act(
+        handle,
+        "char:hero",
+        intent_type="cast_spell",
+        spell_id="misty-step",
+        slot_level=2,
+        target_zone_id="2,2",
+    )
     _cast(handle, "magic-missile", quickened=True, slot_level=1)
     assert _refusals(live) == ["leveled_spell_cast"]
     assert _spent(live) == 0
@@ -93,7 +99,8 @@ def test_only_a_spell_that_takes_an_action() -> None:
     handle, live = _hero()
     _cast(handle, "misty-step", quickened=True, slot_level=2)
     assert _refusals(live) == ["not_an_action_spell"]
-    assert _spent(live) == 0 and combatant(live).bonus_action_available
+    assert _spent(live) == 0
+    assert combatant(live).bonus_action_available
 
 
 def test_with_too_few_sorcery_points() -> None:

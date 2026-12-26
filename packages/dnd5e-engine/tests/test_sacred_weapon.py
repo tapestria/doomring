@@ -55,7 +55,8 @@ def test_the_weapon_gets_the_charisma_modifier_and_may_deal_radiant_damage() -> 
     handle, live = start([pc(**PALADIN_5)], seed=1)
     _imbue(handle)
     assert _spent(live) == 1
-    assert combatant(live).action_available and combatant(live).bonus_action_available
+    assert combatant(live).action_available
+    assert combatant(live).bonus_action_available
     _attack(handle, damage_type="radiant")
     _attack(handle)
     first, second = events(live, AttackRolled)

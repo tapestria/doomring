@@ -278,7 +278,8 @@ def _monk_form(request: Request, scene: Scene) -> Request:
     action, with_point = _MONK_FORMS[way]
     if "focus point" in f"{said} {option}":
         return replace(request, feature="monks-focus", option=with_point)
-    return replace(request, action=cast(Action, action), feature=None, option=None, bonus_action=True)
+    plain = replace(request, feature=None, option=None, bonus_action=True)
+    return replace(plain, action=cast(Action, action))
 
 
 def _riding(request: Request) -> tuple[Request, str | None]:
@@ -660,10 +661,16 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         "activity_id": activity,
         "pool_points": request.amount,
         "form_id": form,
-        # SRD 5.2 Sacred Weapon is a choice of weapon.
-        **({"weapon_id": _carried_weapon(request.weapon, scene)} if slug == "sacred-weapon" else {}),
+        **_imbued(slug, request, scene),
         **aim,
     }
+
+
+def _imbued(slug: str, request: Request, scene: Scene) -> dict[str, str]:
+    """SRD 5.2 Sacred Weapon is a choice of weapon."""
+    if slug != "sacred-weapon":
+        return {}
+    return {"weapon_id": _carried_weapon(request.weapon, scene)}
 
 
 def _check_usable(slug: str, request: Request, scene: Scene) -> None:
