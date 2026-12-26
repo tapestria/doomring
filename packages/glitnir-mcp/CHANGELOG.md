@@ -5,15 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.16.0]
+
+A campaign now keeps its story: what it is about, its acts and scenes, and what came of them, for
+this chat and later ones. Whoever would rather play at once takes one of three ready adventures. And
+Monks, Barbarians, Rogues, Paladins and Sorcerers use eight more of their class features in fights.
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+The characters keep the Hit Points, spell slots and items they had after the last action.
+
+It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose changelogs have the rest.
 
 ### Added
 
 - A campaign keeps its [story](README.md#the-story): a premise, the truth behind it, acts and
   scenes, and what came of them. Two new tools: `plan_story` writes it, and with `now` begins a scene
   and hands over what that scene draws on; `get_story` shows the whole plan. `get_campaign` shows the
-  players' part. The server instructions name the two tools. No other tool's name, parameters or
-  description changed.
+  players' part.
 - Three ready adventures, each for one evening: "No Rings at Pennyford" (level 1, the rings are gone
   on the day of a wedding), "The Quiet Guests of Eelwick" (level 2, the drowned walk home at dusk)
   and "No Light on Tarrow Pass" (level 3, the fire that guides travellers over a pass is out). Each
@@ -23,11 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A new campaign's first reply now asks for a story, and offers the ready adventures. The reply of a
   fight that is over and of a Long Rest says when to note a scene, in a campaign with a story.
 - Fights play Patient Defense, Step of the Wind, Steady Aim, Reckless Attack, Frenzy, Sacred Weapon,
-  Quickened Spell and Stunning Strike. Patient Defense and Step of the Wind cost a Focus Point only
-  when `option` says so.
-- `fight_action` takes `feature` beside `attack` (Reckless Attack) and `cast_spell` (Quickened
-  Spell). One that counts by itself (Sneak Attack, Frenzy, Extra Attack) may still be named there
-  and changes nothing; another is refused with what to do instead.
+  Quickened Spell and Stunning Strike: see [Class features in a
+  fight](README.md#class-features-in-a-fight). Patient Defense and Step of the Wind cost a Focus Point
+  only when `option` says so.
+- `fight_action` plays the `feature` named beside `attack` (Reckless Attack) or `cast_spell`
+  (Quickened Spell). One that counts by itself (Sneak Attack, Frenzy, Extra Attack) may still be named
+  there and changes nothing; another is refused with what to do instead.
 - A spell cast from an item counts as a level 1+ spell for Quickened Spell.
 - `get_campaign` shows who attacks recklessly, who Stunning Strike left slowed or open, and which
   weapon is a Sacred Weapon.
@@ -39,10 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The list of tools: no tool that was there has another name, title, description or parameter. The
+  eight that only read (`get_campaign`, `list_campaigns`, `search_srd`, `get_srd_entry`, `roll_dice`,
+  `make_check`, `find_items` and `find_monsters`) now also state `destructiveHint` false. A map
+  server's tool that says nothing on it gets false when it only reads, and true when it doesn't.
+- The server instructions have one more point, on the story and its two tools.
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
   on its first save; heroes and people stay.
-- The tools that only read, a map server's too, also state that they destroy nothing
-  (`destructiveHint` is false), and every tool in the list states whether it may destroy something.
 
 ## [0.15.0]
 

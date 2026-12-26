@@ -5,17 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.13.0]
 
-Eight class features work in fights; Brutal Strike is still refused. `PlayerIntent` has no new
-field.
+Lockstep release with `dnd5e-srd-data` 0.13.0 and `nat20-bridge` 0.13.0. The floors
+between the three rise to `>=0.13.0`: upgrade them together.
+`docs/migration/v0.12-to-v0.13.md` has a checklist.
+
+Eight class features work in fights: Patient Defense, Step of the Wind, Steady Aim, Reckless Attack,
+Frenzy, Sacred Weapon, Quickened Spell and Stunning Strike. Brutal Strike is still refused.
+`PlayerIntent` has no new field. Recorded fights that use none of these features replay with the same
+dice.
 
 ### Added
 
-- `use_feature`: Patient Defense and Step of the Wind, with and without a Focus Point; Steady Aim;
-  Sacred Weapon; Stunning Strike. A Monk Dashes or Disengages with `use_bonus_action`.
-- `attack` with `feature_id="reckless-attack"`, and `cast_spell` with
-  `feature_id="quickened-spell"`. Frenzy adds its dice by itself (`DamageApplied.frenzy`).
+- `use_feature` resolves Patient Defense and Step of the Wind with a Focus Point, Steady Aim, Sacred
+  Weapon and Stunning Strike.
+- `dash` and `disengage` with `use_bonus_action` work for a Monk too: Step of the Wind and Patient
+  Defense without a Focus Point. The free Patient Defense can also be a `use_feature`.
+- `attack` with `feature_id="reckless-attack"`. While attacking recklessly, a Finesse weapon and
+  Martial Arts use Strength. Frenzy adds its dice by itself (`DamageApplied.frenzy`).
+- `cast_spell` with `feature_id="quickened-spell"`.
+- `attack` with `damage_type="radiant"` for a Sacred Weapon. It changes the weapon's own damage, and
+  what its magic adds keeps its type.
+- A Stunning Strike on a creature immune to Stunned rolls the save and emits no `EffectApplied`.
 - A feature can spend another feature's uses (Channel Divinity, Sorcery Points, Focus Points).
 - `Combatant`: `steady_aim`, `speed_held`, `reckless`, `frenzy_ready`,
   `cast_leveled_spell_this_turn`, `quickened_this_turn`, `stunning_strike_used_this_turn`,
@@ -25,13 +37,6 @@ field.
   `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
 - `LiveCombatView.sacred_weapons`: who has imbued which weapon.
 - `nat20-bridge` narrates Frenzy's dice on the damage line.
-
-### Changed
-
-- While attacking recklessly, a Finesse weapon and Martial Arts use Strength.
-- A Stunning Strike on a creature immune to Stunned rolls its save and emits no `EffectApplied`.
-- A weapon whose damage type is chosen for a hit changes only its first damage part; what its magic
-  adds keeps its own type.
 
 ## [0.12.0]
 
