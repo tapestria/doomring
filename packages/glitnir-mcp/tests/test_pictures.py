@@ -79,8 +79,9 @@ _PICTURES: dict[str, bytes] = {
 
 
 def image_of(page: str) -> str | None:
-    found = drawing(page).find(".//image")
-    return None if found is None else found.get("href")
+    """The address of the picture of the ground."""
+    found = (image.get("href", "") for image in drawing(page).iter("image"))
+    return next((where for where in found if where.startswith(f"{PATH}map/")), None)
 
 
 def unstamped(page: str) -> str:
@@ -216,7 +217,8 @@ async def test_the_page_is_as_it_was_where_there_is_no_picture(
                 seen[name].append(await anybody.get(link))
     before, after = seen["crypt"]
     assert unstamped(after.text) == unstamped(before.text)
-    assert "img-src" not in before.headers["content-security-policy"]
+    # For the pictures of the creatures, also where no map has one.
+    assert before.headers["content-security-policy"].endswith("; img-src 'self'")
     before, after = seen["tavern"]
     assert image_of(before.text) is None
     assert image_of(after.text) == address("tavern", _PICTURES["tavern.png"])

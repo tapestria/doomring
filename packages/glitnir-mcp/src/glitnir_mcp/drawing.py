@@ -9,10 +9,12 @@ from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from html import escape
 from itertools import count
+from typing import Protocol
 
 from dnd5e_engine import GridScene, parse_cell
 from dnd5e_engine.spatial import GridTopology
 
+from glitnir_mcp import tokens
 from glitnir_mcp.themes import Slow, Theme, shade, theme_of
 from glitnir_mcp.watching import Creature, Shown
 
@@ -26,8 +28,12 @@ _RIM = 8
 _MOST_SHOWN = 26
 _AROUND, _LEAST_SHOWN = 3, (14, 10)
 _INK, _PAPER = "#1c1814", "#ffffff"
-_OURS, _THEIRS, _DEAD = "#1f5fbf", "#b3261e", "#5b5650"
-_OURS_DOWN, _THEIRS_DOWN = "#dfe9f8", "#f8dfdc"
+_OURS, _THEIRS = "#1f5fbf", "#b3261e"
+# Under the picture of a creature, and under one of the dead.
+_BASE, _BASE_DEAD = "#d6cbb0", "#807a6e"
+_OURS_DEAD, _THEIRS_DEAD = "#466696", "#995148"
+_STRUCK = "#cd1e19"
+_FULL, _HURT, _BADLY = "#5adc5a", "#ffaa1e", "#ff3c28"
 _TURN = "#ffc933"
 # What tells spells on the ground apart, also for eyes that don't tell colors apart: more dashes
 # than colors, so that twelve in a row differ.
@@ -36,7 +42,26 @@ _DASHES = ("", "9 11", "0.1 8", "13 9 0.1 9")
 # What a spell has put on one square.
 _FORCE = "#a3195b"
 
+# The engine gives every creature ONE square, so a base covers no more. A larger creature is
+# drawn larger, upward.
+_GROW = {"large": 1.4, "huge": 1.65, "gargantuan": 1.9}
+# The side of the image of a creature of one square. The creature fits a box of ``BOX`` of its
+# ``PICTURE`` pixels, which shall take 0.86 of the square.
+_IMAGE = 0.86 * _C * tokens.PICTURE / tokens.BOX
+# How far down in the image the black edge below the feet ends.
+_STANDS = (tokens.FEET + 4) / tokens.PICTURE
+# A foe's Hit Points are never told, only these two steps.
+_STEPS_OF_A_FOE = {"hurt": 0.8, "Bloodied": 0.4}
+
 _Cell = tuple[int, int]
+
+
+class Show(Protocol):
+    """Takes the picture of a creature to the page, and tells its address there."""
+
+    def __call__(
+        self, token: str, rim: tokens.Color | None = None, *, lying: bool, dead: bool
+    ) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -62,7 +87,7 @@ class _Ground:
         return cell[0] in self.columns and cell[1] in self.rows
 
 
-def picture(shown: Shown, painted: str | None = None) -> str:
+def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
     """The map with everyone on it. ``painted``: the address of a picture of the whole ground,
     which then stands in place of the drawn one."""
     theme, ground = theme_of(shown.map_name), _ground(shown)
@@ -76,9 +101,11 @@ def picture(shown: Shown, painted: str | None = None) -> str:
         *(_marked(shown, ground, theme, painted) if painted else _drawn(shown, ground, theme)),
         "</g>",
         *_heights(ground, {parse_cell(c.cell) for c in shown.creatures}),
-        *_numbers(ground),
-        *_tokens(shown.creatures),
+        *_column_numbers(ground),
+        *_tokens(shown.creatures, show),
         *_forces(shown),
+        # Last, so that the script can keep them in view over a map that is scrolled.
+        f'<g class="rows">{"".join(_row_numbers(ground))}</g>',
     ]
     width, height = wide + _EDGE + _RIM, high + _EDGE + _RIM
     box = f"{left - _EDGE} {top - _EDGE} {width} {height}"
@@ -112,16 +139,28 @@ def _marked(shown: Shown, ground: _Ground, theme: Theme, painted: str) -> Iterat
     )
     lines = _grid(ground)
     # A dark line and a light one in it: one of them shows on any ground.
-    yield _line(lines, "#000000", 2, 0.4)
-    yield _line(lines, _PAPER, 0.7, 0.35)
-    yield _waves(ground.slow & here - ground.solid)
-    for low, up in ground.steps.items():
-        if low in ground:
-            yield _arrow(low, up)
+    yield _line(lines, "#000000", 2, 0.3)
+    yield _line(lines, _PAPER, 0.7, 0.25)
+    slow, low, solid = ground.slow & here - ground.solid, ground.low & here, ground.solid & here
+    steps = [(a, b) for a, b in ground.steps.items() if a in ground]
+    # Both sets of marks are on the page, and its switch says which shows: the calm ones leave
+    # the picture to be seen, the full ones leave nobody to guess.
+    yield _either(
+        [
+            _calm_waves(slow),
+            *(_arrow(a, b, calm=True) for a, b in steps),
+        ],
+        [_waves(slow), *(_arrow(a, b) for a, b in steps)],
+    )
     yield from _magic(shown, ground)
-    yield from _ledges(ground, ticked=True)
-    yield _fence(ground.low & here, here)
-    yield _wall(ground.solid & here, here)
+    yield _either(
+        [
+            *_ledges(ground, ticked=True, calm=True),
+            _corners(low),
+            _outline(solid, here, round_=theme.round),
+        ],
+        [*_ledges(ground, ticked=True), _fence(low, here), _wall(solid, here)],
+    )
 
 
 def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
@@ -132,11 +171,12 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
     here = set(ground.cells())
     floor = _fill("M0 0h40v40h-40z", theme.floor)
     one = {(0, 0)}
+    around = {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)}
     entries = []
     if ground.solid & here:
         body = (
-            # The line further in than on the map: at the rim it is lost in a light page.
-            _wall(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)}, inset=7)
+            # The lines further in than on the map: at the rim they are lost in a light page.
+            _either([_outline(one, around, round_=theme.round)], [_wall(one, around, inset=7)])
             if painted
             else "".join(_solid(theme, one, one))
         )
@@ -145,7 +185,7 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         entries.append((floor + _line("M4 20h32", _INK, 7), "Thin wall"))
     if ground.low & here:
         body = (
-            _fence(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)})
+            _either([_corners(one)], [_fence(one, around)])
             if painted
             else _box(theme, (0, 0, 1, 1))
         )
@@ -156,16 +196,23 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         way_in = "double movement" if _is_entered(shown, ground.slow) else "nobody can enter"
         if painted:
             # Larger than on the map: here it has the square to itself.
-            slow = f'{floor}<g transform="translate(-6 -46) scale(1.9)">{_waves(one)}</g>'
+            slow = floor + _either(
+                [f'<g transform="translate(-18 -22) scale(1.9)">{_calm_waves(one)}</g>'],
+                [f'<g transform="translate(-6 -46) scale(1.9)">{_waves(one)}</g>'],
+            )
         entries.append((slow, f"{kind}, {way_in}"))
     if ground.steps.keys() & here:
         if painted:
-            entries.append((floor + _arrow((0, 0), (0, -1)), "Steps, the arrow points up"))
+            arrows = _either([_arrow((0, 0), (0, -1), calm=True)], [_arrow((0, 0), (0, -1))])
+            entries.append((floor + arrows, "Steps, the arrow points up"))
         else:
             steps = _step(theme.floor, (0, 0), (0, -1))
             entries.append((steps, "Steps, brighter toward the top"))
     if painted and any(_ledges(ground, ticked=True)):
-        entries.append((floor + _edge_of_a_drop(), "A drop, crossed by steps alone"))
+        # The calm one larger than on the map: it is too fine to be read otherwise.
+        calm = f'<g transform="translate(-5 -6) scale(1.4)">{_edge_of_a_drop(calm=True)}</g>'
+        drop = _either([calm], [_edge_of_a_drop()])
+        entries.append((floor + drop, "A drop, crossed by steps alone"))
     if any(ground.height(cell) for cell in here - ground.solid):
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
     entries += _spells(shown, floor)
@@ -189,9 +236,9 @@ def is_a_part(shown: Shown) -> bool:
     return drawn != (shown.scene.width, shown.scene.height)
 
 
-def badge(creature: Creature) -> str:
-    """A creature's mark on the map, for the list."""
-    return _small(_token(creature, 20, 20, ring=False))
+def badge(creature: Creature, show: Show) -> str:
+    """A creature's token on the map, for the list."""
+    return _small(_token(creature, 20, 20, show, in_list=True))
 
 
 def _small(body: str) -> str:
@@ -394,7 +441,7 @@ def _step(floor: str, low: _Cell, up: _Cell) -> str:
     return "".join(treads)
 
 
-def _ledges(ground: _Ground, *, ticked: bool = False) -> Iterator[str]:
+def _ledges(ground: _Ground, *, ticked: bool = False, calm: bool = False) -> Iterator[str]:
     """The edges between two heights that nobody steps over, with a shadow at their foot that is
     broader the deeper it goes down."""
     joined = {frozenset(pair) for pair in ground.steps.items()}
@@ -412,24 +459,29 @@ def _ledges(ground: _Ground, *, ticked: bool = False) -> Iterator[str]:
             if beside[0] > x:
                 edges.append(f"M{at_x} {at_y}v{_C}")
                 shadows.append(f"M{at_x} {at_y}h{broad}v{_C}h{-broad}z")
-                ticks += [_tick(at_x, at_y + n, drop, across=True) for n in (8, 20, 32)]
+                ticks += [_tick(at_x, at_y + n, drop, across=True, calm=calm) for n in (8, 20, 32)]
             else:
                 edges.append(f"M{at_x} {at_y}h{_C}")
                 shadows.append(f"M{at_x} {at_y}v{broad}h{_C}v{-broad}z")
-                ticks += [_tick(at_x + n, at_y, drop, across=False) for n in (8, 20, 32)]
-    yield _fill("".join(shadows), "#000000", 0.3)
+                ticks += [_tick(at_x + n, at_y, drop, across=False, calm=calm) for n in (8, 20, 32)]
+    yield _fill("".join(shadows), "#000000", 0.12 if calm else 0.3)
     if not ticked:
         yield _line("".join(edges), _INK, 3)
         return
     # Short strokes down the drop, as on a surveyor's map: a wall has none.
-    strokes = "".join(edges + ticks)
-    yield _line(strokes, _PAPER, 6, 0.75)
-    yield _line(strokes, _INK, 3)
+    yield _strokes("".join(edges + ticks), calm=calm)
 
 
-def _tick(x: int, y: int, drop: int, *, across: bool) -> str:
+def _strokes(path: str, *, calm: bool) -> str:
+    """The line of a drop, dark on a light one."""
+    if calm:
+        return f"{_line(path, _PAPER, 3, 0.4)}{_line(path, _INK, 1.6, 0.8)}"
+    return f"{_line(path, _PAPER, 6, 0.75)}{_line(path, _INK, 3)}"
+
+
+def _tick(x: int, y: int, drop: int, *, across: bool, calm: bool = False) -> str:
     """A stroke from an edge to its lower side."""
-    long = 9 if drop > 0 else -9
+    long = (5 if calm else 9) * (1 if drop > 0 else -1)
     return f"M{x} {y}{'h' if across else 'v'}{long}"
 
 
@@ -486,9 +538,10 @@ def _thin_walls(scene: GridScene, ground: _Ground) -> Iterator[str]:
 
 # ── over a picture ───────────────────────────────────────────────────────────
 
-# A wall has a dark shade, a hatch and a whole line, low cover a broken line, ground that slows a
-# small wave in a corner of each square, a drop strokes down its side: they differ without their
-# colors.
+# Calm, a wall has a thin line and a light shade, low cover a wedge in a corner, ground that slows
+# a soft line round it and faint waves. Full, a wall has a dark shade, a hatch and a whole line, low
+# cover a broken line, slow ground a wave in each square. Either way a drop has strokes down its
+# side: they differ without their colors.
 
 
 def _wall(solid: set[_Cell], here: set[_Cell], inset: int = 2) -> str:
@@ -523,9 +576,84 @@ def _inner_sides(cells: set[_Cell], here: set[_Cell]) -> Iterator[tuple[_Cell, _
             yield (x, y), out
 
 
-def _edge_of_a_drop() -> str:
-    path = "M4 16h32" + "".join(_tick(x, 16, 5, across=False) for x in (8, 20, 32))
-    return f"{_line(path, _PAPER, 6, 0.75)}{_line(path, _INK, 3)}"
+def _edge_of_a_drop(*, calm: bool = False) -> str:
+    path = "M4 16h32" + "".join(_tick(x, 16, 5, across=False, calm=calm) for x in (8, 20, 32))
+    return _strokes(path, calm=calm)
+
+
+def _either(calm: Iterable[str], full: Iterable[str]) -> str:
+    """Two ways to mark the same: the page shows the calm one until its switch is on."""
+    return f'<g class="calm">{"".join(calm)}</g><g class="full">{"".join(full)}</g>'
+
+
+def _outline(solid: set[_Cell], here: set[_Cell], inset: int = 1, *, round_: bool = False) -> str:
+    """One thin line where floor meets what blocks, and a light shade on walls and rooms. A thing
+    of one square has a faint ring round it, which lets its picture be seen: a tree or a rock
+    where the map has such, else a pillar."""
+    alone = {
+        (x, y) for x, y in solid if not solid & {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)}
+    }
+    edge = "".join(
+        _along(solid, side, inset) for side in _inner_sides(solid, here) if side[0] not in alone
+    )
+    rings = "".join(
+        _ring(x * _C + 20, y * _C + 20) if round_ else _square(x * _C + 5, y * _C + 5, 30)
+        for x, y in sorted(alone)
+    )
+    strength = 0.3 if round_ else 0.55
+    return (
+        f"{_fill(_path(solid - alone), '#000000', 0.15)}"
+        f"{_line(edge, _INK, 3, 0.55)}{_line(edge, _PAPER, 1, 0.6)}"
+        f"{_line(rings, _INK, 2.6, strength)}{_line(rings, _PAPER, 1, strength)}"
+    )
+
+
+def _ring(x: int, y: int) -> str:
+    return f"M{x - 17} {y}a17 17 0 1 0 34 0a17 17 0 1 0 -34 0z"
+
+
+def _square(x: int, y: int, side: int) -> str:
+    return f"M{x} {y}h{side}v{side}h{-side}z"
+
+
+def _corners(low: set[_Cell]) -> str:
+    """Low cover: a small wedge in the upper left corner of the square."""
+    wedges = "".join(f"M{x * _C + 3} {y * _C + 3}h11l-11 11z" for x, y in sorted(low))
+    if not wedges:
+        return ""
+    return f'<path d="{wedges}" fill="{_TURN}" stroke="{_INK}" stroke-width="1.5"/>'
+
+
+def _calm_waves(slow: set[_Cell]) -> str:
+    """Ground that slows: a soft line round a stretch of it, faint waves on a quarter of it,
+    and on each square of a stretch too small for a line."""
+    edges: list[str] = []
+    waved: list[_Cell] = []
+    for patch in _patches(slow):
+        if len(patch) < 3:
+            waved += patch
+            continue
+        edges += [_along(patch, side, 3) for side in sorted(_sides(patch))]
+        waved += [(x, y) for x, y in patch if not (x + 2 * y) % 4]
+    waves = "".join(f"M{x * _C + 12} {y * _C + 22}q4-6 8 0t8 0" for x, y in sorted(waved))
+    marks = f"{''.join(edges)}{waves}"
+    return f"{_line(marks, _INK, 3, 0.22)}{_line(marks, _PAPER, 1.2, 0.38)}"
+
+
+def _patches(cells: set[_Cell]) -> Iterator[set[_Cell]]:
+    """The stretches of cells that touch along a side."""
+    left = set(cells)
+    for start in sorted(cells):
+        if start not in left:
+            continue
+        left.remove(start)
+        patch = [start]
+        for x, y in patch:
+            for beside in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if beside in left:
+                    left.remove(beside)
+                    patch.append(beside)
+        yield set(patch)
 
 
 def _waves(slow: set[_Cell]) -> str:
@@ -533,7 +661,7 @@ def _waves(slow: set[_Cell]) -> str:
     return f"{_line(waves, _INK, 5, 0.8)}{_line(waves, _PAPER, 2.2)}"
 
 
-def _arrow(low: _Cell, up: _Cell) -> str:
+def _arrow(low: _Cell, up: _Cell, *, calm: bool = False) -> str:
     """Two points on the lower cell of a step, toward the higher one."""
     x, y = low[0] * _C + 20, low[1] * _C + 20
     across, down = up[0] - low[0], up[1] - low[1]
@@ -543,6 +671,8 @@ def _arrow(low: _Cell, up: _Cell) -> str:
         f"L{x + across * (tip - 8) + down * 10} {y + down * (tip - 8) - across * 10}"
         for tip in (1, 13)
     )
+    if calm:
+        return f"{_line(path, _INK, 4, 0.6)}{_line(path, _PAPER, 1.6, 0.8)}"
     return f"{_line(path, _INK, 7)}{_line(path, _PAPER, 3)}"
 
 
@@ -641,10 +771,13 @@ def _label(x: int, y: int, text: str) -> str:
     )
 
 
-def _numbers(ground: _Ground) -> Iterator[str]:
+def _column_numbers(ground: _Ground) -> Iterator[str]:
     for x in ground.columns:
         if x % 5 == 0:
             yield _number(x * _C + 20, ground.rows.start * _C - 14, x)
+
+
+def _row_numbers(ground: _Ground) -> Iterator[str]:
     for y in ground.rows:
         if y % 5 == 0:
             yield _number(ground.columns.start * _C - 16, y * _C + 20, y)
@@ -657,12 +790,16 @@ def _number(x: int, y: int, number: int) -> str:
 # ── who stands on it ─────────────────────────────────────────────────────────
 
 
-def _tokens(creatures: Iterable[Creature]) -> Iterator[str]:
-    """The fallen lie below the others, and whoever has the turn is drawn last."""
+def _tokens(creatures: Iterable[Creature], show: Show) -> Iterator[str]:
+    """The fallen lie below the others. Then the large ones, so that the small stand in front
+    of them, and each from the back to the front."""
     over = {"dead": 0, "down": 1, "up": 2}
-    for creature in sorted(creatures, key=lambda c: (c.turn, over[c.state])):
+    for creature in sorted(
+        creatures,
+        key=lambda c: (over[c.state], -_GROW.get(c.size, 1.0), parse_cell(c.cell)[1], c.turn),
+    ):
         x, y = parse_cell(creature.cell)
-        yield _token(creature, x * _C + 20, y * _C + 20, ring=creature.turn)
+        yield _token(creature, x * _C + 20, y * _C + 20, show)
 
 
 def _forces(shown: Shown) -> Iterator[str]:
@@ -670,7 +807,8 @@ def _forces(shown: Shown) -> Iterator[str]:
     for magic in shown.magic:
         if magic.look is None:
             for x, y in map(parse_cell, magic.cells):
-                yield _force(x * _C + 32, y * _C + 8)
+                # Not the corner that has the letter.
+                yield _force(x * _C + 8, y * _C + 8)
 
 
 def _force(x: int, y: int) -> str:
@@ -680,24 +818,78 @@ def _force(x: int, y: int) -> str:
     )
 
 
-def _token(creature: Creature, x: int, y: int, *, ring: bool) -> str:
-    """Round for the players' side and square for the foes, so that nobody has to tell them
-    apart by color or by an ``s`` from an ``S``."""
-    half = 19.0 if creature.big else 16.5
+def _token(creature: Creature, x: int, y: int, show: Show, *, in_list: bool = False) -> str:
+    """The base is round for the players' side and square for the foes, so that nobody has to
+    tell them apart by color. On it stands the picture, with the letter of the list in the
+    corner; a creature without a picture has its letter in the middle."""
+    ours, dead = creature.ours, creature.state == "dead"
+    side = _OURS if ours else _THEIRS
+    ring = (_OURS_DEAD if ours else _THEIRS_DEAD) if dead else side
+    half, parts = 19.0, []
+    acting = creature.turn and not in_list
+    if acting:
+        parts.append(_disc(ours, x, y, 19.5, _TURN, _INK, 1))
+        half = 17.0
+    parts.append(_disc(ours, x, y, half, ring, "#000000", 0.8))
+    parts.append(_disc(ours, x, y, half - 3.4, _BASE_DEAD if dead else _BASE, "none", 0))
     letter = escape(creature.letter)
-    if creature.state == "dead":
-        cross = f"M{x - 11} {y - 11}l22 22M{x + 11} {y - 11}l-22 22"
-        return (
-            f"<g>{_disc(creature.ours, x, y, 15, '#d8d2c8', _DEAD, 2, 0.75)}"
-            f"{_line(cross, _DEAD, 3, 0.55)}{_letter(x, y, letter, _INK)}</g>"
+    if creature.token is None:
+        parts.append(_letter(x, y, letter, _INK if dead else side))
+    else:
+        parts.append(_image(creature, x, y, show, in_list=in_list))
+    if dead:
+        # One stroke, so that whoever it was still shows.
+        stroke = f"M{x - 15} {y + 15}l30 -30"
+        parts.append(f"{_line(stroke, '#000000', 4.8)}{_line(stroke, _STRUCK, 2.4)}")
+    elif creature.state == "up" and not in_list:
+        parts.append(_health(creature, x, y))
+    if creature.token is not None:
+        large = not in_list and creature.state == "up" and creature.size in _GROW
+        # A large creature has it at its feet: at the top it would hide the face.
+        at_x, at_y = x + 11, y + 4 if large else y - 11
+        parts.append(
+            f'<g class="corner"><circle cx="{at_x}" cy="{at_y}" r="8.6" fill="{_PAPER}" '
+            f'stroke="#000000" stroke-width="1"/>{_letter(at_x, at_y, letter, "#000000")}</g>'
         )
-    color = _OURS if creature.ours else _THEIRS
-    body, ink, edge = color, _PAPER, _PAPER
-    if creature.state == "down":
-        body, ink, edge = (_OURS_DOWN if creature.ours else _THEIRS_DOWN), color, color
-    turn = _disc(creature.ours, x, y, half + 5, _TURN, _INK, 2.5) if ring else ""
-    disc = _disc(creature.ours, x, y, half, body, edge, 2.5)
-    return f"<g>{turn}{disc}{_letter(x, y, letter, ink)}</g>"
+    # The script starts a map that is wider than the window at whoever has the turn.
+    of = f' class="acting" data-at="{creature.cell}"' if acting else ""
+    return f"<g{of}>{''.join(parts)}</g>"
+
+
+def _image(creature: Creature, x: int, y: int, show: Show, *, in_list: bool) -> str:
+    assert creature.token is not None  # nosec B101  # its caller looked
+    up, dead = creature.state == "up", creature.state == "dead"
+    grow = _GROW.get(creature.size, 1.0) if up and not in_list else 1.0
+    # It hides much of its base, so its own edge tells the side.
+    rim = _rgb(_OURS if creature.ours else _THEIRS) if grow > 1 else None
+    where = show(creature.token, rim, lying=not up, dead=dead)
+    size = _IMAGE * grow
+    top = y + 20 - 3.2 - size * _STANDS if up else y + 2.4 - size / 2
+    return (
+        f'<image href="{where}" x="{x - size / 2:.1f}" y="{top:.1f}" width="{size:.1f}" '
+        f'height="{size:.1f}"/>'
+    )
+
+
+def _rgb(color: str) -> tokens.Color:
+    return int(color[1:3], 16), int(color[3:5], 16), int(color[5:], 16)
+
+
+def _health(creature: Creature, x: int, y: int) -> str:
+    """A bar at the feet of whoever is hurt."""
+    left = creature.left
+    if left is None:
+        left = _STEPS_OF_A_FOE.get(creature.health, 1.0)
+    if left >= 1:
+        return ""
+    half = 15.2 * min(_GROW.get(creature.size, 1.0), 1.3)
+    color = _FULL if left > 0.5 else _HURT if left > 0.25 else _BADLY
+    wide = (2 * half - 2) * max(left, 0.1)
+    return (
+        f'<rect x="{x - half:g}" y="{y + 12.7:g}" width="{2 * half:g}" height="6.8" '
+        f'fill="#000000"/><rect x="{x - half + 1:g}" y="{y + 13.7:g}" width="{wide:.1f}" '
+        f'height="4.8" fill="{color}"/>'
+    )
 
 
 def _disc(

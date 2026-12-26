@@ -258,6 +258,14 @@ behind it draws the map in color and follows the fight by itself, on a phone too
   creatures and spells it shows.
 - A campaign keeps its link. After a fight the page says that it is over, and shows the next one when
   that starts.
+- In a narrow window the map keeps its squares large enough to see and scrolls sideways in its own
+  box. It starts at whoever has the turn and goes along with the turns until you scroll away. The
+  numbers of the rows stay in view.
+
+**Each creature is a token**, on the map and in the list beside it: round and blue for the heroes'
+side, square and red for the foes, with its picture and, in the corner, the letter the chat uses. A
+large creature is drawn larger, upward, though it takes one square. A bar shows who is hurt, for
+foes in two steps only. Whoever is down lies, and the dead are gray and struck through.
 
 **Creatures have small pictures**, put together by the server from public-domain game tiles. No image
 is generated and nothing is sent anywhere. A creature that has no honest picture keeps its letter.
@@ -733,16 +741,20 @@ The id of that client is the option's value. The service must say where its addr
   else from its start, in a thread beside the tools' calls, and never changes the campaign or that
   copy.
 - One drawing is made for each saved change, however many people watch, and the drawings used last
-  stay in memory, up to 8 MB. An open page asks every 3 seconds whether there is anything new, down to
-  every 10 when nothing happens for a while, and not at all in a tab that nobody looks at. While there
-  is nothing new, the answer is an empty 304 that reads only the campaign's version and who may look.
+  stay in memory, with the pictures of their creatures, up to 8 MB. An open page asks every 3 seconds
+  whether there is anything new, down to every 10 when nothing happens for a while, and not at all in
+  a tab that nobody looks at. While there is nothing new, the answer is an empty 304 that reads only
+  the campaign's version and who may look.
 - Each page answers 6,000 requests a minute, which is 300 viewers, and all together 20,000, apart from
   the limits on calls. The requests of a page's owner are counted by themselves, so that no crowd keeps
   the owner from making it private. So are those for pages that don't exist, up to 2,000: whoever tries
   out codes closes no page.
-- Pages load their script and their style from the same host and nothing from anywhere else. Search
-  engines are told to leave them out, the address isn't sent on to other sites, and nothing on the
-  way may store them.
+- Pages load their script, their style and their pictures from the same host and nothing from
+  anywhere else. Search engines are told to leave them out, the address isn't sent on to other sites,
+  and nothing on the way may store a page.
+- A creature's picture is served below `/f/token/`, only while a page in memory has it, and may be
+  kept for good. Its address is keyed by the server, so that nobody can work it out from the public
+  tiles and ask whether some campaign here shows that creature.
 
 ### Pictures of the maps
 
@@ -761,10 +773,12 @@ needs one.
 - The server does not decode the pictures: of a PNG it checks that every part is whole, of a WebP
   only the header. Look at a page with a new picture once. One that the browser can't show leaves a
   plain floor with all the marks.
-- Over a picture the page draws the grid, and marks what a picture alone may not tell: walls, trees
-  and rocks are shaded, hatched and lined round, low cover has a broken line, ground that slows a
-  wave in each square, steps an arrow that points up, and a drop short strokes down its side. The
-  legend says which is which.
+- Over a picture the page draws the grid, and marks what a picture alone may not tell, quietly: a
+  thin line where floor meets wall, a faint ring round a single tree or rock, a small wedge in the
+  corner of low cover, a soft line and a few waves on ground that slows, an arrow on steps and short
+  strokes down a drop. **Show rules marks** under the map brings strong ones: walls, trees and rocks
+  hatched and lined round, a broken line round low cover, a wave in each slow square. The legend says
+  which is which.
 - Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below
   `/f/map/` that changes with its content, so browsers and servers on the way may keep it for good.
 - A map from `--maps-url` never gets one, also when its name is that of a built-in map.
