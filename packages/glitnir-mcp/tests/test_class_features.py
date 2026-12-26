@@ -33,9 +33,9 @@ async def use(player: Player, feature: str, **rest: Any) -> str:
     return await player.play("fight_action", action="use_feature", feature=feature, **rest)
 
 
-async def crush(player: Player, name: str) -> None:
+async def crush(player: Player, name: str) -> str:
     hit = {"kind": "damage", "dice": "20d6", "damage_type": "bludgeoning"}
-    await player.play("make_ruling", target=name, reason="A rock falls from above.", **hit)
+    return await player.play("make_ruling", target=name, reason="A rock falls from above.", **hit)
 
 
 @pytest.mark.parametrize(

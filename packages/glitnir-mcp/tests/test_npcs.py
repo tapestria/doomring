@@ -449,16 +449,16 @@ async def test_an_ally_is_played_by_the_server_and_keeps_the_wounds(
         allies=["Captain Vero", "guard"],
         map="cave",
     )
-    assert "At the party's side, played by the server: Captain Vero, Guard 2." in text
+    assert "At the party's side, played by the server: Captain Vero, Guard 1." in text
     assert re.search(r"- Captain Vero \([A-Z]\): \d+/75 HP, ally, at ", text), text
-    assert re.search(r"- Guard 2 \([A-Z]\): \d+/11 HP, ally, at ", text), text
+    assert re.search(r"- Guard 1 \([A-Z]\): \d+/11 HP, ally, at ", text), text
     assert re.search(r"- Goblin Warrior 1 \([a-z]\): ", text), text
     assert "Brom's turn" in text and "Captain Vero's turn" not in text
     text = await _rule(player, "Captain Vero", "4d6")
     left = int(re.search(r"- Captain Vero \(\w\): (\d+)/75", text)[1])  # type: ignore[index]
     assert left < 75
     closed = await player.play("end_fight")
-    assert "- Captain Vero (NPC): hurt." in closed and "Guard 2 (NPC)" not in closed
+    assert "- Captain Vero (NPC): hurt." in closed and "Guard 1 (NPC)" not in closed
     assert await _hp_of(player, "Captain Vero") == left
 
 
@@ -553,8 +553,8 @@ async def test_a_commoner_gives_first_aid_before_striking(player: Player) -> Non
         map="open-field",
     )
     text = await _fell_brom(player)
-    assert "Pell takes the Help action" in text
-    checks = re.findall(r"Pell.*\(medicine\) check: rolls \d+, (succeeds|fails)", text)
+    assert "Pell takes the Help action on Brom." in text
+    checks = re.findall(r"Pell.*\(medicine\) check: rolls \d+ vs DC 10, (succeeds|fails)", text)
     assert checks
     assert ("succeeds" in checks) == ("Brom is stable." in text)
 
@@ -591,7 +591,7 @@ async def test_who_cannot_stand_in_a_fight(player: Player) -> None:
 async def test_six_stand_on_the_partys_side_on_every_map(player: Player, field: str) -> None:
     await player.begin(BROM)
     text = await player.play("start_fight", monsters=["ogre"], allies=["guard"] * 5, map=field)
-    assert "Guard 6" in text
+    assert all(f"- Guard {n}" in text for n in range(1, 6))
 
 
 async def test_a_knocked_out_npc_lives(player: Player, dice: Callable[[int], None]) -> None:
@@ -623,7 +623,7 @@ async def test_a_new_creature_never_takes_a_name_that_is_taken(player: Player) -
     )
     order = text.partition("Initiative: ")[2].partition(".")[0]
     names = [re.sub(r" -?\d+$", "", who) for who in order.split(", ")]
-    assert sorted(names) == ["Guard 1", "Guard 2", "Old Grey 2", "Old Grey 3", "Old Grey 4"]
+    assert sorted(names) == ["Guard 1", "Guard 2", "Old Grey 1", "Old Grey 2", "Old Grey 3"]
 
 
 async def test_a_name_that_start_fight_does_not_know(player: Player) -> None:

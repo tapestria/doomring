@@ -112,6 +112,10 @@ def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
     who = _who(e.actor_id, names)
     if e.intent_type == "escape_grapple" and e.spell_id:
         return f"{who} tries to get free of {_title(e.spell_id, names)}."
+    if e.intent_type == "help" and e.target_id:
+        return f"{who} takes the Help action on {_who(e.target_id, names)}."
+    if e.intent_type == "pass":
+        return f"{who} passes the turn."
     said = _INTENTS.get(e.intent_type)
     return f"{who} {said}." if said else f"{who} attempts {_label(e.intent_type)}."
 
@@ -161,8 +165,12 @@ def _fmt_save_rolled(e: Any, names: dict[str, str]) -> str:
     outcome = "succeeds" if e.succeeded else "fails"
     against = f" ({_title(e.source_id, names)})" if e.source_id else ""
     if not e.succeeded and e.roll_total == 0 and e.natural is None and e.modifier == 0:
-        return f"{who} fails the {e.ability} save without rolling{against}."
+        why = ", ".join(getattr(e, "causes", ()))
+        return f"{who} fails the {e.ability} save without rolling{against}{why and f': {why}'}."
     roll = f"{e.roll_total} vs DC {e.dc}{against}"
+    # SRD 5.2: "On a success, the zombie drops to 1 Hit Point instead."
+    stands = e.succeeded and e.source_id == "trait:undead-fortitude"
+    outcome += " and drops to 1 HP instead of 0" if stands else ""
     return f"{who} rolls a {e.ability} save: {roll}, {outcome}{_aside(_mode(e))}."
 
 
@@ -180,7 +188,8 @@ def _fmt_check_rolled(e: Any, names: dict[str, str]) -> str:
     if e.succeeded is None:
         outcome = f"rolls {e.roll_total}"
     else:
-        outcome = f"rolls {e.roll_total}, {'succeeds' if e.succeeded else 'fails'}"
+        against = f" vs DC {e.dc}" if e.dc is not None else ""
+        outcome = f"rolls {e.roll_total}{against}, {'succeeds' if e.succeeded else 'fails'}"
     return f"{who} makes a {e.ability}{skill} check: {outcome}{_aside(_mode(e))}."
 
 
@@ -192,7 +201,9 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     notes += ["now Bloodied"] if getattr(e, "bloodied", False) else []
     sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
     frenzy = ", Frenzy included" if getattr(e, "frenzy", False) else ""
-    return f"{who} takes {e.amount} {e.damage_type} damage{sneak}{frenzy}{_aside(notes)}."
+    # What deals damage on a miss, which the line before tells.
+    graze = " from Graze" if e.source_id == "mastery:graze" else ""
+    return f"{who} takes {e.amount} {e.damage_type} damage{graze}{sneak}{frenzy}{_aside(notes)}."
 
 
 @_register("adjudicated")

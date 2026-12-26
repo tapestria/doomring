@@ -140,10 +140,7 @@ def apply_damage(
     final damage must not proc the rider), not the pre-modifier rolled sum.
     Existing callers that ignore the return are unaffected.
     """
-    sidecar = ctx.passive_damage_modifiers.get(target.entity_id, {})
-    resistances = _effective_resistances(target, sidecar, magical=magical)
-    immunities = set(target.damage_immunities) | set(sidecar.get("immunities", ()))
-    vulnerabilities = set(sidecar.get("vulnerabilities", ()))
+    resistances, immunities, vulnerabilities = _defenses(target, ctx, magical=magical)
 
     rolled: dict[str, int] = {}
     for damage_type_str, amount in rolled_by_type.items():
@@ -207,6 +204,29 @@ def apply_damage(
     ):
         reduction.none_left()
     return total_dealt
+
+
+def _defenses(
+    target: Combatant, ctx: ActivityResolutionContext, *, magical: bool
+) -> tuple[set[str], set[str], set[str]]:
+    """The damage types ``target`` has Resistance, Immunity and Vulnerability to."""
+    sidecar = ctx.passive_damage_modifiers.get(target.entity_id, {})
+    return (
+        set(_effective_resistances(target, sidecar, magical=magical)),
+        set(target.damage_immunities) | set(sidecar.get("immunities", ())),
+        set(sidecar.get("vulnerabilities", ())),
+    )
+
+
+def damage_share(
+    target: Combatant, ctx: ActivityResolutionContext, damage_type: str, *, magical: bool
+) -> float:
+    """What part of damage of this type ``target`` takes: 2 with Vulnerability, a half
+    with Resistance, 0 with Immunity."""
+    applied = _adjustments(cast(DamageType, damage_type), *_defenses(target, ctx, magical=magical))
+    if "immunity" in applied:
+        return 0
+    return (0.5 if "resistance" in applied else 1) * (2 if "vulnerability" in applied else 1)
 
 
 def _undead_fortitude_holds(

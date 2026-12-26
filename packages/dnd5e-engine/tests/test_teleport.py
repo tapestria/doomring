@@ -203,6 +203,8 @@ def test_a_teleport_out_of_reach_ends_a_grapple() -> None:
     assert live.active_conditions[WIZ] == {"grappled"}
     _cast(handle, "misty-step", cell_id(0, 1))
     assert events(live, ConditionRemoved) == []  # still next to the grappler
+    for who in (WIZ, "mon:foe"):  # a turn has room for one spell slot
+        act(handle, who, intent_type="pass")
     _cast(handle, "dimension-door", cell_id(9, 0))
     assert [(e.target_id, e.condition) for e in events(live, ConditionRemoved)] == [
         (WIZ, "grappled")

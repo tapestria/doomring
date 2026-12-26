@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SpellEnding.first_success_ends_spell`: a success on the save at the cast ends the whole spell, as
   the text of Phantasmal Killer and Ensnaring Strike has it.
 
+### Fixed
+
+- Spare the Dying has its range, 15 feet. It was empty.
+
 ## [0.13.0]
 
 Lockstep release with `dnd5e-engine` 0.13.0 and `nat20-bridge` 0.13.0. The data is the same as in

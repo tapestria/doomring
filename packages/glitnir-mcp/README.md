@@ -201,8 +201,8 @@ their own way:
 | Turn Undead | `use_feature`. Every Undead foe within 30 ft, or those in `targets`, or all but those in `spare`. Sear Undead's damage comes with it |
 
 The replies say what each gave and what it left to spend, and after a hit that Stunning Strike or Open
-Hand Technique is open. Any damage ends Turn Undead, so allies that the server plays leave the turned
-alone, and nobody on the Cleric's side takes an Opportunity Attack on one. The damage of Spirit
+Hand Technique is open. Any later damage ends Turn Undead, so allies that the server plays leave the
+turned alone, and nobody on the Cleric's side takes an Opportunity Attack on one. The damage of Spirit
 Guardians ends it too: name the turned in `spare` when it is cast, together with the friends it should
 spare, or keep away from them. What isn't played of these features is under [What isn't
 covered](#what-isnt-covered).
@@ -486,8 +486,9 @@ as Teleport, the Boon of Dimensional Travel or an item's own. Monsters don't tel
 into an occupied space is refused, where the SRD has the spell fail and deal damage.
 
 A hero makes an Opportunity Attack with whatever they carry that does the most to that foe on average,
-or an Unarmed Strike. The reply names the weapon. Someone with a Shield never uses a Two-Handed weapon
-for it.
+or an Unarmed Strike. The reply names the weapon. The server makes it at once, and it takes the hero's
+Reaction: until their next turn there is none for Shield or Deflect Attacks. Someone with a Shield
+never uses a Two-Handed weapon for it.
 
 ## Making a character
 
@@ -772,6 +773,7 @@ once it is made anew.
 - Moving or using a Bonus Action after the action, when that is a cast, a Dodge, a Help or a character's
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
+- Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
 - The action that Hide takes. Only a Rogue's Cunning Action pays for it, with the Bonus Action.
 - How big a creature is that someone grapples, shoves or pushes with a weapon's Push, and the free hand
   that a Grapple needs. The SRD's limit is one size larger than the attacker, and Large for Push.
@@ -779,9 +781,9 @@ once it is made anew.
   Holy Aura is played for one creature.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
-- Care for oneself among allies that the server plays: a Commoner with 1 Hit Point left still attacks.
-  They heal the dying, never the wounded, and only with a Bonus Action's spell. An ally whose Spirit
-  Guardians was up before a creature was turned doesn't keep away from it.
+- Care for oneself among allies that the server plays: one with a tenth of its Hit Points or more still
+  attacks, and one with less runs away, a Priest with healing left too. They heal the dying, never the
+  wounded, and only with a Bonus Action's spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
 - Ready actions, moving a Hunter's Mark, and Reactions other than [the four that a fight asks
   about](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
@@ -794,6 +796,8 @@ once it is made anew.
   cast. A Spiritual Weapon does attack again, and Spirit Guardians stays around its caster.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
   spent.
+- Web's ground as Difficult Terrain, and what `make_ruling` would have to change in turns that the same
+  reply has already played, such as the Advantage that Guiding Bolt gives.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
   the assistant applies it. Mage Armor cast before a fight doesn't count in it.
 - A Monk's Self-Restoration, which ends Charmed, Frightened or Poisoned at the end of the monk's turn.
@@ -940,8 +944,8 @@ The id of that client is the option's value. The service must say where its addr
   a tab that nobody looks at. While there is nothing new, the answer is an empty 304 that reads only
   the campaign's version and who may look.
 - What a hero sees from a square is remembered, for the 1,000 squares used last, which takes 3 MB at
-  most. So on a large map with many walls or heights, where six heroes take a third of a second and
-  more, only one who moved costs anything.
+  most. So on a large map with many walls or heights, where six heroes take half a second to a
+  second, only one who moved costs anything.
 - Each page answers 6,000 requests a minute, which is 300 viewers, and all together 20,000, apart from
   the limits on calls. The requests of a page's owner are counted by themselves, so that no crowd keeps
   the owner from making it private. So are those for pages that don't exist, up to 2,000: whoever tries

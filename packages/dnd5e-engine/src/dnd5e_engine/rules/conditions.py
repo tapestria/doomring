@@ -28,6 +28,10 @@ class Condition(StrEnum):
     UNCONSCIOUS = "unconscious"
 
 
+#: SRD 5.2, in each of these: "You automatically fail Strength and Dexterity saving
+#: throws."
+AUTO_FAIL_STR_DEX = frozenset({"paralyzed", "petrified", "stunned", "unconscious"})
+
 # Conditions that automatically include other conditions
 CONDITION_IMPLIES: dict[Condition, list[Condition]] = {
     Condition.PARALYZED: [Condition.INCAPACITATED],
@@ -560,8 +564,7 @@ def project_passive_save_modifiers(conditions: list[str]) -> dict[str, list[str]
     active = {c.lower() for c in conditions}
     if "restrained" in active:
         out["passive_save_dis"].append("DEX")
-    auto_fail_str_dex = {"paralyzed", "stunned", "petrified", "unconscious"}
-    if active & auto_fail_str_dex:
+    if active & AUTO_FAIL_STR_DEX:
         out["passive_save_auto_fail"].extend(("STR", "DEX"))
         # Defensive: keep the disadvantage entries so a save handler
         # without the auto-fail short-circuit still resolves the save

@@ -167,6 +167,8 @@ OPEN_HAND = "open-hand-technique"
 TURN_UNDEAD = "aOptL5pMaj3WtR8S"
 _TURNS_FT = 30
 _STRIKES = frozenset({"attack", "grapple", "shove"})
+# What no Bonus Action pays for.
+_TAKES_THE_ACTION = frozenset({"dodge", "escape_grapple", "grapple", "help", "shove"})
 _CREATURES = frozenset({"ally", "any", "creature", "creatureOrObject", "enemy", "willing"})
 
 
@@ -287,8 +289,30 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
         fields |= write(request, scene, targets)
     if rider is not None:
         fields["feature_id"] = rider
+    elif request.bonus_action:
+        _check_bonus_action(request.action, fields)
     kind = "pass" if request.action == "end_turn" else request.action
     return PlayerIntent(intent_type=cast(IntentType, kind), **fields)
+
+
+def _check_bonus_action(action: str, fields: dict[str, Any]) -> None:
+    """Refuse the Bonus Action for what takes the action: the engine would take the action,
+    and the turn with it. It judges an attack and Cunning Action itself."""
+    takes = [action.replace("_", " ").capitalize()] if action in _TAKES_THE_ACTION else []
+    if action == "cast_spell":
+        spell = srd.lookup("spells", fields["spell_id"])
+        takes += [spell.name] if spell.casting_time.unit == "action" else []
+    elif action in ("use_item", "use_feature"):
+        category: srd.Category = "items" if action == "use_item" else "features"
+        entry = srd.lookup(category, fields["item_id" if category == "items" else "feature_id"])
+        ways = [a for a in entry.activities if fields.get("activity_id") in (None, a.id)]
+        if ways and all(a.activation.type == "action" for a in ways):
+            takes.append(entry.name)
+    if takes:
+        raise GameError(
+            f"{takes[0]} takes the action, not the Bonus Action. Nothing was spent: leave "
+            "`bonus_action` out to use the action for it."
+        )
 
 
 def _monk_form(request: Request, scene: Scene) -> Request:
@@ -296,7 +320,9 @@ def _monk_form(request: Request, scene: Scene) -> Request:
     Bonus Action Disengage or Dash, or with a Focus Point the way of Monk's Focus."""
     if request.action != "use_feature":
         return request
-    said, option = (request.feature or "").casefold(), (request.option or "").casefold()
+    said, option = (
+        (words or "").casefold().replace("-", " ") for words in (request.feature, request.option)
+    )
     way, _, aside = said.partition(" (")
     if way not in _MONK_FORMS:
         way, _, aside = option.partition(" (")

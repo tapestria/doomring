@@ -181,7 +181,7 @@ async def test_the_list_shows_who_dodges_and_concentrates(player: Player, dice: 
                 "fight_action", action="cast_spell", spell="bless", targets=["Brom", "Mira"]
             )
     shown = text + await player.play("get_campaign")
-    assert "dodging" in shown and "concentrating on a spell" in shown
+    assert "dodging" in shown and "concentrating on Bless" in shown
 
 
 async def test_a_move_round_a_wall_says_that_it_fell_short(player: Player) -> None:
@@ -212,7 +212,7 @@ async def test_a_neutral_priest_and_a_hero_call_radiant_guardians(
         "start_fight", monsters=["ogre"], allies=["priest"], distance_ft=10, map="open-field"
     )
     for _ in range(6):
-        if "Mira casts Spirit Guardians" in text and "Priest 2 casts Spirit Guardians" in text:
+        if "Mira casts Spirit Guardians" in text and "Priest 1 casts Spirit Guardians" in text:
             break
         cast = {"spell": "spirit guardians", "targets": ["ogre"]}
         if "Mira casts" in text:

@@ -1419,11 +1419,6 @@ zone + apply logic:
 
 ## Audit 2026-08-26 — spellcasting & concentration
 
-- **Nothing holds a creature to one spell slot a turn (2026-12-24).** SRD 5.2: "On a
-  turn, you can expend only one spell slot to cast a spell." A Bonus Action spell and an
-  Action spell can both spend one, and so can a Shield or Counterspell cast on one's own turn
-  (against an opportunity attack, or another's Counterspell).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_cast_payable`)
 - **Who is immune to Unconscious falls Unconscious at 0 Hit Points
   (2026-12-26).** An Air Elemental seated with
   `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.
@@ -1687,7 +1682,8 @@ now calls the engine rather than standing in for it. Residual gaps:
 - **A stat block's creature doesn't look after itself on the party's side
   (2026-12-25).** An allied Commoner with 1 Hit Point walks up to its foes, and
   a wounded Priest takes an Opportunity Attack to reach another one: the AI
-  weighs what it can harm, and flees only under its profile's threshold. It heals the
+  weighs what it can harm, and flees only under its profile's threshold, a tenth of its Hit
+  Points for most: a Priest with healing left runs from the fight instead (2026-12-26). It heals the
   dying alone, with a Bonus Action's spell: a healing spell that takes an action (the
   Guardian Naga's) is never cast, nor one on somebody who still stands.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_is_fleeing`)
@@ -2191,6 +2187,26 @@ pool entries.
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_action_outcome`)
 
 ---
+
+# glitnir-mcp
+
+Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
+
+- **Web's ground is not Difficult Terrain.** The reply says so and nobody's walk costs more
+  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_UNSAID`).
+- **What the game master decides comes too late.** Web's saves at the start of a turn and
+  the Advantage that Guiding Bolt gives fall in turns that the same reply has played
+  (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
+- **A long spell cast before a fight doesn't count in it.** Mage Armor and Aid have to be cast again
+  or judged by hand (`packages/glitnir-mcp/src/glitnir_mcp/roster.py::cast`).
+- **Nobody can hold back a Reaction.** The server makes a hero's Opportunity Attack at once, and
+  Deflect Attacks or Shield then have none (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
+- **An NPC casts nothing outside a fight.** A Priest's healing goes through `change_hp`
+  (`packages/glitnir-mcp/src/glitnir_mcp/roster.py`).
+- **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes
+  of level 1 from one of level 4 (`packages/glitnir-mcp/src/glitnir_mcp/story.py::_scene`).
+- **The shade's dots blur on a wide map in a small window** (50 squares on a side)
+  (`packages/glitnir-mcp/src/glitnir_mcp/drawing.py::_unseen_pattern`).
 
 # Test & fidelity
 

@@ -2642,6 +2642,20 @@ def _apply_save_ability_corrections(slug: str, activities: list[Activity]) -> li
     return out
 
 
+#: The feet of a range upstream ships as a formula of the caster's level, which a range
+#: here can't hold: what the spell has at level 1. SRD 5.2 Spare the Dying: "Range: 15
+#: feet". The pin lives in ``tests/test_canonical_srd_values.py``.
+_RANGE_CORRECTIONS = {"spare-the-dying": 15}
+
+
+def _apply_range_correction(slug: str, found: SpellRange) -> SpellRange:
+    """Fill the range that ``_RANGE_CORRECTIONS`` maps while upstream gives no number."""
+    feet = _RANGE_CORRECTIONS.get(slug)
+    if feet is None or found.value is not None:
+        return found
+    return found.model_copy(update={"value": feet})
+
+
 def _with_ending(spell: Spell) -> Spell:
     ending = spell_ending(
         spell.description,
@@ -2711,7 +2725,7 @@ def translate_spell_yaml(
         ritual=ritual,
         concentration=concentration or slug in _CONCENTRATION_CORRECTIONS,
         casting_time=_casting_time(system.get("activation") or {}),
-        range=_spell_range(system.get("range") or {}),
+        range=_apply_range_correction(slug, _spell_range(system.get("range") or {})),
         duration=_spell_duration(system.get("duration") or {}),
         materials=_spell_materials(system.get("materials") or {}),
         preparation=_spell_preparation(system.get("preparation") or {}),

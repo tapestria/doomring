@@ -237,7 +237,9 @@ async def test_the_dying_can_be_stabilized(player: Player, dice: Dice, act: dict
 async def test_help_can_stabilize(player: Player, dice: Dice) -> None:
     await dying(player, dice)
     text = await player.play("fight_action", action="help", targets=["Brom"])
-    [(rolled, done)] = re.findall(r"\(medicine\) check: rolls (\d+), (succeeds|fails)", text)
+    [(rolled, done)] = re.findall(
+        r"\(medicine\) check: rolls (\d+) vs DC 10, (succeeds|fails)", text
+    )
     assert (done == "succeeds") == (int(rolled) >= 10) == ("Brom is stable." in text)
 
 

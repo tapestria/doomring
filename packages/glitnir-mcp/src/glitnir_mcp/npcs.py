@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import random
 import re
+from collections.abc import Iterable
+from typing import Literal
 
 from dnd5e_srd_data.schema.monster import Monster
 from nat20_bridge.models import slugify
@@ -229,6 +231,28 @@ def _after_defenses(block: Monster, amount: int, damage_type: str | None) -> tup
     if damage_type in block.damage_vulnerabilities:
         amount, why = amount * 2, f"{why}, doubled by Vulnerability"
     return amount, why
+
+
+def check_no_hit_dice(resting: Iterable[Npc]) -> None:
+    """Refuse a Short Rest to NPCs, whose Hit Point Dice nobody counts."""
+    if names := ", ".join(dict.fromkeys(npc.name for npc in resting)):
+        raise GameError(
+            f"The server doesn't count an NPC's Hit Point Dice. Leave {names} out of the Short "
+            "Rest, and use change_hp for what they regain."
+        )
+
+
+def not_rested(npcs: Iterable[Npc], kind: Literal["short", "long"]) -> str:
+    """The wounded friends whom a rest of the heroes left out. Who was there is the story's:
+    the reply asks, and doesn't assume."""
+    friends = [n.name for n in npcs if n.attitude == "friendly" and n.wounds and not n.dead]
+    if not friends:
+        return ""
+    said = f"Not rested: {', '.join(friends)}. If they rested too, "
+    if kind == "short":
+        return f"{said}use change_hp for what they regain: an NPC's Hit Point Dice aren't counted."
+    quoted = ", ".join(f'"{name}"' for name in friends)
+    return f"{said}call take_rest again with characters [{quoted}]."
 
 
 def long_rest(npc: Npc) -> str:

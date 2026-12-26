@@ -37,10 +37,34 @@ The characters keep the Hit Points, spell slots and items they had after the las
 
 ### Changed
 
+- A turn has room for one spell slot, as the rules say. A second spell that needs one is refused and
+  costs nothing, a Shield in one's own turn too. A cantrip can follow.
+- `bonus_action` is refused for what takes the action, such as Dodge or a Healer's Kit. Before, it took
+  the action and the turn with it.
+- Allies have numbers of their own, from 1. They went on from the foes' and told the players how many
+  foes there are.
+- Replies say more: what a hero concentrates on, that a hero's Opportunity Attack leaves no Reaction
+  for Deflect Attacks or Shield, which condition fails a saving throw without a roll, the DC of a
+  check, whom Help is for, damage from Graze, and that Undead Fortitude leaves 1 Hit Point. A
+  creature that the server lets do nothing passes its turn in words.
+- The start of a fight names Open Hand Technique, and what of Alert isn't played. The reply to Second
+  Wind says that Tactical Shift isn't.
+- The preview of Spirit Guardians says that the cast ends the turn, so that a walk comes first.
+- A Short Rest names the wounded friends who had none, as a Long Rest does.
+- A ready adventure says when its fight is easy for heroes of a higher level.
 - "The Quiet Guests of Eelwick" uses Turn Undead by its rule. Before, it asked for no roll.
 
 ### Fixed
 
+- "step-of-the-wind" and "patient-defense", written with hyphens, are the free ways. They spent a
+  Focus Point unasked.
+- What a story tells of the dead: no conditions that end on them, no turn of theirs, and nobody dead
+  stands in Spirit Guardians.
+- The shade over squares that nobody sees covers low cover too on a drawn map.
+- Spare the Dying shows its range, 15 feet.
+- Refusals that misled: help for somebody too far away names the distance, a Short Rest with an NPC's
+  Hit Point Dice says that nobody counts them, a deflected attack can be thrown only so far, and
+  Uncanny Metabolism's Focus Points come back by no tool.
 - Phantasmal Killer and Ensnaring Strike end when their target succeeds on the first save. The caster
   went on concentrating on nothing.
 - A feature aimed at a dead creature is refused with the reason, such as Stunning Strike. The refusal

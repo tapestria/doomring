@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from dnd5e_engine import GridScene, cell_id
+from dnd5e_engine import GridScene, cell_id, parse_cell
 from dnd5e_engine.spatial import GridTopology
 
 from glitnir_mcp import fights, pictures, sight
@@ -202,7 +202,7 @@ async def test_one_hero_that_sees_is_enough_and_an_ally_is_not(
         assert (foe in shaded(page)) != sees, beside
         assert ("Zombie 1" in page) == sees, beside
         # Either way somebody of the heroes' side sees it.
-        friend = square_of(page, "Mira" if sees else "Guard 2")
+        friend = square_of(page, "Mira" if sees else "Guard 1")
         assert foe not in out_of_sight(scene, friend)
         # The ally itself stands in the shade, and is there for all to see.
         assert (friend in shaded(page)) != sees
@@ -297,6 +297,38 @@ async def test_the_shade_lies_on_a_picture_and_below_the_marks(
                 assert [kind for kind in order if kind] == [
                     "picture", "shade", "calm", "full", "calm", "full",
                 ], name  # fmt: skip
+
+
+async def test_low_things_out_of_sight_lie_under_the_shade(watched: Watched, dice: Dice) -> None:
+    """On a drawn map each is a box that fills most of its square."""
+    dice(3)
+    await watched.start(monsters=["shrieker fungus"], map="ship-deck")
+    page = await watched.page()
+    low = {parse_cell(cell) for cell in battle_map("ship-deck", distance_ft=30).scene.cover_cells}
+    hidden = low & shaded(page)
+    assert hidden
+    drawn = list(drawing(page).findall("g")[0])
+    for column, row in hidden:
+        middle = column * 40 + 20, row * 40 + 20
+        boxes = [
+            at
+            for at, part in enumerate(drawn)
+            if part.tag == "rect"
+            and 0 <= middle[0] - float(part.get("x") or 0) <= float(part.get("width") or 0)
+            and 0 <= middle[1] - float(part.get("y") or 0) <= float(part.get("height") or 0)
+        ]
+        [shade] = [
+            at
+            for at, part in enumerate(drawn)
+            if part.get("fill") == _SHADE
+            and any(
+                int(x) < middle[0] < int(x) + int(wide) and int(y) < middle[1] < int(y) + int(high)
+                for x, y, wide, high in re.findall(
+                    r"M(\d+) (\d+)h(\d+)v(\d+)h-", part.get("d") or ""
+                )
+            )
+        ]
+        assert boxes and max(boxes) < shade
 
 
 async def test_a_spell_and_a_creature_lie_over_the_shade(watched: Watched, dice: Dice) -> None:

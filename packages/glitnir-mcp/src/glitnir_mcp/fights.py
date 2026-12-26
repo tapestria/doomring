@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from itertools import count, takewhile
 from string import ascii_lowercase, ascii_uppercase
 from typing import Any, Literal, cast
 
 from dnd5e_engine import (
+    REACTION_FEATURES,
     Adjudication,
     CombatEvent,
     EncounterMemberSpec,
@@ -19,6 +20,7 @@ from dnd5e_engine import (
     PlayerIntent,
     ReactionOffer,
     can_use_mastery,
+    get_actor_active_effects,
     later_activities,
     movement_by_cell,
     open_bonus_attacks,
@@ -36,22 +38,26 @@ from dnd5e_engine.events import (
     CombatantMoved,
     ConcentrationDropped,
     ConditionApplied,
+    ConditionRemoved,
     DamageApplied,
     Death,
     DeathSaveRolled,
     DeathSaveStarted,
     EffectApplied,
+    EffectExpired,
     HealingApplied,
+    IntentSubmitted,
     SaveRolled,
     SpellCast,
     Stabilized,
+    TurnStarted,
     Unconscious,
 )
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
-from dnd5e_engine.spellcasting import LEAPS_FT, on_hit_extra_damage
+from dnd5e_engine.spellcasting import LEAPS_FT, lasting_emanation, on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
 from dnd5e_engine.views import EmanationView, WayOut
@@ -168,14 +174,16 @@ async def start(
         field = read_map_file(map_file, party=together, foes=len(monsters))
         # In the map's own order, which gives everyone the letter they have on its picture.
         ours, theirs = [*field.party[:together]], [*field.foes[: len(monsters)]]
+    # Each side has numbers of its own: an ally's would tell the players how many foes there are.
     numbers = count(1)
-    foes = [
-        _member(campaign, name, numbers, cell, "encounter", surprised)
-        for cell, name in zip(theirs, monsters, strict=True)
-    ]
     helpers = [
         _member(campaign, name, numbers, cell, "party", surprised)
         for cell, name in zip(ours[len(party) :], allies, strict=True)
+    ]
+    numbers, taken = count(1), {ally.entity_id for ally in helpers}
+    foes = [
+        _member(campaign, name, numbers, cell, "encounter", surprised, taken)
+        for cell, name in zip(theirs, monsters, strict=True)
     ]
     ids = {member.entity_id for member in (*foes, *helpers)}
     campaign.fight = Fight(
@@ -232,8 +240,10 @@ def _member(
     cell: str,
     side: Literal["party", "encounter"],
     surprised: Literal["party", "foes"] | None,
+    taken: Collection[str] = (),
 ) -> EncounterMemberSpec:
-    """Whoever a stat block plays: an NPC by name, or else a new creature of the block."""
+    """Whoever a stat block plays: an NPC by name, or else a new creature of the block, whose
+    id isn't ``taken``."""
     late = surprised == ("party" if side == "party" else "foes")
     npc = campaign.called_npc(name)
     if npc is None:
@@ -243,7 +253,8 @@ def _member(
                 block, number=next(numbers), zone_id=cell, side=side, is_surprised=late
             )
             # Two of one name in a fight, and an attack on one could hit the other.
-            if not (campaign.hero(member.name) or campaign.npc(member.name)):
+            named = campaign.hero(member.name) or campaign.npc(member.name)
+            if not named and member.entity_id not in taken:
                 return member
     if npc.dead:
         raise GameError(f"{npc.name} is dead.")
@@ -301,14 +312,23 @@ _WAYS = {
         "attack'"
     ),
     "quickened-spell": "Quickened Spell goes with `cast_spell`, as `feature`",
+    OPEN_HAND: (
+        "after each hit of Flurry of Blows, Open Hand Technique can Addle, Push or Topple: "
+        "`use_feature` with `option` and `targets`"
+    ),
+    "alert": (
+        "Alert is counted in the Initiative roll. The swap of Initiative with a willing ally isn't "
+        "played"
+    ),
 }
 
 
 def _ways(party: Sequence[Character]) -> list[str]:
     said = []
     for hero in party:
-        features = derive(hero.build).features
-        said += [f"{hero.name}: {how}." for slug, how in _WAYS.items() if slug in features]
+        sheet = derive(hero.build)
+        has = {*sheet.features, *sheet.feats}
+        said += [f"{hero.name}: {how}." for slug, how in _WAYS.items() if slug in has]
     return said
 
 
@@ -367,6 +387,8 @@ async def act(campaign: Campaign, character: str | None, request: Request) -> st
             battle.told(told)
             free = request.action == "react" and asked.spell_id and asked.slot_level is None
             note = _free_cast(campaign, battle, _reactor(battle, asked)) if free else ""
+            if request.action == "react" and asked.trigger == "attack_deflected":
+                note = f"{_count((asked.uses_left or 1) - 1, 'Focus Point')} left."
             return _report(campaign, battle, note=note)
     except ReplayError:
         return _lost(campaign, _BROKEN)
@@ -400,7 +422,11 @@ def _chosen(request: Request, asked: ReactionOffer, battle: Battle) -> str | Non
     named = [find_creature(target, battle.view, battle.names) for target in request.targets]
     if len(named) > 1 or named[0] not in asked.target_ids:
         may = ", ".join(battle.names[i] for i in asked.target_ids)
-        raise GameError(f"It is thrown at one of these: {may}.")
+        raise GameError(
+            f"It is thrown at one of these: {may}. Others are too far away or can't be seen: a "
+            "melee attack is thrown back within 5 ft, a ranged one within 60 ft. Nothing was "
+            "spent, and the question is still open."
+        )
     return named[0]
 
 
@@ -469,7 +495,8 @@ async def _take(
         await _try(command, scene, battle)
         caught += _to_spare(command.intent, scene, caught)
         return (
-            f"{caught} Nothing was done or spent yet: leave `preview` out to do it. "
+            f"{caught} Nothing was done or spent yet: leave `preview` out to do it."
+            f"{_ends_the_turn(command.intent, scene)} "
             f"{scene.names[scene.actor.entity_id]} {_left(scene.actor)}."
         )
     free = scene.casts_free(command.intent.spell_id or "")
@@ -485,6 +512,7 @@ async def _take(
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
+        _tactical_shift(command.intent, scene),
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
         _stunning_strike(campaign, command.intent, scene, battle),
@@ -493,6 +521,25 @@ async def _take(
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
+    )
+
+
+def _ends_the_turn(intent: PlayerIntent, scene: Scene) -> str:
+    """For a spell that surrounds its caster and moves along, so that a walk comes first."""
+    spell = srd.library().get_spell(intent.spell_id or "")
+    if spell is None or lasting_emanation(spell) is None or intent.feature_id == "quickened-spell":
+        return ""
+    if not (scene.actor.movement_remaining or scene.actor.bonus_action_available):
+        return ""
+    return " The cast ends the turn: move and use the Bonus Action first."
+
+
+def _tactical_shift(intent: PlayerIntent, scene: Scene) -> str:
+    if intent.feature_id != "second-wind" or "tactical-shift" not in scene.features:
+        return ""
+    return (
+        "Tactical Shift isn't played: a move takes from the movement left and provokes "
+        "Opportunity Attacks as always."
     )
 
 
@@ -535,7 +582,8 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
     try:
         await battle.act(command)
     except IntentRejectedError as exc:
-        raise GameError(_refused(scene, _in_plain_words(exc.detail, scene), left)) from exc
+        why = _why_no_help(command.intent, scene) or _in_plain_words(exc.detail, scene)
+        raise GameError(_refused(scene, why, left)) from exc
     if battle.refused():
         intent = command.intent
         reasons = {getattr(event, "reason", "") for event in battle.events}
@@ -550,6 +598,21 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
             told.append(_slowed(scene))
         told += [_what_stands_in_the_way(reason, intent, scene) for reason in sorted(reasons)]
         raise GameError(_refused(scene, " ".join(filter(None, told)), left))
+
+
+def _why_no_help(intent: PlayerIntent, scene: Scene) -> str:
+    """Why nobody can be helped who isn't within reach, or needs none."""
+    zones, target = scene.view.actor_zone, intent.target_id
+    if intent.intent_type != "help" or target not in zones or not scene.actor.action_available:
+        return ""
+    there = zones[target]
+    away = scene.ground.distance_ft(zones[scene.actor.entity_id], there) or 0
+    if away > 5:
+        return f"Help reaches 5 ft: {scene.names[target]}, at {there}, is {away} ft away."
+    return (
+        f"Help is for a foe who still stands, for somebody dying, or for somebody a spell holds, "
+        f"and {scene.names[target]} is none of these."
+    )
 
 
 def _slowed(scene: Scene) -> str:
@@ -600,6 +663,10 @@ _WHY_NOT_NOW = {
         "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
         "quicken first: a spell cast with the Action ends the turn."
     ),
+    "slot_spent_this_turn": (
+        "A turn has room for one spell slot, and this turn's is spent. A cantrip, or a spell cast "
+        "without a slot, can follow."
+    ),
     "quickened_this_turn": "A spell was quickened this turn, so only a cantrip can follow.",
 }
 
@@ -644,6 +711,12 @@ def _why_the_item_is_gone(reason: str, intent: PlayerIntent, scene: Scene) -> st
     )
 
 
+# Of features played by hand, what no tool can record.
+_BEYOND_A_RULING = {
+    "uncanny-metabolism": " No tool gives Focus Points back: only the healing can be recorded.",
+}
+
+
 def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     """What to know or to do about a refusal that the engine gives one word for."""
     if why := (
@@ -663,7 +736,8 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
     if reason in ("out_of_range", "target_invalid"):
         return _what_its_target_needs(intent, scene, far=reason == "out_of_range")
     if reason == _NOT_WORKED_OUT:
-        return NOT_PLAYED.format("this").partition(". ")[2]
+        how = NOT_PLAYED.format("this").partition(". ")[2]
+        return how + _BEYOND_A_RULING.get(intent.feature_id or "", "")
     if reason == "no_action_economy":
         return "What it takes was used this turn already."
     if reason == "no_spellcasting" and me in scene.view.transformations:
@@ -865,9 +939,11 @@ def _turn_undead(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle:
         return ""
     me = scene.actor.entity_id
     turned = [battle.names[i] for i, by in battle.view.turned_by_entity.items() if me in by]
+    sears = "sear-undead" in scene.features
     lasts = (
         f"Turned for a minute: {', '.join(turned)}. On their turns they run from "
-        f"{scene.names[me]} and do nothing else. Any damage ends it, and so does "
+        f"{scene.names[me]} and do nothing else, and they make no Opportunity Attacks. "
+        f"{'Any damage but that of Sear Undead' if sears else 'Any damage'} ends it, and so does "
         f"{scene.names[me]} being Incapacitated or dying. "
         if turned
         else ""
@@ -1183,7 +1259,8 @@ _UNSAID = {
         ("dragons-breath", "flame-blade", "produce-flame", "vampiric-touch"),
         "using it again on later turns",
     ),
-    "web": "who gets caught on a later turn, and the fire",
+    "web": "who gets caught on a later turn, that its webs are Difficult Terrain and Lightly "
+    "Obscured, and the fire",
 }
 
 
@@ -1302,13 +1379,15 @@ def _story(campaign: Campaign, battle: Battle) -> str:
     move, and no line for what the next line says anyway."""
     told: list[CombatEvent] = []
     quoted: set[str] = set()
-    for event in _dropped_once(_with_curses(battle)):
+    for event in _worth_telling(battle, _dropped_once(_with_curses(battle))):
         if isinstance(event, ActionOutcomeText):
             told.append(_in_words(event, campaign, battle, quoted))
             continue
         last = told[-1] if told else None
         if event.type == "turn_ended" or (
-            event.type == "intent_submitted" and event.intent_type in _SAID_ANYWAY
+            isinstance(event, IntentSubmitted)
+            and event.intent_type in _SAID_ANYWAY
+            and not _stands_idle(event, last, battle)
         ):
             continue
         if not narrate([event], battle.names):
@@ -1336,6 +1415,45 @@ def _story(campaign: Campaign, battle: Battle) -> str:
     blocks = [foe.monster_template_slug or "" for foe in _running(campaign).foes]
     story = _shortened(narrate(told, battle.names | act_names(blocks)))
     return f"{story}\n{_YOURS}" if quoted else story
+
+
+def _worth_telling(battle: Battle, events: Iterable[CombatEvent]) -> Iterator[CombatEvent]:
+    """The ``events`` without what no player asks about: which conditions and effects leave the
+    dead, and 0 damage where a save says that all of it was avoided."""
+    dead = battle.view.dead_ids - {e.target_id for e in battle.events if isinstance(e, Death)}
+    saved = ""
+    for event in events:
+        match event:
+            case Death():
+                dead.add(event.target_id)
+            case EffectApplied() if event.effect.target_id in dead:
+                continue
+            case ConditionApplied() | ConditionRemoved() | EffectExpired() if (
+                event.target_id in dead
+            ):
+                continue
+            case EffectExpired(reason="concentration_drop") if (
+                event.source is not None and event.name == event.source.name
+            ):
+                continue  # what only marked the concentration, whose end is told
+            case DamageApplied(amount=0, adjustments=()) if event.target_id == saved:
+                continue
+        saved = event.target_id if isinstance(event, SaveRolled) and event.succeeded else ""
+        yield event
+
+
+def _stands_idle(event: IntentSubmitted, last: CombatEvent | None, battle: Battle) -> bool:
+    """Whether a creature that the server plays lets its whole turn go by, as one that is
+    Stunned does."""
+    who = event.actor_id
+    return (
+        event.intent_type == "pass"
+        and isinstance(last, TurnStarted)
+        and last.actor_id == who
+        and who not in battle.view.dead_ids
+        and not _at_zero(who, battle)
+        and not battle.controlled(battle.view, who)
+    )
 
 
 def _with_heights(event: CombatEvent, ground: GridTopology) -> CombatEvent:
@@ -1460,13 +1578,44 @@ def _report(
     """Save where the characters stand and write out what happened. A decided
     fight closes itself."""
     _save_characters(campaign, battle)
-    story = [lead, _story(campaign, battle), note]
+    story = [lead, _story(campaign, battle), note, _reactions_spent(campaign, battle)]
     if battle.question is not None:
         return "\n".join(filter(None, [*story, _question(battle, battle.question)]))
     decision = battle.decision()
     if decision is not None:
         return "\n".join(filter(None, [*story, _close(campaign, battle, _ENDINGS[decision])]))
     return "\n".join(filter(None, [*story, _standing(campaign, battle, whole=whole)]))
+
+
+# The Reactions that a hero's Opportunity Attack leaves no room for.
+_REACTION_SPELLS = ("shield", "counterspell")
+
+
+def _reactions_spent(campaign: Campaign, battle: Battle) -> str:
+    """Of a hero whose Reaction went on an Opportunity Attack, which the server makes for them:
+    what it left them no Reaction for. Their next turn, which brings it back, may be here."""
+    struck = {
+        e.attacker_id
+        for e in battle.events
+        if isinstance(e, AttackRolled) and e.is_opportunity_attack
+    }
+    heroes = {c.id: c for c in campaign.characters}
+    lines = []
+    for creature in battle.view.initiative:
+        hero = heroes.get(creature.entity_id)
+        if hero is None or hero.id not in struck:
+            continue
+        features = derive(hero.build).features
+        missed = [srd.name_of("features", f) for f in features if f in REACTION_FEATURES]
+        known = castable(hero)
+        missed += [srd.name_of("spells", s) for s in _REACTION_SPELLS if s in known]
+        if missed:
+            verb = "was" if creature.reaction_available else "is"
+            lines.append(
+                f"{hero.name}'s Reaction went on the Opportunity Attack: until their next turn "
+                f"there {verb} none for {' or '.join(missed)}."
+            )
+    return "\n".join(lines)
 
 
 def _question(battle: Battle, asked: ReactionOffer) -> str:
@@ -1519,7 +1668,8 @@ def _asked_of_a_feature(battle: Battle, asked: ReactionOffer, who: str, foe: str
     kinds = " and ".join(f"{amount} {kind}" for kind, amount in damage.items())
     if asked.feature_id == "stones-endurance":
         called, die = "Stone's Endurance", 12
-        bonus, pays = ability_modifier(actor.constitution), f", {asked.uses_left} uses left"
+        bonus = ability_modifier(actor.constitution)
+        pays = f", {_count(asked.uses_left or 0, 'use')} left"
     else:
         called, die, pays = "Deflect Attacks", 10, ""
         level = actor.classes.get("monk", actor.character_level)
@@ -1530,6 +1680,10 @@ def _asked_of_a_feature(battle: Battle, asked: ReactionOffer, who: str, foe: str
         f"Ask {name}'s player and wait for the answer. Then call fight_action with action react "
         "to take it, or no_reaction to let it happen."
     )
+
+
+def _count(number: int, what: str) -> str:
+    return f"{number} {what}{'' if number == 1 else 's'}"
 
 
 def _reactor(battle: Battle, asked: ReactionOffer) -> Combatant:
@@ -1838,6 +1992,8 @@ def _left(actor: Combatant) -> str:
         text += f", with {more} more attack{'s' if more > 1 else ''} in the Attack action"
     if strikes := actor.flurry_strikes_remaining:
         text += f", with {strikes} Unarmed Strike{'s' if strikes > 1 else ''} of Flurry of Blows"
+    if actor.spent_slot_this_turn:
+        text += ", and no second spell slot this turn"
     return text
 
 
@@ -1852,7 +2008,7 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
         f"at {zone}{_height(zone, ground)}" + (f", {away} ft away" if away else ""),
         *_hidden(here, zone, battle),
         *sorted(view.active_conditions.get(entity_id, set())),
-        *_left_on(view, creature),
+        *_left_on(battle, creature),
         *(["fleeing"] if creature.has_fled and not _at_zero(entity_id, battle) else []),
     ]
     if entity_id in view.knocked_out_ids:
@@ -1860,15 +2016,16 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
     return f"- {battle.names[entity_id]}{mark}: {', '.join(parts)}"
 
 
-def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
+def _left_on(battle: Battle, creature: Combatant) -> list[str]:
     """What lasts on a creature and is no condition."""
+    view, spell = battle.view, _concentrates_on(battle, creature)
     weapon = view.sacred_weapons.get(creature.entity_id)
     told = {
         "raging": creature.entity_id in view.raging_ids,
         "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,
         "dodging": creature.dodging,
-        "concentrating on a spell": creature.concentration_effect_id is not None,
+        f"concentrating on {spell}": bool(spell),
         "Speed halved": creature.speed_halved_by is not None,
         "the next attack on it has Advantage": creature.open_to_attack_by is not None,
     }
@@ -1876,6 +2033,17 @@ def _left_on(view: LiveCombatView, creature: Combatant) -> list[str]:
     if weapon is not None:
         left.append(f"Sacred Weapon on {srd.name_of('items', weapon)} (`damage_type` 'radiant')")
     return left
+
+
+def _concentrates_on(battle: Battle, creature: Combatant) -> str:
+    """The name of the spell that a creature concentrates on, or "" for one that doesn't."""
+    if creature.concentration_effect_id is None:
+        return ""
+    for target, held, _ in battle.view.concentration_chain.get(creature.entity_id, []):
+        for effect in get_actor_active_effects(battle.handle, target):
+            if effect.id == held and effect.source is not None:
+                return effect.source.name
+    return "a spell"
 
 
 def _height(zone: str, ground: GridTopology) -> str:

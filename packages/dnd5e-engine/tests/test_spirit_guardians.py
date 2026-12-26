@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import freeze_combat, get_live, preview_area, thaw_combat
+from dnd5e_engine import (
+    Adjudication,
+    adjudicate,
+    freeze_combat,
+    get_live,
+    preview_area,
+    thaw_combat,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
@@ -478,3 +485,13 @@ def test_a_named_target_changes_nothing(target: str | None) -> None:
     _cast(handle, target_id=target)
     assert events(live, CastFailed) == []
     assert _savers(live)[0] == FOE
+
+
+def test_the_dead_do_not_stand_in_it() -> None:
+    handle, live = _begin([_cleric()], _foe(13), _foe(12, entity_id="mon:near"))
+    _cast(handle)
+    fall = {"kind": "damage", "amount": 900, "damage_type": "force", "reason": "It falls."}
+    adjudicate(handle, Adjudication(target_id=FOE, **fall))
+    assert live.dead_ids == {FOE}
+    [emanation] = get_live(handle).emanations.values()
+    assert emanation.affected_ids == {"mon:near"}

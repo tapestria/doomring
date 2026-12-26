@@ -127,11 +127,14 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
 def _drawn(shown: Shown, ground: _Ground, theme: Theme) -> Iterator[str]:
     """The ground and all on it, in the map's colors."""
     yield from _floor(ground, theme, _traces(shown, ground))
-    yield _unseen(_out_of_sight(shown, ground))
+    unseen = _out_of_sight(shown, ground)
+    yield _unseen(unseen - ground.low)
     # Below all that blocks the way, which has to stay plain.
     yield from _magic(shown, ground)
     yield from _ledges(ground)
     yield from _low_things(ground, theme)
+    # Such a thing fills most of its square and would hide the shade under it.
+    yield _unseen(unseen & ground.low)
     yield from _solids(ground, theme)
     yield from _thin_walls(shown.scene, ground)
 

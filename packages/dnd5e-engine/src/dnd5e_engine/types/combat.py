@@ -294,6 +294,9 @@ class Combatant(BaseModel):
     # cleared at every TurnStarted.
     cast_leveled_spell_this_turn: bool = False
     quickened_this_turn: bool = False
+    # SRD 5.2 One Spell with a Spell Slot per Turn: a slot of this creature's paid for a
+    # spell on the current turn, whoever's it is; cleared at every TurnStarted.
+    spent_slot_this_turn: bool = False
     # SRD 5.2 Stunning Strike, "Once per turn"; cleared at every TurnStarted.
     stunning_strike_used_this_turn: bool = False
     # What Stunning Strike leaves on a creature that saved, "until the start of

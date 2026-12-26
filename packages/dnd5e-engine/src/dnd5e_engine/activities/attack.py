@@ -68,7 +68,7 @@ from typing import TYPE_CHECKING, Final
 from dnd5e_srd_data.schema.item import WeaponProperty
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
-from dnd5e_engine.activities.apply import apply_damage
+from dnd5e_engine.activities.apply import apply_damage, damage_share
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import RolledDice, roll_expr, rolled_damage_part, rolled_expr
 from dnd5e_engine.activities.effects import apply_activity_effects
@@ -1438,24 +1438,28 @@ def _average_damage(dice: str) -> float | None:
 
 
 def expected_weapon_damage(
-    activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon, target_ac: int
+    activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon, target: Combatant
 ) -> float:
-    """What one attack with ``weapon`` deals on average to a creature with
-    ``target_ac``: the chance to hit times the weapon's own dice, ability modifier
-    and magic bonus. What only some hits add (a Giant Slayer's dice against a
-    Giant) is not in it."""
+    """What one attack with ``weapon`` deals on average to ``target``: the chance to hit
+    its AC times the weapon's own dice, ability modifier and magic bonus, each type of
+    damage as its Resistance, Vulnerability or Immunity leaves it. What only some hits
+    add (a Giant Slayer's dice against a Giant) is not in it."""
     ability = _governing_ability(activity, ctx, weapon)
     to_hit = _attack_bonus(activity, ctx, weapon, ability) + ctx.weapon_enchantment_to_hit
-    hits = min(max(21 + to_hit - target_ac, 1), 19) / 20
+    hits = min(max(21 + to_hit - target.ac, 1), 19) / 20
     if _weapon_heavy_disadvantage(weapon, ctx.caster):
         hits *= hits
     parts = weapon.damage_parts
     if _martial_arts_applies(ctx, weapon):
         parts = _martial_arts_parts(parts, ctx.scale_values.get("monk.die"))
-    damage = sum(_average_damage(part.dice) or 0 for part in parts) + weapon.magical_bonus
-    if ability is not None:
-        damage += ctx.ability_mod(ability)
-    return hits * max(damage, 0)
+    # The bonuses are damage of the weapon's own type, the first.
+    bonus = weapon.magical_bonus + (ctx.ability_mod(ability) if ability is not None else 0)
+    damage = 0.0
+    for part in parts:
+        dealt = max((_average_damage(part.dice) or 0) + bonus, 0)
+        damage += dealt * damage_share(target, ctx, part.damage_type, magical=weapon.magical)
+        bonus = 0
+    return hits * damage
 
 
 def _martial_arts_parts(parts: list[DamagePart], die: int | str | None) -> list[DamagePart]:

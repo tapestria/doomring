@@ -84,12 +84,14 @@ async def test_a_deflected_attack_is_thrown_at_whom_the_player_names(
     assert "(5 left)" in text
     refused = await player.denied("fight_action", action="react", targets=["Wren"])
     assert f"one of these: {first}, {other}" in refused
+    assert "within 5 ft" in refused and "the question is still open" in refused
     # The question is still open, whoever reads the fight from the start.
     SHELF.clear()
     assert THROWS in await player.play("get_campaign")
     text = await _act(player, "react", targets=[other])
     assert re.search(rf"{other} rolls a dex save: \d+ vs DC 13 \(Deflect Attacks\)", text), text
     assert f"{first} rolls a dex save" not in text
+    assert "4 Focus Points left." in text
     # It is thrown the same way when the fight is played again.
     SHELF.clear()
     await _act(player, "end_turn")
@@ -115,6 +117,22 @@ async def test_stones_endurance_asks_and_is_counted(player: Player, dice: Dice) 
     sheet = await player.play("get_campaign")
     assert "stones-endurance 2/3" in sheet
     assert "tool spends them: stones-endurance" not in sheet
+    # The next two hits ask again, the last time for the last use.
+    for left in ("2 uses left", "1 use left"):
+        text = await _act(player, "end_turn")
+        for _ in range(20):
+            if ENDURES in text:
+                break
+            await player.play(
+                "make_ruling",
+                target="Wren",
+                kind="healing",
+                dice="4d6",
+                reason="A spring of healing water.",
+            )
+            text = await _act(player, "end_turn")
+        assert left in text
+        text = await _act(player, "react")
 
 
 async def test_nobody_takes_it_as_an_action(player: Player, dice: Dice) -> None:

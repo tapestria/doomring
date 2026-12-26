@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 class EmanationView:
     """Read-only projection of an area that moves with its caster while a spell lasts
     (SRD 5.2 Spirit Guardians). ``size_ft`` is how far it extends from ``owner_id``.
-    ``cells`` are what it covers now, by column then row. ``affected_ids`` stand in it and
+    ``cells`` are what it covers now, by column then row. ``affected_ids`` stand in it alive and
     aren't spared, their Speed halved with ``halves_speed``; ``spared_ids`` are the
     creatures it leaves alone wherever they stand, its caster among them. ``slot_level``
     is the spell slot its save's damage counts."""

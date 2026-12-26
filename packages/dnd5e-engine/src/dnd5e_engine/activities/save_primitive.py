@@ -32,7 +32,7 @@ what event to emit.
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 import d20
@@ -40,6 +40,7 @@ from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
+from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
 from dnd5e_engine.spatial import cover_bonus
 
 if TYPE_CHECKING:
@@ -145,7 +146,9 @@ def roll_save(
     if target.entity_id in ctx.willing_ids:
         return unrolled
     if _is_auto_fail(ctx, target, ability):
-        return _convert_if_legendary_resistance_armed(ctx, target, unrolled)
+        held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
+        why = tuple(sorted(condition.capitalize() for condition in held))
+        return _convert_if_legendary_resistance_armed(ctx, target, replace(unrolled, causes=why))
     modifier = _target_save_modifier(ctx, target, ability)
     # SRD 5.2 Exhaustion — flat ``-2 x level`` on every D20 Test.
     modifier += ctx.d20_test_penalty.get(target.entity_id, 0)

@@ -1638,12 +1638,8 @@ class _Tools:
             named = {state.someone(name).id for name in characters}
             resting = [c for c in state.characters if c.id in named]
             guests = [n for n in state.npcs if n.id in named]
-        if guests and kind == "short":
-            raise GameError(
-                "The server doesn't count an NPC's Hit Point Dice. Leave "
-                f"{', '.join(n.name for n in guests)} out of the Short Rest, and use change_hp "
-                "for what they regain."
-            )
+        if kind == "short":
+            npcs.check_no_hit_dice([*guests, *filter(None, map(state.called_npc, hit_dice or ()))])
         if not resting and not guests:
             stable = f" {roster.WAKES}" if state.living() else ""
             raise GameError(
@@ -1662,18 +1658,7 @@ class _Tools:
         self._store.save(row)
         if characters is None:
             lines += filter(None, map(roster.too_hurt_to_rest, state.living()))
-            # Who was there is the story's: the reply asks, and doesn't assume.
-            friends = [
-                n.name
-                for n in state.npcs
-                if kind == "long" and n.attitude == "friendly" and n.wounds and not n.dead
-            ]
-            if friends:
-                quoted = ", ".join(f'"{name}"' for name in friends)
-                lines.append(
-                    f"Not rested: {', '.join(friends)}. If they rested too, call take_rest again "
-                    f"with characters [{quoted}]."
-                )
+            lines += filter(None, [npcs.not_rested(state.npcs, kind)])
         if kind == "long":
             lines += filter(None, [plot.scene_may_end(state)])
         return "\n".join([f"{kind.title()} Rest.", *lines])

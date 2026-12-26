@@ -332,6 +332,15 @@ async def test_the_largest_party_is_told_the_line_is_small(player: Player) -> No
     assert "add up to 17, and the largest line written is for 12" in notes
 
 
+async def test_a_story_for_low_levels_says_so_to_higher_ones(player: Player) -> None:
+    await _begin(player, "The Quiet Guests of Eelwick")
+    await player.play("add_character", name=HEROES[0])
+    assert "or it is easy" not in await _scene(player, "The eel channels")
+    await player.play("add_character", **BROM)
+    notes = await _scene(player, "The sunken chapel")
+    assert "written for heroes of level 2: for those of a higher level add foes" in notes
+
+
 async def test_a_full_campaign_still_hears_of_those_it_cannot_keep(player: Player) -> None:
     await player.begin(BROM)
     for number in range(30):

@@ -113,6 +113,9 @@ EffectExpiryReason = Literal[
 CastFailedReason = Literal[
     "out_of_range",
     "no_slot",
+    # SRD 5.2 One Spell with a Spell Slot per Turn: "On a turn, you can expend only one
+    # spell slot to cast a spell."
+    "slot_spent_this_turn",
     "target_invalid",
     "concentration_blocked",
     "components_missing",

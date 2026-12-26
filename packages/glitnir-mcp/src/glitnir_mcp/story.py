@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 
 from nat20_bridge.encounter import sanitize_name
 
-from glitnir_mcp import npcs, srd
+from glitnir_mcp import adventures, npcs, srd
 from glitnir_mcp.campaign import MAX_NPCS, Campaign, Npc, Scene, Story, free_id
 from glitnir_mcp.errors import GameError
 
@@ -353,6 +353,12 @@ def _scene(campaign: Campaign, scene: Scene) -> list[str]:
             )
         else:
             fits = f"That is for heroes whose levels add up to {total}, as now."
+            ready = adventures.every().get(campaign.story.ready) if campaign.story else None
+            if ready and total > ready.level * len(campaign.living()):
+                fits += (
+                    f" But the story is written for heroes of level {ready.level}: for those of a "
+                    "higher level add foes, or it is easy."
+                )
         lines.append(
             f"If it comes to a fight: start_fight with {_as_called(campaign, row)}. {fits}"
         )

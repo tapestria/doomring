@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A turn has room for one spell slot, as SRD 5.2 says: a second cast that needs one, a Reaction's too,
+  is refused with the new `CastFailed` reason `"slot_spent_this_turn"`, and costs nothing.
+  `Combatant.spent_slot_this_turn` tells. A spell cast without a slot is free of it.
+- An Opportunity Attack is made with the weapon that hurts this creature most: its Resistance,
+  Vulnerability and Immunity count.
+- A saving throw that a condition fails without a roll names it in `SaveRolled.causes`: "Stunned".
 - A push through an Emanation that lasts emits one `CombatantMoved` for each part of the way: up to
   where it enters or leaves the area, and on from there.
 - `ReactionOffer.spell_id` is `None` when the offer is a feature's, and a `choose_reaction` may
@@ -55,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `EmanationView.affected_ids` leaves out the dead.
 - A stat block's skills count the Proficiency Bonus twice where the printed bonus does: a Priest's
   Medicine is +7, and was +5. Its checks in a fight, such as Hide and escaping a grapple, change
   accordingly, and so does a creature's under Polymorph.

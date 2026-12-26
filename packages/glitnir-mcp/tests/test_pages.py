@@ -380,7 +380,7 @@ async def test_an_ally_that_sees_a_foe_shows_it_to_nobody(watched: Watched, dice
     assert re.search(r"- Zombie 1.*out of sight", text), text
     page = await watched.page()
     assert "ombie" not in page
-    assert "Guard 2" in page
+    assert "Guard 1" in page
     assert "Foes that no hero can see are never shown here." in page
 
 

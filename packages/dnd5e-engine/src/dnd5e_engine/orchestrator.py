@@ -266,6 +266,7 @@ from dnd5e_engine.rules.character import (
     weapon_mastery_count,
 )
 from dnd5e_engine.rules.conditions import (
+    AUTO_FAIL_STR_DEX,
     Condition,
     active_condition_names,
     conditions_block_actions,
@@ -2838,7 +2839,7 @@ def _spell_reach_ft(spell: Spell, caster: Combatant, *, touch_ft: int = 5) -> in
     has its own size."""
     if spell.slug == "spare-the-dying":
         # "The range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17
-        # (120 feet)": the data gives none.
+        # (120 feet)": the data gives the first of them.
         return 15 << sum(caster.character_level >= level for level in (5, 11, 17))
     if spell.range.units == SpellRangeUnits.TOUCH:
         return touch_ft
@@ -6242,7 +6243,8 @@ def _roll_unarmed_option_save(
         natural: int | None = None
         roll_modifier = 0
         roll_sources: list[AdvantageSource] = []
-        causes: list[str] = []
+        held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
+        causes = sorted(condition.capitalize() for condition in held)
         dice: list[int] = []
     else:
         modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
@@ -7486,9 +7488,13 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
             live.initiative[idx] = live.initiative[idx].model_copy(
                 update={"speed_halved_by": None, "open_to_attack_by": None}
             )
-        if c.cast_leveled_spell_this_turn or c.quickened_this_turn:
+        if c.cast_leveled_spell_this_turn or c.quickened_this_turn or c.spent_slot_this_turn:
             live.initiative[idx] = live.initiative[idx].model_copy(
-                update={"cast_leveled_spell_this_turn": False, "quickened_this_turn": False}
+                update={
+                    "cast_leveled_spell_this_turn": False,
+                    "quickened_this_turn": False,
+                    "spent_slot_this_turn": False,
+                }
             )
     # SRD §Action Economy — refresh the actor's per-turn budgets on the
     # start of their own turn. The reaction line ("You regain your
@@ -13748,7 +13754,7 @@ def _emanation_view(live: _LiveCombat, emanation: _Emanation) -> EmanationView:
         size_ft=template.size_ft if template is not None else 0,
         halves_speed=emanation.halves_speed,
         cells=tuple(sorted(_emanation_cells(live, emanation), key=parse_cell)),
-        affected_ids=set(emanation.inside),
+        affected_ids=emanation.inside - live.dead_ids,
         spared_ids=set(emanation.spared_ids),
     )
 
@@ -15917,10 +15923,11 @@ def _cast_payable(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
     """Can ``caster`` pay for a leveled ``spell`` at ``slot_level``: its
     slotless cast, else a slot (``_slot_available``)? Never below the spell's
     own level (SRD 5.2 Spell Slots: "you expend a slot of that spell's level or
-    higher")."""
+    higher"), and never with a second slot in one turn, a Reaction's included (SRD 5.2:
+    "On a turn, you can expend only one spell slot to cast a spell")."""
     return slot_level >= spell.level and (
         _slotless_cast_available(live, caster, spell, slot_level)
-        or _slot_available(live, caster.entity_id, slot_level)
+        or (not caster.spent_slot_this_turn and _slot_available(live, caster.entity_id, slot_level))
     )
 
 
@@ -15939,7 +15946,10 @@ def _pay_for_cast(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
         counter = counters.setdefault(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell.slug}", {"spent": 0})
         counter["spent"] = counter.get("spent", 0) + 1
         return True
-    return _take_spell_slot(live, caster.entity_id, slot_level)
+    if not _take_spell_slot(live, caster.entity_id, slot_level):
+        return False
+    _update_combatant(live, caster.entity_id, spent_slot_this_turn=True)
+    return True
 
 
 def _spend_countered_slotless_cast(
@@ -16014,7 +16024,8 @@ def _uncastable_failure(
     cantrip asked for at a slot level (a caller bug, never silently demoted). One of
     ``submit_player_intent``'s ``pre_resolution_gates``, so it comes before a
     readied Counterspell can be drawn by a cast that was never going to
-    resolve, and nothing is spent."""
+    resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
+    the turn is in the way."""
     if intent.intent_type != "cast_spell" or not intent.spell_id:
         return None
     spell = get_lib_loader().get_spell(intent.spell_id)
@@ -16026,7 +16037,10 @@ def _uncastable_failure(
     elif (
         slot_level != 0 if spell.level == 0 else not _cast_payable(live, current, spell, slot_level)
     ):
-        reason = "no_slot"
+        held = slot_level >= spell.level > 0 and _slot_available(
+            live, current.entity_id, slot_level
+        )
+        reason = "slot_spent_this_turn" if held else "no_slot"
     else:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id, reason=reason)
@@ -18701,7 +18715,7 @@ def _opportunity_attack_weapon(
         ctx = _weapon_opportunity_attack_context(
             live, reactor, mover, attack, weapon, payload, **_scratch_context_args()
         )
-        return expected_weapon_damage(attack.activities[0], ctx, weapon, mover.ac)
+        return expected_weapon_damage(attack.activities[0], ctx, weapon, mover)
 
     try:
         return max(attacks, key=expected)
