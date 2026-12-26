@@ -6,8 +6,8 @@ Run it after a change to a story's foes or to the ready heroes:
 
 The players are simple. They attack the nearest foe, heal when hurt, never talk and never flee,
 and take a Short Rest after each fight. Up to three heroes have the story's helper beside them. A
-story is too hard if they finish it on fewer than 4 evenings of 5. A light one is also too hard
-if a hero dies on more than 1 evening of 20.
+story is too hard if they finish it on fewer than 4 evenings of 5. It is also too hard if a hero
+dies on more than 1 evening of 15.
 """
 
 from __future__ import annotations

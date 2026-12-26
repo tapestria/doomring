@@ -49,7 +49,9 @@ async def test_every_row_of_foes_can_be_fought(player: Player, slug: str) -> Non
             await player.play("add_character", name=HEROES[0])
             await _scene(player, scene.name)
             started = await player.play("start_fight", **_fight(row))
-            if "the whole party is down" not in started:
+            # A helper who moves first may win it before the hero's turn: a closed fight
+            # reports its dice seed.
+            if "Dice seed" not in started:
                 await player.play("end_fight")
 
 
@@ -61,13 +63,50 @@ async def test_the_villain_is_in_his_own_fight(player: Player, party: int) -> No
     assert "Corvin Pell" in _fight(await _scene(player, "The roofs"))["monsters"]
 
 
-async def test_every_ready_hero_is_finished(player: Player) -> None:
-    await _begin(player)
+@pytest.mark.parametrize("slug", STORIES)
+async def test_every_ready_hero_is_finished(player: Player, slug: str) -> None:
+    story = STORIES[slug]
+    await _begin(player, story.title)
     for name in HEROES:
         sheet = await player.play("add_character", name=name.split()[0].lower())
         assert sheet.startswith(f"{name}: ")
-        assert "?" not in sheet
+        assert f" {story.level}. " in sheet.splitlines()[0]
+        assert "Next question" not in sheet
     assert "still to choose" not in (await player.play("get_campaign")).lower()
+
+
+@pytest.mark.parametrize("slug", STORIES)
+def test_a_story_can_be_written_on_from_where_it_starts(slug: str) -> None:
+    story = STORIES[slug]
+    # What plan_story takes, so that the assistant can rewrite any of it without cutting.
+    assert len(story.premise) <= 600
+    assert len(story.truth) <= 1000
+    assert len(story.palette) <= 500
+    assert len(story.act) <= 300
+    assert len(" ".join(f"{who}: {why}" for who, why in story.ties.items())) <= 500
+    assert sorted(story.ties) == sorted(HEROES)
+    assert len(story.scenes) <= 6
+    maps = [_fight(scene.fights[1])["map"] for scene in story.scenes if scene.fights]
+    assert len(set(maps)) == len(maps)
+    named = {person.name for person in story.people}
+    assert {name for scene in story.scenes for name in scene.people} == named
+    assert all(len(scene.people) <= 4 for scene in story.scenes)
+
+
+async def test_a_new_campaign_is_offered_every_ready_adventure(player: Player) -> None:
+    offered = await player.call("start_campaign", name="Our own")
+    assert all(repr(story.title) in offered for story in STORIES.values())
+
+
+async def test_a_dead_villain_leaves_another_of_his_kind_in_the_fight(player: Player) -> None:
+    await _begin(player, "No Light on Tarrow Pass")
+    await player.play("add_character", name="Hild")
+    await _scene(player, "The old watch")
+    for who in ("Dreven Hask", "Ysolt Rook"):
+        await player.play("change_hp", character=who, kind="damage", amount="99")
+    fight = _fight(await player.play("get_story"))
+    assert fight == {"map": "hilltop-ruin", "monsters": ["tough"], "allies": []}
+    await player.play("start_fight", **fight)
 
 
 @pytest.mark.parametrize(

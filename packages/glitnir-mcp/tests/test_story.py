@@ -134,13 +134,18 @@ async def test_a_ready_adventure_is_a_premise_filled_in(player: Player, slug: st
         if scene.fights:
             row = re.search(r'map "(.+?)", monsters \[(.+?)\](?: and allies \["(.+?)"\])?', notes)
             assert row
-            await player.play(
+            started = await player.play(
                 "start_fight",
                 map=row[1],
                 monsters=re.findall(r'"(.+?)"', row[2]),
                 allies=[row[3]] if row[3] else [],
             )
-            await player.play("end_fight")
+            # A helper who moves first may win it before the hero's turn: a closed fight
+            # reports its dice seed.
+            if "Dice seed" not in started:
+                await player.play("end_fight")
+            # A lone hero may be down after it, and the next scene needs them up.
+            await player.play("change_hp", character="Pim", kind="healing", amount="99")
     assert "No act is planned." in await player.play("plan_story", act_ends="They danced.")
     # Where a story is over, another can begin.
     await player.play("plan_story", premise=ready.title)

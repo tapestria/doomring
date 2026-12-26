@@ -93,17 +93,20 @@ whoever opens a tool's reply in their app can read them.
 ### Ready adventures
 
 A ready adventure is a premise that comes filled in, with its act, its scenes, people with secrets,
-fights on the built-in maps sized to the party, and four finished heroes, for one evening. There is
-one so far:
+fights on the built-in maps sized to the party, and four finished heroes, for one evening. There are
+three:
 
-| Title | Level | Mood |
-|---|---|---|
-| No Rings at Pennyford | 1 | light |
+| Title | Level | Mood | About |
+|---|---|---|---|
+| No Rings at Pennyford | 1 | light | The rings are gone an hour before a wedding |
+| The Quiet Guests of Eelwick | 2 | eerie | The drowned walk home at dusk and sit down to supper |
+| No Light on Tarrow Pass | 3 | bold | Two hundred travellers on a snowy pass, and the guiding fire is out |
 
 `start_campaign` with the title as `name` begins it, and so does `plan_story` with the title as
 `premise` in a campaign that exists, once no other story has a scene, an act or scenes ahead there.
 It is copied into the campaign, and from then on every part of it can change. Its people join the
-campaign when a scene of theirs begins. In such a campaign, `add_character` with only the name or
+campaign when a scene of theirs begins. Should somebody who would fight have died already, another of
+their kind stands in their place, and a helper who has died stays away. In such a campaign, `add_character` with only the name or
 first name of a ready hero brings the finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue),
 Oda Quill (cleric) or Ilven Farrow (wizard). After its last scene it goes on as an ordinary story.
 

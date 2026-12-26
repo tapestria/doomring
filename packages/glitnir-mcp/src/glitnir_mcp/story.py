@@ -252,7 +252,10 @@ def _scene(campaign: Campaign, scene: Scene) -> list[str]:
         row = scene.fights[max(at for at in scene.fights if at <= levels)]
         for npc in campaign.npcs:
             if npc.dead:
-                row = row.replace(f' and allies ["{_written(campaign, npc)}"]', "")
+                # A dead helper stays away, and another of their kind stands in a dead foe's place.
+                name = _written(campaign, npc)
+                row = row.replace(f' and allies ["{name}"]', "")
+                row = row.replace(f'"{name}"', f'"{npc.stat_block}"')
         lines.append(
             f"If it comes to a fight: start_fight with {_as_called(campaign, row)}. That is for "
             f"heroes whose levels add up to {levels}, as now."

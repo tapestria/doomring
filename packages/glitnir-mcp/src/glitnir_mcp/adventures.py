@@ -105,15 +105,15 @@ def menu() -> str:
 
 def ask() -> str:
     """What comes first in a campaign of the table's own."""
-    ready = " or ".join(
+    ready = ", ".join(
         f"{a.title!r} (level {a.level}: {a.hook.rstrip('.')})" for a in every().values()
     )
     return (
         "Next, the story, unless somebody at the table leads their own. Ask the player in one "
         "short message, and only for what they haven't said yet: the mood, where it begins, what "
         "should stay out. Offer three ideas of your own for players from 13 on, each another kind "
-        "of place with another kind of trouble, a ready adventure for one evening, "
-        f"{ready}, or a surprise. Then plan_story: a ready adventure's title is the whole "
+        "of place with another kind of trouble, a surprise, or a ready adventure for one "
+        f"evening: {ready}. Then plan_story: a ready adventure's title is the whole "
         "`premise`. For any other story write `premise`, `truth`, `palette`, `acts` and the first "
         "two or three `scenes` yourself, and don't tell the players the plan. Then add_character "
         "for each hero."

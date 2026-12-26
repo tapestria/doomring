@@ -14,11 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and hands over what that scene draws on; `get_story` shows the whole plan. `get_campaign` shows the
   players' part. The server instructions name the two tools. No other tool's name, parameters or
   description changed.
-- A ready adventure for one evening, "No Rings at Pennyford", at level 1: the rings are gone on the
-  day of a wedding. It is a premise that comes filled in, with scenes, five people with secrets,
-  fights on built-in maps sized to the party, and four finished heroes. `start_campaign` with the
-  title begins it, and so does `plan_story` with the title as `premise`.
-- A new campaign's first reply now asks for a story, and offers the ready adventure. The reply of a
+- Three ready adventures, each for one evening: "No Rings at Pennyford" (level 1, the rings are gone
+  on the day of a wedding), "The Quiet Guests of Eelwick" (level 2, the drowned walk home at dusk)
+  and "No Light on Tarrow Pass" (level 3, the fire that guides travellers over a pass is out). Each
+  is a premise that comes filled in, with scenes, people with secrets, fights on built-in maps sized
+  to the party, and four finished heroes. `start_campaign` with the title begins one, and so does
+  `plan_story` with the title as `premise`.
+- A new campaign's first reply now asks for a story, and offers the ready adventures. The reply of a
   fight that is over and of a Long Rest says when to note a scene, in a campaign with a story.
 
 ### Changed
