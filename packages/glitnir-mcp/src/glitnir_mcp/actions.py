@@ -417,6 +417,8 @@ def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[st
         )
     if not targets:
         raise GameError("Name the target of the attack.")
+    if request.knock_out:
+        _can_be_knocked_out(targets[0], scene)
     if request.spell is not None:
         return _strike_again(request.spell, scene, targets[0])
     fields: dict[str, Any] = {"two_handed": request.two_handed, "knock_out": request.knock_out}
@@ -424,6 +426,18 @@ def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[st
     if block is not None:
         return fields | {"stat_block_action_id": _block_attack(request.weapon, block)}
     return fields | {"weapon_id": _carried_weapon(request.weapon, scene)}
+
+
+def _can_be_knocked_out(target: str, scene: Scene) -> None:
+    """SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0 Hit Points"."""
+    if scene.view.tracked_hp.get(target, 1) > 0 or target in scene.view.dead_ids:
+        return
+    name = scene.names[target]
+    raise GameError(
+        f"{name} lies at 0 HP already. Only a blow that brings a creature to 0 HP can knock it "
+        f"out: this one could kill. Nothing was spent. To spare {name}, leave them be, or make "
+        "them stable."
+    )
 
 
 def _strike_again(spell: str, scene: Scene, target: str) -> dict[str, Any]:

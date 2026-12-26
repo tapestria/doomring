@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -144,8 +145,7 @@ async def test_a_fight_begun_before_this_rule_plays_on_as_it_was(
     await _guard_against_bandit(player)
     with closing(sqlite3.connect(database)) as db, db:
         state = json.loads(db.execute("SELECT state FROM campaigns").fetchone()[0])
-        for member in state["fight"]["foes"]:
-            assert member.pop("like_a_character") is True
+        assert len(state["fight"].pop("spared")) == 2
         db.execute("UPDATE campaigns SET state = ?", (json.dumps(state),))
     texts = await _dodge_until(player, "The fight is over")
     assert "Corvin Reed dies." in texts[-1]
@@ -220,3 +220,110 @@ async def test_homebrew_named_like_a_feature_is_still_an_item(player: Player) ->
         await player.play("change_inventory", character="Brom", gain={slug: 1})
         used = await player.play("cast_or_use", character="Brom", item=name)
         assert "it isn't used up" in used
+
+
+def _change(database: Path, change: Callable[[dict[str, Any]], object]) -> None:
+    """Edit the one saved campaign, as another version of the server would."""
+    with closing(sqlite3.connect(database)) as db, db:
+        state = json.loads(db.execute("SELECT state FROM campaigns").fetchone()[0])
+        change(state)
+        db.execute("UPDATE campaigns SET state = ?", (json.dumps(state),))
+
+
+async def test_a_server_from_before_this_rule_can_read_the_foes(
+    player: Player, dice: Callable[[int], None], database: Path
+) -> None:
+    """It refuses a foe with a field it doesn't know, and with it the whole campaign."""
+    dice(2)
+    await _guard_against_bandit(player)
+    saved: list[dict[str, Any]] = []
+    _change(database, lambda state: saved.extend(state["fight"]["foes"]))
+    assert len(saved) == 2
+    assert all("like_a_character" not in foe for foe in saved)
+
+
+async def test_an_update_leaves_a_dying_ally_down_and_not_bloodied(
+    player: Player, dice: Callable[[int], None], database: Path
+) -> None:
+    dice(1)
+    await _guard_against_bandit(player)
+    await _dodge_until(player, "Dabb Stone falls unconscious.")
+    _change(database, lambda state: state["fight"].update(rules="another"))
+    assert f"- Dabb Stone (NPC): {_FALLEN}" in await player.play("end_fight")
+
+
+async def test_the_list_of_npcs_says_who_lies_dying(
+    player: Player, dice: Callable[[int], None]
+) -> None:
+    dice(1)
+    await _guard_against_bandit(player)
+    await _dodge_until(player, "Dabb Stone falls unconscious.")
+    assert "- Dabb Stone: indifferent, down at 0 HP." in await player.play("get_campaign")
+    alone = await player.play("get_campaign", npc="Dabb Stone")
+    assert "indifferent, down at 0 HP." in alone and "0/11 HP" in alone
+    await player.play("end_fight")
+    assert "- Dabb Stone: indifferent, Bloodied." in await player.play("get_campaign")
+
+
+async def test_a_heros_death_save_after_the_last_blow_is_told(
+    player: Player, dice: Callable[[int], None]
+) -> None:
+    """The ally's blow ends the fight and the round. Brom, first in the order, then rolls."""
+    await player.begin(BROM)
+    left = await player.hp("Brom")
+    await player.play("change_hp", character="Brom", kind="damage", amount=str(left - 1))
+    await player.play("save_npc", name="Dabb Stone", stat_block="knight")
+    dice(38)
+    await player.play(
+        "start_fight",
+        monsters=["bandit"],
+        allies=["Dabb Stone"],
+        distance_ft=5,
+        map="open-field",
+    )
+    text = await player.play(
+        "make_ruling",
+        target="Brom",
+        kind="damage",
+        reason="A beam falls on him.",
+        dice="1d4",
+        damage_type="bludgeoning",
+    )
+    story, _, closed = text.partition("The fight is over")
+    assert "Bandit 1 dies.\n-- Round 2 --\nBrom's turn begins." in story
+    assert "Brom rolls a death save: 2 (failure; 0 successes, 1 failure)." in story
+    assert "It took 2 rounds." in closed
+    assert "dying with 0 of 3 death saves made and 1 of 3 failed" in closed
+
+
+async def test_who_lies_at_no_hit_points_cannot_be_knocked_out(
+    player: Player, dice: Callable[[int], None]
+) -> None:
+    """The blow would kill, and the player asked to spare them."""
+    await player.begin(BROM)
+    await player.play("save_npc", name="Pell", stat_block="commoner")
+    dice(3)
+    await player.play("start_fight", monsters=["Pell", "ogre"], distance_ft=5, map="open-field")
+    ruled = {"kind": "damage", "dice": "4d4", "damage_type": "bludgeoning"}
+    await player.play("make_ruling", target="Pell", reason="A beam falls on them.", **ruled)
+    refusal = await player.denied(
+        "fight_action", action="attack", weapon="longsword", targets=["Pell"], knock_out=True
+    )
+    assert "Pell lies at 0 HP already." in refusal and "Nothing was spent." in refusal
+    assert "Pell" not in (await player.play("get_campaign")).partition("Dead NPCs")[2]
+    text = await player.play("fight_action", action="attack", weapon="longsword", targets=["Pell"])
+    assert "Pell dies." in text
+
+
+async def test_undead_fortitude_does_not_raise_who_lies_at_no_hit_points(
+    player: Player, dice: Callable[[int], None]
+) -> None:
+    """SRD 5.2: "If damage reduces the zombie to 0 Hit Points"."""
+    await player.begin(BROM)
+    await player.play("save_npc", name="Zed", stat_block="zombie")
+    dice(6)
+    await player.play("start_fight", monsters=["Zed", "ogre"], distance_ft=20, map="open-field")
+    ruled = {"kind": "damage", "dice": "15d4", "damage_type": "bludgeoning"}
+    await player.play("make_ruling", target="Zed", reason="A beam falls on it.", **ruled)
+    text = await player.play("fight_action", action="attack", weapon="javelin", targets=["Zed"])
+    assert "Zed dies." in text and "Undead Fortitude" not in text

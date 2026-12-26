@@ -37,10 +37,13 @@ from dnd5e_engine.events import (
     ConditionApplied,
     DamageApplied,
     Death,
+    DeathSaveRolled,
+    DeathSaveStarted,
     EffectApplied,
     HealingApplied,
     SaveRolled,
     SpellCast,
+    Stabilized,
     Unconscious,
 )
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
@@ -170,6 +173,7 @@ async def start(
         _member(campaign, name, numbers, cell, "party", surprised)
         for cell, name in zip(ours[len(party) :], allies, strict=True)
     ]
+    ids = {member.entity_id for member in (*foes, *helpers)}
     campaign.fight = Fight(
         rules=rules_version(),
         seed=secrets.randbits(32),
@@ -189,6 +193,8 @@ async def start(
             *(effect for member in (*foes, *helpers) for effect in _lasting(member)),
         ],
         foes=[*foes, *helpers],
+        # Whom the campaign keeps is somebody of the story: no stray blow ends them.
+        spared=[npc.id for npc in campaign.npcs if npc.id in ids],
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
@@ -240,14 +246,8 @@ def _member(
     block = npcs.needed_block(npc)
     # The type stays "Monster": the engine works out an "NPC"'s spell numbers otherwise.
     member = monster_member(block, number=1, zone_id=cell, side=side, is_surprised=late)
-    # Whom the campaign keeps is somebody of the story: no stray blow ends them.
     return member.model_copy(
-        update={
-            "entity_id": npc.id,
-            "name": npc.name,
-            "hp_current": npcs.hp(npc, block),
-            "like_a_character": True,
-        }
+        update={"entity_id": npc.id, "name": npc.name, "hp_current": npcs.hp(npc, block)}
     )
 
 
@@ -565,6 +565,8 @@ def _why_not_now(reason: str, scene: Scene) -> str:
     """Why a Speed of 0, or a class feature, stands in the way."""
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "leveled_spell_cast" and scene.actor.quickened_this_turn:
+        reason = "quickened_this_turn"
     way = _own_way_out(scene.view, scene.actor.entity_id)
     if reason == "speed_zero" and way is not None:
         return f"{_held_by(way)}: use escape_grapple first."
@@ -1424,6 +1426,7 @@ def _save_characters(campaign: Campaign, battle: Battle) -> None:
 def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
     """End the fight: the characters keep what they have left."""
     fight = _running(campaign)
+    lying = {npc.id for npc in campaign.npcs if campaign.lies(npc)}
     campaign.fight = None
     SHELF.forget(fight)
     lines = [ending]
@@ -1450,7 +1453,7 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
     for npc in campaign.npcs:
         if npc.id in others:
             out = battle is not None and npc.id in battle.view.knocked_out_ids
-            down = battle is not None and not npc.dead and _at_zero(npc.id, battle)
+            down = npc.id in lying
             left = [] if npc.dead else _left_with(npc.id, out or down, battle)
             had = f" Still {', '.join(left)}." if left else ""
             fate = _KNOCKED_OUT if out else _FALLEN if down else _fate(npc)
@@ -1492,8 +1495,7 @@ def _at_zero(entity_id: str, battle: Battle) -> bool:
     return battle.view.tracked_hp.get(entity_id, 1) <= 0
 
 
-# What a foe that lies at 0 Hit Points does on a turn that comes after the end.
-_DEATH_SAVES = frozenset({"death_save_started", "death_save_rolled", "stabilized"})
+_DEATH_SAVES = (DeathSaveStarted, DeathSaveRolled, Stabilized)
 
 
 def _ended_with_its_round(battle: Battle) -> bool:
@@ -1501,11 +1503,13 @@ def _ended_with_its_round(battle: Battle) -> bool:
     another that nobody plays."""
     if battle.decision() != "victory" or battle.view.round_number == 1:
         return False
-    after = [event.type for event in battle.events]
-    if "round_started" not in after:
-        return False
-    after = after[len(after) - after[::-1].index("round_started") :]
-    return {*after} <= _NO_EFFECT | _DEATH_SAVES
+    starts = [i for i, event in enumerate(battle.events) if event.type == "round_started"]
+    foes = battle.view.encounter_ids
+    # A foe that lies at 0 Hit Points has lost already. A hero's death save counts after the end.
+    return bool(starts) and all(
+        event.type in _NO_EFFECT or (isinstance(event, _DEATH_SAVES) and event.target_id in foes)
+        for event in battle.events[starts[-1] + 1 :]
+    )
 
 
 def _fate(npc: Npc) -> str:

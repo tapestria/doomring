@@ -334,7 +334,10 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
     started = await start_combat(
         session_id=f"mcp:{uuid.uuid4().hex}",
         party=[member.model_copy(deep=True) for member in fight.party],
-        encounter=[member.model_copy(deep=True) for member in fight.foes],
+        encounter=[
+            foe.model_copy(update={"like_a_character": foe.entity_id in fight.spared}, deep=True)
+            for foe in fight.foes
+        ],
         grid_scene=fight.scene,
         rng_seed=fight.seed,
         active_effects=[effect.model_copy(deep=True) for effect in fight.effects],

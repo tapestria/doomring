@@ -646,11 +646,15 @@ Points, belongings and money. A campaign keeps 30, the dead included.
 - No NPC you have saved dies in a fight by accident. SRD 5.2 lets a game master treat a monster "like
   a character" at 0 Hit Points, and here that holds for every NPC, on both sides: they fall
   Unconscious and make Death Saving Throws, and healing or first aid helps. Three failed saves are
-  death. No blow kills them outright, unless a hero deals it. One who is still down at the end is
-  kept with 1 Hit Point.
+  death. No single blow kills one outright, except a hero's own against a foe. One who is still down
+  at the end is kept with 1 Hit Point.
 - Where nobody chose the blow, it spares an NPC on the other side: a melee attack of an ally, or a
   hero's Opportunity Attack, knocks them out. A hero's own attack or spell kills, unless
-  `fight_action` says `knock_out`.
+  `fight_action` says `knock_out`. That is for the blow that brings a creature to 0 Hit Points, so it
+  is refused against one that lies at 0 already.
+- A Troll that is an NPC makes Death Saving Throws at 0 Hit Points like the others: its Regeneration
+  doesn't bring it back up. One whose stat block is immune to Unconscious, such as an Air Elemental,
+  falls Unconscious at 0 Hit Points all the same.
 - A foe that is down is out of the fight, dead or not. Monsters and allies that are no saved NPC die
   at 0 Hit Points.
 - Wounds stay after the fight. Outside one, `change_hp` to 0 Hit Points kills an NPC. `make_ruling`
@@ -763,6 +767,8 @@ once it is made anew.
 - What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
   wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is cast. A Spiritual
   Weapon does attack again.
+- The end of Phantasmal Killer when its target succeeds on the first save: the caster keeps
+  concentrating on it, and nothing more comes of it.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
   spent.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
@@ -836,7 +842,10 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
-  what it doesn't know, such as its story, or NPCs. One from before homebrew was kept on accounts
+  what it doesn't know, such as its story, or NPCs. A fight that is open is closed by the other version,
+  as after an update. Back on the newer version, a ready adventure whose story was dropped can be begun
+  again, and its people would join a second time: remove the first ones with `remove_creation` before
+  that. One from before homebrew was kept on accounts
   shows each campaign only its own, and its `--export-account` and `--delete-account` leave out what
   is on the account: run them again with the newer version. Homebrew that a player removes while the
   older version runs is still on the account when the newer one is back. So copy the data folder

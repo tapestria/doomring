@@ -125,6 +125,9 @@ class Fight(BaseModel):
     party: list[PartyMemberSpec]
     # Whoever a stat block plays: the foes, and the allies, whose side is the party.
     foes: list[EncounterMemberSpec]
+    # The ids of those of them who don't die at 0 Hit Points: the campaign's NPCs. Beside ``foes``
+    # and not in them, as a server from before 0.16.0 can't read a foe with a field it doesn't know.
+    spared: list[str] = Field(default_factory=list)
     # The battlefield, kept whole: a later change to the map library, or a map
     # from elsewhere, replays the same.
     scene: GridScene
@@ -145,6 +148,10 @@ class Fight(BaseModel):
         # differently from one set to its default, so a stored spec keeps the
         # difference.
         return [member.model_dump(mode="json", exclude_unset=True) for member in party]
+
+    @field_serializer("foes")
+    def _as_older_servers_read_them(self, foes: list[EncounterMemberSpec]) -> list[dict[str, Any]]:
+        return [foe.model_dump(mode="json", exclude={"like_a_character"}) for foe in foes]
 
 
 class RulingNote(BaseModel):
@@ -267,6 +274,14 @@ class Campaign(BaseModel):
         if found := self.called_npc(wanted):
             return found
         raise GameError(f"No NPC {wanted[:80]!r} in this campaign. NPCs: {self.npc_names()}.")
+
+    def lies(self, npc: Npc) -> bool:
+        """Whether the NPC is down at 0 Hit Points in the running fight, and not dead. Outside
+        one, 1 is the fewest."""
+        foes = self.fight.foes if self.fight is not None else []
+        return not npc.dead and any(
+            foe.entity_id == npc.id and npc.wounds >= foe.hp_max for foe in foes
+        )
 
     def npc_names(self) -> str:
         return ", ".join(n.name for n in self.npcs) or "none yet"

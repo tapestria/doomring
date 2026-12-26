@@ -469,13 +469,13 @@ class _Tools:
         state = row.campaign
         if npc is not None:
             found = state.npc(npc) or plot.waiting(state, npc) or state.some_npc(npc)
-            return npcs.in_full(found)
+            return npcs.in_full(found, lies=state.lies(found))
         parts = list(filter(None, [f"Campaign {state.name!r}.", plot.told(state)]))
         parts += [full_sheet(c) for c in state.characters] or [
             "No characters yet. Add one with add_character."
         ]
         if state.npcs:
-            parts.append(npcs.listed(state.npcs))
+            parts.append(npcs.listed(state))
         if state.items:
             names = ", ".join(_named(i.name, items.lost(i), "create_item") for i in state.items)
             parts.append(f"Homebrew items (read one with find_items): {names}.")

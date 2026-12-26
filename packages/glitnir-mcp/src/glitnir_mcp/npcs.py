@@ -50,10 +50,13 @@ def hp(npc: Npc, block: Monster) -> int:
     return 0 if npc.dead else max(1, block.hp - npc.wounds)
 
 
-def state(npc: Npc) -> str:
-    """How hurt they are, as anyone sees it. "" when the stat block is gone."""
+def state(npc: Npc, *, lies: bool = False) -> str:
+    """How hurt they are, as anyone sees it. "" when the stat block is gone. ``lies``:
+    ``Campaign.lies`` says so."""
     if npc.dead:
         return "dead"
+    if lies:
+        return "down at 0 HP"
     block = block_of(npc)
     if block is None:
         return ""
@@ -110,7 +113,7 @@ def save(
         campaign.npcs.append(made)
     else:
         campaign.npcs = [made if other is npc else other for other in campaign.npcs]
-    said = ", ".join(filter(None, [made.attitude, state(made)]))
+    said = ", ".join(filter(None, [made.attitude, state(made, lies=campaign.lies(made))]))
     lines = [f"{verb}: {made.name} (NPC), {said}. {made.description}".rstrip()]
     # The secrets are never repeated: only that they are kept.
     kept = made.secrets if npc is None else secrets and made.secrets
@@ -238,30 +241,31 @@ def long_rest(npc: Npc) -> str:
 # ── showing ──────────────────────────────────────────────────────────────────
 
 
-def listed(npcs: list[Npc]) -> str:
+def listed(campaign: Campaign) -> str:
     """What the players may read: no stat block, no numbers, no sign of a secret."""
-    lines = [
-        f"- {n.name}: {', '.join(filter(None, [n.attitude, state(n)]))}. {n.description}".rstrip()
-        for n in npcs
-        if not n.dead
-    ]
+    lines = []
+    for npc in campaign.npcs:
+        said = ", ".join(filter(None, [npc.attitude, state(npc, lies=campaign.lies(npc))]))
+        if not npc.dead:
+            lines.append(f"- {npc.name}: {said}. {npc.description}".rstrip())
     if lines:
         lines.insert(
             0, "NPCs, played by the server. Before you play one, read them in full with `npc`:"
         )
-    if dead := [n.name for n in npcs if n.dead]:
+    if dead := [n.name for n in campaign.npcs if n.dead]:
         lines.append(f"Dead NPCs: {', '.join(dead)}.")
     return "\n".join(lines)
 
 
-def in_full(npc: Npc) -> str:
+def in_full(npc: Npc, *, lies: bool = False) -> str:
     """One NPC with the game master's part, in a reply that says so first."""
     block = block_of(npc)
     if block is None:
         numbers = f"{npc.stat_block} is out of use. Give another with save_npc and stat_block."
     else:
+        left = 0 if lies else hp(npc, block)
         numbers = (
-            f"{srd.marked(npc.stat_block, 'monsters')}, {hp(npc, block)}/{block.hp} HP, "
+            f"{srd.marked(npc.stat_block, 'monsters')}, {left}/{block.hp} HP, "
             f"AC {block.ac} (find_monsters shows it)"
         )
     rows = {
@@ -271,7 +275,7 @@ def in_full(npc: Npc) -> str:
         "Carries": counted(npc.belongings) or "nothing",
         "Money": coins(npc.copper),
     }
-    said = ", ".join(filter(None, [npc.attitude, state(npc)]))
+    said = ", ".join(filter(None, [npc.attitude, state(npc, lies=lies)]))
     return "\n".join(
         [
             FOR_THE_GAME_MASTER,

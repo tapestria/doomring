@@ -532,3 +532,15 @@ async def test_radiant_leaves_the_extra_damage_of_a_magic_weapon(
 async def test_the_paladin_s_sheet_leaves_divine_sense_to_the_table(player: Player) -> None:
     await player.begin(ANA)
     assert "keep count of Divine Sense yourself" in await player.play("get_campaign")
+
+
+async def test_a_second_quickened_spell_is_refused_for_the_first(
+    player: Player, dice: Dice
+) -> None:
+    await sorcery(player, dice)
+    await use(player, "quickened spell", **MISSILE)
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="quickened spell", **MISSILE
+    )
+    assert "A spell was quickened this turn, so only a cantrip can follow." in text
+    assert "quicken first" not in text

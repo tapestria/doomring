@@ -60,7 +60,9 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
 - The server instructions have one more point, on the story and its two tools.
 - A saved NPC no longer dies by accident in a fight. At 0 Hit Points they are Unconscious and make
   Death Saving Throws, and the allies that the server plays knock an NPC foe out with a melee attack. A
-  hero's own blow still kills. See [NPCs](README.md#npcs).
+  hero's own blow still kills. See [NPCs](README.md#npcs). In a fight, `get_campaign` lists one who lies
+  at 0 Hit Points as "down at 0 HP".
+- `knock_out` is refused against a creature that lies at 0 Hit Points already: that blow could only kill.
 - The line of the damage says "now Bloodied" when a blow makes a creature so. A `dash` with `targets`
   says that it only added movement. The end of a fight names the weapons that were thrown and are
   still on the sheet, and no longer counts a round that nobody played.
@@ -71,7 +73,7 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.13.0, whose cha
 - `make_check` names Powerful Build only for Athletics and Acrobatics.
 - Spirit Guardians deals Radiant damage, or Necrotic when an evil creature casts it.
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
-  on its first save; heroes and people stay.
+  on its first save; heroes and people stay, and an open fight is closed there as by an update.
 
 ## [0.15.0]
 
