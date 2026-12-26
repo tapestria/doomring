@@ -82,7 +82,10 @@ FINN: dict[str, Any] = {
 }
 
 
-async def test_steady_aim_gives_advantage_once_and_holds_the_rogue_still(player: Player) -> None:
+async def test_steady_aim_gives_advantage_once_and_holds_the_rogue_still(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
     await begin(player, FINN, foes=3)
     text = await use(player, "steady aim")
     assert "Advantage on the next attack roll" in text and "can't move" in text
@@ -132,19 +135,25 @@ async def test_reckless_attack_goes_with_the_first_attack_and_frenzy_by_itself(
     pytest.fail("Greta never hit")
 
 
-async def test_reckless_attack_lasts_until_the_next_turn_starts(player: Player) -> None:
+async def test_reckless_attack_lasts_until_the_next_turn_starts(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
     await begin(player, GRETA, feet=5, foes=3)
     text = await player.play("fight_action", action="attack", feature="Reckless Attack", **AXE)
     assert "(Advantage: Reckless Attack)" in text
     assert "Frenzy" not in text
     await turn_of(player, "Greta")
     text = await player.play(
-        "fight_action", action="attack", weapon="greataxe", targets=["Shrieker Fungus 2"]
+        "fight_action", action="attack", weapon="greataxe", targets=["Shrieker Fungus 3"]
     )
     assert "Reckless" not in text
 
 
-async def test_reckless_attack_is_refused_after_the_first_attack(player: Player) -> None:
+async def test_reckless_attack_is_refused_after_the_first_attack(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
     await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
     await player.play("fight_action", action="attack", **AXE)
     other = AXE | {"targets": ["Shrieker Fungus 2"]}
@@ -155,7 +164,10 @@ async def test_reckless_attack_is_refused_after_the_first_attack(player: Player)
     await player.play("fight_action", action="attack", **other)
 
 
-async def test_reckless_attack_with_dexterity_says_it_gave_nothing(player: Player) -> None:
+async def test_reckless_attack_with_dexterity_says_it_gave_nothing(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
     await begin(player, GRETA, foes=1)
     text = await use(player, "reckless attack", weapon="shortbow", targets=["shrieker"])
     assert "didn't use Strength" in text
