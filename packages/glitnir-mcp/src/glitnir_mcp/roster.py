@@ -413,6 +413,8 @@ def _spend_slot(character: Character, spell: Any, wanted: int | None) -> tuple[i
 
 def use_item(character: Character, item: str) -> str:
     """Use up one potion, or one charge, outside a fight, and give the item's text."""
+    if feature := _feature_called(character, item):
+        return _use_feature(character, feature)
     slug = srd.find("items", item)
     copies = character.build.equipment.count(slug)
     if not copies:
@@ -440,6 +442,45 @@ def use_item(character: Character, item: str) -> str:
         text += f"\nIt casts {spell.name}: {srd.text_of('spells', spell.slug)}"
         text += _not_healed_yet(spell)
     return text + _not_healed_yet(entry)
+
+
+# The features that heal their user and spend one use for it, as in a fight.
+_HEAL_ONESELF = ("second-wind", "wholeness-of-body")
+
+
+def _feature_called(character: Character, name: str) -> str | None:
+    """The feature of the character with this name, and no item's."""
+    wanted = srd.key(name)
+    if any(wanted in (srd.key(slug), srd.key(item.name)) for slug, item in srd.own_items().items()):
+        return None
+    for slug in sheet_of(character).features:
+        if wanted in (srd.key(slug), srd.key(srd.name_of("features", slug))):
+            return slug
+    if srd.has("features", name) and not srd.has("items", name):
+        title = srd.name_of("features", srd.find("features", name))
+        raise GameError(f"{character.name} doesn't have {title}.")
+    return None
+
+
+def _use_feature(character: Character, slug: str) -> str:
+    """Spend a use of a feature outside a fight, and give its text."""
+    name = srd.name_of("features", slug)
+    if slug not in _HEAL_ONESELF:
+        raise GameError(
+            f"No tool plays {name} outside a fight, and nothing was spent. Tell what it does "
+            "(get_srd_entry has the text), record any healing with change_hp and kind healing, "
+            "and keep count of its uses yourself."
+        )
+    key = FEATURE_USE_COUNTER_PREFIX + slug
+    most = grants.feature_uses(character.build, sheet_of(character))[slug]
+    spent = character.counters.get(key, {}).get("spent", 0) + 1
+    if spent > most:
+        raise GameError(f"{character.name} has no use of {name} left. A rest brings them back.")
+    character.counters[key] = {"spent": spent}
+    text = f"{character.name} uses {name}: {most - spent} left.\n{srd.text_of('features', slug)}"
+    level = (character.build.classes or {}).get("fighter")
+    dice = f", healing 1d10+{level}" if slug == "second-wind" else ""
+    return f"{text}\nNobody is healed yet: call change_hp for that{dice}."
 
 
 def _not_healed_yet(entry: Any) -> str:

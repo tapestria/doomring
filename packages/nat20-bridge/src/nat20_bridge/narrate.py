@@ -189,6 +189,7 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
     notes = [kind.capitalize() for kind in getattr(e, "adjustments", ())]
     notes += ["overkill"] if e.is_overkill else []
+    notes += ["now Bloodied"] if getattr(e, "bloodied", False) else []
     sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
     frenzy = ", Frenzy included" if getattr(e, "frenzy", False) else ""
     return f"{who} takes {e.amount} {e.damage_type} damage{sneak}{frenzy}{_aside(notes)}."

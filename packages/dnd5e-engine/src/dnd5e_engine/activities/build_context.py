@@ -283,6 +283,7 @@ def build_activity_context(
     is_opportunity_attack: bool = False,
     knock_out: bool = False,
     knock_out_exempt_ids: frozenset[str] = frozenset(),
+    knock_out_ids: frozenset[str] = frozenset(),
     damage_type_choices: Mapping[str, str] | None = None,
     healing_minimums: Mapping[str, int] | None = None,
     item_user_abilities: Sequence[str] | None = None,
@@ -712,4 +713,5 @@ def build_activity_context(
         is_opportunity_attack=is_opportunity_attack,
         knock_out=knock_out,
         knock_out_exempt_ids=knock_out_exempt_ids,
+        knock_out_ids=knock_out_ids,
     )

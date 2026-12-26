@@ -292,6 +292,11 @@ def resolve_attack(
                 is_opportunity_attack=ctx.is_opportunity_attack,
                 target_cover=ctx.target_cover.get(target.entity_id, "none"),
                 weapon_id=weapon.slug if weapon is not None else None,
+                thrown=weapon is not None
+                and WeaponProperty.THROWN in weapon.properties
+                and _attack_is_effectively_ranged(
+                    activity, weapon, ctx.target_distance_ft.get(target.entity_id)
+                ),
                 natural=roll.kept,
                 modifier=attack_bonus,
                 sources=list(roll.sources),
@@ -943,11 +948,13 @@ def _pulls_blow(
 ) -> bool:
     """SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     Hit Points with a melee attack, you can instead reduce the creature to 1
-    Hit Point." True when the attacker chose that (``ctx.knock_out``) and this
+    Hit Point." True when the attacker chose that (``ctx.knock_out``, or for this
+    target ``ctx.knock_out_ids``) and this
     attack against ``target`` is a melee attack: a melee attack activity whose
     weapon is not a ranged weapon and not a Thrown weapon thrown beyond its
     reach (``_attack_is_effectively_ranged``)."""
-    return ctx.knock_out and is_melee_attack(
+    chosen = ctx.knock_out or target.entity_id in ctx.knock_out_ids
+    return chosen and is_melee_attack(
         activity, weapon, ctx.target_distance_ft.get(target.entity_id)
     )
 
@@ -959,12 +966,15 @@ def is_melee_attack(
     melee attack activity whose weapon is not a ranged weapon and not a Thrown
     weapon thrown beyond its reach. An activity that names no attack type (the
     Javelin, several magic weapons) is classified by its weapon
-    (``_is_melee_weapon``); with no weapon either, it cannot be told apart
-    from a ranged attack and is not one. The orchestrator refuses a knock-out
+    (``_is_melee_weapon``); with no weapon either, a stat block's "Melee or
+    Ranged" attack, it is one within its reach. The orchestrator refuses a knock-out
     choice before anything is spent unless every attack of the intent passes
     this rule; a save-based rider after the hit is not pulled."""
     attack_type = activity.attack.type.value
-    melee = _is_melee_weapon(weapon) if attack_type == "" else attack_type == "melee"
+    if attack_type != "":
+        melee = attack_type == "melee"
+    else:
+        melee = distance_ft is not None if weapon is None else _is_melee_weapon(weapon)
     return melee and not _attack_is_effectively_ranged(activity, weapon, distance_ft)
 
 

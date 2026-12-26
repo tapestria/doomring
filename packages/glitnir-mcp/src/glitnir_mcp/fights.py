@@ -94,6 +94,7 @@ _MOST_TOLD = 12_000
 _NO_EFFECT = frozenset(
     {"intent_submitted", "spell_cast", "turn_started", "turn_ended", "turn_phase", "round_started"}
 )
+_ONLY_A_DASH = "The Dash only added movement: `move` with the same `targets` goes there."
 # The engine's reason for a spell, item or feature it can't resolve at all.
 _NOT_WORKED_OUT = "unsupported_activity"
 _SAID_ANYWAY = frozenset({"attack", "cast_spell", "move", "pass", "use_feature", "use_item"})
@@ -239,8 +240,14 @@ def _member(
     block = npcs.needed_block(npc)
     # The type stays "Monster": the engine works out an "NPC"'s spell numbers otherwise.
     member = monster_member(block, number=1, zone_id=cell, side=side, is_surprised=late)
+    # Whom the campaign keeps is somebody of the story: no stray blow ends them.
     return member.model_copy(
-        update={"entity_id": npc.id, "name": npc.name, "hp_current": npcs.hp(npc, block)}
+        update={
+            "entity_id": npc.id,
+            "name": npc.name,
+            "hp_current": npcs.hp(npc, block),
+            "like_a_character": True,
+        }
     )
 
 
@@ -428,6 +435,7 @@ async def _take(
     battle.keep(fight, len(fight.commands))
     notes = [
         _free_cast(campaign, battle, scene.actor) if free else "",
+        _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
@@ -1151,6 +1159,8 @@ def _story(campaign: Campaign, battle: Battle) -> str:
         if _idle_turn(event, last):
             told.pop()
         told.append(event)
+    if _ended_with_its_round(battle):
+        del told[max(i for i, event in enumerate(told) if event.type == "round_started") :]
     told = [_with_heights(event, battle.ground) for event in told]
     if told and told[-1].type == "turn_started":
         told.pop()  # the line under the story says whose turn it is
@@ -1347,7 +1357,7 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
     SHELF.forget(fight)
     lines = [ending]
     if battle is not None:
-        rounds = battle.view.round_number
+        rounds = battle.view.round_number - _ended_with_its_round(battle)
         lines[0] += f" It took {rounds} round{'s' if rounds > 1 else ''}. Dice seed {fight.seed}."
     else:
         lines.append(_began_against(fight))
@@ -1363,14 +1373,17 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
             gone = f" Used up: {', '.join(map(srd.marked, used))}." if used else ""
             left = [] if character.dead else _left_with(character.id, not character.hp, battle)
             had = f" Still {', '.join(left)}." if left else ""
-            lines.append(f"- {summary(character)}{_down(character, battle)}{gone}{had}")
+            told = f"{_down(character, battle)}{gone}{_thrown(character, battle)}{had}"
+            lines.append(f"- {summary(character)}{told}")
             lasting = lasting or bool(left)
     for npc in campaign.npcs:
         if npc.id in others:
             out = battle is not None and npc.id in battle.view.knocked_out_ids
-            left = [] if npc.dead else _left_with(npc.id, out, battle)
+            down = battle is not None and not npc.dead and _at_zero(npc.id, battle)
+            left = [] if npc.dead else _left_with(npc.id, out or down, battle)
             had = f" Still {', '.join(left)}." if left else ""
-            lines.append(f"- {npc.name} (NPC): {_KNOCKED_OUT if out else _fate(npc)}{had}")
+            fate = _KNOCKED_OUT if out else _FALLEN if down else _fate(npc)
+            lines.append(f"- {npc.name} (NPC): {fate}{had}")
             lasting = lasting or bool(left)
     if lasting:
         lines.append(_AFTERWARDS)
@@ -1383,6 +1396,45 @@ _KNOCKED_OUT = (
     "knocked out, with 1 HP. They start a Short Rest, and stay Unconscious until they regain any "
     "Hit Points or someone uses an action for first aid (a DC 10 Wisdom (Medicine) check)."
 )
+
+
+# Of an NPC at 0 Hit Points whose death saves the fight didn't finish. SRD 5.2: a Stable
+# creature "regains 1 Hit Point after 1d4 hours".
+_FALLEN = (
+    "down and Unconscious, not dead, and kept with 1 HP. They come round when somebody tends them, "
+    "or by themselves after 1d4 hours. If they die after all, record it with change_hp."
+)
+
+
+def _thrown(character: Character, battle: Battle | None) -> str:
+    """Whoever threw a weapon may pick it up again, so the sheet keeps it."""
+    thrown = {
+        event.weapon_id
+        for event in ((*battle.earlier, *battle.events) if battle else ())
+        if isinstance(event, AttackRolled) and event.thrown and event.attacker_id == character.id
+    }
+    names = ", ".join(srd.marked(slug) for slug in sorted(filter(None, thrown)))
+    return f" Thrown, and still on the sheet: {names}." if names else ""
+
+
+def _at_zero(entity_id: str, battle: Battle) -> bool:
+    return battle.view.tracked_hp.get(entity_id, 1) <= 0
+
+
+# What a foe that lies at 0 Hit Points does on a turn that comes after the end.
+_DEATH_SAVES = frozenset({"death_save_started", "death_save_rolled", "stabilized"})
+
+
+def _ended_with_its_round(battle: Battle) -> bool:
+    """Whether the blow that won the fight also ended its round, so that the engine has begun
+    another that nobody plays."""
+    if battle.decision() != "victory" or battle.view.round_number == 1:
+        return False
+    after = [event.type for event in battle.events]
+    if "round_started" not in after:
+        return False
+    after = after[len(after) - after[::-1].index("round_started") :]
+    return {*after} <= _NO_EFFECT | _DEATH_SAVES
 
 
 def _fate(npc: Npc) -> str:
@@ -1475,7 +1527,11 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     if fallen := [battle.names[i] for i in sorted(view.dead_ids)]:
         lines.append(f"Dead: {', '.join(fallen)}.")
     out = view.dead_ids | view.knocked_out_ids
-    foes = [c for c in present if c.entity_id in view.encounter_ids - out]
+    foes = [
+        c
+        for c in present
+        if c.entity_id in view.encounter_ids - out and not _at_zero(c.entity_id, battle)
+    ]
     if foes and all(c.has_fled for c in foes):
         lines.append("Every foe left is fleeing: if nobody goes after them, end_fight fits.")
     return "\n".join(lines)
@@ -1574,7 +1630,7 @@ def _placed(battle: Battle, creature: Combatant, here: str, mark: str) -> str:
         *_hidden(here, zone, battle),
         *sorted(view.active_conditions.get(entity_id, set())),
         *_left_on(view, creature),
-        *(["fleeing"] if creature.has_fled else []),
+        *(["fleeing"] if creature.has_fled and not _at_zero(entity_id, battle) else []),
     ]
     if entity_id in view.knocked_out_ids:
         parts.append("knocked out")
@@ -1618,12 +1674,13 @@ def health_of(battle: Battle, creature: Combatant) -> str:
     SRD 5.2 Bloodied: "at half its Hit Points or fewer"."""
     view, entity_id = battle.view, creature.entity_id
     hp = view.tracked_hp.get(entity_id, creature.hp_current)
+    saves = entity_id in battle.characters or creature.like_a_character
+    dying = f", {_dying(creature)}" if hp <= 0 and saves else ""
     if battle.with_the_party(view, entity_id):
         extra = view.tracked_temp_hp.get(entity_id, 0)
-        dying = f", {_dying(creature)}" if hp <= 0 and entity_id in battle.characters else ""
         return f"{hp}/{creature.hp_max} HP{f' (+{extra} temporary)' if extra else ''}{dying}"
     if hp <= 0:
-        return "down"
+        return f"down{dying}"
     if hp * 2 <= creature.hp_max:
         return "Bloodied"
     return "hurt" if hp < creature.hp_max else "unhurt"

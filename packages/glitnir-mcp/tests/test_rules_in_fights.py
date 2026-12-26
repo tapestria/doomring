@@ -48,7 +48,7 @@ async def test_a_magic_weapon_does_not_get_past_a_resistance(player: Player, dic
             "fight_action", action="attack", weapon="emberfang", targets=["bats"]
         )
         if hit := re.search(r"takes \d+ slashing damage(.*)", text):
-            assert hit[1].startswith(" (Resistance)")
+            assert re.match(r" \(Resistance[;)]", hit[1])
             return
         await player.play("end_fight")
         await player.play("take_rest", kind="long")

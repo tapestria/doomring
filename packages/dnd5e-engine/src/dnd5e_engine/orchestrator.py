@@ -3765,6 +3765,7 @@ def _monster_attack_context(
         # is a recorded follow-up.
         spell_book={},
         is_opportunity_attack=is_opportunity_attack,
+        knock_out_ids=_knocked_out_unasked(live, actor, target_list),
         **(
             _monster_context_kwargs(live, actor, target_list, payload, origin_cell=cover_origin)
             | {"stat_block_magnitudes": _own_attack_magnitudes_of(live, actor)}
@@ -4075,7 +4076,13 @@ def _resolve_monster_attack_activities(
         # The next attack of a Multiattack finds the target as this one left it:
         # Prone, Restrained, or no longer up.
         now = [_find_combatant(live, target.entity_id) for target in target_list]
-        up = [target for target in now if target is not None and target.hp_current > 0]
+        up = [
+            target
+            for target in now
+            if target is not None
+            and target.hp_current > 0
+            and target.entity_id not in live.knocked_out_ids
+        ]
         if not up and cover_origin is None:
             break
         actx = context([target for target in now if target is not None and target.is_alive])
@@ -7110,6 +7117,8 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = _named_refusal(live, event)
     elif isinstance(event, HealingApplied):
         event = event.model_copy(update={"regained": _regained(live, event)})
+    elif isinstance(event, DamageApplied) and _makes_bloodied(live, event):
+        event = event.model_copy(update={"bloodied": True})
     _publish(live, event)
 
     if isinstance(event, TurnStarted):
@@ -7515,7 +7524,7 @@ def _emit_apply_damage(
                 # 0 Hit Points" — no death, death save or XP. Its caster keeps
                 # concentrating (the SRD is silent; a host can drop it).
                 _leave_roster(live, event.target_id, "zero_hp")
-            elif _target_kind_for(live, event.target_id) == "character":
+            elif _falls_unconscious(live, event.target_id, hit, dealer_id):
                 _apply_zero_hp_to_character(
                     live,
                     event,
@@ -7531,6 +7540,17 @@ def _emit_apply_damage(
                 death_event = Death(target_id=event.target_id, reason="damage")
                 _record_death(live, death_event, killer_id=dealer_id)
                 _publish(live, death_event)
+
+
+def _falls_unconscious(
+    live: _LiveCombat, target_id: str, hit: _OpenHit, dealer_id: str | None
+) -> bool:
+    """Whether the hit that leaves ``target_id`` at 0 Hit Points is a matter of death
+    saves, and no death at once."""
+    target = _find_combatant(live, target_id)
+    if target is None or not _makes_death_saves(target):
+        return False
+    return hit.damage_after_temp <= 0 or not _slain_by_a_character(live, target, dealer_id)
 
 
 def _knock_out(live: _LiveCombat, target_id: str, *, attacker_id: str | None) -> None:
@@ -7624,7 +7644,8 @@ def _apply_zero_hp_to_character(
 
     * Massive Damage: "When damage reduces a character to 0 Hit Points and
       damage remains, the character dies if the remainder equals or exceeds
-      their Hit Point maximum." -> ``Death(reason="instant_kill")``.
+      their Hit Point maximum." -> ``Death(reason="instant_kill")``. Of characters
+      only: a host that spares a commoner of 4 Hit Points means the first blow.
     * Falling Unconscious: otherwise the character gains the Unconscious
       condition (``ConditionApplied``; the legacy ``Unconscious`` marker is
       emitted first for hosts that narrate it) and death saves begin on their
@@ -7646,7 +7667,7 @@ def _apply_zero_hp_to_character(
         return
     hp_max = _hp_max_for(live, event.target_id)
     remainder = damage_after_temp - hp_before if hp_before > 0 else damage_after_temp
-    if remainder >= hp_max:
+    if remainder >= hp_max and target.entity_type == "Character":
         death_event = Death(target_id=event.target_id, reason="instant_kill")
         _record_death(live, death_event, killer_id=dealer_id)
         _publish(live, death_event)
@@ -7675,6 +7696,13 @@ def _apply_zero_hp_to_character(
         death_event = Death(target_id=event.target_id, reason="death_saves")
         _record_death(live, death_event, killer_id=dealer_id)
         _publish(live, death_event)
+
+
+def _makes_bloodied(live: _LiveCombat, event: DamageApplied) -> bool:
+    """Whether ``event`` takes a creature to half its Hit Points or fewer, and not to 0."""
+    before, half = live.tracked_hp.get(event.target_id, 0), _hp_max_for(live, event.target_id) / 2
+    left = before - max(0, event.amount - live.tracked_temp_hp.get(event.target_id, 0))
+    return before > half >= left > 0
 
 
 def _regained(live: _LiveCombat, event: HealingApplied) -> int:
@@ -7921,8 +7949,8 @@ def _emit_apply_effect_expired(live: _LiveCombat, event: EffectExpired) -> None:
 def _maybe_roll_death_save(live: _LiveCombat) -> None:
     """SRD §Dying — when a PC starts their turn at 0 HP, roll a death save.
 
-    Called immediately after a ``TurnStarted`` is emitted for a PC. If the
-    active combatant is a Character whose tracked HP is ≤ 0 and who is not
+    Called immediately after a ``TurnStarted`` is emitted. If the active
+    combatant makes death saves (``_makes_death_saves``), its tracked HP is ≤ 0 and it is not
     yet recorded dead, roll one death save via
     ``roll_death_save``, emit the returned events
     through ``_emit`` (so a host receives them), and apply the
@@ -7933,7 +7961,7 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     that turns its outcome into emitted ``CombatEvent`` instances.
     """
     actor = _current_actor(live)
-    if actor.entity_type != "Character":
+    if not _makes_death_saves(actor):
         return
     if actor.entity_id in live.dead_ids:
         return
@@ -7971,6 +7999,49 @@ def _hp_max_for(live: _LiveCombat, entity_id: str) -> int:
         if c.entity_id == entity_id:
             return c.hp_max or c.hp_current
     return 0
+
+
+def _makes_death_saves(creature: Combatant) -> bool:
+    """Whether it falls Unconscious at 0 Hit Points instead of dying: a character, or
+    whom the host treats like one (``EncounterMemberSpec.like_a_character``)."""
+    return creature.entity_type == "Character" or creature.like_a_character
+
+
+def _slain_by_a_character(live: _LiveCombat, target: Combatant, dealer_id: str | None) -> bool:
+    """Whether a hostile treated like a character dies of this damage at once: it is a
+    character's, or that of a character's summon, whose player could have spared it."""
+    if target.entity_type == "Character" or target.entity_id not in live.encounter_ids:
+        return False
+    summon = live.summons.get(dealer_id or "")
+    dealer = _find_combatant(live, summon.owner_id if summon is not None else dealer_id or "")
+    return dealer is not None and dealer.entity_type == "Character"
+
+
+def _knocked_out_unasked(
+    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
+) -> frozenset[str]:
+    """Whom an attack that the engine decides by itself knocks out if it can: a hostile
+    treated like a character, attacked from the party's side. One immune to Unconscious
+    would only stay up at 1 Hit Point."""
+    if attacker.entity_id not in live.party_ids:
+        return frozenset()
+    return frozenset(
+        target.entity_id
+        for target in targets
+        if target.like_a_character
+        and target.entity_id in live.encounter_ids
+        and not is_condition_immune(target, "unconscious")
+    )
+
+
+def _out_of_the_fight(live: _LiveCombat) -> frozenset[str]:
+    """The dead, the knocked out, and the hostiles that lie at 0 Hit Points."""
+    down = {
+        c.entity_id
+        for c in live.initiative
+        if c.entity_id in live.encounter_ids and live.tracked_hp.get(c.entity_id, 1) <= 0
+    }
+    return live.dead_ids | live.knocked_out_ids | down
 
 
 def _target_kind_for(live: _LiveCombat, entity_id: str) -> Literal["character", "npc", "monster"]:
@@ -10161,7 +10232,8 @@ def _answer_damage(live: _LiveCombat, entity_id: str, dealer_id: str | None) -> 
     Pattern: "The spell ends for an affected creature if it takes any damage";
     Suggestion: "until you or your allies deal damage to the target"; Dominate
     Person: "Whenever the target takes damage, it repeats the save"."""
-    if live.tracked_hp[entity_id] <= 0 and _target_kind_for(live, entity_id) != "character":
+    target = _find_combatant(live, entity_id)
+    if live.tracked_hp[entity_id] <= 0 and not (target and _makes_death_saves(target)):
         return
     for identity, spec in _endings_of(live, entity_id):
         ending: SpellEnding | None = spec.get("ending")
@@ -10693,6 +10765,7 @@ def _build_foe_combatants(
                 physical_resistances_nonmagical_only=nonmagical_only,
                 base_speed=foe.base_speed,
                 movement_remaining=foe.base_speed,
+                like_a_character=foe.like_a_character,
                 **template_kw,
             )
         )
@@ -11065,7 +11138,7 @@ async def start_combat(
     # further up this function. Monsters are excluded — a monster at 0 HP is
     # dead, never Unconscious.
     for c in list(live.initiative):
-        if c.entity_type == "Character" and c.is_alive and c.hp_current <= 0:
+        if _makes_death_saves(c) and c.is_alive and c.hp_current <= 0:
             _fold_condition_onto_combatant(live, c.entity_id, "unconscious")
             _hold_own_unconscious(live, c.entity_id)
 
@@ -14132,12 +14205,12 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
 
 
 def _is_dying(live: _LiveCombat, entity_id: str | None) -> bool:
-    """Whether somebody can be made Stable: a character with 0 Hit Points, neither dead
-    nor Stable. A monster dies at 0 Hit Points."""
+    """Whether somebody can be made Stable: a creature that makes death saves, with 0 Hit
+    Points, neither dead nor Stable. Any other dies at 0 Hit Points."""
     target = _find_combatant(live, entity_id) if entity_id else None
     return (
         target is not None
-        and target.entity_type == "Character"
+        and _makes_death_saves(target)
         and target.is_alive
         and live.tracked_hp.get(target.entity_id, target.hp_current) <= 0
         and not DeathSaveState.from_dict(target.death_saves or {}).is_stable
@@ -17825,6 +17898,7 @@ def _weapon_opportunity_attack_context(
         spell_book={},
         is_opportunity_attack=True,
         activity_source_id=attack.source_id,
+        knock_out_ids=_knocked_out_unasked(live, reactor, targets),
         **kwargs,
     )
 
@@ -18365,14 +18439,14 @@ def _derive_ended_reason(live: _LiveCombat) -> Literal["victory", "defeat_tpk", 
     """SRD §Combat resolution — derive ``ended_reason`` from final tracked state.
 
     A creature is out of the fight when it is dead or knocked out (SRD 5.2
-    Knocking Out a Creature), on either side.
+    Knocking Out a Creature), on either side, and a hostile at 0 Hit Points.
 
     - every encounter member out → victory
     - every party member out → defeat_tpk
     - every foe still in the fight has fled (``Combatant.has_fled``) → flee
     - otherwise → forced (caller closed mid-combat)
     """
-    out = live.dead_ids | live.knocked_out_ids
+    out = _out_of_the_fight(live)
     if live.encounter_ids and live.encounter_ids <= out:
         return "victory"
     if live.party_ids and live.party_ids <= out:
@@ -18415,10 +18489,10 @@ def _project_outcome(live: _LiveCombat) -> CombatOutcome:
     }
 
     # SRD 5.2 Experience Points: "XP is awarded for defeating the monster in
-    # combat or otherwise neutralizing it." A foe dead or still knocked out is
+    # combat or otherwise neutralizing it." A foe dead, down or still knocked out is
     # worth its XP; the total is divided among surviving characters, and a
     # party-side ally takes no share.
-    neutralized = live.dead_ids | live.knocked_out_ids
+    neutralized = _out_of_the_fight(live)
     total_xp = sum(
         live.xp_value_by_entity.get(eid, 0) for eid in neutralized if eid in live.encounter_ids
     )

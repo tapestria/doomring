@@ -634,6 +634,9 @@ class ActivityResolutionContext:
     # Points whatever the attacker chose (a summon). A blow against one still
     # reduces it to 0, so Undead Fortitude's save is rolled as usual.
     knock_out_exempt_ids: frozenset[str] = frozenset()
+    # The creatures the engine knocks out with a melee attack that it decides by
+    # itself (``orchestrator._knocked_out_unasked``), whatever ``knock_out`` says.
+    knock_out_ids: frozenset[str] = frozenset()
     # The spellcasting ability modifier of a creature using an item, which a
     # spell the item casts adds where it names no ability of its own (Cure
     # Wounds' ``@mod``): SRD 5.2 Spells Cast from Items, +0 for a user with

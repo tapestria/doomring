@@ -338,6 +338,8 @@ class AttackRolled(BaseModel):
     # for a spell attack and a stat block's own. The engine picks the weapon of a
     # character's opportunity attack, so the roll says which.
     weapon_id: str | None = None
+    # Whether that weapon left the hand: a Thrown one, beyond its reach.
+    thrown: bool = False
     # F2 — optional D20 Test provenance (``activities.d20.D20Result``).
     # Additive: unset by pre-F2 callers (e.g. the opportunity-attack path);
     # populated by ``activities/attack.py::resolve_attack`` since F2b.
@@ -525,6 +527,9 @@ class DamageApplied(BaseModel):
     # What of the target's own changed ``amount``, in the order it was applied: halved
     # by Resistance, doubled by Vulnerability, nothing left by Immunity.
     adjustments: list[DamageAdjustment] = Field(default_factory=list)
+    # SRD 5.2 Bloodied: "A creature is Bloodied while it has half its Hit Points or
+    # fewer remaining." Whether this damage made it so, and left it standing.
+    bloodied: bool = False
 
 
 class Adjudicated(BaseModel):

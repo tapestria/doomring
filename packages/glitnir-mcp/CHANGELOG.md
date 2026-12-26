@@ -37,8 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in (`_meta["mcp/www_authenticate"]`), which is how ChatGPT comes to offer the sign-in. Other apps,
   and a bad or expired token from any app, get the same 401 as before.
 
+- `cast_or_use` with `item` Second Wind (or Wholeness of Body) spends a use between fights. For
+  another class feature it says what to do instead.
+
 ### Changed
 
+- A saved NPC no longer dies by accident in a fight. At 0 Hit Points they are Unconscious and make
+  Death Saving Throws, and the allies that the server plays knock an NPC foe out with a melee attack. A
+  hero's own blow still kills. See [NPCs](README.md#npcs).
+- The line of the damage says "now Bloodied" when a blow makes a creature so. A `dash` with `targets`
+  says that it only added movement. The end of a fight names the weapons that were thrown and are
+  still on the sheet, and no longer counts a round that nobody played.
 - Campaigns saved before open unchanged. An older server opens a newer campaign and drops the story
   on its first save; heroes and people stay.
 - The tools that only read, a map server's too, also state that they destroy nothing
