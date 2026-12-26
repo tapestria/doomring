@@ -123,6 +123,11 @@ CastFailedReason = Literal[
     # "When you take the Attack action".
     "invalid_weapon",
     "no_attack_action",
+    # SRD 5.2 Quickened Spell: only a spell whose casting time is an action, not
+    # after a level 1+ spell this turn, and no level 1+ spell after it.
+    "not_an_action_spell",
+    "leveled_spell_cast",
+    "quickened_this_turn",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
     # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,

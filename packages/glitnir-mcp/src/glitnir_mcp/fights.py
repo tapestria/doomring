@@ -425,6 +425,7 @@ async def _take(
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
         _sacred_weapon(campaign, command.intent, scene, battle),
+        _quickened(campaign, command.intent, scene, battle),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -481,6 +482,15 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return "What it takes was used this turn already."
     if reason == "speed_zero" and scene.actor.speed_held:
         return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "not_an_action_spell":
+        return "Quickened Spell is for a spell that takes an action to cast."
+    if reason == "leveled_spell_cast":
+        return (
+            "No Quickened Spell after a level 1+ spell in the same turn. To cast two spells, "
+            "quicken first: a spell cast with the Action ends the turn."
+        )
+    if reason == "quickened_this_turn":
+        return "A spell was quickened this turn, so only a cantrip can follow."
     if reason == "invalid_weapon":
         return "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`."
     if reason == "no_attack_action":
@@ -600,17 +610,23 @@ def _sacred_weapon(campaign: Campaign, intent: PlayerIntent, scene: Scene, battl
     if intent.feature_id != "sacred-weapon":
         return ""
     owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
-    sheet = derive(owner.build)
-    pool = "channel-divinity-paladin"
-    most = grants.feature_uses(owner.build, sheet)[pool]
-    counters = battle.view.custom_counters_by_entity.get(owner.id, {})
-    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + pool, {}).get("spent", 0)
-    bonus = max(1, sheet.ability_modifiers["charisma"])
+    left, most = _uses_left("channel-divinity-paladin", campaign, scene, battle)
+    bonus = max(1, derive(owner.build).ability_modifiers["charisma"])
     return (
         f"{srd.name_of('items', intent.weapon_id or '')} is a Sacred Weapon until the fight ends "
         f"or the feature is used again: +{bonus} to attack rolls with it, and an attack with "
         "`damage_type` 'radiant' deals that in place of its normal damage. "
-        f"{most - spent} of {most} Channel Divinity left."
+        f"{left} of {most} Channel Divinity left."
+    )
+
+
+def _quickened(campaign: Campaign, intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    if intent.feature_id != "quickened-spell":
+        return ""
+    left, most = _uses_left("font-of-magic", campaign, scene, battle)
+    return (
+        "Quickened Spell: cast with the Bonus Action. Only a cantrip can follow this turn. "
+        f"{left} of {most} Sorcery Points left."
     )
 
 
@@ -655,11 +671,17 @@ def _monks_focus(
         way = f"{_WITH_A_POINT[chosen]}, as one Bonus Action."
     else:
         return ""
+    left, most = _uses_left("monks-focus", campaign, scene, battle)
+    return f"{way} {left} of {most} Focus Points left."
+
+
+def _uses_left(pool: str, campaign: Campaign, scene: Scene, battle: Battle) -> tuple[int, int]:
+    """What is left of the uses of ``pool`` to the one whose turn it was, and the most."""
     owner = next(c for c in campaign.characters if c.id == scene.actor.entity_id)
-    most = grants.feature_uses(owner.build, derive(owner.build))["monks-focus"]
+    most = grants.feature_uses(owner.build, derive(owner.build))[pool]
     counters = battle.view.custom_counters_by_entity.get(owner.id, {})
-    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + "monks-focus", {}).get("spent", 0)
-    return f"{way} {most - spent} of {most} Focus Points left."
+    spent = counters.get(FEATURE_USE_COUNTER_PREFIX + pool, {}).get("spent", 0)
+    return most - spent, most
 
 
 # What a hit with the weapon left behind, in the numbers of a later turn.

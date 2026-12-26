@@ -119,13 +119,12 @@ _NAMES_ITS_TARGET = {
 _NO_PLACE = frozenset(
     {
         "brutal-strike",
-        "quickened-spell",
         "stunning-strike",
     }
 )
 # The features that go with an attack or a cast, and with which. The same call carries
 # the targets and the weapon, or the spell.
-_RIDERS = {"reckless-attack": "attack"}
+_RIDERS = {"reckless-attack": "attack", "quickened-spell": "cast_spell"}
 # The two ways to use a Monk's Focus that are also free. The plain name is the free one,
 # so that no Focus Point is spent unasked: the action it is, and the engine's name for
 # the way that costs a point.

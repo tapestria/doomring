@@ -7184,6 +7184,10 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
             live.initiative[idx] = c.model_copy(
                 update={"steady_aim": False, "speed_held": False, "frenzy_ready": False}
             )
+        if c.cast_leveled_spell_this_turn or c.quickened_this_turn:
+            live.initiative[idx] = live.initiative[idx].model_copy(
+                update={"cast_leveled_spell_this_turn": False, "quickened_this_turn": False}
+            )
     # SRD §Action Economy — refresh the actor's per-turn budgets on the
     # start of their own turn. The reaction line ("You regain your
     # reaction at the start of your turn") and the Action/Bonus Action
@@ -11858,10 +11862,6 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
 _CARRIED_OUT_HERE: Final = frozenset(
     {_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT, _STEADY_AIM, _SACRED_WEAPON}
 )
-# Those of them that are part of something else and cost no Action, Bonus Action
-# or Reaction.
-_FREE_HERE: Final = frozenset({_SACRED_WEAPON})
-
 # A consumption target naming another feature -> that feature, whose uses the
 # activity spends.
 _POOL_OF: Final = {
@@ -11989,7 +11989,6 @@ def _resolve_feature_invocation(
         effect_source=EffectSource(kind="feature", id=feature.slug, name=feature.name),
         is_bonus_action=activation == "bonus",
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
-        or (feature_id, selected.id) in _FREE_HERE
         or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT,
         use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
         pool=pool,
@@ -13929,7 +13928,7 @@ class _ActionCost:
 
 
 def _classify_action_cost(
-    intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+    intent: PlayerIntent, feature_invocation: _FeatureInvocation | None, rider: str | None = None
 ) -> _ActionCost:
     """SRD §Action Economy — classify an intent's action cost BEFORE emitting
     IntentSubmitted. Cast spells consult their asset's typed
@@ -13944,7 +13943,7 @@ def _classify_action_cost(
     casting_unit = (
         cast_spell_for_timing.casting_time.unit if cast_spell_for_timing is not None else None
     )
-    is_bonus_action = casting_unit == CastingTimeUnit.BONUS
+    is_bonus_action = casting_unit == CastingTimeUnit.BONUS or rider == _QUICKENED_SPELL
     # SRD §Action Economy — a class feature is a Bonus Action when its (single)
     # activity's ``activation.type`` is ``"bonus"`` (Rage, Second Wind). A bonus
     # action does NOT end the turn, so the actor may rage then swing on the same
@@ -15107,6 +15106,8 @@ def _pay_for_cast(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
     using any spell slots you have." The slotless cast goes first because a
     slot can pay for any spell and the slotless cast only for this one.
     Returns ``False`` and spends nothing when neither is available."""
+    if spell.level > 0:
+        _update_combatant(live, caster.entity_id, cast_leveled_spell_this_turn=True)
     if _slotless_cast_available(live, caster, spell, slot_level):
         if spell.slug in caster.at_will_casts:
             return True
@@ -16020,6 +16021,8 @@ def _can_cast_as_reaction(live: _LiveCombat, reactor: Combatant) -> bool:
         reactor.is_alive
         and reactor.hp_current > 0
         and reactor.reaction_available
+        # Every spell a Reaction releases is level 1+ (Quickened Spell).
+        and not reactor.quickened_this_turn
         and reactor.entity_id not in live.transforms
         and _rage_effect(live, reactor.entity_id) is None
         and not conditions_block_actions(_condition_names(reactor))
@@ -16689,7 +16692,9 @@ async def submit_player_intent(
 # A feature that goes with an attack or a cast rides it: the same intent names it
 # in ``feature_id``, and is otherwise the attack or cast it would be without.
 _RECKLESS_ATTACK: Final = "reckless-attack"
-_RIDERS: Final = frozenset({("attack", _RECKLESS_ATTACK)})
+_QUICKENED_SPELL: Final = "quickened-spell"
+_QUICKENED_COST: Final = 2  # Sorcery Points
+_RIDERS: Final = frozenset({("attack", _RECKLESS_ATTACK), ("cast_spell", _QUICKENED_SPELL)})
 
 
 def _split_rider(intent: PlayerIntent) -> tuple[PlayerIntent, str | None]:
@@ -16703,6 +16708,8 @@ def _rider_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
 ) -> CombatEvent | None:
     """Why the feature riding ``intent`` can't, before anything is spent."""
+    if rider == _QUICKENED_SPELL:
+        return _quickened_failure(live, current, intent)
     if rider != _RECKLESS_ATTACK:
         return None
     reason: Literal["feature_not_granted", "not_first_attack"]
@@ -16715,6 +16722,54 @@ def _rider_failure(
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
 
 
+def _quickened_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """SRD 5.2 Quickened Spell: "When you cast a spell that has a casting time of
+    an action, you can spend 2 Sorcery Points to change the casting time to a
+    Bonus Action for this casting." """
+    spell = get_lib_loader().get_spell(intent.spell_id or "")
+    font = get_lib_loader().get_feature(_FONT_OF_MAGIC)
+    cap = _feature_use_cap(font, _uses_roll_data(current, _scale_values_of(current)))
+    reason: CastFailedReason
+    if _QUICKENED_SPELL not in _granted_feature_slugs(current):
+        reason = "feature_not_granted"
+    elif spell is None:
+        return None  # ``_unknown_content_failure`` refuses it
+    elif spell.casting_time.unit != CastingTimeUnit.ACTION:
+        reason = "not_an_action_spell"
+    elif current.cast_leveled_spell_this_turn:
+        reason = "leveled_spell_cast"
+    elif not _feature_spend_fits_cap(
+        live, current.entity_id, _FONT_OF_MAGIC, cap=cap, cost=_QUICKENED_COST
+    ):
+        reason = "no_uses_remaining"
+    else:
+        return None
+    return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id or "", reason=reason)
+
+
+def _leveled_spell_of(current: Combatant, intent: PlayerIntent) -> bool:
+    """Whether ``intent`` casts a spell of level 1 or higher."""
+    if intent.intent_type == "ready":
+        spell = get_lib_loader().get_spell(intent.spell_id or "")
+    elif intent.intent_type in ("cast_spell", "use_item"):
+        spell = _resolve_intent_activities(intent, None, current).cast_spell
+    else:
+        return False
+    return spell is not None and spell.level > 0
+
+
+def _after_quickening_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+    if not current.quickened_this_turn or not _leveled_spell_of(current, intent):
+        return None
+    return CastFailed(
+        actor_id=current.entity_id,
+        spell_id=intent.spell_id or "",
+        reason="quickened_this_turn",
+    )
+
+
 def _attacked_this_turn(live: _LiveCombat, actor_id: str) -> bool:
     for event in reversed(live.event_log):
         if isinstance(event, TurnStarted):
@@ -16724,11 +16779,19 @@ def _attacked_this_turn(live: _LiveCombat, actor_id: str) -> bool:
     return False
 
 
-def _take_rider(live: _LiveCombat, current: Combatant, rider: str | None) -> Combatant:
-    """Put the riding feature in force for the attack about to be made."""
-    if rider != _RECKLESS_ATTACK:
-        return current
+def _take_rider(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> Combatant:
+    """Put the riding feature in force for the attack or cast about to be made,
+    and remember a cast of a level 1+ spell for Quickened Spell's sake."""
     actor_id = current.entity_id
+    if _leveled_spell_of(current, intent):
+        _update_combatant(live, actor_id, cast_leveled_spell_this_turn=True)
+    if rider == _QUICKENED_SPELL:
+        _update_combatant(live, actor_id, quickened_this_turn=True)
+        _increment_feature_use(live, actor_id, _FONT_OF_MAGIC, _QUICKENED_COST)
+    if rider != _RECKLESS_ATTACK:
+        return _current_actor(live)
     frenzy = "frenzy" in _granted_feature_slugs(current) and _rage_effect(live, actor_id)
     _update_combatant(live, actor_id, reckless=True, frenzy_ready=bool(frenzy))
     return _current_actor(live)
@@ -16791,7 +16854,7 @@ async def _resolve_player_intent(
     # the turn like an Action so existing reaction-spell scenarios keep
     # working. The proper off-turn path will reject reactions through
     # this entrypoint.
-    action_cost = _classify_action_cost(intent, feature_invocation)
+    action_cost = _classify_action_cost(intent, feature_invocation, rider)
     cast_spell_for_timing = action_cost.cast_spell_for_timing
     is_bonus_action = action_cost.is_bonus_action
     is_reaction_cast = action_cost.is_reaction_cast
@@ -16845,6 +16908,7 @@ async def _resolve_player_intent(
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
         lambda: _rider_failure(live, current, intent, rider),
+        lambda: _after_quickening_failure(current, intent),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
         lambda: _attack_out_of_range_failure(live, actor_id, intent),
         lambda: _loading_weapon_already_fired_failure(current, actor_id, intent, attack_weapon),
@@ -16921,7 +16985,7 @@ async def _resolve_player_intent(
             feature_id=rider or intent.feature_id,
         ),
     )
-    current = _take_rider(live, current, rider)
+    current = _take_rider(live, current, intent, rider)
 
     # SRD §Actions in Combat — Dodge / Help / Unarmed Strike Grapple/Shove /
     # "Ending a Grapple". Every one is Action-cost (already spent above),

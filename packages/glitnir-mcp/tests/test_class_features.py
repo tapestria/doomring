@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import BROM, Player
-from tests.test_told_in_a_fight import Dice, turn_of
+from tests.conftest import BROM, MIRA, Player
+from tests.test_told_in_a_fight import ANY_LIST, Dice, turn_of
 
 MOE: dict[str, Any] = {
     **BROM,
@@ -231,3 +231,71 @@ async def test_sacred_weapon_refuses_a_bow_and_an_empty_pool(player: Player) -> 
         "fight_action", action="use_feature", feature="sacred weapon", weapon="longsword"
     )
     assert "no uses remaining" in text
+
+
+ZIA: dict[str, Any] = {
+    **MIRA,
+    "name": "Zia",
+    "class_levels": {"sorcerer": 5},
+    "subclass": "draconic",
+    "spells": ["magic-missile", "fire-bolt", "misty-step"],
+    "house_rule": ANY_LIST,
+    "choices": ["quickened-spell", "subtle-spell"],
+}
+MISSILE = {"spell": "magic-missile", "targets": ["Shrieker Fungus 1"]}
+BOLT = {"spell": "fire-bolt", "targets": ["Shrieker Fungus 2"]}
+
+
+async def sorcery(player: Player, dice: Dice) -> None:
+    dice(3)
+    await begin(player, ZIA | {"spells": [*ZIA["spells"], "fireball"]}, foes=3)
+
+
+async def test_a_quickened_spell_leaves_the_action_for_a_cantrip(
+    player: Player, dice: Dice
+) -> None:
+    await sorcery(player, dice)
+    text = await use(player, "quickened spell", **MISSILE)
+    assert "cast with the Bonus Action" in text and "3 of 5 Sorcery Points left." in text
+    assert "Zia casts Magic Missile" in text
+    refused = await player.denied("fight_action", action="cast_spell", **MISSILE)
+    assert "only a cantrip can follow" in refused and "nothing was spent" in refused.lower()
+    assert "Zia casts Fire Bolt" in await player.play("fight_action", action="cast_spell", **BOLT)
+
+
+async def test_quickened_spell_is_named_with_the_cast_too(player: Player, dice: Dice) -> None:
+    await sorcery(player, dice)
+    text = await player.play(
+        "fight_action", action="cast_spell", feature="Quickened Spell", **BOLT
+    )
+    assert "3 of 5 Sorcery Points left." in text
+    await player.play("fight_action", action="end_turn")
+    await turn_of(player, "Zia")
+    # A new turn: a level 1 spell is allowed again.
+    assert "Zia casts" in await player.play("fight_action", action="cast_spell", **MISSILE)
+
+
+async def test_quickened_spell_refusals_spend_nothing(player: Player, dice: Dice) -> None:
+    await sorcery(player, dice)
+    text = await player.denied(
+        "fight_action",
+        action="use_feature",
+        feature="quickened spell",
+        spell="misty-step",
+        cell="0,1",
+    )
+    assert "takes an action to cast" in text
+    await player.play("fight_action", action="cast_spell", spell="misty-step", cell="0,1")
+    text = await player.denied(
+        "fight_action", action="use_feature", feature="quickened spell", **MISSILE
+    )
+    assert "after a level 1+ spell" in text and "quicken first" in text
+    assert "font-of-magic 5/5" in await player.play("get_campaign")
+
+
+async def test_a_quickened_area_can_be_looked_at_first(player: Player, dice: Dice) -> None:
+    await sorcery(player, dice)
+    text = await use(
+        player, "quickened spell", spell="fireball", targets=["Shrieker Fungus 1"], preview=True
+    )
+    assert "Nothing was done or spent yet" in text

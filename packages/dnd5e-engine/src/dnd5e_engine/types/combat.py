@@ -286,6 +286,12 @@ class Combatant(BaseModel):
     # SRD 5.2 Frenzy: Reckless Attack was used while raging, and the first
     # target hit with a Strength-based attack this turn is still to come.
     frenzy_ready: bool = False
+    # SRD 5.2 Quickened Spell: "You can't modify a spell in this way if you've
+    # already cast a level 1+ spell on the current turn, nor can you cast a
+    # level 1+ spell on this turn after modifying a spell in this way." Both are
+    # cleared at every TurnStarted.
+    cast_leveled_spell_this_turn: bool = False
+    quickened_this_turn: bool = False
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into
