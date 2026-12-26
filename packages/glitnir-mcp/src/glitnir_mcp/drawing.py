@@ -93,6 +93,7 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
     theme, ground = theme_of(shown.map_name), _ground(shown)
     left, top = ground.columns.start * _C, ground.rows.start * _C
     wide, high = len(ground.columns) * _C, len(ground.rows) * _C
+    taken = {parse_cell(c.cell) for c in shown.creatures}
     patterns = "" if painted else f"{_slow_pattern(theme)}{_plank_pattern(theme)}"
     parts = [
         f"<defs>{patterns}"
@@ -100,9 +101,9 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
         '<g clip-path="url(#part)">',
         *(_marked(shown, ground, theme, painted) if painted else _drawn(shown, ground, theme)),
         "</g>",
-        *_heights(ground, {parse_cell(c.cell) for c in shown.creatures}),
+        *_heights(ground, taken),
         *_column_numbers(ground),
-        *_tokens(shown.creatures, show),
+        *_tokens(shown.creatures, show, ground.low & taken),
         *_forces(shown),
         # Last, so that the script can keep them in view over a map that is scrolled.
         f'<g class="rows">{"".join(_row_numbers(ground))}</g>',
@@ -180,24 +181,29 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
             if painted
             else "".join(_solid(theme, one, one))
         )
-        entries.append((floor + body, "Trees or rocks" if theme.round else "Wall"))
+        words = theme.solid_is or ("Trees or rocks" if theme.round else "Wall")
+        entries.append((floor + body, words))
     if any(_thin_walls(shown.scene, ground)):
         entries.append((floor + _line("M4 20h32", _INK, 7), "Thin wall"))
     if ground.low & here:
         body = (
             _either([_corners(one)], [_fence(one, around)])
             if painted
-            else _box(theme, (0, 0, 1, 1))
+            # The wedge is what shows of it under a creature.
+            else _box(theme, (0, 0, 1, 1)) + _corners(one)
         )
         entries.append((floor + body, "Low cover, can be crossed"))
     if ground.slow & here:
         slow = f"{_fill('M0 0h40v40h-40z', theme.slow)}{_fill('M0 0h40v40h-40z', 'url(#slow)')}"
         kind = theme.slow_is.capitalize() if theme is not theme_of(None) else "Rough ground"
-        way_in = "double movement" if _is_entered(shown, ground.slow) else "nobody can enter"
+        entered = _is_entered(shown, ground.slow)
+        way_in = "double movement" if entered else "nobody can enter"
         if painted:
+            # A picture's pool or mud need not look like what the drawn map has there.
+            kind = "Slow ground" if entered else kind
             # Larger than on the map: here it has the square to itself.
             slow = floor + _either(
-                [f'<g transform="translate(-18 -22) scale(1.9)">{_calm_waves(one)}</g>'],
+                _slow_samples(ground.slow & here - ground.solid),
                 [f'<g transform="translate(-6 -46) scale(1.9)">{_waves(one)}</g>'],
             )
         entries.append((slow, f"{kind}, {way_in}"))
@@ -221,12 +227,18 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
 
 def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
     for magic in shown.magic:
-        mark = (
-            _force(20, 20)
-            if magic.look is None
-            else floor + _tint({(0, 0)}, magic.look) + _edge({(0, 0)}, magic.look)
-        )
-        yield mark, magic.name
+        if magic.look is None:
+            yield _force(20, 20), magic.name
+            continue
+        # In words too, for whoever can't see the map.
+        columns, rows = zip(*map(parse_cell, magic.cells), strict=True)
+        mark = floor + _tint({(0, 0)}, magic.look) + _edge({(0, 0)}, magic.look)
+        yield mark, f"{magic.name}, {_span('column', columns)}, {_span('row', rows)}"
+
+
+def _span(of: str, numbers: Sequence[int]) -> str:
+    low, high = min(numbers), max(numbers)
+    return f"{of} {low}" if low == high else f"{of}s {low} to {high}"
 
 
 def is_a_part(shown: Shown) -> bool:
@@ -238,7 +250,7 @@ def is_a_part(shown: Shown) -> bool:
 
 def badge(creature: Creature, show: Show) -> str:
     """A creature's token on the map, for the list."""
-    return _small(_token(creature, 20, 20, show, in_list=True))
+    return _small("".join(_token(creature, 20, 20, show, in_list=True)))
 
 
 def _small(body: str) -> str:
@@ -625,19 +637,45 @@ def _corners(low: set[_Cell]) -> str:
 
 
 def _calm_waves(slow: set[_Cell]) -> str:
-    """Ground that slows: a soft line round a stretch of it, faint waves on a quarter of it,
-    and on each square of a stretch too small for a line."""
+    """Ground that slows: a soft line round a stretch of it and faint waves on a quarter of it.
+    A stretch too small for a line has a tag in the corner of each square instead."""
     edges: list[str] = []
     waved: list[_Cell] = []
+    lone: set[_Cell] = set()
     for patch in _patches(slow):
         if len(patch) < 3:
-            waved += patch
+            lone |= patch
             continue
         edges += [_along(patch, side, 3) for side in sorted(_sides(patch))]
         waved += [(x, y) for x, y in patch if not (x + 2 * y) % 4]
+    return f"{_faint(''.join(edges), waved)}{_tags(lone)}"
+
+
+def _faint(edges: str, waved: Iterable[_Cell]) -> str:
     waves = "".join(f"M{x * _C + 12} {y * _C + 22}q4-6 8 0t8 0" for x, y in sorted(waved))
-    marks = f"{''.join(edges)}{waves}"
+    marks = f"{edges}{waves}"
     return f"{_line(marks, _INK, 3, 0.22)}{_line(marks, _PAPER, 1.2, 0.38)}"
+
+
+def _tags(slow: set[_Cell]) -> str:
+    """A small light tag with a wave, in the lower left corner of a square."""
+    if not slow:
+        return ""
+    tags = "".join(f"M{x * _C + 2} {y * _C + 27}h18v11h-18z" for x, y in sorted(slow))
+    waves = "".join(f"M{x * _C + 5} {y * _C + 34}q3-5 6 0t6 0" for x, y in sorted(slow))
+    return (
+        f'<path d="{tags}" fill="{_PAPER}" stroke="{_INK}" stroke-width="1.5"/>'
+        f"{_line(waves, _INK, 2)}"
+    )
+
+
+def _slow_samples(slow: set[_Cell]) -> list[str]:
+    """The calm marks of slow ground, for the legend: those that the map has."""
+    sizes = {len(patch) < 3 for patch in _patches(slow)}
+    wave = f'<g transform="translate(-18 -22) scale(1.9)">{_faint("", [(0, 0)])}</g>'
+    if sizes == {True}:
+        return [f'<g transform="translate(-1 -42) scale(1.9)">{_tags({(0, 0)})}</g>']
+    return [wave, *([_tags({(0, 0)})] if True in sizes else [])]
 
 
 def _patches(cells: set[_Cell]) -> Iterator[set[_Cell]]:
@@ -790,16 +828,35 @@ def _number(x: int, y: int, number: int) -> str:
 # ── who stands on it ─────────────────────────────────────────────────────────
 
 
-def _tokens(creatures: Iterable[Creature], show: Show) -> Iterator[str]:
-    """The fallen lie below the others. Then the large ones, so that the small stand in front
-    of them, and each from the back to the front."""
+def _tokens(creatures: Iterable[Creature], show: Show, low: set[_Cell]) -> Iterator[str]:
+    """First the bases and pictures: the fallen below the others, then the large ones, so that the
+    small stand in front of them, and each from the back to the front. Over all of them what no
+    picture may hide: the mark of the turn, the low cover under somebody, letters and bars."""
     over = {"dead": 0, "down": 1, "up": 2}
+    marks, turn = [], ""
     for creature in sorted(
         creatures,
         key=lambda c: (over[c.state], -_GROW.get(c.size, 1.0), parse_cell(c.cell)[1], c.turn),
     ):
-        x, y = parse_cell(creature.cell)
-        yield _token(creature, x * _C + 20, y * _C + 20, show)
+        x, y = (axis * _C + 20 for axis in parse_cell(creature.cell))
+        body, mark = _token(creature, x, y, show)
+        yield body
+        marks.append(mark)
+        if creature.turn:
+            turn = _turn_mark(x, y)
+    yield turn
+    yield _corners(low)
+    yield from marks
+
+
+def _turn_mark(x: int, y: int) -> str:
+    """The four corners of the square of whoever acts."""
+    path = "".join(
+        f"M{x + 19 * across} {y + 8 * down}V{y + 19 * down}H{x + 8 * across}"
+        for across in (-1, 1)
+        for down in (-1, 1)
+    )
+    return f"{_line(path, _INK, 7)}{_line(path, _TURN, 4)}"
 
 
 def _forces(shown: Shown) -> Iterator[str]:
@@ -818,14 +875,17 @@ def _force(x: int, y: int) -> str:
     )
 
 
-def _token(creature: Creature, x: int, y: int, show: Show, *, in_list: bool = False) -> str:
-    """The base is round for the players' side and square for the foes, so that nobody has to
-    tell them apart by color. On it stands the picture, with the letter of the list in the
-    corner; a creature without a picture has its letter in the middle."""
+def _token(
+    creature: Creature, x: int, y: int, show: Show, *, in_list: bool = False
+) -> tuple[str, str]:
+    """A token's base with its picture, and what lies over every picture: the letter of the list
+    and the bar. The base is round for the players' side and square for the foes, so that nobody
+    has to tell them apart by color. The letter is in the corner; a creature without a picture has
+    it in the middle."""
     ours, dead = creature.ours, creature.state == "dead"
     side = _OURS if ours else _THEIRS
     ring = (_OURS_DEAD if ours else _THEIRS_DEAD) if dead else side
-    half, parts = 19.0, []
+    half, parts, marks = 19.0, [], []
     acting = creature.turn and not in_list
     if acting:
         parts.append(_disc(ours, x, y, 19.5, _TURN, _INK, 1))
@@ -833,27 +893,35 @@ def _token(creature: Creature, x: int, y: int, show: Show, *, in_list: bool = Fa
     parts.append(_disc(ours, x, y, half, ring, "#000000", 0.8))
     parts.append(_disc(ours, x, y, half - 3.4, _BASE_DEAD if dead else _BASE, "none", 0))
     letter = escape(creature.letter)
-    if creature.token is None:
-        parts.append(_letter(x, y, letter, _INK if dead else side))
-    else:
+    if creature.token is not None:
         parts.append(_image(creature, x, y, show, in_list=in_list))
     if dead:
         # One stroke, so that whoever it was still shows.
         stroke = f"M{x - 15} {y + 15}l30 -30"
         parts.append(f"{_line(stroke, '#000000', 4.8)}{_line(stroke, _STRUCK, 2.4)}")
-    elif creature.state == "up" and not in_list:
-        parts.append(_health(creature, x, y))
-    if creature.token is not None:
+    elif not in_list:
+        marks.append(_health(creature, x, y))
+    if creature.token is None:
+        marks.append(_letter(x, y, letter, _INK if dead else side))
+    else:
         large = not in_list and creature.state == "up" and creature.size in _GROW
         # A large creature has it at its feet: at the top it would hide the face.
         at_x, at_y = x + 11, y + 4 if large else y - 11
-        parts.append(
+        marks.append(
             f'<g class="corner"><circle cx="{at_x}" cy="{at_y}" r="8.6" fill="{_PAPER}" '
             f'stroke="#000000" stroke-width="1"/>{_letter(at_x, at_y, letter, "#000000")}</g>'
         )
+    if creature.asked and not in_list:
+        marks.append(
+            f'<circle cx="{x - 11}" cy="{y - 11}" r="8.6" fill="{_TURN}" stroke="{_INK}" '
+            f'stroke-width="1.5"/><text class="asked" x="{x - 11}" y="{y - 11}" dy=".35em" '
+            f'fill="{_INK}">?</text>'
+        )
     # The script starts a map that is wider than the window at whoever has the turn.
     of = f' class="acting" data-at="{creature.cell}"' if acting else ""
-    return f"<g{of}>{''.join(parts)}</g>"
+    return f'<g data-of="{letter}"{of}>{"".join(parts)}</g>', (
+        f'<g data-of="{letter}">{"".join(marks)}</g>'
+    )
 
 
 def _image(creature: Creature, x: int, y: int, show: Show, *, in_list: bool) -> str:
@@ -876,7 +944,13 @@ def _rgb(color: str) -> tokens.Color:
 
 
 def _health(creature: Creature, x: int, y: int) -> str:
-    """A bar at the feet of whoever is hurt."""
+    """A bar at the feet of whoever is hurt, and an empty one with a red edge for whoever is
+    down, which must not look like nothing amiss."""
+    if creature.state == "down":
+        return (
+            f'<rect x="{x - 15.2:g}" y="{y + 12.2:g}" width="30.4" height="6.8" fill="#000000" '
+            f'stroke="{_BADLY}" stroke-width="2.4"/>'
+        )
     left = creature.left
     if left is None:
         left = _STEPS_OF_A_FOE.get(creature.health, 1.0)

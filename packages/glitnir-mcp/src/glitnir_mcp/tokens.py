@@ -69,8 +69,10 @@ def table() -> dict[str, Any]:
 
 
 @lru_cache(maxsize=1)
-def _atlas() -> Rows:
-    return read_png(ATLAS.read_bytes())
+def _atlas() -> tuple[int, bytes]:
+    """All tiles, as bytes: as tuples they would take 60 MB for as long as the server runs."""
+    wide, _, pixels = _unpacked(ATLAS.read_bytes())
+    return wide, pixels
 
 
 @lru_cache(maxsize=1)
@@ -93,7 +95,11 @@ def tile(name: str) -> Rows:
     at = _places()[name]
     left, high = at % IN_A_ROW * CELL_WIDE, CELL_HIGH if name in table()["tall"] else 32
     bottom = (at // IN_A_ROW + 1) * CELL_HIGH
-    return [row[left : left + CELL_WIDE] for row in _atlas()[bottom - high : bottom]]
+    wide, pixels = _atlas()
+    return [
+        _pixels(pixels[(y * wide + left) * 4 : (y * wide + left + CELL_WIDE) * 4])
+        for y in range(bottom - high, bottom)
+    ]
 
 
 # ── PNG ──────────────────────────────────────────────────────────────────────
@@ -114,9 +120,19 @@ def _unfilter(how: int, row: bytearray, last: bytearray) -> None:
         row[x] = (row[x] + up) & 255
 
 
+def _pixels(line: bytes | bytearray) -> list[Pixel]:
+    return list(zip(line[0::4], line[1::4], line[2::4], line[3::4], strict=True))
+
+
 def read_png(content: bytes) -> Rows:
     """The pixels of an RGBA PNG of 8 bits that isn't interlaced, as ``write_png`` and the
     build script make them."""
+    wide, high, pixels = _unpacked(content)
+    return [_pixels(pixels[y * wide * 4 : (y + 1) * wide * 4]) for y in range(high)]
+
+
+def _unpacked(content: bytes) -> tuple[int, int, bytes]:
+    """The width, the height and four bytes a pixel, row after row."""
     at, data, wide, high = 8, b"", 0, 0
     while at < len(content):
         length, kind = struct.unpack_from(">I4s", content, at)
@@ -130,15 +146,15 @@ def read_png(content: bytes) -> Rows:
         at += length + 12
     data = zlib.decompress(data)
     line = wide * 4 + 1
-    rows: Rows = []
+    pixels = bytearray()
     last = bytearray(wide * 4)
     for y in range(high):
         how, row = data[y * line], bytearray(data[y * line + 1 : (y + 1) * line])
         if how:
             _unfilter(how, row, last)
-        rows.append(list(zip(row[0::4], row[1::4], row[2::4], row[3::4], strict=True)))
+        pixels += row
         last = row
-    return rows
+    return wide, high, bytes(pixels)
 
 
 def write_png(rows: Rows) -> bytes:

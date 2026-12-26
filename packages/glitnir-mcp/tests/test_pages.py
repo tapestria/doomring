@@ -51,7 +51,10 @@ def drawing(page: str) -> ElementTree.Element:
 
 def look_of(page: str, spell: str) -> tuple[str | None, str | None]:
     """The color and the dashes of a spell's line, from the legend."""
-    mark = re.search(rf'(<svg class="mark"(?:(?!</svg>).)*</svg>){re.escape(spell)}</li>', page)
+    where = r"(?:, column[^<]*)?"
+    mark = re.search(
+        rf'(<svg class="mark"(?:(?!</svg>).)*</svg>){re.escape(spell)}{where}</li>', page
+    )
     assert mark, page
     line = ElementTree.fromstring(mark[1]).findall("path")[-1]
     return line.get("stroke"), line.get("stroke-dasharray")
@@ -422,6 +425,9 @@ async def test_a_reaction_that_waits_is_told(watched: Watched, dice: Dice) -> No
     assert "Wolf 1's attack roll" in text
     page = await watched.page()
     assert "Wolf 1&#x27;s turn. The fight waits for Mira, who can use a Reaction." in page
+    # Whoever is asked is marked, in the list and on the map.
+    assert re.search(r"<strong>Mira</strong> <em>can use a Reaction</em>", page)
+    assert [t.text for t in drawing(page).iter("text") if t.get("class") == "asked"] == ["?"]
     await player.play("fight_action", action="react")
     assert "The fight waits" not in await watched.page()
 

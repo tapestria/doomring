@@ -88,7 +88,10 @@ _TOO_MANY_SIGN_INS = "Too many sign-ins right now. Try again in a minute."
 _TOO_MANY_CLICKS = "This page is asked for too often right now. Try again in a minute."
 _NOT_FROM_HERE = "This didn't come from the map's own page, so nothing was changed."
 # Under a map with a picture. The style sheet alone does the switching.
-_SWITCH = '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
+_SWITCH = (
+    '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
+    '<p class="switch quiet">What the picture shows and nothing marks has no rules.</p>'
+)
 
 
 @dataclass(frozen=True)
@@ -236,6 +239,8 @@ class _Pages:
         seen = f"{__version__} {as_of} {look.shared} {look.signed_in} {look.owns}"
         if self._grounds.of_maps:
             seen += f" {self._grounds.digest}"
+        # A server that started anew has other addresses for the creatures' pictures.
+        seen += f" {hmac.new(_KEY, b'etag', sha256).hexdigest()}"
         return f'"{sha256(seen.encode()).hexdigest()[:20]}"'
 
     def _fits(self, page: str, look: Look | None) -> bool:
@@ -460,7 +465,8 @@ def _fight(fight: Shown, album: _Album) -> str:
     # ``data-keep``: the script looks inside for what changed, so that the switch stays as it is
     # and a map that is scrolled stays where it is.
     return (
-        '<div class="fight" data-keep><div data-keep><div class="map-box" data-keep>'
+        '<div class="fight" data-keep><div data-keep><div class="map-box" data-keep '
+        'role="group" aria-label="The map. In a narrow window it scrolls sideways.">'
         f'<div class="stage" data-keep>{drawn}{_floor(drawn)}</div></div>'
         f'{switch}<ul class="legend">{marks}</ul></div>'
         f"<div><h2>The heroes&#x27; side</h2>{_people(ours, album)}<h2>Foes in sight</h2>"
@@ -495,11 +501,13 @@ def _people(creatures: Sequence[Creature], album: _Album) -> str:
 
 
 def _person(creature: Creature, album: _Album) -> str:
-    more = ", ".join([f"at {creature.cell}", *creature.notes])
+    size = [creature.size] if creature.big else []
+    more = ", ".join([f"at {creature.cell}", *size, *creature.notes])
     return (
         f"<li{' class="turn"' if creature.turn else ''}>{badge(creature, album)}"
         f"<div><p><span><strong>{escape(creature.name)}</strong>"
-        f"{' <em>acting now</em>' if creature.turn else ''}</span> "
+        f"{' <em>acting now</em>' if creature.turn else ''}"
+        f"{' <em>can use a Reaction</em>' if creature.asked else ''}</span> "
         f"<span>{escape(creature.health)}</span></p>"
         f'{_bar(creature.left)}<span class="more">{escape(more)}</span></div></li>'
     )

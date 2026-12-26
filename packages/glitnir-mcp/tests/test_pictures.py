@@ -128,7 +128,7 @@ async def test_a_fight_on_a_map_with_a_picture_shows_it(
     ("name", "words"),
     [
         ("dungeon-rooms", ["Wall", "Low cover, can be crossed"]),
-        ("swamp", ["Trees or rocks", "Mud, double movement"]),
+        ("swamp", ["Trees or rocks", "Slow ground, double movement"]),
         ("gorge-bridge", ["Chasm, nobody can enter", "A drop, crossed by steps alone"]),
         ("castle-courtyard", ["Steps, the arrow points up", "Feet above or below the ground"]),
     ],

@@ -789,7 +789,7 @@ class _Name:
         swarm = re.match(r"(?:swarm|flock|pack|cloud) of (.+)", text)
         self.swarm = swarm is not None
         phrase = swarm.group(1) if swarm else _CUT.split(text)[0]
-        if " the " in f" {phrase} "[1:]:  # Grum the Ogre
+        if " the " in f" {phrase} "[1:]:  # Ulla the Ogre
             phrase = phrase.split(" the ")[-1]
         self.nouns = [w for w in phrase.split() if w not in ("the", "a", "an")]
         self.core = list(self.nouns)

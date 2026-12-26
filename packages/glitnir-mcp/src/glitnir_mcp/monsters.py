@@ -206,7 +206,12 @@ def looks(monster: CustomMonster) -> Likeness:
     return _chosen(monster)
 
 
-def _chosen(monster: CustomMonster) -> Likeness:
+def looks_by_name(monster: CustomMonster) -> Likeness:
+    """The picture that its name, type and size lead to, whatever it is based on."""
+    return _chosen(monster, based_on=False)
+
+
+def _chosen(monster: CustomMonster, *, based_on: bool = True) -> Likeness:
     block = build(monster)
     own: tuple[Attack | SaveEffect, ...] = (
         *(monster.attacks or ()),
@@ -218,7 +223,7 @@ def _chosen(monster: CustomMonster) -> Likeness:
         str(block.creature_type),
         str(block.creature_size),
         words,
-        monster.based_on,
+        monster.based_on if based_on else None,
     )
 
 

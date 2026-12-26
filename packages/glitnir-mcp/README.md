@@ -259,13 +259,16 @@ behind it draws the map in color and follows the fight by itself, on a phone too
 - A campaign keeps its link. After a fight the page says that it is over, and shows the next one when
   that starts.
 - In a narrow window the map keeps its squares large enough to see and scrolls sideways in its own
-  box. It starts at whoever has the turn and goes along with the turns until you scroll away. The
-  numbers of the rows stay in view.
+  box. It starts at whoever has the turn and goes along with the turns. After you scroll it, it
+  stays where you put it until the first turn that begins some seconds after you stop. The numbers
+  of the rows stay in view.
 
 **Each creature is a token**, on the map and in the list beside it: round and blue for the heroes'
 side, square and red for the foes, with its picture and, in the corner, the letter the chat uses. A
 large creature is drawn larger, upward, though it takes one square. A bar shows who is hurt, for
-foes in two steps only. Whoever is down lies, and the dead are gray and struck through.
+foes in two steps only. Whoever is down lies and has an empty bar with a red edge, and the dead are
+gray and struck through. The corners of the square of whoever acts are yellow, and a "?" marks
+whoever is asked about a Reaction. No picture hides a letter, a bar or these marks.
 
 **Creatures have small pictures**, put together by the server from public-domain game tiles. No image
 is generated and nothing is sent anywhere. A creature that has no honest picture keeps its letter.
@@ -276,7 +279,12 @@ is generated and nothing is sent anywhere. A creature that has no honest picture
 - A hero is drawn from the sheet: species, class, the armor worn, a Shield and the first weapon.
   A Druid in bear form is a bear, and a summoned creature looks like its stat block.
 - An NPC who isn't a humanoid has a picture only when the name or the description that the party knows
-  says what the creature is. "Old Tom" with the stat block of a vampire stays a letter.
+  says what the creature is. "Old Tom" with the stat block of a vampire stays a letter, so a bare
+  letter tells that he is no ordinary person. A humanoid NPC is drawn by the stat block, so a spy
+  or a cultist looks like one.
+- A homebrew monster that isn't a humanoid is likewise drawn as the SRD monster it starts from only
+  when its name or description names that monster. Else its name, type and size decide, or it keeps
+  its letter.
 
 **The page is private at first.** It opens only for the player whose campaign it is, after signing in
 there with the account they chose when they connected Glitnir to the chat. The browser stays signed in
@@ -775,8 +783,9 @@ needs one.
   plain floor with all the marks.
 - Over a picture the page draws the grid, and marks what a picture alone may not tell, quietly: a
   thin line where floor meets wall, a faint ring round a single tree or rock, a small wedge in the
-  corner of low cover, a soft line and a few waves on ground that slows, an arrow on steps and short
-  strokes down a drop. **Show rules marks** under the map brings strong ones: walls, trees and rocks
+  corner of low cover (also over whoever stands there), a soft line and a few waves on ground that
+  slows, or a small tag on each of one or two such squares alone, an arrow on steps and short strokes
+  down a drop. **Show rules marks** under the map brings strong ones: walls, trees and rocks
   hatched and lined round, a broken line round low cover, a wave in each slow square. The legend says
   which is which.
 - Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below

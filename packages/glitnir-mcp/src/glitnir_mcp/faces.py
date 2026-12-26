@@ -1,5 +1,9 @@
-"""Who gets which picture on the page of a fight. A picture tells the players no more than the
-name they are shown does."""
+"""Who gets which picture on the page of a fight.
+
+A creature's picture doesn't name what it really is when neither its name nor its description
+does: an NPC's stat block, and the monster that a homebrew one is based on, stay with the game
+master. Humanoids are the exception: whoever looks like a person is drawn as one, with what they
+wear and carry."""
 
 from __future__ import annotations
 
@@ -10,7 +14,7 @@ from typing import Any
 from glitnir_mcp import likeness, monsters, srd
 from glitnir_mcp.actions import stat_block_of
 from glitnir_mcp.battle import Battle
-from glitnir_mcp.campaign import Campaign, Character, Npc
+from glitnir_mcp.campaign import Campaign, Character
 
 # The damage a Dragonborn resists -> the color of its scales.
 _ANCESTRIES = {
@@ -59,13 +63,21 @@ class Faces:
         if own is not None and monsters.lost(own) is None:
             block = monsters.build(own)
             look = monsters.looks(own)
+            base = srd.library().get_monster(own.based_on)
+            if base is not None and not _tells_no_more(
+                own.name, own.description, str(block.creature_type), look.drawn, base.name
+            ):
+                look = monsters.looks_by_name(own)
             drawn, token, called = look.drawn, look.token, own.name
         elif (found := srd.library().get_monster(slug)) is not None:
             block, drawn, token, called = found, slug, likeness.of_monster(slug), found.name
         else:
             return Face("medium", None)
-        if npc is not None and not _tells_no_more(npc, str(block.creature_type), drawn, called):
-            token = None
+        if npc is not None and not _tells_no_more(
+            npc.name, npc.description, str(block.creature_type), drawn, called
+        ):
+            # Nor its size, which the bar and the list would tell. Never from the secrets.
+            return Face("medium", None)
         return Face(str(block.creature_size), token)
 
     def _hero(self, entity_id: str) -> str | None:
@@ -84,14 +96,17 @@ def _size(slug: str) -> str:
     return "medium" if block is None else str(block.creature_size)
 
 
-def _tells_no_more(npc: Npc, creature_type: str, drawn: str | None, block: str) -> bool:
-    """Whether the picture of an NPC's stat block gives nothing away: the page shows the name of
-    an NPC, and a vampire called Old Tom must stay Old Tom. A humanoid drawn as a person says
-    nothing; else what the players know of the NPC has to name the creature. Never the secrets."""
+def _tells_no_more(
+    name: str, description: str, creature_type: str, drawn: str | None, block: str
+) -> bool:
+    """Whether the picture of the stat block ``block`` gives nothing away about somebody called
+    ``name``: a vampire called Old Tom must stay Old Tom. A humanoid drawn as a person says
+    nothing; else what is told of them has to name the creature."""
     if creature_type == "humanoid" and likeness.is_person(drawn):
         return True
-    known = f" {likeness.plain(f'{npc.name} . {npc.description}')} "
-    return f" {likeness.plain(block)} " in known
+    # A name in another script is left empty, which would be found anywhere.
+    sought = likeness.plain(block)
+    return bool(sought) and f" {sought} " in f" {likeness.plain(f'{name} . {description}')} "
 
 
 def sheet_of(character: Character, bases: Mapping[str, str | None]) -> likeness.Sheet:

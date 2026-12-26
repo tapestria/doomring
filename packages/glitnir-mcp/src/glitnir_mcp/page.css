@@ -101,6 +101,7 @@ svg.map { display: block; width: auto; max-width: 100%; height: auto; margin: 0 
 .switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--turn-line); }
 svg text { text-anchor: middle; font-family: Verdana, "DejaVu Sans", system-ui, sans-serif; }
 .letter { font-size: 25px; font-weight: 700; }
+.asked { font-size: 15px; font-weight: 700; }
 .height { font-size: 25px; font-weight: 700; }
 .number { fill: var(--quiet); font-size: 23px; }
 /* The numbers of the rows stay in view when a map is scrolled, over the map too. */

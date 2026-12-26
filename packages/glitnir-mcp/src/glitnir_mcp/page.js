@@ -51,18 +51,21 @@ function parsed(text) {
 }
 
 // A map that is wider than a narrow window starts at whoever has the turn and goes along with
-// the turns, for as long as the reader leaves it where it was put.
+// the turns. A reader who scrolls it is left alone until the first turn after they have stopped
+// for a while.
+const REST = 8000;
 let mapBox = null;
 let placed = null;
 let followed = "";
+let touched = 0;
 
 function follow() {
   const box = now.querySelector(".map-box");
   // Another fight has another box, which nobody has scrolled yet.
-  if (box !== mapBox) [mapBox, placed, followed] = [box, null, ""];
+  if (box !== mapBox) [mapBox, placed, followed, touched] = [box, null, "", 0];
   const acting = box?.querySelector(".acting");
   if (acting && acting.dataset.at !== followed) {
-    if (placed === null || Math.abs(box.scrollLeft - placed) < 8) {
+    if (Date.now() - touched > REST) {
       const at = acting.getBoundingClientRect();
       box.scrollLeft += at.left + at.width / 2 - box.getBoundingClientRect().left - box.clientWidth / 2;
       placed = box.scrollLeft;
@@ -117,8 +120,11 @@ async function ask() {
 }
 
 document.addEventListener("visibilitychange", () => later(0));
-// Scrolling doesn't bubble.
-document.addEventListener("scroll", pin, true);
+// Scrolling doesn't bubble. What isn't where the script put it was scrolled by the reader.
+document.addEventListener("scroll", (event) => {
+  if (event.target === mapBox && Math.abs(mapBox.scrollLeft - placed) >= 2) touched = Date.now();
+  pin();
+}, true);
 // A telephone resizes the window when its address bar comes and goes: only another width starts
 // the map afresh.
 let width = innerWidth;

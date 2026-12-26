@@ -35,6 +35,8 @@ class Creature:
     # At 0 Hit Points or knocked out is ``down``.
     state: Literal["up", "down", "dead"]
     turn: bool
+    # Whether the fight waits for its answer: can it use a Reaction?
+    asked: bool
     cell: str
     # The size category of what it is now: "medium", "large".
     size: str
@@ -174,6 +176,7 @@ def _creature(battle: Battle, creature: Combatant, letter: str, face: faces.Face
         ours=ours,
         state="dead" if dead else "down" if out or hp <= 0 else "up",
         turn=creature == battle.current(),
+        asked=battle.question is not None and battle.question.reactor_id == entity_id,
         cell=cell,
         size=face.size,
         token=face.token,

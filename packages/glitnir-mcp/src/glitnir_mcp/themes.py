@@ -32,6 +32,8 @@ class Theme:
     laid_planks: bool = True
     # Whether what blocks the way are trees or rocks, and no walls.
     round: bool = False
+    # What the legend calls what blocks the way, where neither of the two says it.
+    solid_is: str = ""
 
 
 _WOOD = "#a87c4f"
@@ -72,7 +74,9 @@ _THEMES: dict[MapName, Theme] = {
         laid="#97504f", laid_at=((8, 5, 3, 9),), laid_planks=False,
     ),
     "tower-stairs": Theme("#aba59b", "#878074", "#3d3934", "#866845"),
-    "hilltop-ruin": Theme("#9dae6d", "#7a8c50", "#5c5852", "#83796a", "brush"),
+    "hilltop-ruin": Theme(
+        "#9dae6d", "#7a8c50", "#5c5852", "#83796a", "brush", solid_is="Wall or tree"
+    ),
 }  # fmt: skip
 
 

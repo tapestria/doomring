@@ -10,11 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Creatures on the page of a fight have small pictures, from public-domain tiles (CC0, see the
-  NOTICE): the SRD's monsters, homebrew ones, heroes with the gear they wear, and NPCs where the
-  picture tells no more than their name. No image model runs, and there is no new dependency. A
+  NOTICE): the SRD's monsters, homebrew ones, heroes with the gear they wear, and NPCs. An NPC or a
+  homebrew monster that isn't a humanoid is shown as what its stat block is, or what it was made
+  from, only when its name or description says so. No image model runs, and there is no new
+  dependency. A
   homebrew monster keeps the picture it was given when it was made.
 - On the page each creature is a token, on the map and in the list: the side's shape and color, the
-  picture and the letter, a bar for the hurt, large creatures drawn larger, the fallen lying down.
+  picture and the letter, a bar for the hurt, large creatures drawn larger, the fallen lying down,
+  a mark for whoever acts and for whoever is asked about a Reaction.
   A picture's address changes with it, and the server serves only those of the pages it has drawn.
 - On a telephone the map keeps its squares large and scrolls in its own box, starting at whoever
   has the turn.
