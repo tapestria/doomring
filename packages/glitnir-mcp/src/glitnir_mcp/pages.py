@@ -28,12 +28,13 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from glitnir_mcp import __version__, homebrew
+from glitnir_mcp import __version__, homebrew, pictures
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.drawing import badge, is_a_part, legend, picture
 from glitnir_mcp.errors import GameError, where
 from glitnir_mcp.fights import as_it_stands
 from glitnir_mcp.limits import Viewers
+from glitnir_mcp.pictures import Picture, Pictures
 from glitnir_mcp.store import Look, Store
 from glitnir_mcp.visiting import Door, SignInError
 from glitnir_mcp.watching import Creature, Shown, shown
@@ -119,7 +120,10 @@ class _Shelf:
 
 
 class _Pages:
-    def __init__(self, store: Store, door: Door, viewers: Viewers, sign_ins: Viewers) -> None:
+    def __init__(
+        self, store: Store, door: Door, viewers: Viewers, sign_ins: Viewers, grounds: Pictures
+    ) -> None:
+        self._grounds = grounds
         self._store = store
         self._door = door
         self._viewers = viewers
@@ -135,7 +139,11 @@ class _Pages:
 
     async def whole(self, request: Request) -> Response:
         """The page, with the fight as it stands: it can be read without the script too."""
-        return await self._answer(request, whole=True)
+        answer = await self._answer(request, whole=True)
+        if self._grounds.of_maps:
+            # For this page and for whatever the script puts into it later.
+            answer.headers["Content-Security-Policy"] += "; img-src 'self'"
+        return answer
 
     async def now(self, request: Request) -> Response:
         """What the script puts into the page, or 304 when the page has it already."""
@@ -153,7 +161,7 @@ class _Pages:
             return _html(text, {"Retry-After": _TRY_AGAIN}, status=429)
         drawn = None
         if look and look.allowed:
-            etag = _etag(look.as_of, look)
+            etag = self._etag(look.as_of, look)
             # A server on the way that packs the reply marks the tag as a weak one.
             if request.headers.get("if-none-match", "").removeprefix("W/") == etag:
                 return Response(status_code=304, headers=_HEADERS | _KEPT_NOWHERE | {"ETag": etag})
@@ -166,8 +174,15 @@ class _Pages:
             return _shown(_PRIVATE, _private(page, look), whole=whole, status=403)
         if look is None or drawn is None:
             return _nothing(whole=whole)
-        etag = _etag(drawn.as_of, look)
+        etag = self._etag(drawn.as_of, look)
         return _shown(drawn.campaign, _campaign(page, look, drawn), whole=whole, etag=etag)
+
+    def _etag(self, as_of: str, look: Look) -> str:
+        # Another version of the server, or other pictures, may draw the same fight differently.
+        seen = f"{__version__} {as_of} {look.shared} {look.signed_in} {look.owns}"
+        if self._grounds.of_maps:
+            seen += f" {self._grounds.digest}"
+        return f'"{sha256(seen.encode()).hexdigest()[:20]}"'
 
     def _fits(self, page: str, look: Look | None) -> bool:
         """Whether one more request for this page fits."""
@@ -207,6 +222,7 @@ class _Pages:
                 return None
             as_of, row = found
             homebrew.use(row.campaign, row.library)
+            pictures.IN_USE.set(self._grounds)
             line, fight = asyncio.run(_body(row.campaign))
             return _Drawn(as_of, row.campaign.name, line, fight.encode())
         except Exception as exc:  # noqa: BLE001  # the web server would log its message
@@ -281,12 +297,6 @@ class _Pages:
         elif look.owns:
             await asyncio.to_thread(self._store.share, page, session, shared=what == "share")
         return answer
-
-
-def _etag(as_of: str, look: Look) -> str:
-    # Another version of the server may draw the same fight differently.
-    seen = f"{__version__} {as_of} {look.shared} {look.signed_in} {look.owns}"
-    return f'"{sha256(seen.encode()).hexdigest()[:20]}"'
 
 
 async def _body(campaign: Campaign) -> tuple[str, str]:
@@ -385,14 +395,21 @@ def _fight(fight: Shown) -> str:
     part = (
         "The map is bigger: only the part around the fight is shown. " if is_a_part(fight) else ""
     )
-    marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in legend(fight))
+    found = pictures.IN_USE.get().find(fight.map_name, fight.scene)
+    entries = legend(fight, painted=found is not None)
+    marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in entries)
+    drawn = picture(fight, _address(found) if found else None)
     return (
-        f'<div class="fight"><div>{picture(fight)}<ul class="legend">{marks}</ul></div>'
+        f'<div class="fight"><div>{drawn}<ul class="legend">{marks}</ul></div>'
         f"<div><h2>The heroes&#x27; side</h2>{_people(ours)}<h2>Foes in sight</h2>"
         f"{_people(theirs) if theirs else '<p>None.</p>'}"
         '<p class="quiet">Foes that no hero can see are never shown here. '
         f"{part}Places are column, row on the map, and one square is 5 ft.</p></div></div>"
     )
+
+
+def _address(found: Picture) -> str:
+    return f"{PATH}map/{found.file}"
 
 
 def _people(creatures: Sequence[Creature]) -> str:
@@ -510,22 +527,38 @@ def _file(name: str, kind: str) -> Route:
     return Route(f"{PATH}{name}", send)
 
 
+def _picture(found: Picture) -> Route:
+    """A map's picture, for anybody: it holds nothing of a campaign. Its address changes with it,
+    so it can be kept for good."""
+    etag = f'"{found.digest}"'
+    headers = _HEADERS | {"Cache-Control": "public, max-age=31536000, immutable", "ETag": etag}
+
+    async def send(request: Request) -> Response:
+        if request.headers.get("if-none-match", "").removeprefix("W/") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(found.content, headers=headers, media_type=found.kind)
+
+    return Route(_address(found), send)
+
+
 def add_pages(
     app: Starlette,
     store: Store,
     door: Door,
     viewers: Viewers | None = None,
     sign_ins: Viewers | None = None,
+    grounds: Pictures = pictures.NONE,
 ) -> None:
     """Serve the pages of the campaigns in ``store`` below ``PATH``. Their owners come in by
-    ``door``."""
+    ``door``. ``grounds``: pictures of built-in maps, for the fights on them."""
     # Each one asks the sign-in service.
     sign_ins = sign_ins or Viewers(of_a_page=30, together=300)
-    pages = _Pages(store, door, viewers or Viewers(), sign_ins)
+    pages = _Pages(store, door, viewers or Viewers(), sign_ins, grounds)
     app.router.routes.extend(
         [
             _file("page.css", "text/css; charset=utf-8"),
             _file("page.js", "text/javascript; charset=utf-8"),
+            *map(_picture, grounds.of_maps.values()),
             Route(f"{PATH}sign-in", pages.sign_in),
             Route(SIGNED_IN, pages.signed_in),
             Route(f"{PATH}{{page}}", pages.whole),

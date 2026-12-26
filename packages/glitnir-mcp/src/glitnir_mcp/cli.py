@@ -19,6 +19,8 @@ from glitnir_mcp.errors import GameError
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import LEAST_KEY, MapServer
 from glitnir_mcp.pages import PATH, SIGNED_IN, add_pages
+from glitnir_mcp.pictures import NONE, PictureError, Pictures
+from glitnir_mcp.pictures import load as load_pictures
 from glitnir_mcp.search_model import SEARCH_MODEL, ModelError, check_extra, fetch, load
 from glitnir_mcp.server import create_server
 from glitnir_mcp.signin import Issuer, add_sign_in, address
@@ -88,6 +90,13 @@ def _parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="HTTP with sign-in: gives each campaign a page that shows its fights live. ID is a "
         "public client at the sign-in service, by which players sign in there",
+    )
+    parser.add_argument(
+        "--pictures",
+        type=Path,
+        metavar="DIR",
+        help="with --pages-client-id: pictures of built-in maps, DIR/NAME.webp or .png, each "
+        "the map's squares and nothing else. A fight's page shows them as the ground",
     )
     parser.add_argument(
         "--maps-url",
@@ -192,7 +201,9 @@ def _meaning(folder: Path) -> Meaning | None:
     return meaning
 
 
-def _serve(store: Store, args: argparse.Namespace, meaning: Meaning | None) -> None:
+def _serve(
+    store: Store, args: argparse.Namespace, meaning: Meaning | None, grounds: Pictures
+) -> None:
     sign_in = args.sign_in_issuer is not None
     limits = Limits(
         calls_per_minute=args.calls_per_minute, campaigns_per_minute=args.campaigns_per_minute
@@ -236,7 +247,8 @@ def _serve(store: Store, args: argparse.Namespace, meaning: Meaning | None) -> N
     if sign_in:
         issuer = Issuer(args.sign_in_issuer)
         if args.pages_client_id is not None:
-            add_pages(app, store, Door(issuer, args.pages_client_id, origin, SIGNED_IN))
+            door = Door(issuer, args.pages_client_id, origin, SIGNED_IN)
+            add_pages(app, store, door, grounds=grounds)
         add_sign_in(
             app,
             issuer=issuer,
@@ -262,6 +274,8 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error("--sign-in-issuer and --public-url need --http")
     if args.pages_client_id is not None and not (args.pages_client_id and args.sign_in_issuer):
         parser.error("--pages-client-id needs the client's id and --sign-in-issuer")
+    if args.pictures is not None and args.pages_client_id is None:
+        parser.error("--pictures needs --pages-client-id")
     if args.maps_url is not None:
         _check_maps(parser, args)
     limited = (args.campaigns_per_account, args.living_per_campaign) != (None, None)
@@ -294,6 +308,13 @@ def main() -> None:
             sys.exit(str(error))
         sys.stdout.write(f"The search model is in {models}. Start the server again to use it.\n")
         return
+    grounds = NONE
+    if args.pictures is not None:
+        try:
+            grounds = load_pictures(args.pictures)
+        except PictureError as error:
+            sys.exit(f"--pictures: {error}")
+        _LOGGER.info("pictures for %d maps", len(grounds.of_maps))
     store = Store(args.data_dir / "campaigns.db")
     try:
         report = _upkeep(store, args)
@@ -302,7 +323,7 @@ def main() -> None:
     if report is not None:
         sys.stdout.write(report)
     elif args.http:
-        _serve(store, args, _meaning(models))
+        _serve(store, args, _meaning(models), grounds)
     else:
         create_server(store, meaning=_meaning(models)).run("stdio")
 

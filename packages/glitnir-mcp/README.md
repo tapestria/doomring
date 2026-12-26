@@ -728,6 +728,28 @@ The id of that client is the option's value. The service must say where its addr
   engines are told to leave them out, the address isn't sent on to other sites, and nothing on the
   way may store them.
 
+### Pictures of the maps
+
+`--pictures DIR` goes with `--pages-client-id`. The page of a fight then shows a picture as the
+ground of a built-in map that has one, in place of the drawn ground. `DIR` has a `NAME.webp` or
+`NAME.png` for each such map, such as `tavern.webp`, `NAME` as in `start_fight`. Not every map
+needs one.
+
+- A picture shows the map from straight above, its squares and nothing else: no margin, grid, names
+  or creatures. It is a whole number of pixels for each square, the same across and down, such as
+  1024 x 768 for a map of 16 by 12 squares at 64 pixels each.
+- It has 4 MB and 4,096 pixels on a side at most.
+- The folder is read once, at start, so restart the server after a change. A broken or wrongly
+  shaped file, or a `.png` or `.webp` whose name is no built-in map's, stops the start and is named.
+  Files of other kinds are left alone.
+- Over a picture the page draws the grid, and marks what a picture alone may not tell: walls, trees
+  and rocks have a dark shade and a line round them, low cover a broken line, ground that slows a
+  wave in each square, steps an arrow that points up, and a drop short strokes down its side. The
+  legend says which is which.
+- Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below
+  `/f/map/` that changes with its content, so browsers and servers on the way may keep it for good.
+- A map from `--maps-url` never gets one, also when its name is that of a built-in map.
+
 ### Accounts
 
 `--sign-in-issuer` names the OAuth service that keeps the accounts, written exactly as the `iss` of

@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `--pictures DIR` shows pictures of the built-in maps on the page of a fight, as its ground. What
+  blocks, gives cover or slows, the steps and the drops are marked over the picture, and the legend
+  tells the marks. A map without a picture, and every other map, is drawn as before. The README says
+  what a picture has to be like.
+
 ## [0.14.0]
 
 A fight now has a page of its own: the map in color, who stands where and how they are doing, live.

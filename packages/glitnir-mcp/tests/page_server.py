@@ -18,6 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from glitnir_mcp.limits import Viewers
 from glitnir_mcp.pages import PATH, SIGNED_IN, add_pages
+from glitnir_mcp.pictures import NONE, Pictures
 from glitnir_mcp.server import create_server
 from glitnir_mcp.signin import Issuer, add_sign_in, address
 from glitnir_mcp.store import Store
@@ -39,6 +40,7 @@ def page_server(
     sign_ins: Viewers | None = None,
     *,
     origin: str | None = None,
+    grounds: Pictures = NONE,
 ) -> Iterator[str]:
     """Its address. ``origin``: the public one, when that is another."""
     here = service.audience.removesuffix("/mcp")
@@ -47,7 +49,8 @@ def page_server(
     server = create_server(store, accounts=True, pages=f"{public}{PATH}")
     app = server.streamable_http_app(stateless_http=True, json_response=True)
     issuer = Issuer(address(service.url))
-    add_pages(app, store, Door(issuer, CLIENT_ID, public, SIGNED_IN), viewers, sign_ins)
+    door = Door(issuer, CLIENT_ID, public, SIGNED_IN)
+    add_pages(app, store, door, viewers, sign_ins, grounds)
     add_sign_in(app, issuer=issuer, public_url=address(service.audience), max_body_size=256 * 1024)
     port = urlsplit(here).port
     assert port

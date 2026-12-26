@@ -62,23 +62,18 @@ class _Ground:
         return cell[0] in self.columns and cell[1] in self.rows
 
 
-def picture(shown: Shown) -> str:
-    """The map with everyone on it."""
-    scene, theme = shown.scene, theme_of(shown.map_name)
-    ground = _ground(shown)
+def picture(shown: Shown, painted: str | None = None) -> str:
+    """The map with everyone on it. ``painted``: the address of a picture of the whole ground,
+    which then stands in place of the drawn one."""
+    theme, ground = theme_of(shown.map_name), _ground(shown)
     left, top = ground.columns.start * _C, ground.rows.start * _C
     wide, high = len(ground.columns) * _C, len(ground.rows) * _C
+    patterns = "" if painted else f"{_slow_pattern(theme)}{_plank_pattern(theme)}"
     parts = [
-        f"<defs>{_slow_pattern(theme)}{_plank_pattern(theme)}"
+        f"<defs>{patterns}"
         f'<clipPath id="part"><path d="M{left} {top}h{wide}v{high}h{-wide}z"/></clipPath></defs>',
         '<g clip-path="url(#part)">',
-        *_floor(ground, theme),
-        # Below all that blocks the way, which has to stay plain.
-        *_magic(shown, ground),
-        *_ledges(ground),
-        *_low_things(ground, theme),
-        *_solids(ground, theme),
-        *_thin_walls(scene, ground),
+        *(_marked(shown, ground, theme, painted) if painted else _drawn(shown, ground, theme)),
         "</g>",
         *_heights(ground, {parse_cell(c.cell) for c in shown.creatures}),
         *_numbers(ground),
@@ -94,37 +89,96 @@ def picture(shown: Shown) -> str:
     )
 
 
-def legend(shown: Shown) -> list[tuple[str, str]]:
-    """What the drawn part of the map has: a small picture and the words for each."""
+def _drawn(shown: Shown, ground: _Ground, theme: Theme) -> Iterator[str]:
+    """The ground and all on it, in the map's colors."""
+    yield from _floor(ground, theme)
+    # Below all that blocks the way, which has to stay plain.
+    yield from _magic(shown, ground)
+    yield from _ledges(ground)
+    yield from _low_things(ground, theme)
+    yield from _solids(ground, theme)
+    yield from _thin_walls(shown.scene, ground)
+
+
+def _marked(shown: Shown, ground: _Ground, theme: Theme, painted: str) -> Iterator[str]:
+    """The picture, and over it what a player has to know and a picture alone may not tell:
+    the squares, what blocks, what gives cover, what slows and where the heights change."""
+    here = set(ground.cells())
+    # Seen while the picture loads, and if it doesn't.
+    yield _fill(_path(here), theme.floor)
+    yield (
+        f'<image href="{painted}" width="{shown.scene.width * _C}" '
+        f'height="{shown.scene.height * _C}" preserveAspectRatio="none"/>'
+    )
+    lines = _grid(ground)
+    # A dark line and a light one in it: one of them shows on any ground.
+    yield _line(lines, "#000000", 2, 0.4)
+    yield _line(lines, _PAPER, 0.7, 0.35)
+    yield _waves(ground.slow & here - ground.solid)
+    for low, up in ground.steps.items():
+        if low in ground:
+            yield _arrow(low, up)
+    yield from _magic(shown, ground)
+    yield from _ledges(ground, ticked=True)
+    yield _fence(ground.low & here, here)
+    yield _wall(ground.solid & here, here)
+
+
+def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
+    """What the drawn part of the map has: a small picture and the words for each.
+    ``painted``: whether the ground is a picture."""
     theme = theme_of(shown.map_name)
     ground = _ground(shown)
     here = set(ground.cells())
     floor = _fill("M0 0h40v40h-40z", theme.floor)
+    one = {(0, 0)}
     entries = []
     if ground.solid & here:
-        body = _solid(theme, {(0, 0)}, {(0, 0)})
-        entries.append((floor + "".join(body), "Trees or rocks" if theme.round else "Wall"))
+        body = (
+            _wall(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)})
+            if painted
+            else "".join(_solid(theme, one, one))
+        )
+        entries.append((floor + body, "Trees or rocks" if theme.round else "Wall"))
     if any(_thin_walls(shown.scene, ground)):
         entries.append((floor + _line("M4 20h32", _INK, 7), "Thin wall"))
     if ground.low & here:
-        entries.append((floor + _box(theme, (0, 0, 1, 1)), "Low cover, can be crossed"))
+        body = (
+            _fence(one, {(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)})
+            if painted
+            else _box(theme, (0, 0, 1, 1))
+        )
+        entries.append((floor + body, "Low cover, can be crossed"))
     if ground.slow & here:
         slow = f"{_fill('M0 0h40v40h-40z', theme.slow)}{_fill('M0 0h40v40h-40z', 'url(#slow)')}"
         kind = theme.slow_is.capitalize() if theme is not theme_of(None) else "Rough ground"
         way_in = "double movement" if _is_entered(shown, ground.slow) else "nobody can enter"
+        if painted:
+            # Larger than on the map: here it has the square to itself.
+            slow = f'{floor}<g transform="translate(-6 -46) scale(1.9)">{_waves(one)}</g>'
         entries.append((slow, f"{kind}, {way_in}"))
     if ground.steps.keys() & here:
-        entries.append((_step(theme.floor, (0, 0), (0, -1)), "Steps, brighter toward the top"))
+        if painted:
+            entries.append((floor + _arrow((0, 0), (0, -1)), "Steps, the arrow points up"))
+        else:
+            steps = _step(theme.floor, (0, 0), (0, -1))
+            entries.append((steps, "Steps, brighter toward the top"))
+    if painted and any(_ledges(ground, ticked=True)):
+        entries.append((floor + _edge_of_a_drop(), "A drop, crossed by steps alone"))
     if any(ground.height(cell) for cell in here - ground.solid):
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
+    entries += _spells(shown, floor)
+    return [(_small(body), words) for body, words in entries]
+
+
+def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
     for magic in shown.magic:
         mark = (
             _force(20, 20)
             if magic.look is None
             else floor + _tint({(0, 0)}, magic.look) + _edge({(0, 0)}, magic.look)
         )
-        entries.append((mark, magic.name))
-    return [(_small(body), words) for body, words in entries]
+        yield mark, magic.name
 
 
 def is_a_part(shown: Shown) -> bool:
@@ -296,17 +350,19 @@ def _floor(ground: _Ground, theme: Theme) -> Iterator[str]:
     ]
     yield _fill(_path(planked), "url(#planks)")
     yield _fill(_path([cell for cell in open_cells if cell in ground.slow]), "url(#slow)")
-    (left, top), wide, high = (
-        (ground.columns.start * _C, ground.rows.start * _C),
-        len(ground.columns) * _C,
-        len(ground.rows) * _C,
-    )
-    lines = [f"M{x * _C} {top}v{high}" for x in ground.columns]
-    lines += [f"M{left} {y * _C}h{wide}" for y in ground.rows]
-    yield _line("".join(lines), "#000000", 1, 0.13)
+    yield _line(_grid(ground), "#000000", 1, 0.13)
     for low, up in ground.steps.items():
         if low in ground:
             yield _step(_color(ground, theme, low, laid), low, up)
+
+
+def _grid(ground: _Ground) -> str:
+    """The lines between the squares."""
+    left, top = ground.columns.start * _C, ground.rows.start * _C
+    wide, high = len(ground.columns) * _C, len(ground.rows) * _C
+    lines = [f"M{x * _C} {top}v{high}" for x in ground.columns]
+    lines += [f"M{left} {y * _C}h{wide}" for y in ground.rows]
+    return "".join(lines)
 
 
 def _color(ground: _Ground, theme: Theme, cell: _Cell, laid: set[_Cell]) -> str:
@@ -337,11 +393,11 @@ def _step(floor: str, low: _Cell, up: _Cell) -> str:
     return "".join(treads)
 
 
-def _ledges(ground: _Ground) -> Iterator[str]:
+def _ledges(ground: _Ground, *, ticked: bool = False) -> Iterator[str]:
     """The edges between two heights that nobody steps over, with a shadow at their foot that is
     broader the deeper it goes down."""
     joined = {frozenset(pair) for pair in ground.steps.items()}
-    edges, shadows = [], []
+    edges, shadows, ticks = [], [], []
     for x, y in ground.cells():
         for beside in ((x + 1, y), (x, y + 1)):
             here = (x, y)
@@ -355,11 +411,25 @@ def _ledges(ground: _Ground) -> Iterator[str]:
             if beside[0] > x:
                 edges.append(f"M{at_x} {at_y}v{_C}")
                 shadows.append(f"M{at_x} {at_y}h{broad}v{_C}h{-broad}z")
+                ticks += [_tick(at_x, at_y + n, drop, across=True) for n in (8, 20, 32)]
             else:
                 edges.append(f"M{at_x} {at_y}h{_C}")
                 shadows.append(f"M{at_x} {at_y}v{broad}h{_C}v{-broad}z")
+                ticks += [_tick(at_x + n, at_y, drop, across=False) for n in (8, 20, 32)]
     yield _fill("".join(shadows), "#000000", 0.3)
-    yield _line("".join(edges), _INK, 3)
+    if not ticked:
+        yield _line("".join(edges), _INK, 3)
+        return
+    # Short strokes down the drop, as on a surveyor's map: a wall has none.
+    strokes = "".join(edges + ticks)
+    yield _line(strokes, _PAPER, 6, 0.75)
+    yield _line(strokes, _INK, 3)
+
+
+def _tick(x: int, y: int, drop: int, *, across: bool) -> str:
+    """A stroke from an edge to its lower side."""
+    long = 9 if drop > 0 else -9
+    return f"M{x} {y}{'h' if across else 'v'}{long}"
 
 
 # ── what stands on it ────────────────────────────────────────────────────────
@@ -411,6 +481,52 @@ def _thin_walls(scene: GridScene, ground: _Ground) -> Iterator[str]:
         and min(wall.y1, wall.y2) <= rows.stop
     )
     yield _line(walls, _INK, 7)
+
+
+# ── over a picture ───────────────────────────────────────────────────────────
+
+# A wall has a dark shade and a whole line, low cover a broken line, ground that slows a small
+# wave in a corner of each square, a drop strokes down its side: they differ without their colors.
+
+
+def _wall(solid: set[_Cell], here: set[_Cell]) -> str:
+    edge = "".join(_along(solid, side, 2) for side in _inner_sides(solid, here))
+    return f"{_fill(_path(solid), '#000000', 0.38)}{_line(edge, _INK, 6)}{_line(edge, _PAPER, 2)}"
+
+
+def _fence(low: set[_Cell], here: set[_Cell]) -> str:
+    edge = "".join(_along(low, side, 4) for side in _inner_sides(low, here))
+    return f"{_line(edge, _INK, 6, 0.85)}{_line(edge, _TURN, 3, dashes='5 7')}"
+
+
+def _inner_sides(cells: set[_Cell], here: set[_Cell]) -> Iterator[tuple[_Cell, _Cell]]:
+    """Where the cells end inside the drawn part: at its own edge there is nothing to tell."""
+    for (x, y), out in sorted(_sides(cells)):
+        if (x + out[0], y + out[1]) in here:
+            yield (x, y), out
+
+
+def _edge_of_a_drop() -> str:
+    path = "M4 16h32" + "".join(_tick(x, 16, 5, across=False) for x in (8, 20, 32))
+    return f"{_line(path, _PAPER, 6, 0.75)}{_line(path, _INK, 3)}"
+
+
+def _waves(slow: set[_Cell]) -> str:
+    waves = "".join(f"M{x * _C + 6} {y * _C + 33}q4-6 8 0t8 0" for x, y in sorted(slow))
+    return f"{_line(waves, _INK, 5, 0.8)}{_line(waves, _PAPER, 2.2)}"
+
+
+def _arrow(low: _Cell, up: _Cell) -> str:
+    """Two points on the lower cell of a step, toward the higher one."""
+    x, y = low[0] * _C + 20, low[1] * _C + 20
+    across, down = up[0] - low[0], up[1] - low[1]
+    path = "".join(
+        f"M{x + across * (tip - 8) - down * 10} {y + down * (tip - 8) + across * 10}"
+        f"L{x + across * tip} {y + down * tip}"
+        f"L{x + across * (tip - 8) + down * 10} {y + down * (tip - 8) - across * 10}"
+        for tip in (1, 13)
+    )
+    return f"{_line(path, _INK, 7)}{_line(path, _PAPER, 3)}"
 
 
 def _magic(shown: Shown, ground: _Ground) -> Iterator[str]:
