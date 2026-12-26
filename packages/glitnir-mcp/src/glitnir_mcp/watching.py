@@ -19,9 +19,8 @@ from glitnir_mcp.battle import Battle
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.fights import health_of, is_ally, letters_of
 from glitnir_mcp.maps import level
+from glitnir_mcp.sight import SENSELESS, sees, sees_cell
 
-# A hero with one of these sees nothing.
-_SENSELESS = frozenset({"petrified", "unconscious"})
 _BIG = frozenset({"large", "huge", "gargantuan"})
 # The spells that stay on the ground they fill for as long as their caster concentrates.
 _FILLS_THE_GROUND = frozenset({"black-tentacles", "entangle", "web"})
@@ -65,6 +64,20 @@ class Magic:
 
 
 @dataclass(frozen=True)
+class Trace:
+    """What the fight left on the ground: what a creature that was badly hurt lost, or what an
+    area's damage did to the squares it filled."""
+
+    # "blood", "bone", "leaves" and so on, or a damage type.
+    kind: str
+    cells: frozenset[str]
+    # Whether it is of a creature that fell, which leaves more.
+    fell: bool
+    # For the look of it, the same for every viewer.
+    seed: int
+
+
+@dataclass(frozen=True)
 class Shown:
     scene: GridScene
     map_name: str | None
@@ -74,6 +87,8 @@ class Shown:
     # In the order of their turns.
     creatures: tuple[Creature, ...]
     magic: tuple[Magic, ...]
+    # Areas first, the oldest first, then what creatures left.
+    traces: tuple[Trace, ...]
 
 
 def shown(campaign: Campaign, battle: Battle) -> Shown:
@@ -99,7 +114,18 @@ def shown(campaign: Campaign, battle: Battle) -> Shown:
             _creature(battle, c, letters[c.entity_id], looks.of(c.entity_id)) for c in seen
         ),
         magic=(*_on_the_ground(battle, eyes, seen), *_forces(battle, eyes, seen)),
+        traces=_traces(battle, looks, fight.seed),
     )
+
+
+def _traces(battle: Battle, looks: faces.Faces, seed: int) -> tuple[Trace, ...]:
+    trail = battle.trail
+    areas = (Trace(s.damage, s.cells, False, seed) for s in trail.areas)
+    spots = (
+        Trace(looks.remains(s.creature, s.form), frozenset({s.cell}), s.fell, seed)
+        for s in trail.spots.values()
+    )
+    return (*areas, *spots)
 
 
 def _eyes(battle: Battle) -> list[Combatant]:
@@ -111,32 +137,27 @@ def _eyes(battle: Battle) -> list[Combatant]:
         if c.entity_id in battle.characters
         and c.is_alive
         and view.tracked_hp.get(c.entity_id, 0) > 0
-        and not view.active_conditions.get(c.entity_id, set()) & _SENSELESS
+        and not view.active_conditions.get(c.entity_id, set()) & SENSELESS
     ]
 
 
 def _sees(battle: Battle, eye: Combatant, other: Combatant) -> bool:
-    """SRD 5.2 Blinded, Invisible, Blindsight and Truesight, as the engine reads them. Whoever
-    hides has the Invisible condition."""
-    view, ground = battle.view, battle.ground
-    there = view.actor_zone[other.entity_id]
-    blindsight, truesight = (
-        bool(feet) and ground.within_range(view.actor_zone[eye.entity_id], there, feet or 0)
-        for feet in (eye.senses.blindsight, eye.senses.truesight)
+    view = battle.view
+    return sees(
+        battle.ground,
+        eye,
+        view.actor_zone[eye.entity_id],
+        _conditions(view, eye),
+        view.actor_zone[other.entity_id],
+        _conditions(view, other),
     )
-    if "invisible" in _conditions(view, other) and not (blindsight or truesight):
-        return False
-    return _sees_cell(battle, eye, there)
 
 
 def _sees_cell(battle: Battle, eye: Combatant, cell: str) -> bool:
-    view, ground = battle.view, battle.ground
-    here = view.actor_zone[eye.entity_id]
-    if "blinded" in _conditions(view, eye):
-        reach = eye.senses.blindsight
-        if not reach or not ground.within_range(here, cell, reach):
-            return False
-    return ground.can_see(here, cell, eye.senses)
+    view = battle.view
+    return sees_cell(
+        battle.ground, eye, view.actor_zone[eye.entity_id], _conditions(view, eye), cell
+    )
 
 
 def _conditions(view: LiveCombatView, creature: Combatant) -> set[str]:
@@ -244,4 +265,4 @@ def _told(
     return name, cells
 
 
-__all__ = ["Creature", "Magic", "Shown", "shown"]
+__all__ = ["Creature", "Magic", "Shown", "Trace", "shown"]

@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture and the letter, a bar for the hurt, large creatures drawn larger, the fallen lying down,
   a mark for whoever acts and for whoever is asked about a Reaction.
   A picture's address changes with it, and the server serves only those of the pages it has drawn.
+- A fight leaves traces on the map of its page: blood where a creature was badly hurt or fell, or
+  what stands for it for those that don't bleed, and scorch, frost, acid, a lightning burn or ash on
+  the squares that an area of damage filled. They change no rule, the newest and strongest stay, and
+  nothing shows that no hero could see when it happened. Fights saved before open unchanged: nothing
+  new is stored.
 - On a telephone the map keeps its squares large and scrolls in its own box, starting at whoever
   has the turn.
 - `--pictures DIR` shows pictures of the built-in maps on the page of a fight, as its ground. What

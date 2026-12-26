@@ -290,6 +290,23 @@ creature that has no honest picture keeps its letter.
   when its name or description names that monster. Else its name, type and size decide, or it keeps
   its letter.
 
+**A fight leaves traces on the map.** A creature that is Bloodied by a hit, or falls, leaves some
+blood where it stands. Whoever doesn't bleed leaves something else, by its type: bone chips, dust,
+rubble, embers, a puddle, slime or leaves. An area of Fire damage, such as a Fireball or a dragon's
+breath, leaves the squares it filled scorched. Cold leaves frost, Acid pits, Lightning a burn and
+Necrotic thin ash. All of it is drawn by the server's own code, lies on the ground below the grid
+and the tokens, and changes no rule.
+
+- It is only for the eye. It lies on a picture of a map too, and the legend says what it is.
+- Only the newest stays: 6 areas, and 24 squares with what creatures left, where the fallen stay
+  before the hurt. A newer area covers an older one.
+- Nothing shows that no hero could see when it happened: nothing from an unseen creature, none of
+  its areas, and no square of an area that was out of sight. Such a trace never turns up later.
+- What a creature leaves tells no more than its picture does: an NPC or a homebrew monster whose
+  picture doesn't say what it is bleeds like anybody.
+- Nothing of it is saved. It comes from the record of the fight, so every viewer sees the same,
+  also after a restart.
+
 **The page is private at first.** It opens only for the player whose campaign it is, after signing in
 there with the account they chose when they connected Glitnir to the chat. The browser stays signed in
 for 30 days, or until "Sign out" at the foot of the page. Everyone else is told that the map is private,

@@ -34,6 +34,14 @@ class Face:
     token: str | None
 
 
+@dataclass(frozen=True)
+class _Played:
+    size: str
+    token: str | None
+    # What the picture is of: the slug of an SRD monster, or a word, or nothing.
+    drawn: str | None
+
+
 class Faces:
     """The faces of the creatures of one fight."""
 
@@ -55,9 +63,26 @@ class Faces:
             return Face(_size(form), likeness.of_monster(form))
         if entity_id in self._battle.characters:
             return Face("medium", self._hero(entity_id))
+        if (played := self._played(entity_id)) is None:
+            return Face("medium", None)
+        return Face(played.size, played.token)
+
+    def remains(self, entity_id: str, form: str | None) -> str:
+        """What a creature that was badly hurt leaves on the ground, from the type of what its
+        picture shows: whoever's picture doesn't tell its type bleeds like anybody. ``form``:
+        the stat block whose shape it had then."""
+        if form:
+            return _remains(form)
+        if entity_id in self._battle.characters:
+            return "blood"
+        played = self._played(entity_id)
+        return "blood" if played is None else _remains(played.drawn)
+
+    def _played(self, entity_id: str) -> _Played | None:
+        """What shows of one whom the server plays, or None where nothing may."""
         slug = self._foes.get(entity_id)
         if slug is None:
-            return Face("medium", None)
+            return None
         npc = next((n for n in self._campaign.npcs if n.id == entity_id), None)
         own = next((m for m in self._campaign.monsters if m.slug == slug), None)
         if own is not None and monsters.lost(own) is None:
@@ -72,13 +97,13 @@ class Faces:
         elif (found := srd.library().get_monster(slug)) is not None:
             block, drawn, token, called = found, slug, likeness.of_monster(slug), found.name
         else:
-            return Face("medium", None)
+            return None
         if npc is not None and not _tells_no_more(
             npc.name, npc.description, str(block.creature_type), drawn, called
         ):
             # Nor its size, which the bar and the list would tell. Never from the secrets.
-            return Face("medium", None)
-        return Face(str(block.creature_size), token)
+            return None
+        return _Played(str(block.creature_size), token, drawn)
 
     def _hero(self, entity_id: str) -> str | None:
         if self._heroes is None:
@@ -89,6 +114,27 @@ class Faces:
             ids = [c.id for c in self._campaign.characters]
             self._heroes = dict(zip(ids, likeness.party(sheets), strict=True))
         return self._heroes.get(entity_id)
+
+
+# Of the undead and the elementals, and of those of a type that doesn't bleed, what is left of
+# each. Every other creature bleeds.
+_REMAINS = {
+    "bone": "avatar-of-death lich minotaur-skeleton skeleton warhorse-skeleton",
+    "dust": "air-elemental djinni dust-mephit ghost invisible-stalker mummy mummy-lord shadow "
+    "specter will-o-wisp wraith",
+    "embers": "azer-sentinel efreeti fire-elemental magma-mephit magmin salamander",
+    "water": "ice-mephit steam-mephit water-elemental",
+    "rubble": "earth-elemental gargoyle xorn",
+}
+_OF_A_TYPE = {"construct": "rubble", "ooze": "slime", "plant": "leaves"}
+
+
+def _remains(slug: str | None) -> str:
+    for left, those in _REMAINS.items():
+        if slug in those.split():
+            return left
+    block = None if slug is None else srd.library().get_monster(slug)
+    return "blood" if block is None else _OF_A_TYPE.get(str(block.creature_type), "blood")
 
 
 def _size(slug: str) -> str:

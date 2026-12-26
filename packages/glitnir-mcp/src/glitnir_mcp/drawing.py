@@ -14,7 +14,7 @@ from typing import Protocol
 from dnd5e_engine import GridScene, parse_cell
 from dnd5e_engine.spatial import GridTopology
 
-from glitnir_mcp import tokens
+from glitnir_mcp import tokens, traces
 from glitnir_mcp.themes import Slow, Theme, shade, theme_of
 from glitnir_mcp.watching import Creature, Shown
 
@@ -119,7 +119,7 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
 
 def _drawn(shown: Shown, ground: _Ground, theme: Theme) -> Iterator[str]:
     """The ground and all on it, in the map's colors."""
-    yield from _floor(ground, theme)
+    yield from _floor(ground, theme, _traces(shown, ground))
     # Below all that blocks the way, which has to stay plain.
     yield from _magic(shown, ground)
     yield from _ledges(ground)
@@ -138,6 +138,7 @@ def _marked(shown: Shown, ground: _Ground, theme: Theme, painted: str) -> Iterat
         f'<image href="{painted}" width="{shown.scene.width * _C}" '
         f'height="{shown.scene.height * _C}" preserveAspectRatio="none"/>'
     )
+    yield _traces(shown, ground)
     lines = _grid(ground)
     # A dark line and a light one in it: one of them shows on any ground.
     yield _line(lines, "#000000", 2, 0.3)
@@ -222,6 +223,7 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
     if any(ground.height(cell) for cell in here - ground.solid):
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
     entries += _spells(shown, floor)
+    entries += _left_by_it(shown, ground, floor)
     return [(_small(body), words) for body, words in entries]
 
 
@@ -234,6 +236,12 @@ def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
         columns, rows = zip(*map(parse_cell, magic.cells), strict=True)
         mark = floor + _tint({(0, 0)}, magic.look) + _edge({(0, 0)}, magic.look)
         yield mark, f"{magic.name}, {_span('column', columns)}, {_span('row', rows)}"
+
+
+def _left_by_it(shown: Shown, ground: _Ground, floor: str) -> list[tuple[str, str]]:
+    if not _traces(shown, ground):
+        return []
+    return [(floor + traces.sample(), "Traces of the fight, no effect on the rules")]
 
 
 def _span(of: str, numbers: Sequence[int]) -> str:
@@ -387,7 +395,13 @@ def _plank_pattern(theme: Theme) -> str:
     )
 
 
-def _floor(ground: _Ground, theme: Theme) -> Iterator[str]:
+def _traces(shown: Shown, ground: _Ground) -> str:
+    """What the fight left, on the ground and below the grid."""
+    return traces.draw(shown.traces, set(ground.cells()) - ground.solid)
+
+
+def _floor(ground: _Ground, theme: Theme, left: str) -> Iterator[str]:
+    """``left``: what lies on the floor, under the lines between the squares."""
     open_cells = [cell for cell in ground.cells() if cell not in ground.solid]
     everywhere = _path(list(ground.cells()))
     yield _fill(everywhere, theme.floor)
@@ -410,6 +424,7 @@ def _floor(ground: _Ground, theme: Theme) -> Iterator[str]:
     ]
     yield _fill(_path(planked), "url(#planks)")
     yield _fill(_path([cell for cell in open_cells if cell in ground.slow]), "url(#slow)")
+    yield left
     yield _line(_grid(ground), "#000000", 1, 0.13)
     for low, up in ground.steps.items():
         if low in ground:

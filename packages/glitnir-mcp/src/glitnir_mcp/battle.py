@@ -52,6 +52,7 @@ from nat20_bridge.encounter import sanitize_name
 from glitnir_mcp.campaign import Command, Fight
 from glitnir_mcp.kept import SHELF, Kept
 from glitnir_mcp.srd import library
+from glitnir_mcp.trail import Moment, Trail, moment
 
 _LOGGER = logging.getLogger("glitnir_mcp")
 
@@ -118,6 +119,11 @@ class Battle:
     characters: frozenset[str]
     names: dict[str, str]
     ground: GridTopology
+    # The stat blocks of those whom the server plays.
+    blocks: dict[str, str]
+    # The fight as the last step left it, and what the steps so far left on the ground.
+    moment: Moment
+    trail: Trail = field(default_factory=Trail)
     # Whether a later call may go on from here. Not from a mere look: the campaign it read can
     # be an action behind the one that is saved by now.
     keeps: bool = True
@@ -171,6 +177,16 @@ class Battle:
         for event in events:
             if isinstance(event, CombatantJoined):
                 self.names[event.entity_id] = sanitize_name(event.name)
+        now = moment(self.view)
+        self.trail.follow(
+            events,
+            self.moment,
+            now,
+            ground=self.ground,
+            heroes=self.characters,
+            blocks=self.blocks,
+        )
+        self.moment = now
         self.events += events
         return events
 
@@ -222,7 +238,7 @@ class Battle:
         when it stopped in the middle of one to ask: the answer needs the state before."""
         if self.question is not None or not self.keeps:
             return
-        rest = (self.names, self.events, self.earlier, self.stalled)
+        rest = (self.names, self.events, self.earlier, self.stalled, self.trail)
         try:
             frozen = pickle.dumps((freeze_combat(self.handle), rest), pickle.HIGHEST_PROTOCOL)
         except Exception as exc:  # noqa: BLE001  # pickling may raise any, and the record is enough
@@ -303,6 +319,10 @@ def _seated(fight: Fight, handle: CombatHandle, answers: _Answers, *, keeps: boo
         names={member.entity_id: member.name for member in fight.party}
         | {foe.entity_id: foe.name for foe in fight.foes},
         ground=GridTopology(fight.scene),
+        blocks={
+            f.entity_id: f.monster_template_slug for f in fight.foes if f.monster_template_slug
+        },
+        moment=moment(get_live(handle)),
         keeps=keeps,
     )
 
@@ -337,12 +357,12 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
 async def _from_memory(fight: Fight, kept: Kept, *, keeps: bool) -> Battle:
     answers = _Answers(fight.reactions, kept.answers)
     # Bytes that ``Battle.keep`` made in this very process.
-    combat, (names, events, earlier, stalled) = pickle.loads(kept.battle)  # nosec B301
+    combat, (names, events, earlier, stalled, trail) = pickle.loads(kept.battle)  # nosec B301
     handle = thaw_combat(combat, choose_reaction=answers)
     with _released_on_error(handle):
         battle = _seated(fight, handle, answers, keeps=keeps)
         battle.names, battle.events, battle.earlier = names, events, earlier
-        battle.stalled = stalled
+        battle.stalled, battle.trail = stalled, trail
         if kept.steps < len(fight.commands):
             await battle.play(fight.commands[kept.steps :])
             battle.keep(fight, len(fight.commands))
