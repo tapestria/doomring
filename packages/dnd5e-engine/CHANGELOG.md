@@ -31,7 +31,7 @@ dice, unless Spirit Guardians struck a creature that resists Radiant or Necrotic
 - A feature can spend another feature's uses (Channel Divinity, Sorcery Points, Focus Points).
 - `Combatant`: `steady_aim`, `speed_held`, `reckless`, `frenzy_ready`,
   `cast_leveled_spell_this_turn`, `quickened_this_turn`, `stunning_strike_used_this_turn`,
-  `speed_halved_by`, `open_to_attack_by`.
+  `speed_halved_by`, `open_to_attack_by`, `like_a_character`.
 - `CastFailed` reasons `already_moved`, `invalid_weapon`, `no_attack_action`,
   `not_an_action_spell`, `leveled_spell_cast`, `quickened_this_turn`, `no_qualifying_hit`;
   `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
@@ -41,10 +41,14 @@ dice, unless Spirit Guardians struck a creature that resists Radiant or Necrotic
 - `EncounterMemberSpec.like_a_character`: a monster or NPC that falls Unconscious and makes death
   saves at 0 Hit Points instead of dying (SRD 5.2 Monster Death). `docs/concepts/combat.md` has the
   rest.
+- `knock_out` works with a stat block's "Melee or Ranged" attack on a target within its reach. It was
+  refused with `knock_out_not_melee`.
 - `DamageApplied.bloodied` and `AttackRolled.thrown`. `nat20-bridge` narrates the first.
 
 ### Fixed
 
+- Undead Fortitude never raises a creature that lies at 0 Hit Points already. The trait is for damage
+  that reduces it to 0.
 - Spirit Guardians deals Radiant damage, or Necrotic when an evil creature casts it, by the alignment
   in its stat block. It was Necrotic for everybody. A character's is Radiant, and Necrotic with
   `PlayerIntent.damage_type="necrotic"`. The dice are the same; the damage can differ where a creature

@@ -7414,8 +7414,11 @@ def _emit_apply_damage(
     # narration keeps saying "took 12 damage"); THIS is the one place that
     # full amount would otherwise drop ``tracked_hp`` to ≤0 and (below)
     # synthesize a ``Death``. Popped at the end of every hit, whether or not it
-    # changes the outcome, so a stale flag never leaks into a later one.
-    if not event.hit_continues and live.undead_fortitude_holds.pop(event.target_id, False):
+    # changes the outcome, so a stale flag never leaks into a later one. A later
+    # ray of one cast can carry it for a creature that an earlier one brought to
+    # 0 (its snapshot is older): that one stays down.
+    held_on = not event.hit_continues and live.undead_fortitude_holds.pop(event.target_id, False)
+    if held_on and hit.hp_before > 0:
         new_hp = max(1, new_hp)
     # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     # Hit Points with a melee attack, you can instead reduce the creature to 1

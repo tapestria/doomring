@@ -208,7 +208,8 @@ def _undead_fortitude_holds(
     if (
         MonsterTraitMechanic.UNDEAD_FORTITUDE not in target.trait_mechanics
         or not dealt
-        or total < target.hp_current
+        # Damage can't reduce what lies at 0 Hit Points already.
+        or not 0 < target.hp_current <= total
         or is_crit
         or any(damage_type == "radiant" and amount > 0 for damage_type, amount in dealt)
         # A pulled blow reduces the creature to 1 Hit Point "instead" of 0, so

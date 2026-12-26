@@ -107,7 +107,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   "The troll dies only if it starts its turn with 0 Hit Points and doesn't
   regenerate." The engine kills every monster the instant it drops to 0. Playing
   it needs a monster that is down but not dead: no turn, a target for Fire and
-  Acid, back up at its turn's start.
+  Acid, back up at its turn's start. One seated with
+  `EncounterMemberSpec.like_a_character` does lie there, and only makes death saves.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_damage`,
   `_apply_regeneration`)
 - **Every behaviour profile aims an area the same way (2026-10-04, C26b).**
@@ -1420,6 +1421,17 @@ zone + apply logic:
   Action spell can both spend one, and so can a Shield or Counterspell cast on one's own turn
   (against an opportunity attack, or another's Counterspell).
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_cast_payable`)
+- **Phantasmal Killer doesn't end with the first save (2026-12-26).** SRD 5.2: "On
+  a successful save, the target takes half as much damage, and the spell ends."
+  The damage is halved, and the caster goes on concentrating: a cast that caught
+  nobody is held by an anchor, as most such spells should be. Needs a field that says
+  a first success ends the spell.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_concentration_anchor`)
+- **Who is immune to Unconscious falls Unconscious at 0 Hit Points
+  (2026-12-26).** An Air Elemental seated with
+  `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.
+  The SRD says nothing of such a creature: its monsters die at 0.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_zero_hp_to_character`)
 - **A monster seated at 0 Hit Points is not dead (2026-12-21).** A monster dies
   when damage drops it to 0; one a host seats with `hp_current=0` never took
   that damage, so it starts alive at 0, takes no action on its turn, and keeps
@@ -1670,7 +1682,10 @@ now calls the engine rather than standing in for it. Residual gaps:
   (`packages/dnd5e-engine/src/dnd5e_engine/specs.py`)
 - **All rays and leaps of a spell are aimed before the first is rolled
   (2026-12-25).** Rays left over when their target dies hit the dead creature.
-  SRD 5.2 lets a caster aim each Scorching Ray after seeing the last.
+  SRD 5.2 lets a caster aim each Scorching Ray after seeing the last. The
+  hits of one cast also read the target's Hit Points from before the cast, so
+  Undead Fortitude is rolled for a ray that strikes a fallen creature (it changes
+  nothing), and not for one that takes the last Hit Points after another ray.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
 - **A stat block's creature doesn't look after itself on the party's side
   (2026-12-25).** An allied Commoner with 1 Hit Point walks up to its foes, and

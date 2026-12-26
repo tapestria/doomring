@@ -13,7 +13,14 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import CombatHandle, drain_pending_events, end_combat, get_live
+from dnd5e_engine import (
+    Adjudication,
+    CombatHandle,
+    adjudicate,
+    drain_pending_events,
+    end_combat,
+    get_live,
+)
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.spatial import cell_id
@@ -103,6 +110,39 @@ def test_a_characters_own_blow_can_still_knock_out() -> None:
         knock_out=True,
     )
     assert _types(handle) == ["knocked_out"]
+
+
+def test_undead_fortitude_is_for_the_blow_that_brings_it_to_0() -> None:
+    """SRD 5.2: "If damage reduces the zombie to 0 Hit Points". The save would succeed here."""
+    shot = _villain(monster_template_slug="zombie", zone_id=cell_id(8, 0))
+    handle = _fight(shot, foe(monster_template_slug="ogre", zone_id=cell_id(9, 9)))
+    felled = Adjudication(
+        kind="damage", target_id=VILLAIN, amount=1, damage_type="radiant", reason="A beam falls."
+    )
+    adjudicate(handle, felled)
+    act(handle, HERO, intent_type="attack", weapon_id="longbow", target_id=VILLAIN)
+    ends = [e.type for e in _told(handle, "unconscious", "save_rolled", "death")]
+    assert ends == ["unconscious", "death"]
+
+
+def test_a_later_ray_does_not_raise_whom_an_earlier_one_felled() -> None:
+    hero = {"spells_known": ["scorching-ray"], "spell_slots": {2: 1}}
+    fell = 0
+    for seed in range(1, 40):
+        handle, _ = start(
+            [pc(**hero)],
+            seed=seed,
+            encounter=[
+                _villain(monster_template_slug="zombie", ac=1, side="party"),
+                foe(monster_template_slug="ogre", zone_id=cell_id(9, 9)),
+            ],
+        )
+        cast = {"intent_type": "cast_spell", "spell_id": "scorching-ray", "slot_level": 2}
+        act(handle, HERO, **cast, target_id=VILLAIN, target_ids=[VILLAIN] * 3)
+        if "unconscious" in _types(handle):
+            fell += 1
+            assert get_live(handle).tracked_hp[VILLAIN] == 0
+    assert fell > 10
 
 
 def _dying_ally(**hero: Any) -> CombatHandle:
