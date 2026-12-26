@@ -6,6 +6,7 @@ the campaign, and from then on it is a story like any other: every part of it ca
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Mapping
 from functools import cache
@@ -15,7 +16,7 @@ from typing import Any
 from nat20_bridge.models import AbilityScoresModel, slugify
 from pydantic import BaseModel, ConfigDict
 
-from glitnir_mcp import srd
+from glitnir_mcp import npcs, srd
 from glitnir_mcp.campaign import Attitude, Campaign, Npc, Scene, Story
 from glitnir_mcp.errors import GameError
 
@@ -76,9 +77,10 @@ def every() -> dict[str, Adventure]:
 
 
 def titled(name: str) -> str | None:
-    """The slug of the adventure whose title is in ``name``: "No Rings at Pennyford 2" too."""
-    said = f" {srd.key(name)} "
-    return next((s for s, a in every().items() if f" {_key(a.title)} " in said), None)
+    """The slug of the adventure that ``name`` is the title of: "No Rings at Pennyford 2" too,
+    and no other name that only holds the title."""
+    said = re.sub(r" (\d+|ii|iii|iv|v)$", "", _key(name))
+    return next((s for s, a in every().items() if _key(a.title) == said), None)
 
 
 def is_title(text: str) -> str | None:
@@ -144,12 +146,12 @@ def begin(campaign: Campaign, slug: str, room: int | None) -> str:
             "(`act_ends`, no `acts` ahead, and every scene ahead taken out with an empty text), "
             "or in a campaign of its own: start_campaign."
         )
-    ties = [old.ties, *(f"{name}: {why}" for name, why in ready.ties.items())]
     campaign.story = Story(
         premise=ready.premise,
         truth=ready.truth,
         palette=ready.palette,
-        ties=" ".join(filter(None, ties)),
+        ties=old.ties,
+        hero_ties=ready.ties,
         acts=[ready.act],
         over=old.over,
         happened=old.happened,
@@ -163,8 +165,26 @@ def begin(campaign: Campaign, slug: str, room: int | None) -> str:
             for scene in ready.scenes
         ],
         waiting=[_npc(person) for person in ready.people],
+        blocks={p.name: srd.find("monsters", p.stat_block) for p in ready.people},
+        dead_before=[c.id for c in campaign.characters if c.dead],
         ready=slug,
     )
+    replaced = [
+        f"Its {what}: {text}"
+        for what, text, new in (
+            ("premise", old.premise, ready.premise),
+            ("truth", old.truth, ready.truth),
+            ("palette", old.palette, ready.palette),
+        )
+        if text and text != new
+    ]
+    if replaced:
+        replaced = [
+            npcs.FOR_THE_GAME_MASTER,
+            "The campaign's story before this one is replaced. Keep what still holds, with "
+            "`truth`, `palette` or `premise`.",
+            *replaced,
+        ]
     free = [
         f"- {name}: {_heroes()[name]['line']} {why}"
         for name, why in ready.ties.items()
@@ -179,6 +199,7 @@ def begin(campaign: Campaign, slug: str, room: int | None) -> str:
     ]
     return "\n".join(
         [
+            *replaced,
             f"{ready.title} is a ready adventure for one evening, for heroes of level "
             f"{ready.level}. What the players know: {ready.premise}",
             *(heroes if free and room != 0 else []),

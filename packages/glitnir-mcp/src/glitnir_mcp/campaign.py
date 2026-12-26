@@ -186,6 +186,8 @@ class Story(BaseModel):
     over: list[str] = Field(default_factory=list)
     scenes: list[Scene] = Field(default_factory=list)
     now: Scene | None = None
+    # Scenes that have been played or left, so that a return to one finds its notes.
+    past: list[Scene] = Field(default_factory=list)
     # What came of the scenes of this act.
     happened: list[str] = Field(default_factory=list)
     # Of a ready adventure: people who join the campaign when a scene of theirs begins.
@@ -194,6 +196,13 @@ class Story(BaseModel):
     ready: str = ""
     # Of a ready adventure: its people who have joined, by id, with the name its scenes give them.
     cast: dict[str, str] = Field(default_factory=dict)
+    # Of a ready adventure: the stat block of each of its people, by that name, for a fight that
+    # names somebody who isn't there to be fought.
+    blocks: dict[str, str] = Field(default_factory=dict)
+    # Of a ready adventure: why each ready hero is there. Told of those who are played.
+    hero_ties: dict[str, str] = Field(default_factory=dict)
+    # Characters who were dead before the adventure began.
+    dead_before: list[str] = Field(default_factory=list)
 
 
 class Campaign(BaseModel):

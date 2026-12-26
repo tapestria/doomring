@@ -83,12 +83,14 @@ length and hands it back when it is needed.
 `plan_story` writes. It changes what is given and leaves the rest. With `now` it begins a scene and
 replies with all that the scene draws on: its notes, the secrets of the people named in it, the
 premise, the act, the truth, the palette, the ties and the last things that happened. A scene that
-nobody planned gets the same. `act_ends` closes an act and hands over what the next one is drawn from.
+nobody planned gets the same. A scene that was left or played keeps its notes, and `now` with its name
+brings it back. `act_ends` closes an act and hands over what the next one is drawn from. The players
+read what it says. `acts` with one empty text takes all acts out.
 `get_story` only reads: the whole plan, for a chat that goes on with the game. `get_campaign` shows
 the players' part alone.
 
-The replies of both tools hold the secrets and are marked for the game master. They are not locked:
-whoever opens a tool's reply in their app can read them.
+A reply that holds secrets says first that it is for the game master alone. Nothing is locked:
+whoever unfolds a tool call in their chat app can read what was sent and what came back.
 
 ### Ready adventures
 
@@ -105,8 +107,11 @@ three:
 `start_campaign` with the title as `name` begins it, and so does `plan_story` with the title as
 `premise` in a campaign that exists, once no other story has a scene, an act or scenes ahead there.
 It is copied into the campaign, and from then on every part of it can change. Its people join the
-campaign when a scene of theirs begins. Should somebody who would fight have died already, another of
-their kind stands in their place, and a helper who has died stays away. In such a campaign, `add_character` with only the name or
+campaign when a scene of theirs begins, or sooner when a call names them: save_npc, start_fight, or a
+scene of the table's own. `get_story` shows those still to come, with their secrets. Should somebody
+who would fight be dead or gone, another of their kind stands in their place, and a helper stays away.
+While the story lasts and its palette says that nobody dies for good, a fight that ends with a hero
+or one of its people dead says how to bring them back. In such a campaign, `add_character` with only the name or
 first name of a ready hero brings the finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue),
 Oda Quill (cleric) or Ilven Farrow (wizard). After its last scene it goes on as an ordinary story.
 

@@ -142,6 +142,7 @@ async def start(
 ) -> str:
     """Start a fight on the built-in map of this name, or on the map server's ``map_file``."""
     check_no_fight(campaign)
+    plot.meet(campaign, [*monsters, *allies])
     if not 1 <= len(monsters) <= MAX_FOES:
         raise GameError(f"Name 1 to {MAX_FOES} monsters, one entry for each.")
     party = _fighters(campaign, characters)

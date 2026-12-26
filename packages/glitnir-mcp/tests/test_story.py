@@ -12,7 +12,10 @@ import pytest
 from glitnir_mcp import adventures
 from tests.conftest import BROM, Player, code_in
 
-MASTER = "FOR THE GAME MASTER ALONE."
+MASTER = (
+    "FOR THE GAME MASTER ALONE. Don't read this out: the players learn of it as the story reveals "
+    "it."
+)
 PLAN = {
     "premise": "Nobody remembers the ferry at night. Warm and eerie. Left out: spiders.",
     "truth": "The ferrywoman pays a hag with an hour of each passenger's memory.",
@@ -58,6 +61,8 @@ async def test_an_act_that_ends_hands_over_what_the_next_one_draws_on(player: Pl
 
 async def test_the_players_replies_hold_no_secret(player: Player) -> None:
     await _planned(player)
+    assert (await player.play("plan_story", truth="The hag waits.")).startswith(MASTER)
+    await player.play("plan_story", truth=PLAN["truth"])
     await player.play("plan_story", now="The last ferry")
     replies = [
         await player.play("get_campaign"),
@@ -257,3 +262,101 @@ async def test_a_campaign_saved_before_there_were_stories_opens(
     assert "no story plan yet" in await player.play("get_story")
     await player.play("plan_story", premise="A quiet harbor.")
     assert "A quiet harbor." in await player.play("get_campaign")
+
+
+async def test_one_call_with_the_scene_and_the_act_that_are_over_keeps_both(
+    player: Player,
+) -> None:
+    await _planned(player)
+    await player.play("plan_story", now="The last ferry")
+    call = {"happened": "The pair wed.", "act_ends": "Dorit has wept.", "now": "The roofs"}
+    await player.play("plan_story", **call)
+    kept = await player.play("get_story")
+    await player.play("plan_story", **call)
+    assert await player.play("get_story") == kept
+    told = await player.play("get_campaign")
+    assert told.count("The pair wed.") == told.count("Dorit has wept.") == 1
+    assert "'The roofs' begins" in kept
+
+
+async def test_the_same_words_for_another_scene_or_act_are_noted(player: Player) -> None:
+    await _planned(player)
+    await player.play("plan_story", now="The last ferry")
+    await player.play("plan_story", happened="They won.", now="The weir")
+    await player.play("plan_story", happened="They won.", now="The dike")
+    assert (await player.play("get_campaign")).count("- They won.") == 2
+    await player.play("plan_story", act_ends="Done.")
+    again = await player.play("plan_story", act_ends="Done.")
+    assert "noted already" in again
+    await player.play("plan_story", now="The dike")
+    assert "The act is over" in await player.play("plan_story", act_ends="Done.")
+
+
+async def test_a_scene_that_was_left_keeps_its_notes(player: Player) -> None:
+    await _planned(player)
+    # Begun by mistake: it stays ahead.
+    await player.play("plan_story", now="The weir")
+    text = await player.play("plan_story", now="the Last Ferry")
+    assert "What came of 'The weir' isn't noted." in text
+    assert "Scenes ahead: 'The weir'." in text
+    # Played and noted: it comes back with what was written for it.
+    await player.play("plan_story", happened="They fled.", now="The weir")
+    back = await player.play("plan_story", happened="Nets torn.", now="Last ferry")
+    assert PLAN["scenes"]["The last ferry"] in back
+    assert "wasn't planned" not in back
+    near = await player.play("plan_story", happened="Home.", now="The wier")
+    assert "If you meant 'The weir'" in near
+
+
+async def test_the_acts_can_be_taken_out_and_what_keeps_nothing_says_so(player: Player) -> None:
+    await _planned(player)
+    await player.play("plan_story", acts=[""])
+    assert "Who takes" not in await player.play("get_story")
+    refused = await player.refused("plan_story", campaign=player.code, happened="   ")
+    assert "Give what is to be kept" in refused
+    assert "no scene 'The wier'" in await player.play("plan_story", scenes={"The wier": ""})
+
+
+async def test_names_of_signs_alone_are_different_scenes(player: Player) -> None:
+    await player.begin(BROM)
+    await player.play("plan_story", premise="Signs.", scenes={"***": "Stars.", "!!!": "Bangs."})
+    shown = await player.play("get_story")
+    assert "Stars." in shown
+    assert "Bangs." in shown
+
+
+async def test_only_a_name_of_somebody_brings_their_secrets(player: Player) -> None:
+    await player.begin(BROM)
+    await player.play(
+        "save_npc", name="Captain of the Guard", stat_block="guard", secrets="Takes bribes."
+    )
+    await player.play("save_npc", name="Constable Dabb", stat_block="guard", secrets="Lost a key.")
+    await player.play("plan_story", premise="A gate.", truth="Shut.")
+    text = await player.play("plan_story", now="A guard at Dabb's gate")
+    assert "- Constable Dabb (indifferent): Lost a key." in text
+    assert "Takes bribes." not in text
+
+
+async def test_what_is_over_is_put_away_and_the_old_is_said(player: Player) -> None:
+    await _planned(player)
+    await player.play("plan_story", ties="Brom: SISTER.", now="The last ferry")
+    text = await player.play("plan_story", scenes={"The last ferry": "Dorit is gone."})
+    assert "Dorit is gone." in await player.play("get_story")
+    text = await player.play("plan_story", act_ends="Dorit has wept.")
+    assert "Dorit is gone." not in text
+    assert "level_up" in await player.play("get_story")
+    assert "get_story" in await player.play("get_campaign")
+    assert "plan_story" not in await player.play("take_rest", kind="short")
+    for number in range(12):
+        text = await player.play("plan_story", act_ends=f"Act {number}.", now=f"Scene {number}")
+    assert "this one is gone: Dorit has wept." in text
+    notes = await player.play("plan_story", happened="One.", now="A")
+    for note, scene in (("Two.", "B"), ("Three.", "C"), ("Four.", "D")):
+        notes = await player.play("plan_story", happened=note, now=scene)
+    assert "Two. / Three. / Four." in notes
+    assert "Act 9. / Act 10. / Act 11." in notes
+
+
+async def test_a_hero_is_told_how_the_first_scene_begins(player: Player) -> None:
+    player.code = code_in(await player.call("start_campaign", name="No Rings at Pennyford"))
+    assert "begins the first scene" in await player.play("add_character", name="Pim")

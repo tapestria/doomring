@@ -6,8 +6,11 @@ draws on at the moment it begins, and tells the game master's part from the play
 
 from __future__ import annotations
 
+import difflib
+import itertools
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from nat20_bridge.encounter import sanitize_name
 
@@ -28,8 +31,13 @@ def _clean(text: str | None, most: int) -> str:
     return srd.unmarked(sanitize_name(text, most)) if text else ""
 
 
+def _key(name: str) -> str:
+    """ "The Hush House" is "hush house", and a name of signs alone stays itself."""
+    return srd.key(name).removeprefix("the ") or name.strip().casefold()
+
+
 def _same(one: str, other: str) -> bool:
-    return srd.key(one) == srd.key(other)
+    return _key(one) == _key(other)
 
 
 # ── keeping ──────────────────────────────────────────────────────────────────
@@ -51,37 +59,40 @@ def plan(
     """Keep what is given, in the order in which it comes about at the table: the scene that is
     over, the act that is over, the plans for what comes, the scene that begins. An empty text
     counts as left out, as some apps send one."""
-    if not any((premise, truth, palette, ties, acts, scenes, now, happened, act_ends)):
+    new_premise, new_truth = _clean(premise, PREMISE), _clean(truth, TRUTH)
+    new_palette, new_ties = _clean(palette, PALETTE), _clean(ties, TIES)
+    new_acts = [act for one in acts or () if (act := _clean(one, ACT))]
+    scene, note, ended = _clean(now, 80), _clean(happened, HAPPENED), _clean(act_ends, ENDED)
+    given = (new_premise, new_truth, new_palette, new_ties, acts, scenes, scene, note, ended)
+    if not any(given):
         raise GameError("Give what is to be kept, such as `premise`. get_story shows the plan.")
     story = campaign.story = campaign.story or Story()
     first, old_truth = not story.premise, story.truth
-    said: list[str] = []
-    if note := _clean(happened, HAPPENED):
-        said += _close_scene(story, note)
-    ended = _clean(act_ends, ENDED)
-    if ended:
-        said += _close_act(story, ended)
-    story.premise = _clean(premise, PREMISE) or story.premise
-    if premise and not (story.now or story.acts or story.scenes):
+    said = close(campaign, happened=happened, act_ends=act_ends, now=now)
+    story.premise = new_premise or story.premise
+    if new_premise and not (story.now or story.acts or story.scenes):
         # The ready adventure is over, and what follows is the table's own story.
         story.ready = ""
-    story.truth = _clean(truth, TRUTH) or story.truth
-    story.palette = _clean(palette, PALETTE) or story.palette
-    story.ties = _clean(ties, TIES) or story.ties
-    story.acts = [act for one in acts or () if (act := _clean(one, ACT))] or story.acts
+    story.truth = new_truth or story.truth
+    story.palette = new_palette or story.palette
+    if new_ties:
+        story.ties, story.hero_ties = new_ties, {}
+    # A list of one empty text takes all the acts out, as an empty text does with a scene.
+    if acts:
+        story.acts = new_acts
     if not story.premise:
         raise GameError(
             "Begin with `premise` and `truth`: what the players may know of the story, and what "
             "is really going on. Nothing was kept."
         )
     for name, text in (scenes or {}).items():
-        _keep_scene(story, _clean(name, 80), _clean(text, SCENE))
+        said += _keep_scene(story, _clean(name, 80), _clean(text, SCENE))
     if old_truth and story.truth != old_truth:
         said.append(
             f"The truth is changed. It was: {old_truth}\nWhatever of that still holds has to be in "
             "the new one, and all of it has to fit what the players have seen."
         )
-    said += _following(campaign, story, _clean(now, 80), ended=bool(ended), first=first)
+    said += _following(campaign, story, scene, ended=bool(ended), first=first)
     return _to_the_master(*said)
 
 
@@ -90,30 +101,56 @@ def _following(
 ) -> list[str]:
     """What comes next, with all that a scene or an act draws on where one begins."""
     if scene:
-        return [*_begin(campaign, story, scene), *_frame(story), _WHEN_OVER]
+        return [*_begin(campaign, story, scene), *_frame(campaign, story), _WHEN_OVER]
     if ended:
-        return [_next_act(story), *_frame(story)]
+        return [_next_act(story), *_frame(campaign, story)]
     if first:
         return [_first(story)]
     return ["Kept. plan_story with `now` begins a scene and gives its notes."]
 
 
-def _close_scene(story: Story, note: str) -> list[str]:
-    # The same call sent twice must not close the scene that the first one began.
-    if story.happened[-1:] == [note]:
+def close(
+    campaign: Campaign, *, happened: str | None, act_ends: str | None, now: str | None
+) -> list[str]:
+    """Note the scene and the act that are over. The same call sent twice changes nothing: it
+    would repeat the last line while nothing but the scene it began has come since."""
+    note, ended = _clean(happened, HAPPENED), _clean(act_ends, ENDED)
+    if not (note or ended):
         return []
+    story = campaign.story = campaign.story or Story()
+    scene = _clean(now, 80)
+    again = story.now is None or bool(scene and _same(story.now.name, scene))
+    said: list[str] = []
+    if note and not (again and story.happened[-1:] == [note]):
+        said += _close_scene(story, note)
+    if ended:
+        kept = [note] if note else []
+        if again and story.over[-1:] == [ended] and story.happened == kept:
+            said.append("That end of an act is noted already, so no other act is closed.")
+        else:
+            said += _close_act(story, ended, kept)
+    return said
+
+
+def _close_scene(story: Story, note: str) -> list[str]:
     # Without the scene's name: the players read this, and a name may give something away.
     story.happened.append(note)
-    story.now = None
+    _retire(story)
     return _pushed_out(story.happened)
 
 
-def _close_act(story: Story, ended: str) -> list[str]:
-    if story.over[-1:] == [ended]:
-        return []
+def _close_act(story: Story, ended: str, last: list[str]) -> list[str]:
+    """``last`` is what came of the scene that ended the act, when it is told in the same call."""
     story.over.append(ended)
-    story.acts, story.happened, story.now = story.acts[1:], [], None
+    story.acts, story.happened, story.ready = story.acts[1:], last, ""
+    _retire(story)
     return ["The act is over. A good moment for level_up.", *_pushed_out(story.over)]
+
+
+def _retire(story: Story) -> None:
+    if story.now is not None and story.now.plan:
+        story.past = [*story.past, story.now][-_MOST_KEPT:]
+    story.now = None
 
 
 def _pushed_out(kept: list[str]) -> list[str]:
@@ -125,21 +162,32 @@ def _pushed_out(kept: list[str]) -> list[str]:
     ]
 
 
-def _keep_scene(story: Story, name: str, text: str) -> None:
+def _keep_scene(story: Story, name: str, text: str) -> list[str]:
     here = [story.now] if story.now else []
-    old = next((s for s in [*here, *story.scenes] if _same(s.name, name)), None)
+    old = next((s for s in [*here, *story.scenes, *story.past] if _same(s.name, name)), None)
+    played = old is not None and any(s is old for s in story.past)
     if not text:
+        if old is None:
+            return [f"There is no scene {name!r} to take out."]
         story.scenes = [s for s in story.scenes if s is not old]
-    elif old is not None:
+        story.past = [s for s in story.past if s is not old]
+        return []
+    if old is not None and not played:
         old.plan = text
-    elif len(story.scenes) >= MOST_SCENES:
+        return []
+    if len(story.scenes) >= MOST_SCENES:
         raise GameError(
-            f"The plan has {MOST_SCENES} scenes ahead already: "
+            f"{npcs.FOR_THE_GAME_MASTER}\nThe plan has {MOST_SCENES} scenes ahead already: "
             f"{', '.join(repr(s.name) for s in story.scenes)}. An empty text takes one out. "
             "Nothing was kept."
         )
-    else:
+    if old is None:
         story.scenes.append(Scene(name=name, plan=text))
+    else:
+        story.past = [s for s in story.past if s is not old]
+        old.plan = text
+        story.scenes.append(old)
+    return []
 
 
 # ── handing over ─────────────────────────────────────────────────────────────
@@ -181,112 +229,171 @@ def _next_act(story: Story) -> str:
 
 
 def _begin(campaign: Campaign, story: Story, name: str) -> list[str]:
-    said = []
+    said: list[str] = []
     if story.now is None or not _same(story.now.name, name):
-        if story.now is not None:
+        if (left := story.now) is not None:
             said.append(
-                f"What came of {story.now.name!r} isn't noted. Tell it with the next `happened`."
+                f"What came of {left.name!r} isn't noted. Tell it with the next `happened`."
             )
-        found = next((s for s in story.scenes if _same(s.name, name)), None)
+            if left.plan:
+                # Not played out, as far as anybody has said: it stays ahead.
+                story.scenes.insert(0, left)
+                said.append(f"`now` {left.name!r} brings its notes back.")
+        found = next((s for s in [*story.scenes, *story.past] if _same(s.name, name)), None)
+        if found is None:
+            planned = [s.name for s in [*story.scenes, *story.past]]
+            if near := difflib.get_close_matches(name, planned, n=1, cutoff=0.8):
+                said.append(f"If you meant {near[0]!r}, plan_story with `now` that name.")
         story.scenes = [s for s in story.scenes if s is not found]
+        story.past = [s for s in story.past if s is not found]
         story.now = found or Scene(name=name)
     return [*said, *_bring(campaign, story, story.now), *_scene(campaign, story.now)]
 
 
 def _bring(campaign: Campaign, story: Story, scene: Scene) -> list[str]:
     """The people of a ready scene join the campaign when it begins, so nobody hears of them
-    before."""
-    said = []
-    for npc in [one for one in story.waiting if one.id in scene.people]:
-        story.waiting.remove(npc)
-        if len(campaign.npcs) >= MAX_NPCS:
-            said.append(
-                f"No room to keep {npc.name}, as a campaign has {MAX_NPCS} NPCs at most: "
-                f"{npc.secrets}"
-            )
-            continue
-        if campaign.npc(npc.name) or campaign.hero(npc.name):
-            said.append(_under_another_name(campaign, story, scene, npc))
-        npc_id = free_id("npc", npc.name, (n.id for n in campaign.npcs))
-        _now_called(story, scene, npc.id, npc_id)
-        npc.id = npc_id
-        story.cast[npc_id] = npc.name
-        campaign.npcs.append(npc)
+    before. A scene of the table's own brings those whom it names."""
+    if scene.people:
+        coming = [n for n in story.waiting if n.id in scene.people]
+    else:
+        text = _plain(f"{scene.name} {scene.plan}")
+        coming = [n for n in story.waiting if _is_named(n, text)]
+    return [line for npc in coming for line in _join(campaign, story, npc)]
+
+
+def meet(campaign: Campaign, names: Iterable[str]) -> list[str]:
+    """One of a ready adventure's people whom a call names before their scene joins now, so
+    that the call means them and nobody makes a second one."""
+    story = campaign.story
+    if story is None:
+        return []
+    return [
+        line
+        for name in names
+        if not (campaign.npc(name) or campaign.hero(name))
+        and (npc := waiting(campaign, name)) is not None
+        for line in _join(campaign, story, npc)
+    ]
+
+
+def waiting(campaign: Campaign, name: str) -> Npc | None:
+    """The person of this name whom the campaign's ready adventure hasn't brought yet."""
+    people = campaign.story.waiting if campaign.story else []
+    return next((n for n in people if _same(n.name, name)), None)
+
+
+def _join(campaign: Campaign, story: Story, npc: Npc) -> list[str]:
+    if len(campaign.npcs) >= MAX_NPCS:
+        return [
+            f"No room to keep {npc.name}, as a campaign has {MAX_NPCS} NPCs at most. "
+            f"remove_creation makes room. {npc.secrets}"
+        ]
+    story.waiting.remove(npc)
+    said, written, old_id = [], npc.name, npc.id
+    if campaign.npc(npc.name) or campaign.hero(npc.name):
+        said.append(_under_another_name(campaign, story, npc))
+    npc.id = free_id("npc", npc.name, (n.id for n in campaign.npcs))
+    for scene in _scenes(story):
+        scene.people = [npc.id if person == old_id else person for person in scene.people]
+    story.cast[npc.id] = written
+    campaign.npcs.append(npc)
     return said
 
 
-def _under_another_name(campaign: Campaign, story: Story, scene: Scene, npc: Npc) -> str:
+def _scenes(story: Story) -> list[Scene]:
+    return [*([story.now] if story.now else []), *story.scenes, *story.past]
+
+
+def _under_another_name(campaign: Campaign, story: Story, npc: Npc) -> str:
     """The campaign has somebody of this name already, so the story's person gets another, and
     the story says it everywhere. Else the fight would be fought by the wrong one."""
     old = npc.name
+    numbers = itertools.chain(("II", "III", "IV", "V"), map(str, itertools.count(6)))
     npc.name = next(
         name
-        for name in (f"{old} {number}" for number in ("II", "III", "IV", "V"))
+        for name in (f"{old} {number}" for number in numbers)
         if not campaign.npc(name) and not campaign.hero(name)
     )
-    whole = rf"\b{re.escape(old)}\b"
+    # Not the quoted names in a fight's line: _as_called finds the person by those.
+    whole = rf'(?<!")\b{re.escape(old)}\b(?!")'
     story.truth = re.sub(whole, npc.name, story.truth)
-    for one in [scene, *story.scenes]:
-        one.plan = re.sub(whole, npc.name, one.plan)
-        one.fights = {
-            at: row.replace(f'"{old}"', f'"{npc.name}"') for at, row in one.fights.items()
-        }
+    for scene in _scenes(story):
+        scene.plan = re.sub(whole, npc.name, scene.plan)
     return (
         f"The campaign has its own {old}. The story means somebody else, who is kept as "
         f"{npc.name!r}. save_npc with `new_name` gives them a better name."
     )
 
 
-def _now_called(story: Story, scene: Scene, old: str, new: str) -> None:
-    for one in [scene, *story.scenes]:
-        one.people = [new if person == old else person for person in one.people]
-
-
 def _scene(campaign: Campaign, scene: Scene) -> list[str]:
     if scene.plan:
-        lines = [f"{scene.name!r} begins. {_as_called(campaign, scene.plan)}"]
+        lines = [f"{scene.name!r} begins. {scene.plan}"]
     else:
         lines = [f"{scene.name!r} begins, and wasn't planned.", _UNPLANNED]
     if scene.fights:
-        levels = max(1, sum(sum((h.build.classes or {}).values()) for h in campaign.living()))
+        total = sum(sum((h.build.classes or {}).values()) for h in campaign.living())
+        levels, most = max(1, total), max(scene.fights)
         row = scene.fights[max(at for at in scene.fights if at <= levels)]
-        for npc in campaign.npcs:
-            if npc.dead:
-                # A dead helper stays away, and another of their kind stands in a dead foe's place.
-                name = _written(campaign, npc)
-                row = row.replace(f' and allies ["{name}"]', "")
-                row = row.replace(f'"{name}"', f'"{npc.stat_block}"')
+        if not total:
+            fits = "That is for one hero of level 1, as no hero is made yet."
+        elif total > most:
+            fits = (
+                f"The heroes' levels add up to {total}, and the largest line written is for "
+                f"{most}: add more of these foes."
+            )
+        else:
+            fits = f"That is for heroes whose levels add up to {total}, as now."
         lines.append(
-            f"If it comes to a fight: start_fight with {_as_called(campaign, row)}. That is for "
-            f"heroes whose levels add up to {levels}, as now."
+            f"If it comes to a fight: start_fight with {_as_called(campaign, row)}. {fits}"
         )
     if there := _people(campaign, scene):
         lines += ["In it:", *there]
+    if not scene.plan:
+        lines += _everybody(campaign)
     return lines
 
 
-def _written(campaign: Campaign, npc: Npc) -> str:
-    """The name under which the scenes of a ready adventure speak of this NPC."""
-    return (campaign.story.cast if campaign.story else {}).get(npc.id, npc.name)
+def _everybody(campaign: Campaign) -> list[str]:
+    """Names, so that nobody the story knows is made up a second time."""
+    lines = []
+    if campaign.npcs:
+        names = ", ".join(n.name for n in campaign.npcs)
+        lines.append(f"The campaign's people: {names}. get_campaign with `npc` shows one.")
+    if campaign.story and campaign.story.waiting:
+        names = ", ".join(n.name for n in campaign.story.waiting)
+        lines.append(f"The story's people not met yet: {names}. One who is named joins.")
+    return lines
 
 
-def _as_called(campaign: Campaign, text: str) -> str:
-    """With the names the people have now, for one whom save_npc has renamed."""
-    for npc in campaign.npcs:
-        if (written := _written(campaign, npc)) != npc.name:
-            text = text.replace(f'"{written}"', f'"{npc.name}"')
-    return text
+def _as_called(campaign: Campaign, row: str) -> str:
+    """A fight's line as things stand: with the names the people have now. A dead helper stays
+    away, and in the place of a foe who can't be fought stands another of their kind."""
+    story = campaign.story
+    if story is None:
+        return row
+    for written, block in story.blocks.items():
+        npc = next((n for n in campaign.npcs if story.cast.get(n.id) == written), None)
+        if npc is None or npc.dead:
+            row = row.replace(f' and allies ["{written}"]', "")
+            row = row.replace(f'"{written}"', f'"{npc.stat_block if npc else block}"')
+        else:
+            row = row.replace(f'"{written}"', json.dumps(npc.name, ensure_ascii=False))
+    return row
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"['\u2019]s\b", "", text)
 
 
 def _people(campaign: Campaign, scene: Scene) -> list[str]:
     """The NPCs whom the scene names, with what only the game master knows."""
-    named_in = re.sub(r"['\u2019]s\b", "", f"{scene.name} {scene.plan}")
+    named_in = _plain(f"{scene.name} {scene.plan}")
+    cast = campaign.story.cast if campaign.story else {}
     # "Button II" is not a mention of the campaign's own Button.
     for npc in campaign.npcs:
         if npc.id in scene.people:
-            named_in = named_in.replace(_written(campaign, npc), " ")
-    words = f" {srd.key(named_in)} "
-    named = [n for n in campaign.npcs if n.id in scene.people or _is_named(n, words)]
+            named_in = named_in.replace(npc.name, " ").replace(cast.get(npc.id, npc.name), " ")
+    named = [n for n in campaign.npcs if n.id in scene.people or _is_named(n, named_in)]
     lines = [
         f"- {n.name} ({'dead' if n.dead else n.attitude}): {n.secrets or n.description}"
         for n in named[:_MOST_PEOPLE]
@@ -296,24 +403,42 @@ def _people(campaign: Campaign, scene: Scene) -> list[str]:
     return lines
 
 
-def _is_named(npc: Npc, words: str) -> bool:
-    """By the whole name or a word of it: "Dabb" is Constable Dabb."""
-    name = srd.key(npc.name)
-    return any(f" {one} " in words for one in (name, *(w for w in name.split() if len(w) > 3)))
+def _is_named(npc: Npc, text: str) -> bool:
+    """By the whole name, or by a capitalized word of it: "Dabb" is Constable Dabb, and "a
+    guard" is not the Captain of the Guard."""
+    if (name := srd.key(npc.name)) and f" {name} " in f" {srd.key(text)} ":
+        return True
+    return any(
+        re.search(rf"\b{re.escape(word)}\b", text)
+        for word in npc.name.split()
+        if len(word) > 3 and word[0].isupper()
+    )
 
 
-def _frame(story: Story, *, whole: bool = False) -> list[str]:
+def _frame(campaign: Campaign, story: Story, *, whole: bool = False) -> list[str]:
     """What every scene and act draws on, however long ago it was written."""
-    seen = _seen(story) if whole else [*story.over[-1:], *story.happened[-_LATEST:]]
+    seen = _seen(story) if whole else [*story.over[-_LATEST:], *story.happened[-_LATEST:]]
     ahead = "" if whole else ", ".join(repr(s.name) for s in story.scenes)
+    ties = [
+        story.ties,
+        *(f"{name}: {why}" for name, why in story.hero_ties.items() if campaign.hero(name)),
+    ]
+    act = ""
+    if story.acts:
+        act = f"The act: {story.acts[0]}"
+    elif story.over:
+        act = "No act is planned: the last one is over."
+    after = ""
+    if not (whole or ahead) and story.acts:
+        after = "No scene is planned after this one: write the next with `scenes`."
     return [
         f"The premise, which the players know: {story.premise}",
         f"Seen by the players: {' / '.join(seen)}" if seen else "",
-        f"The act: {story.acts[0]}" if story.acts else "",
+        act,
         f"The truth: {story.truth}" if story.truth else "",
         f"What belongs here: {story.palette}" if story.palette else "",
-        f"What ties the heroes to it: {story.ties}" if story.ties else "",
-        f"Scenes ahead: {ahead}. Any other order is fine." if ahead else "",
+        f"What ties the heroes to it: {' '.join(filter(None, ties))}" if any(ties) else "",
+        f"Scenes ahead: {ahead}. Any other order is fine." if ahead else after,
     ]
 
 
@@ -325,11 +450,16 @@ def in_full(campaign: Campaign) -> str:
             "This campaign has no story plan yet. plan_story keeps one: what it is about, its "
             "acts and its scenes."
         )
+    played = ", ".join(repr(s.name) for s in story.past)
     return _to_the_master(
         *(_scene(campaign, story.now) if story.now else []),
-        *_frame(story, whole=True),
+        *_frame(campaign, story, whole=True),
         *(f"Act ahead: {act}" for act in story.acts[1:]),
         *(f"Scene ahead, {s.name!r}: {s.plan}" for s in story.scenes),
+        f"Played: {played}. `now` brings one back with its notes." if played else "",
+        *([] if story.now and not story.now.plan else _everybody(campaign)),
+        *(f"- {n.name}, not met yet: {n.secrets}" for n in story.waiting),
+        "An act is over: level_up, if the heroes haven't had it for that." if story.over else "",
         _WHEN_OVER if story.now else "plan_story with `now` begins a scene and gives its notes.",
     )
 
@@ -363,12 +493,17 @@ def scene_may_end(campaign: Campaign) -> str:
 
 
 def after_fight(campaign: Campaign) -> str:
-    dead = [c.name for c in campaign.characters if c.dead]
-    if campaign.story is None or not campaign.story.ready or not dead:
+    story = campaign.story
+    # Only while the story says so itself: a table may have changed its mind.
+    if story is None or not story.ready or "Nobody dies for good" not in story.palette:
+        return scene_may_end(campaign)
+    dead = [c.name for c in campaign.characters if c.dead and c.id not in story.dead_before]
+    dead += [n.name for n in campaign.npcs if n.dead and n.id in story.cast]
+    if not dead:
         return scene_may_end(campaign)
     return (
         f"Nobody dies for good in this story: make_ruling with kind revive brings back "
-        f"{', '.join(dead)}, if the player wants it.\n{scene_may_end(campaign)}"
+        f"{', '.join(dead)}, if the table wants them back.\n{scene_may_end(campaign)}"
     )
 
 
@@ -388,10 +523,13 @@ def first_scene(campaign: Campaign) -> str:
 
 __all__ = [
     "after_fight",
+    "close",
     "first_scene",
     "in_full",
+    "meet",
     "of_somebody_new",
     "plan",
     "scene_may_end",
     "told",
+    "waiting",
 ]

@@ -426,12 +426,12 @@ class _Tools:
             return None
         return self._allowance.no_character(row.owner, [c.name for c in living])
 
-    def _room(self, row: Row) -> int | None:
-        """How many more living heroes the campaign can have, or None where there is no limit."""
+    def _room(self, row: Row) -> int:
+        """How many more living heroes the campaign can have."""
         most = self._allowance.living
         if row.owner is None or most is None or not self._allowance.limited(row.owner):
-            return None
-        return max(0, most - len(row.campaign.living()))
+            most = MAX_LIVING
+        return max(0, min(most, MAX_LIVING) - len(row.campaign.living()))
 
     # ── campaigns ────────────────────────────────────────────────────────────
 
@@ -467,7 +467,8 @@ class _Tools:
         row = self._open(campaign)
         state = row.campaign
         if npc is not None:
-            return npcs.in_full(state.some_npc(npc))
+            found = state.npc(npc) or plot.waiting(state, npc) or state.some_npc(npc)
+            return npcs.in_full(found)
         parts = list(filter(None, [f"Campaign {state.name!r}.", plot.told(state)]))
         parts += [full_sheet(c) for c in state.characters] or [
             "No characters yet. Add one with add_character."
@@ -523,7 +524,7 @@ class _Tools:
             list[Annotated[str, Field(max_length=plot.ACT)]] | None,
             Field(
                 description="All acts from the present one on: the question each answers, and how "
-                "it can end.",
+                'it can end. `[""]` takes them all out.',
                 max_length=plot.MOST_ACTS,
             ),
         ] = None,
@@ -549,8 +550,9 @@ class _Tools:
         act_ends: Annotated[
             str | None,
             Field(
-                description="The present act is over: what changed for good and what is still "
-                "open. Takes the place of the notes on its scenes.",
+                description="The present act is over: what changed for good, for the players to "
+                "read; secrets that are still open go in `truth`. Takes the place of the notes on "
+                "its scenes, but for a `happened` in the same call.",
                 max_length=plot.ENDED,
             ),
         ] = None,
@@ -561,9 +563,7 @@ class _Tools:
         secrets of its people, the premise, the act and the truth."""
         row = self._open(campaign)
         slug = adventures.is_title(premise) if premise else None
-        if slug is not None:
-            text = adventures.begin(row.campaign, slug, self._room(row))
-        else:
+        if slug is None:
             text = plot.plan(
                 row.campaign,
                 premise=premise,
@@ -576,6 +576,27 @@ class _Tools:
                 happened=happened,
                 act_ends=act_ends,
             )
+        else:
+            # What else the call gives counts too: first what is over, then the adventure, then
+            # the changes to it.
+            closed = plot.close(row.campaign, happened=happened, act_ends=act_ends, now=None)
+            text = "\n".join([adventures.begin(row.campaign, slug, self._room(row)), *closed])
+            if ties and (story := row.campaign.story):
+                # Beside the ready heroes' ties, not in their place.
+                story.ties = sanitize_name(ties, plot.TIES)
+            if any((truth, palette, acts, scenes, now)):
+                text += "\n" + plot.plan(
+                    row.campaign,
+                    premise=None,
+                    truth=truth,
+                    palette=palette,
+                    ties=None,
+                    acts=acts,
+                    scenes=scenes,
+                    now=now,
+                    happened=None,
+                    act_ends=None,
+                )
         self._store.save(row)
         return text
 
@@ -958,6 +979,8 @@ class _Tools:
         make_check, change_hp, change_inventory and take_rest. Only get_campaign with `npc` shows
         the secrets."""
         row = self._open(campaign)
+        # A person of a ready adventure whom no scene has brought yet is that person, not a new one.
+        plot.meet(row.campaign, [name])
         new = row.campaign.npc(name) is None
         text = npcs.save(
             row.campaign,
