@@ -141,6 +141,7 @@
       "Xt8AUh0PfYhGYBvY"
     ],
     "ends_on_damage": null,
+    "first_success_ends_spell": false,
     "save": {
       "ability": "con",
       "advantage_on_damage": false,

@@ -1437,12 +1437,6 @@ zone + apply logic:
   Action spell can both spend one, and so can a Shield or Counterspell cast on one's own turn
   (against an opportunity attack, or another's Counterspell).
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_cast_payable`)
-- **Phantasmal Killer doesn't end with the first save (2026-12-26).** SRD 5.2: "On
-  a successful save, the target takes half as much damage, and the spell ends."
-  The damage is halved, and the caster goes on concentrating: a cast that caught
-  nobody is held by an anchor, as most such spells should be. Needs a field that says
-  a first success ends the spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_concentration_anchor`)
 - **Who is immune to Unconscious falls Unconscious at 0 Hit Points
   (2026-12-26).** An Air Elemental seated with
   `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.

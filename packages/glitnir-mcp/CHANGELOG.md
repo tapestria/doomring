@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
   sheet.
 
+### Fixed
+
+- Phantasmal Killer and Ensnaring Strike end when their target succeeds on the first save. The caster
+  went on concentrating on nothing.
+
 ## [0.16.0]
 
 A campaign now keeps its story: what it is about, its acts and scenes, and what came of them, for

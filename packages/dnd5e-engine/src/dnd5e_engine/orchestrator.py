@@ -9867,11 +9867,26 @@ def _apply_concentration_anchor(
         return
     if any(_begins_concentration(ev) for ev in live.event_log[pre_event_count:]):
         return
+    if _saved_off(live, spell, pre_event_count):
+        # The caster's earlier concentration ended as the cast began.
+        _drop_concentration(live, caster.entity_id)
+        return
     if _anchor_identity(spell.slug, caster.entity_id) in live.concentration_chain.get(
         caster.entity_id, []
     ):
         _drop_concentration(live, caster.entity_id)
     _emit_anchor(live, caster.entity_id, spell)
+
+
+def _saved_off(live: _LiveCombat, spell: Spell, pre_event_count: int) -> bool:
+    """SRD 5.2 Phantasmal Killer: "On a successful save, the target takes half as much
+    damage, and the spell ends." """
+    if spell.ending is None or not spell.ending.first_success_ends_spell:
+        return False
+    return any(
+        isinstance(ev, SaveRolled) and ev.source_id == spell.slug and ev.succeeded
+        for ev in live.event_log[pre_event_count:]
+    )
 
 
 def _emit_anchor(live: _LiveCombat, caster_id: str, spell: Spell, **flags: bool) -> None:

@@ -774,8 +774,6 @@ once it is made anew.
 - What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
   wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is
   cast. A Spiritual Weapon does attack again, and Spirit Guardians stays around its caster.
-- The end of Phantasmal Killer when its target succeeds on the first save: the caster keeps
-  concentrating on it, and nothing more comes of it.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
   spent.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and

@@ -136,6 +136,7 @@
       "cb3KFq1j9UkOUV2l"
     ],
     "ends_on_damage": "any",
+    "first_success_ends_spell": false,
     "save": null,
     "spell_goes_on": true
   },

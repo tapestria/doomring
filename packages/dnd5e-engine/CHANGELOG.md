@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Phantasmal Killer and Ensnaring Strike end when the target succeeds on the first save: the caster
+  no longer concentrates on a spell that is over.
 - A summoned creature that drops to 0 Hit Points as its own turn ends no longer costs the next
   creature its turn.
 

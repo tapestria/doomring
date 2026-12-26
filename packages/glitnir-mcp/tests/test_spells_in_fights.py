@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -240,3 +241,22 @@ async def test_until_the_start_of_your_next_turn_is_over_when_that_turn_starts(
     assert "Reduced Movement takes effect on Ogre 1" in before
     after = rest.partition("Mira's turn begins.")[2]
     assert "Reduced Movement on Ogre 1 ends" in after
+
+
+async def test_phantasmal_killer_ends_with_a_first_success(player: Player, dice: Dice) -> None:
+    seen = set()
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(MIRA | {"class_levels": {"wizard": 7}, "spells": ["phantasmal killer"]})
+        await player.play(
+            "start_fight", monsters=["earth elemental"], distance_ft=60, map="open-field"
+        )
+        text = await cast(player, "phantasmal killer", "earth elemental")
+        first = re.search(r"rolls a wis save: [^,]*, (succeeds|fails)", text)
+        if first is not None:
+            seen.add((first[1], "oncentrat" in text))
+        if {("succeeds", False), ("fails", True)} <= seen:
+            break
+    else:
+        raise AssertionError(f"only {seen}")
+    assert ("succeeds", True) not in seen

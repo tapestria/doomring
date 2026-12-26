@@ -126,6 +126,7 @@
       "y7cYsJ0DCzXt4Tvy"
     ],
     "ends_on_damage": null,
+    "first_success_ends_spell": false,
     "save": null,
     "spell_goes_on": false
   },
