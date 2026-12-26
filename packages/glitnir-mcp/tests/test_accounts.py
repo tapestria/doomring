@@ -30,7 +30,7 @@ from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
-from tests.conftest import BROM, MIRA, Player, code_in
+from tests.conftest import BROM, MIRA, Player, campaigns_in, code_in
 from tests.sign_in_service import SignInService, new_key
 
 _RUN = "from glitnir_mcp.cli import main; main()"
@@ -573,7 +573,7 @@ async def test_many_players_at_once_keep_their_own_campaigns(glitnir: Glitnir) -
     lists = await asyncio.gather(*(play(number) for number in range(30)))
     for number, text in enumerate(lists):
         assert text.startswith(f"'Story {number}', code ")
-        assert "\n" not in text
+        assert len(campaigns_in(text)) == 1
 
 
 async def test_the_list_shows_the_last_played_first(glitnir: Glitnir) -> None:
@@ -581,13 +581,13 @@ async def test_the_list_shows_the_last_played_first(glitnir: Glitnir) -> None:
         assert "another account" in await player.call("list_campaigns")
         first = code_in(await player.call("start_campaign", name="First"))
         second = code_in(await player.call("start_campaign", name="Second"))
-        one, _ = (await player.call("list_campaigns")).splitlines()
+        one, _ = campaigns_in(await player.call("list_campaigns"))
         assert one.startswith(f"'Second', code {second}: no heroes yet. Last played 20")
         await asyncio.sleep(1.1)  # a campaign's time is kept to the second
         await player.call("add_character", campaign=first, **BROM)
         await player.call("add_character", campaign=first, **MIRA)
         await player.call("start_fight", campaign=first, monsters=["ogre"], map="open-field")
-        one, two = (await player.call("list_campaigns")).splitlines()
+        one, two = campaigns_in(await player.call("list_campaigns"))
         assert one.startswith(f"'First', code {first}: Brom, Mira. A fight is running. Last")
         assert two.startswith("'Second'")
         # A new chat goes on from the list alone.
@@ -601,7 +601,7 @@ async def test_a_name_is_used_once_on_an_account(glitnir: Glitnir) -> None:
         assert "already has a campaign called 'The Sunken Keep'" in text
         assert player.code in text
         await player.call("start_campaign", name="***")
-        assert len((await player.call("list_campaigns")).splitlines()) == 2
+        assert len(campaigns_in(await player.call("list_campaigns"))) == 2
         await other.begin()
 
 
@@ -653,7 +653,7 @@ async def test_an_account_keeps_fifty_campaigns(glitnir: Glitnir) -> None:
     assert sum("is ready" in text for text in texts) == 50
     assert sum("50 campaigns, the most it can keep" in text for text in texts) == 3
     async with glitnir.player("user_full") as player:
-        listed = (await player.call("list_campaigns")).splitlines()
+        listed = campaigns_in(await player.call("list_campaigns"))
         assert len(listed) == 50
         name, code = listed[0].split("'")[1], listed[0].split("code ")[1][:19]
         await player.call("delete_campaign", campaign=code, name=name)

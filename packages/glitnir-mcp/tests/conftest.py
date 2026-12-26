@@ -107,6 +107,11 @@ def code_in(text: str) -> str:
     return found[1]
 
 
+def campaigns_in(text: str) -> list[str]:
+    """The lines of list_campaigns that are campaigns."""
+    return text.partition("\n\n")[0].splitlines()
+
+
 def hp_in(text: str, name: str) -> int:
     found = re.search(rf"{name}: .*?(\d+)/\d+ HP", text)
     assert found, text

@@ -6,8 +6,8 @@ It is built on [Doomring](https://doomring.tapestria.quest/), the 5e rules engin
 The assistant tells the story. This server rolls the dice, does the arithmetic, runs the
 fights and remembers the characters between chats.
 
-Today it holds rules lookup, dice, characters, campaigns, items, monsters, NPCs, battle maps and
-fights. More tools are planned.
+Today it holds rules lookup, dice, characters, campaigns, items, monsters, NPCs, battle maps,
+fights and a [ready adventure](#ready-adventures). More tools are planned.
 
 Glitnir is a hosted service, so there is nothing to install. The
 [Play page](https://glitnir.tapestria.quest/play/) shows how to connect Claude and start a game.
@@ -21,8 +21,8 @@ Notes on working on the code are under [Development](#development).
 
 | Tool | What it does |
 |------|--------------|
-| `start_campaign` | Begins a campaign and returns its code |
-| `list_campaigns` | Lists the campaigns of the player's account, the last played first |
+| `start_campaign` | Begins a campaign and returns its code. With the title of a [ready adventure](#ready-adventures) as the name, the adventure is in it |
+| `list_campaigns` | Lists the campaigns of the player's account, the last played first, and names the ready adventures |
 | `get_campaign` | Shows the characters, the [NPCs](#npcs) and any fight in progress |
 | `delete_campaign` | Deletes a campaign for good, after its exact name is given as a check |
 | `add_character` | Builds a character in one call or question by question, and corrects or finishes one: see [Making a character](#making-a-character) |
@@ -61,6 +61,41 @@ Anyone with a map's link can look at it.
 
 The server plays the monsters, their Legendary Actions and death saves. It asks for an
 action only when a player has something to choose.
+
+## Ready adventures
+
+A ready adventure is a story for one evening that comes with the server, so that a new player can
+start within a minute. It has an opening to read out, the game master's notes with the truth behind
+the story, people with secrets, fights on the built-in maps, sized to the party, and four finished
+heroes. There is one so far:
+
+| Title | Level | Mood |
+|---|---|---|
+| No Rings at Pennyford | 1 | light |
+
+No tool was added for it. An adventure is known by its title, which counts wherever it stands in a
+name:
+
+| Call | What it does |
+|---|---|
+| `start_campaign` with the title as `name` | Begins a campaign with the adventure in it |
+| `save_npc` with only the title as `name` | Puts it in a campaign that exists, for the heroes there |
+| `save_npc` with the title and `description` | Keeps where the story stands, which the players may read |
+| `get_campaign` with the title as `npc` | The game master's notes |
+| `remove_creation`, kind `npc`, with the title | Takes the adventure off. Heroes and people stay |
+
+In such a campaign, `add_character` with only the name of a ready hero brings the finished sheet:
+Hild Stonehand (fighter), Pim Larkfoot (rogue), Oda Quill (cleric) or Ilven Farrow (wizard). With
+anything else said, such as a species or `replaces`, the character is made as usual.
+
+The people of the story are ordinary [NPCs](#npcs), and the notes follow what happens to them: a new
+name, a change of heart or a death shows. The texts are read from the package each time, so a
+corrected sentence reaches games that have begun. As with NPCs, the replies to the game master hold
+the secrets, and whoever opens a tool's reply in their app can read them.
+
+The stories are TOML files in `src/glitnir_mcp/stories/`. After a release, a story's file, title,
+people and heroes keep their names. `scripts/play_adventures.py` plays an adventure's fights many
+times over, to see how hard they are.
 
 ## Reactions
 
@@ -709,6 +744,8 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   the fights played last in memory, up to 16 MB, and goes on from there. A fight that isn't there is
   played from its start, so it survives a restart, but not an update of the server, the engine or
   the dataset.
+- A campaign with a [ready adventure](#ready-adventures) keeps only which one it plays and where the
+  story stands, as `playing`. Its people are saved as NPCs, and every text comes from the package.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
   what it doesn't know, such as NPCs. One from before homebrew was kept on accounts
   shows each campaign only its own, and its `--export-account` and `--delete-account` leave out what

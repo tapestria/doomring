@@ -20,6 +20,10 @@ from glitnir_mcp.prose import coins
 from glitnir_mcp.roster import check_damage_type, counted
 
 _DESCRIPTION, _SECRETS = 300, 1000
+FOR_THE_GAME_MASTER = (
+    "FOR THE GAME MASTER ALONE. Don't read this out: the players learn of it as the story "
+    "reveals it."
+)
 
 
 # ── their numbers ────────────────────────────────────────────────────────────
@@ -270,8 +274,7 @@ def in_full(npc: Npc) -> str:
     said = ", ".join(filter(None, [npc.attitude, state(npc)]))
     return "\n".join(
         [
-            "FOR THE GAME MASTER ALONE. Don't read this out: the players learn of it as the story "
-            "reveals it.",
+            FOR_THE_GAME_MASTER,
             f"{npc.name} (NPC): {said}.",
             *(f"  {label}: {value}" for label, value in rows.items() if value),
         ]
@@ -279,6 +282,7 @@ def in_full(npc: Npc) -> str:
 
 
 __all__ = [
+    "FOR_THE_GAME_MASTER",
     "block_of",
     "change_hp",
     "hp",

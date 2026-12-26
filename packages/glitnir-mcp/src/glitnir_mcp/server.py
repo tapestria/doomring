@@ -34,6 +34,7 @@ from pydantic import BeforeValidator, Field
 
 from glitnir_mcp import (
     __version__,
+    adventures,
     asking,
     browsing,
     checks,
@@ -119,7 +120,7 @@ _START_WITH_A_CODE = """\
 _START_WITH_AN_ACCOUNT = """\
 - Campaigns are saved to the player's account: the first tool that needs it asks them to sign in.
   list_campaigns shows the code of each, which every campaign tool takes, and start_campaign
-  begins a new one.
+  begins a new one. For a player without a story in mind, list_campaigns names a ready adventure.
 - Homebrew items and monsters are kept on the account too. One marked "another campaign" was made
   for another story, and joins this one when a character gets it or a fight starts with it."""
 
@@ -302,6 +303,15 @@ def _brought(saved: Saved) -> str:
     )
 
 
+def _begun(title: str) -> tuple[Campaign, str]:
+    """A new campaign, with the ready adventure whose title is its name, and what comes next."""
+    campaign = Campaign(name=title)
+    slug = adventures.titled(title)
+    if slug is not None:
+        return campaign, adventures.join(campaign, slug)
+    return campaign, f"Next: add_character for each hero.\n{adventures.for_an_empty_one()}"
+
+
 class _Tools:
     """The tools. A method's docstring is the description the assistant reads."""
 
@@ -425,11 +435,12 @@ class _Tools:
         in progress. The code can't be recovered: the player needs to keep it."""
         self._limits.new_campaign()
         title = sanitize_name(name) or "Untitled campaign"
-        code = self._store.create(Campaign(name=title))
+        campaign, following = _begun(title)
+        code = self._store.create(campaign)
         return (
             f"Campaign {title!r} is ready. Its code is {code}\n"
             "Give this code to the player to keep: with it, the campaign continues in any later "
-            "chat, and anyone who has it can play. Next: add_character for each hero."
+            f"chat, and anyone who has it can play. {following}"
         )
 
     async def get_campaign(
@@ -446,8 +457,9 @@ class _Tools:
         row = self._open(campaign)
         state = row.campaign
         if npc is not None:
-            return npcs.in_full(state.some_npc(npc))
-        parts = [f"Campaign {state.name!r}."]
+            told = None if state.npc(npc) else adventures.notes(state, npc)
+            return told or npcs.in_full(state.some_npc(npc))
+        parts = list(filter(None, [f"Campaign {state.name!r}.", adventures.reminder(state)]))
         parts += [full_sheet(c) for c in state.characters] or [
             "No characters yet. Add one with add_character."
         ]
@@ -628,6 +640,32 @@ class _Tools:
                 "has none."
             )
         engine_choices, own_picks = picks.split(choices or [])
+        # Anything of the player's own, and it is their character, made as usual.
+        given = (
+            replaces,
+            new_name,
+            drop,
+            subclass,
+            score_method,
+            ability_scores,
+            equipment,
+            gold,
+            choices,
+            spells,
+            spellbook,
+            attuned_items,
+            house_rule,
+        )
+        ready = adventures.hero(
+            row.campaign,
+            place.name,
+            species=species,
+            class_levels=class_levels,
+            background=background,
+            bare=all(value is None for value in given),
+        )
+        if ready is not None:
+            return await self.add_character(campaign, hit_points=hit_points, **ready)
         held: tuple[str, ...] = ()
         if (old := place.old) is not None:
             held = old.build.selected_choices
@@ -688,6 +726,7 @@ class _Tools:
                     f"\nThe campaign's code is {campaign}, the player's only way back to it in a "
                     "later chat."
                 )
+            text += adventures.next_step(row.campaign)
         return f"{text}{_brought(self._store.save(row))}"
 
     async def level_up(
@@ -815,7 +854,10 @@ class _Tools:
         make_check, change_hp, change_inventory and take_rest. Only get_campaign with `npc` shows
         the secrets."""
         row = self._open(campaign)
-        text = npcs.save(
+        story = None
+        if not row.campaign.npc(name) and not (stat_block or attitude or secrets or new_name):
+            story = adventures.keep(row.campaign, name, description)
+        text = story or npcs.save(
             row.campaign,
             name,
             stat_block=stat_block,
@@ -1424,7 +1466,7 @@ class _Tools:
         state = row.campaign
         homebrew.check_kind(state, row.library, kind, name)
         if kind == "npc":
-            text = npcs.remove(state, name)
+            text = adventures.take_off(state, name) or npcs.remove(state, name)
             self._store.save(row)
             return text
         remove = homebrew.remove_item if kind == "item" else homebrew.remove_monster
@@ -1793,19 +1835,21 @@ class _AccountTools(_Tools):
             account
         )
         try:
+            campaign, following = _begun(title)
             code = self._store.create(
-                Campaign(name=title), account, most=allowance.campaigns if limited else None
+                campaign, account, most=allowance.campaigns if limited else None
             )
         except FullError as full:
-            raise GameError(allowance.no_campaign(account, full.names)) from full
+            instead = adventures.instead(title)
+            raise GameError(allowance.no_campaign(account, full.names, instead)) from full
         ready = (
             f"Campaign {title!r} is ready and saved to the player's account. Its code is {code}\n"
-            "In a later chat, list_campaigns finds it again. Next: add_character for each hero."
+            f"In a later chat, list_campaigns finds it again. {following}"
         )
         if limited and allowance.living is not None:
             characters = "character" if allowance.living == 1 else "characters"
             ready += (
-                f" This campaign can have {allowance.living} living {characters} played by the "
+                f"\nThis campaign can have {allowance.living} living {characters} played by the "
                 "players, so plan the party with them first. NPCs don't count."
             )
         return ready
@@ -1813,14 +1857,16 @@ class _AccountTools(_Tools):
     async def list_campaigns(self) -> str:
         """List the campaigns on the player's account, the last played first: name, code, heroes
         and whether a fight is running."""
-        saved = self._store.listed(self._account())
+        account = self._account()
+        saved = self._store.listed(account)
         if not saved:
             return (
                 "This account has no campaigns. Begin one with start_campaign. If the player "
                 "expected to find one, it may be on another account: they disconnect this "
-                "server in their app's settings, connect it again and sign in with that one."
+                "server in their app's settings, connect it again and sign in with that one.\n"
+                f"{adventures.menu()}"
             )
-        return "\n".join(_campaign_line(campaign) for campaign in saved)
+        return "\n".join([*map(_campaign_line, saved), adventures.in_short()])
 
     async def delete_campaign(
         self,

@@ -1,0 +1,182 @@
+"""Plays the ready adventures many times through, to see how hard their fights are.
+
+Run it after a change to a story's foes or to the ready heroes:
+
+    uv run python scripts/play_adventures.py --parties 1 2 4 --evenings 30
+
+The players are simple. They attack the nearest foe, heal when hurt, never talk and never flee,
+and take a Short Rest after each fight. One or two heroes have the story's helper beside them. A
+story that they finish on fewer than 24 evenings of 30 is too hard.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from mcp import Client
+
+from glitnir_mcp import adventures
+from glitnir_mcp.server import create_server
+from glitnir_mcp.store import Store
+
+_HEROES = ["Hild Stonehand", "Pim Larkfoot", "Oda Quill", "Ilven Farrow"]
+# A fight that takes more actions than this goes nowhere.
+_MOST_ACTIONS = 250
+
+
+class _Evening:
+    def __init__(self, client: Client, story: adventures.Adventure) -> None:
+        self.client = client
+        self.story = story
+        self.code = ""
+
+    async def call(self, tool: str, **arguments: Any) -> tuple[str, bool]:
+        if self.code:
+            arguments["campaign"] = self.code
+        result = await self.client.call_tool(tool, arguments)
+        return result.content[0].text, bool(result.is_error)  # type: ignore[union-attr]
+
+    async def play(self, party: list[str]) -> int:
+        """How many of the story's fights the party won before it lost one."""
+        text, _ = await self.call("start_campaign", name=self.story.title)
+        self.code = re.findall(r"code is (\S+)", text)[0]
+        for name in party:
+            text, refused = await self.call("add_character", name=name)
+            assert not refused, text
+        won = 0
+        for scene in (s for s in self.story.scenes if s.fight):
+            notes, _ = await self.call("get_campaign", npc=self.story.title)
+            found = re.search(
+                rf'map "{scene.fight.map}", monsters \[(.+?)\](?:, allies \["(.+?)"\])?', notes
+            )
+            assert found, notes
+            text, refused = await self.call(
+                "start_fight",
+                map=scene.fight.map,
+                monsters=re.findall(r'"(.+?)"', found[1]),
+                allies=[found[2]] if found[2] else [],
+            )
+            assert not refused, text
+            await self.fight(text)
+            sheet, _ = await self.call("get_campaign")
+            lines = {
+                name: re.findall(rf"^{name}: [^\n]*", sheet, re.MULTILINE)[0] for name in party
+            }
+            up = [n for n in party if not re.search(r"\b0/\d+ HP|(?i:dead)", lines[n])]
+            if not up:
+                break
+            won += 1
+            party = [n for n in party if not re.search(r"(?i:dead)", lines[n])]
+            for name in party:
+                if name not in up:
+                    await self.call("change_hp", character=name, kind="healing", amount="1")
+            await self.call("take_rest", kind="short", hit_dice=dict.fromkeys(party, 1))
+        return won
+
+    async def fight(self, text: str) -> None:
+        for _ in range(_MOST_ACTIONS):
+            if "Dice seed" in text:
+                return
+            turns = re.findall(r"Round \d+, (.+?)'s turn: has (.*)", text)
+            if not turns:
+                reply, refused = await self.call("fight_action", action="react")
+                if refused:
+                    reply, refused = await self.call("fight_action", action="no_reaction")
+                assert not refused, text
+                text = reply
+                continue
+            who, has = turns[-1]
+            for action in _choices(text, who, has):
+                reply, refused = await self.call("fight_action", character=who, **action)
+                if not refused:
+                    text = reply
+                    break
+            else:
+                raise AssertionError(f"{who} can do nothing:\n{text}")
+        await self.call("end_fight")
+
+
+def _choices(text: str, who: str, has: str) -> list[dict[str, Any]]:
+    """What this hero would try, the best first. The server refuses what can't be done."""
+    foes = sorted(
+        (int(far or 5), name)
+        for name, state, far in re.findall(
+            r"^- (.+?) \([a-z]\): ([^\n]*?)(?:, (\d+) ft away)[^\n]*$", text, re.MULTILINE
+        )
+        if "dead" not in state
+    )
+    tries: list[dict[str, Any]] = []
+    down = [n for n in _HEROES if n != who and re.search(rf"^- {n} \(\w\): 0/", text, re.MULTILINE)]
+    hp = re.search(rf"^- {who} \(\w\): (\d+)/(\d+)", text, re.MULTILINE)
+    hurt = hp is not None and int(hp[1]) * 2 <= int(hp[2])
+    if who == "Oda Quill" and down:
+        word = {"action": "cast_spell", "spell": "healing word", "bonus_action": True}
+        tries.append(word | {"targets": [down[0]]})
+    if hurt and who == "Hild Stonehand":
+        tries.append({"action": "use_feature", "feature": "second-wind"})
+    elif hurt:
+        tries.append({"action": "use_item", "item": "potion of healing", "bonus_action": True})
+    far = foes[0][0] if foes else 0
+    for _, foe in foes[:2]:
+        tries += [one | {"targets": [foe]} for one in _attacks(who, far)]
+    spellcaster = who in ("Oda Quill", "Ilven Farrow")
+    if foes and " ft of movement" in has and not (spellcaster and far < 30):
+        tries.append({"action": "move", "targets": [foes[0][1]]})
+    if who == "Hild Stonehand" and foes:
+        tries.append({"action": "attack", "weapon": "handaxe", "targets": [foes[0][1]]})
+    return [*tries, {"action": "end_turn"}]
+
+
+def _attacks(who: str, far: int) -> list[dict[str, Any]]:
+    def cast(spell: str) -> dict[str, Any]:
+        return {"action": "cast_spell", "spell": spell}
+
+    def swing(weapon: str) -> dict[str, Any]:
+        return {"action": "attack", "weapon": weapon}
+
+    match who:
+        case "Hild Stonehand":
+            return [swing("longsword")]
+        case "Pim Larkfoot":
+            return [swing("shortbow" if far > 5 else "shortsword")]
+        case "Oda Quill":
+            near = [swing("mace")] if far <= 5 else [cast("guiding bolt")]
+            return [*near, cast("sacred flame")]
+        case _:
+            return [cast("magic missile"), cast("fire bolt")]
+
+
+async def _measure(slug: str, party_size: int, evenings: int, folder: Path) -> str:
+    story = adventures.every()[slug]
+    fights = sum(1 for s in story.scenes if s.fight)
+    won = []
+    async with Client(create_server(Store(folder / f"{slug}-{party_size}.db"))) as client:
+        for number in range(evenings):
+            party = [_HEROES[(number + i) % 4] for i in range(party_size)]
+            won.append(await _Evening(client, story).play(party))
+    each = [sum(w > scene for w in won) for scene in range(fights)]
+    return (
+        f"{story.title}, {party_size} heroes of level {story.level}: finished "
+        f"{sum(w == fights for w in won)}/{evenings}, won by fight {each}"
+    )
+
+
+async def _main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0] if __doc__ else None)
+    parser.add_argument("--parties", type=int, nargs="+", default=[1, 2, 4], choices=[1, 2, 3, 4])
+    parser.add_argument("--evenings", type=int, default=30)
+    parser.add_argument("--story", choices=list(adventures.every()), nargs="+")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as folder:
+        for slug in args.story or adventures.every():
+            for size in args.parties:
+                print(await _measure(slug, size, args.evenings, Path(folder)), flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(_main())

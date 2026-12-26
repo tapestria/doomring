@@ -159,6 +159,14 @@ class RulingNote(BaseModel):
     allows: str | None = None
 
 
+class Playing(BaseModel):
+    """The ready adventure a campaign plays."""
+
+    slug: str
+    # Where the story stands, as the game master told it. The players may read it.
+    so_far: str = ""
+
+
 class Campaign(BaseModel):
     """A campaign's whole state. Characters always hold their latest Hit Points
     and resources, also while a fight runs."""
@@ -171,6 +179,7 @@ class Campaign(BaseModel):
     monsters: list[CustomMonster] = Field(default_factory=list)
     rulings: list[RulingNote] = Field(default_factory=list)
     npcs: list[Npc] = Field(default_factory=list)
+    playing: Playing | None = None
 
     # An exact name or id alone, as anything needs that can't be undone. The rest take a part of
     # a name too, as names.matching does.
@@ -275,6 +284,7 @@ __all__ = [
     "Command",
     "Fight",
     "Npc",
+    "Playing",
     "RulingNote",
     "ScoreMethod",
     "free_id",
