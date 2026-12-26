@@ -443,7 +443,9 @@ async def test_a_list_of_wrong_damage_gets_a_short_answer(
         assert len(await player.denied("create_monster", **FROST_WOLF, **wrong)) < 1000
 
 
-async def test_nobody_takes_the_form_of_a_homebrew_beast(player: Player) -> None:
+async def test_nobody_takes_the_form_of_a_homebrew_beast(player: Player, dice: Dice) -> None:
+    # An ogre that moves first can end the fight before the druid does anything.
+    dice(1)
     druid = {
         "name": "Ivy",
         "species": "human",
