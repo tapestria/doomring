@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from typing import Any, Literal, cast, get_args
 
 from dnd5e_engine import (
@@ -29,6 +29,7 @@ from dnd5e_engine.spellcasting import (
     counted_activity,
     creatures_affected,
     follows_a_hit,
+    lasting_emanation,
     only_on_its_caster,
 )
 from dnd5e_engine.types.combat import Combatant
@@ -101,7 +102,6 @@ ONE_OF_ITS_AREA = frozenset(
         "blade-barrier",
         "confusion",
         "conjure-celestial",
-        "spirit-guardians",
         "stinking-cloud",
         "wall-of-fire",
         "wall-of-thorns",
@@ -201,6 +201,8 @@ class Scene:
     # The spells a feature lets the character cast without a slot on themself alone.
     on_oneself: frozenset[str]
     features: tuple[str, ...]
+    # How far the actor can still walk, by the cell a step leads on from.
+    movement: Callable[[str], int]
 
     def casts_free(self, spell: str) -> bool:
         """Whether the one whose turn it is can cast ``spell`` without a slot now."""
@@ -952,13 +954,14 @@ def _lands_on_a_cell(category: srd.Category, slug: str, activity_id: str | None)
 
 def _needs_target(category: srd.Category, slug: str, activity_id: str | None) -> bool:
     entry = srd.lookup(category, slug)
-    if slug == "monks-focus":
-        return False  # Its strikes come after, each an attack of its own.
+    # The strikes of Monk's Focus come after, each an attack of its own. Spirit Guardians
+    # stays around its caster and waits for whom it harms.
+    if slug == "monks-focus" or (category == "spells" and lasting_emanation(entry)):
+        return False
     if entry.activities and entry.activities[0].kind == "attack":
         return True
     on_the_user = category == "spells" and str(entry.range.units) == "self"
-    # A harmful spell with range Self still needs its victims: Burning Hands,
-    # Spirit Guardians.
+    # A harmful spell with range Self still needs its victims: Burning Hands.
     for activity in entry.activities:
         if activity_id not in (None, activity.id):
             continue
@@ -1029,11 +1032,16 @@ def _cell_toward(target: str, scene: Scene) -> str:
         for cell in around
         if ground.is_adjacent(there, cell) and ground.has_line_of_sight(there, cell)
     ]
-    ways = [
-        ground.shortest_path(here, cell, avoid=enemies, slow=slow)
-        for cell in beside
-        if cell not in taken
+    free = [cell for cell in beside if cell not in taken]
+    walks = [
+        ground.shortest_path(here, cell, avoid=enemies, slow=slow, budget_at=scene.movement)
+        for cell in free
     ]
+    ways = (
+        walks
+        if any(walks)
+        else [ground.shortest_path(here, cell, avoid=enemies, slow=slow) for cell in free]
+    )
     found = list(filter(None, ways)) or [
         ground.shortest_path(here, there, avoid=enemies - {there}, slow=slow)
     ]
@@ -1041,14 +1049,14 @@ def _cell_toward(target: str, scene: Scene) -> str:
     if not route:
         steps = _no_steps_to(there, scene) if ground.has_heights else ""
         raise GameError(f"No way leads to {scene.names[target]} now.{steps}")
-    budget = scene.actor.movement_remaining
-    reached = [
-        cell
-        for steps, cell in enumerate(route[1:], start=2)
-        if cell not in taken and _cost(route[:steps], ground, slow) <= budget
-    ]
+    affordable = takewhile(
+        lambda steps: _cost(route[:steps], ground, slow) <= scene.movement(route[steps - 2]),
+        range(2, len(route) + 1),
+    )
+    reached = [route[steps - 1] for steps in affordable if route[steps - 1] not in taken]
     if not reached:
-        raise GameError(f"{scene.actor.name} can't get closer: {budget} ft of movement left.")
+        left = scene.actor.movement_remaining
+        raise GameError(f"{scene.actor.name} can't get closer: {left} ft of movement left.")
     return reached[-1]
 
 

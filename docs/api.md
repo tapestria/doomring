@@ -26,6 +26,7 @@ For what the engine actually resolves behind these signatures, see the
         - narration_events
         - get_actor_active_effects
         - get_live
+        - movement_by_cell
         - drain_pending_events
         - open_bonus_attacks
         - preview_area
@@ -152,6 +153,7 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
       members:
         - LiveCombatView
         - WayOut
+        - EmanationView
         - AreaPreview
         - BonusAttack
 

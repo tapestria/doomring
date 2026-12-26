@@ -286,6 +286,8 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
       (Hold Person & co.) has to resolve while its source effect is still live,
       i.e. before ``engine:duration-tick`` could expire that effect on the same
       boundary;
+    * ``engine:emanation`` (SRD 5.2 Spirit Guardians, "ends its turn there") follows
+      it, before anything that could end the spell on the same boundary;
     * ``engine:timed-effect-expiry`` must stay AFTER ``engine:duration-tick``
       (the round tick claims an effect's ``rounds`` counter before the seconds
       branch can look at it);
@@ -312,6 +314,7 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
         "turn_start": ["engine:reaction-effect-expiry", "engine:turn-start-expiry"],
         "turn_end": [
             "engine:repeat-save",
+            "engine:emanation",
             "engine:duration-tick",
             "engine:timed-effect-expiry",
             "engine:concentration-expiry",

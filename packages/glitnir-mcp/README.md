@@ -358,7 +358,8 @@ behind it draws the map in color and follows the fight by itself, on a phone too
 - It shows the campaign's name, the round, whose turn it is, and everyone with the letter the chat
   uses, their place, health and conditions. Heroes and allies have their Hit Points as a number, foes
   only words such as "hurt" and "Bloodied". The ground under Web, Entangle and Black Tentacles is
-  marked while the caster concentrates on the spell, and a Spiritual Weapon on its square.
+  marked while the caster concentrates on the spell, the ground around a caster of Spirit Guardians
+  too, and a Spiritual Weapon on its square.
 - A foe that no hero can see isn't there at all: one behind a wall, one that is Invisible, or any while
   the heroes are Blinded or down. What only an ally sees doesn't count. The engine decides that, as it
   does for spells.
@@ -446,6 +447,9 @@ the campaign or the account is deleted.
   `targets` names, or the cell, nothing is cast, and the reply says what is out of its reach. A cloud
   that the engine works out nothing for, such as Silence or Fog Cloud, takes a cell and no `targets`;
   the reply gives its text to apply.
+- **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
+  caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
+  alone, and without it the caster's own side is spared.
 - **A teleport.** Misty Step, Dimension Door, the Goliath's Cloud's Jaunt and a Cape of the Mountebank
   move the character to the cell, if it is free, in range and, for all but Dimension Door, in sight.
   Nobody gets an Opportunity Attack. Dimension Door takes along a friend within 5 feet, named in
@@ -765,8 +769,8 @@ once it is made anew.
   it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,
   aren't quoted: `find_monsters` shows them.
 - What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
-  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is cast. A Spiritual
-  Weapon does attack again.
+  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is
+  cast. A Spiritual Weapon does attack again, and Spirit Guardians stays around its caster.
 - The end of Phantasmal Killer when its target succeeds on the first save: the caster keeps
   concentrating on it, and nothing more comes of it.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is

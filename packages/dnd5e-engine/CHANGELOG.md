@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
+  the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
+  turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
+  the same way. `LiveCombatView.emanations` (`EmanationView`) shows it.
+- `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
+  `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
+
+### Changed
+
+- A cast of Spirit Guardians affects everyone in its area, not one named creature. It needs no
+  target, `excluded_target_ids` names who is unaffected, and the cast is no longer refused with
+  `out_of_range` when nobody is near. A fight recorded with this spell plays differently.
+
+### Fixed
+
+- A summoned creature that drops to 0 Hit Points as its own turn ends no longer costs the next
+  creature its turn.
+
 ## [0.13.0]
 
 Lockstep release with `dnd5e-srd-data` 0.13.0 and `nat20-bridge` 0.13.0. The floors

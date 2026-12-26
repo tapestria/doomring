@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Fights play Spirit Guardians for as long as it lasts, for heroes and for the monsters and NPCs the
+  server plays: it moves with its caster, halves the Speed of whoever is inside, and forces its save
+  on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`
+  names the creatures it leaves alone (without it, the caster's side). Each reply says who is in it,
+  and the page of the fight marks its ground.
+
 ## [0.16.0]
 
 A campaign now keeps its story: what it is about, its acts and scenes, and what came of them, for

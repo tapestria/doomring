@@ -288,7 +288,9 @@ from dnd5e_engine.spellcasting import (
     cast_activities,
     counted_activity,
     creatures_affected,
+    emanation_halves_speed,
     follows_a_hit,
+    lasting_emanation,
     on_hit_extra_damage,
     only_on_its_caster,
     spell_component_metadata,
@@ -312,6 +314,7 @@ from dnd5e_engine.views import (
     BonusAttack,
     BonusAttackKind,
     BonusAttackPayment,
+    EmanationView,
     LiveCombatView,
     WayOut,
 )
@@ -338,6 +341,7 @@ class ReactionOffer:
     """A Reaction a creature could take now: what ``start_combat``'s
     ``choose_reaction`` is asked about.
 
+    It is a spell (``spell_id``) or a feature (``feature_id``), never both.
     ``slot_level`` is the lowest slot that pays for the spell, ``None`` for a cast
     without one. ``attack_total`` and ``armor_class`` are set for
     ``"hit_by_attack"``, the attack total having hit that Armor Class (cover
@@ -1135,6 +1139,73 @@ def _occupied_cells(live: _LiveCombat, *, exclude: Collection[str]) -> set[str]:
         and c.entity_id not in excluded
         and (zone := live.actor_zone.get(c.entity_id)) is not None
     }
+
+
+def _movement_by_cell(
+    live: _LiveCombat, mover: Combatant, *, dashing: bool = False
+) -> Callable[[str], int] | None:
+    """How far ``mover`` can go this turn, counted from here, by the cell it takes a step
+    from; ``None`` when that is ``movement_remaining`` everywhere. A Speed halved in an
+    Emanation changes on the way, and SRD 5.2 has what counts then: "subtract the
+    distance already moved from the new speed". ``dashing`` adds a Dash."""
+    slowed = _emanations_against(live, mover.entity_id, halving=True)
+    if not slowed:
+        return None
+    dashes = live.dashes_this_turn if mover.entity_id == live.current_actor_id else 0
+    unhindered = _speed_outside_emanations(mover, live)
+    moved = (
+        _effective_speed(mover, live) * (1 + dashes)
+        - mover.movement_remaining
+        + live.movement_overrun
+    )
+
+    def budget_at(cell: str) -> int:
+        speed = unhindered // 2 if cell in slowed else unhindered
+        return speed * (1 + dashes + dashing) - moved
+
+    return budget_at
+
+
+def _emanations_against(live: _LiveCombat, mover_id: str, *, halving: bool = False) -> set[str]:
+    """The cells of every Emanation that affects ``mover_id`` there, or with ``halving``
+    of those that halve its Speed."""
+    return {
+        cell
+        for emanation in live.emanations.values()
+        if mover_id not in emanation.spared_ids and (emanation.halves_speed or not halving)
+        for cell in _emanation_cells(live, emanation)
+    }
+
+
+def _walks_all(
+    grid: GridTopology,
+    path: Sequence[str],
+    slow: Collection[str],
+    budget_ft: int,
+    budget_at: Callable[[str], int] | None,
+) -> bool:
+    """Whether the movement left pays for the whole of ``path``."""
+    return len(_affordable_prefix(grid, path, slow, budget_ft, budget_at)) == len(path)
+
+
+def _affordable_prefix(
+    grid: GridTopology,
+    path: Sequence[str],
+    slow: Collection[str],
+    budget_ft: int,
+    budget_at: Callable[[str], int] | None,
+) -> list[str]:
+    """The longest start of ``path`` that ``budget_ft`` pays for, or ``budget_at`` the
+    cell of each step where the movement left depends on it (``_movement_by_cell``)."""
+    end, spent = 0, 0
+    for i in range(1, len(path)):
+        step = grid.edge_distance(path[i - 1], path[i], slow=slow)
+        limit = budget_ft if budget_at is None else budget_at(path[i - 1])
+        if step is None or spent + step > limit:
+            break
+        spent += step
+        end = i
+    return list(path[: end + 1])
 
 
 def _spaces_in_the_way(live: _LiveCombat, mover_id: str) -> tuple[set[str], set[str]]:
@@ -2089,30 +2160,6 @@ def _path_total_distance(
     return total
 
 
-def _monster_dash_movement_budget(
-    total_path_distance: int | None,
-    movement_remaining: int,
-    base_speed: int,
-) -> int | None:
-    """SRD §Actions in Combat, Dash — decide whether a monster gambit should
-    Dash to close a gap it cannot otherwise cross this turn.
-
-    Returns the doubled movement budget (``movement_remaining + base_speed``,
-    mirroring ``_handle_dash``'s additive convention) when the path to the
-    target exceeds the current budget but fits within a single Dash; ``None``
-    when no Dash is needed (already in reach) or a Dash still wouldn't be
-    enough (the monster gives up on closing the gap, same as today).
-    """
-    if total_path_distance is None or base_speed <= 0:
-        return None
-    if total_path_distance <= movement_remaining:
-        return None  # already affordable — no Dash needed
-    dashed_budget = movement_remaining + base_speed
-    if total_path_distance > dashed_budget:
-        return None  # even a Dash can't close this gap
-    return dashed_budget
-
-
 def _plan_flee_route(
     grid: GridTopology,
     start: str,
@@ -2122,10 +2169,12 @@ def _plan_flee_route(
     enemy_cells: Collection[str],
     occupied_cells: Collection[str],
     slow_cells: Collection[str] = (),
+    budget_at: Callable[[str], int] | None = None,
 ) -> list[str] | None:
     """The route a fleeing monster standing on ``start`` walks to get as far
     from its threats as ``budget_ft`` allows (``route[0]`` is ``start``), or
     ``None`` when it holds: cornered, out of movement, or nowhere farther.
+    ``budget_at`` is ``GridTopology.reachable_cells``'s.
     Monster AI, DM-adjudicated rather than SRD text; it draws no dice.
 
     The candidates are the cells ``GridTopology.reachable_cells`` reaches
@@ -2141,7 +2190,9 @@ def _plan_flee_route(
     def nearest_threat_ft(cell: str) -> int:
         return min(grid.distance_ft(cell, threat) or 0 for threat in threat_cells)
 
-    reached = grid.reachable_cells(start, budget_ft, avoid=enemy_cells, slow=slow_cells)
+    reached = grid.reachable_cells(
+        start, budget_ft, avoid=enemy_cells, slow=slow_cells, budget_at=budget_at
+    )
     occupied = set(occupied_cells)
     baseline = nearest_threat_ft(start)
     candidates = [
@@ -2185,21 +2236,19 @@ def _plan_closing_route(
     2. The cheapest free cell in range by movement cost (difficult terrain
        counted), then the lowest ``(column, row)`` compared as integers.
 
-    Each is tried first within the movement left, so a walk that reaches
-    range without a Dash never takes one; then, when the Action is available
-    and the effective Speed is above 0, within the movement a Dash grants
-    (``_monster_dash_movement_budget``, priced to the destination, not to the
-    target's own cell). When neither fits, the mover walks the route as far
-    as its movement goes and stops on the last free cell of it, without a
-    Dash, its attack left for a later turn. Where no route leads to the target
-    itself, and always on ground of different heights, that route leads to the
-    cheapest cell in range, however far: an archer finds the gap it can shoot
-    through, and a foe on a ledge can be in reach from its foot, with the way up to
-    it far away or missing. A free cell comes first, then one that a creature
-    stands on, which may move on. When an enemy's space bars every way, it comes
-    up to that enemy; with no way at all it stays where it is. A creature too slow for
-    the first free cell of its route (over a body, in a bog) Dashes there, or else goes
-    round the bodies: it would stand before them for good.
+    Each is tried first within the movement left, so a walk that reaches range without a
+    Dash never takes one; then, when the Action is available and the effective Speed is
+    above 0, within the movement a Dash grants (priced to the destination, not to the
+    target's own cell). When neither fits, the mover walks the route as far as its
+    movement goes and stops on the last free cell of it, without a Dash, its attack left
+    for a later turn. Where no route leads to the target itself, and always on ground of
+    different heights, that route leads to the cheapest cell in range, however far: an
+    archer finds the gap it can shoot through, and a foe on a ledge can be in reach from
+    its foot, with the way up to it far away or missing. A free cell comes first, then
+    one that a creature stands on, which may move on. When an enemy's space bars every
+    way, it comes up to that enemy; with no way at all it stays where it is. A creature
+    too slow for the first free cell of its route (over a body, in a bog) Dashes there,
+    or else goes round the bodies: it would stand before them for good.
     """
     mover_id = mover.entity_id
     start = live.actor_zone[mover_id]
@@ -2208,12 +2257,20 @@ def _plan_closing_route(
     occupied = _occupied_cells(live, exclude=(mover_id,))
     movement = mover.movement_remaining
     speed = _effective_speed(mover, live)
+    by_cell = _movement_by_cell(live, mover)
+    dashed_by_cell = None if by_cell is None else _movement_by_cell(live, mover, dashing=True)
 
     def in_range(cell: str) -> bool:
         return _in_range_with_los(grid, cell, target_zone, range_ft)
 
-    def cheapest_cell(budget_ft: int, taken: Collection[str] = occupied) -> list[str] | None:
-        reached = grid.reachable_cells(start, budget_ft, avoid=enemy_cells, slow=slow)
+    def cheapest_cell(
+        budget_ft: int,
+        taken: Collection[str] = occupied,
+        budget_at: Callable[[str], int] | None = None,
+    ) -> list[str] | None:
+        reached = grid.reachable_cells(
+            start, budget_ft, avoid=enemy_cells, slow=slow, budget_at=budget_at
+        )
         free = sorted(
             (cost, parse_cell(cell), cell)
             for cell, (cost, _previous) in reached.items()
@@ -2234,15 +2291,17 @@ def _plan_closing_route(
         if stop is not None and path[stop] not in occupied
         else None
     )
-    if stop is not None and stop_cost is not None and stop_cost <= movement:
-        return _ClosingRoute(path[: stop + 1], None)
-    if (route := cheapest_cell(movement)) is not None:
+    to_stop = path[: stop + 1] if stop is not None and stop_cost is not None else None
+    if to_stop is not None and _walks_all(grid, to_stop, slow, movement, by_cell):
+        return _ClosingRoute(to_stop, None)
+    if (route := cheapest_cell(movement, budget_at=by_cell)) is not None:
         return _ClosingRoute(route, None)
-    if mover.action_available:
-        dashed_budget = _monster_dash_movement_budget(stop_cost, movement, speed)
-        if stop is not None and dashed_budget is not None:
-            return _ClosingRoute(path[: stop + 1], dashed_budget)
-        if speed > 0 and (route := cheapest_cell(movement + speed)) is not None:
+    if mover.action_available and speed > 0:
+        if to_stop is not None and _walks_all(
+            grid, to_stop, slow, movement + speed, dashed_by_cell
+        ):
+            return _ClosingRoute(to_stop, movement + speed)
+        if (route := cheapest_cell(movement + speed, budget_at=dashed_by_cell)) is not None:
             return _ClosingRoute(route, movement + speed)
     if grid.has_heights or not path:
         path = (
@@ -2254,16 +2313,16 @@ def _plan_closing_route(
                 )
             ]
         )
-    walked = _free_prefix(grid, path, movement, occupied, slow)
+    walked = _free_prefix(grid, path, movement, occupied, slow, by_cell)
     if len(walked) < 2 and len(path) > 1:
         if mover.action_available:
-            dashed = _free_prefix(grid, path, movement + speed, occupied, slow)
+            dashed = _free_prefix(grid, path, movement + speed, occupied, slow, dashed_by_cell)
             if len(dashed) > 1:
                 return _ClosingRoute(dashed, movement + speed)
         round_bodies = grid.shortest_path(
             start, target_zone, avoid=(enemy_cells | slow) - {target_zone}
         )
-        walked = _free_prefix(grid, round_bodies, movement, occupied, slow)
+        walked = _free_prefix(grid, round_bodies, movement, occupied, slow, by_cell)
     return _ClosingRoute(walked, None)
 
 
@@ -2297,22 +2356,15 @@ def _free_prefix(
     budget_ft: int,
     occupied: Collection[str],
     slow: Collection[str],
+    budget_at: Callable[[str], int] | None,
 ) -> list[str]:
-    """The longest start of ``path`` that ``budget_ft`` pays for, cut back to
-    its last cell no creature stands on (``path[0]``, the mover's own cell,
-    always qualifies). ``[]`` for an empty path."""
-    if not path:
-        return []
-    end, spent = 0, 0
-    for i in range(1, len(path)):
-        step = grid.edge_distance(path[i - 1], path[i], slow=slow)
-        if step is None or spent + step > budget_ft:
-            break
-        spent += step
-        end = i
-    while end > 0 and path[end] in occupied:
-        end -= 1
-    return list(path[: end + 1])
+    """``_affordable_prefix`` cut back to its last cell no creature stands on
+    (``path[0]``, the mover's own cell, always qualifies). ``[]`` for an empty
+    path."""
+    walked = _affordable_prefix(grid, path, slow, budget_ft, budget_at) if path else []
+    while len(walked) > 1 and walked[-1] in occupied:
+        walked.pop()
+    return walked
 
 
 def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
@@ -2341,13 +2393,14 @@ def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
         return False
     _update_combatant(live, mover_id, movement_remaining=mover.movement_remaining - step_distance)
     live.actor_zone[mover_id] = next_cell
+    in_emanations = bool(live.emanations)
     _emit(
         live,
         ActorMoved(
             actor_id=mover_id, from_zone=from_cell, to_zone=next_cell, distance_ft=step_distance
         ),
     )
-    return True
+    return not (in_emanations and _walk_must_stop(live, mover_id))
 
 
 def _walk_path(live: _LiveCombat, mover_id: str, path: Sequence[str]) -> None:
@@ -2386,6 +2439,7 @@ def _execute_flee_retreat(
         enemy_cells=barred,
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
+        budget_at=_movement_by_cell(live, monster),
     )
     if route is not None:
         _walk_path(live, monster.entity_id, route)
@@ -3316,14 +3370,17 @@ def _walks_into_reach(
         return True
     # No step brings it nearer by more than it costs, so most enemies on a large map
     # need no look at the ways there.
-    if not live.topology.within_range(here, target_zone, range_ft + current.movement_remaining):
+    by_cell = _movement_by_cell(live, current)
+    if by_cell is None and not live.topology.within_range(
+        here, target_zone, range_ft + current.movement_remaining
+    ):
         return False
     barred, slow = _spaces_in_the_way(live, current.entity_id)
     occupied = _occupied_cells(live, exclude=(current.entity_id,))
     return any(
         cell not in occupied and _in_range_with_los(live.topology, cell, target_zone, range_ft)
         for cell in live.topology.reachable_cells(
-            here, current.movement_remaining, avoid=barred, slow=slow
+            here, current.movement_remaining, avoid=barred, slow=slow, budget_at=by_cell
         )
     )
 
@@ -3371,7 +3428,7 @@ def _measure_uses(
         if spell is not None and cast is not None:
             activities = cast_activities(spell)
             reach = _spell_reach_ft(spell, actor, touch_ft=actor.melee_reach_ft)
-            area = _monster_area(spell.activities, spell)
+            area = _monster_area(activities, spell)
         else:
             activities = resolved_activities(action)
             reach = _monster_use_range_ft(action, activities, actor.melee_reach_ft)
@@ -3569,6 +3626,9 @@ def _spell_effects(
     target, and an effect without one that the target doesn't have from it."""
     by_id = {effect.id: effect for effect in spell.passive_effects}
     effects: dict[str, float] = {}
+    if lasting_emanation(spell) is not None:
+        # Half the Speed now, and the damage again on later turns.
+        effects[spell.slug] = SAVE_FAILS * OTHER_EFFECT_TURNS * len(targets)
     for activity in activities:
         hits = (
             SAVE_FAILS
@@ -3890,7 +3950,7 @@ def _resolve_monster_cast(
     _apply_magic_missile_shield_carveout(payload, shielded)
     pre_event_count = len(live.event_log)
     _emit_spell_cast(live, current.entity_id, spell, _monster_cast_level(activity, spell))
-    area = _monster_area(spell.activities, spell)
+    area = _monster_area(cast_activities(spell), spell)
     aim = None if area is None else _monster_aim(live, current, *area, _range_ft(spell.range))
     if area is not None and aim is not None:
         target_list = _place_monster_area(live, current, spell.slug, area[1], aim)
@@ -3932,7 +3992,15 @@ def _resolve_monster_cast(
 
     # The PC path's fold; ``concentration_max_rounds`` stays on the default
     # here — the same recorded follow-up as the mundane monster-attack site.
-    _fold_resolution_outcome(live, current, spell=spell, actx=actx, pre_event_count=pre_event_count)
+    charmer_id = _condition_source_entity(live, current, "charmed")
+    _fold_resolution_outcome(
+        live,
+        current,
+        spell=spell,
+        actx=actx,
+        pre_event_count=pre_event_count,
+        spared_ids=_allied_ids(live, current.entity_id) | ({charmer_id} if charmer_id else set()),
+    )
     _sync_legendary_resistance(live, pre_event_count)
 
 
@@ -4881,6 +4949,16 @@ class _LiveCombat:
     # keyed ``_construct_id(owner, spell)``. Never combatants: absent from
     # ``initiative`` and ``actor_zone``, never occupants or targets.
     constructs: dict[str, _Construct] = field(default_factory=dict)
+    # The Emanations that move with their casters while a spell lasts (SRD 5.2
+    # Spirit Guardians), by caster: concentration allows each only one.
+    emanations: dict[str, _Emanation] = field(default_factory=dict)
+    # "A creature makes this save only once per turn": the ``(spell_id, entity_id)``
+    # of the saves these Emanations have forced since the last ``TurnStarted``.
+    emanation_saves: set[tuple[str, str]] = field(default_factory=set)
+    # What the current actor has moved this turn beyond the Speed it has where it
+    # stands, having come into such an Emanation (``_refit_movement``); reset at every
+    # ``TurnStarted``.
+    movement_overrun: int = 0
     # C21 — live transformations (SRD 5.2 Wild Shape, Polymorph) keyed by the
     # transformed creature's entity id: at most one per creature.
     transforms: dict[str, _Transform] = field(default_factory=dict)
@@ -4956,6 +5034,26 @@ class _Transform:
 
 
 @dataclass
+class _Emanation:
+    """An Emanation that moves with ``owner_id`` for as long as the spell lasts. SRD 5.2
+    Spirit Guardians: "When you cast this spell, you can designate creatures to be
+    unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
+    concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
+    ends when that effect expires. ``inside`` are the creatures it affects that stand in
+    it, as of the last movement (``_follow_emanations``)."""
+
+    owner_id: str
+    spell_id: str
+    slot_level: int
+    spellcasting_ability: str | None
+    damage_type_choices: dict[str, str]
+    spared_ids: frozenset[str]
+    halves_speed: bool
+    anchor: tuple[str, str, str]
+    inside: set[str] = field(default_factory=set)
+
+
+@dataclass
 class _Summon:
     """One summoned creature in the initiative order (C21): SRD 5.2 Summon
     Dragon's Draconic Spirit. ``anchor`` is its caster's concentration-anchor
@@ -5005,6 +5103,21 @@ def _get_live(handle: CombatHandle) -> _LiveCombat:
 def get_live(handle: CombatHandle) -> LiveCombatView:
     """The fight as it stands now, read-only."""
     return LiveCombatView.from_live(_get_live(handle))
+
+
+def movement_by_cell(handle: CombatHandle, entity_id: str) -> Callable[[str], int]:
+    """How far ``entity_id`` can still walk now, in feet from where it stands, by the cell
+    it would take the last step from. Everywhere the same (``movement_remaining``), save
+    where an Emanation halves its Speed (``LiveCombatView.emanations``). For a host that
+    plans a walk: ``budget_at`` of ``GridTopology.shortest_path`` and
+    ``reachable_cells``. It is good until anything moves. ``ValueError`` for a creature
+    that isn't in the combat."""
+    live = _get_live(handle)
+    creature = _find_combatant(live, entity_id)
+    if creature is None:
+        raise ValueError(f"movement_by_cell: entity_id={entity_id!r} is not in the combat")
+    left = creature.movement_remaining
+    return _movement_by_cell(live, creature) or (lambda _cell: left)
 
 
 def resolve_legendary_resistance(handle: CombatHandle, entity_id: str) -> int:
@@ -5259,6 +5372,18 @@ def _condition_names(c: Combatant) -> list[str]:
 
 
 def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
+    """``_speed_outside_emanations``, halved for a creature that stands in an Emanation.
+    SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
+    Emanation". Two of them halve it once: "the effects of the same spell cast multiple
+    times don't combine"."""
+    speed = _speed_outside_emanations(c, live)
+    slowed = live is not None and any(
+        e.halves_speed and c.entity_id in e.inside for e in live.emanations.values()
+    )
+    return speed // 2 if slowed else speed
+
+
+def _speed_outside_emanations(c: Combatant, live: _LiveCombat | None = None) -> int:
     """SRD 5.2 walking Speed under the combatant's conditions
     (``rules.conditions.project_speed``): 0 under a Speed-0 condition, else
     ``base_speed`` plus its live ``speed.walk.bonus`` effects and what a spell
@@ -6438,6 +6563,14 @@ def _disengage_as_bonus_action(live: _LiveCombat, current: Combatant) -> None:
     _emit(live, IntentSubmitted(actor_id=current.entity_id, intent_type="disengage"))
 
 
+def _dashed_movement(live: _LiveCombat, current: Combatant) -> int:
+    """The movement ``current`` has left with one more Dash. What it moved beyond its
+    Speed, before an Emanation halved that, comes off."""
+    dashed = _effective_speed(current, live) - live.movement_overrun
+    live.movement_overrun = max(0, -dashed)
+    return current.movement_remaining + max(0, dashed)
+
+
 def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """SRD §Combat — Dash: double the actor's movement budget for this turn.
 
@@ -6466,7 +6599,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         budget_consumed = "action"
 
     # SRD 5.2 Dash adds the creature's (current) Speed; a Speed of 0 "can't increase".
-    new_movement = current.movement_remaining + _effective_speed(current, live)
+    new_movement = _dashed_movement(live, current)
     payment: dict[str, Any] = (
         {"bonus_action_available": False}
         if budget_consumed == "bonus_action"
@@ -7174,6 +7307,11 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     if isinstance(event, (ActorMoved, CombatantMoved)):
         _end_stretched_grapples(live, event.actor_id)
         _end_webs_left(live, event.actor_id)
+        _follow_emanations(live)
+        return
+
+    if isinstance(event, CombatantJoined):
+        _follow_emanations(live)
         return
 
     if isinstance(event, EffectApplied):
@@ -7210,7 +7348,9 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     budgets on the initiative slot."""
     live.current_actor_id = event.actor_id
     live.movement_withheld = 0
+    live.movement_overrun = 0
     live.dashes_this_turn = 0
+    live.emanation_saves.clear()
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
@@ -9725,18 +9865,20 @@ def _fold_resolution_outcome(
     actx: ActivityResolutionContext | None,
     pre_event_count: int,
     concentration_max_rounds: int | None = None,
+    spared_ids: Collection[str] | None = None,
 ) -> None:
     """Fold one resolution into live state, the same way at every cast site
     (on-turn, monster, readied). The anchor comes first so C13's writeback and
     lifecycle links see it like any concentration effect: they record the
     chain and end a different concentration the caster held before this
     resolution. ``actx`` is the resolution's context, ``None`` when nothing
-    resolved."""
+    resolved. ``spared_ids`` is ``_raise_emanation``'s."""
     _apply_transform_requests(live, caster, actx)
     _apply_transform_riders(live, caster, actx, pre_event_count)
     _end_superseded_enchantments(live, caster, actx, pre_event_count)
     _apply_concentration_anchor(live, caster, spell, pre_event_count)
     _apply_construct_requests(live, caster, actx)
+    _raise_emanation(live, caster, spell, actx, spared_ids)
     _apply_summon_requests(live, caster, actx)
     _writeback_concentration(live, caster, pre_event_count)
     _record_effect_lifecycle_links(
@@ -9909,6 +10051,9 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     hooks, after ``engine:timed-effect-expiry``, so a same-boundary repeat save
     (``engine:repeat-save``, registered first) still rolls against a live
     effect before the concentration cap can cascade its drop.
+    ``engine:emanation`` comes right after it: "whenever a creature ... ends its turn
+    there" (SRD 5.2 Spirit Guardians), while the spell and the creature's other effects
+    are still up.
     ``engine:rage-extension`` (C20) is appended LAST among the ``turn_end``
     hooks: it reads only the ending turn's own events and Bonus-Action mark,
     and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
@@ -9930,6 +10075,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     append here rather than editing the advance path.
     """
     live.lifecycle.register("turn_end", _hook_run_end_of_turn_saves, key="engine:repeat-save")
+    live.lifecycle.register("turn_end", _hook_emanation_saves, key="engine:emanation")
     live.lifecycle.register("turn_end", _hook_tick_durations, key="engine:duration-tick")
     live.lifecycle.register(
         "turn_end", _hook_expire_timed_effects, key="engine:timed-effect-expiry"
@@ -12332,7 +12478,12 @@ def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
         _hand_off_departed_turn(live)
         return
     _close_turn(live, actor_id)
-    live.current_turn_index += 1
+    if live.departed_actor_id == actor_id:
+        # A summon that dropped to 0 Hit Points as its turn ended: the pointer names the
+        # next creature already.
+        live.departed_actor_id = None
+    else:
+        live.current_turn_index += 1
     _open_turn_at_current_index(live)
 
 
@@ -12454,6 +12605,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         live.legendary_resistance_armed,
         live.transforms,
         live.summons,
+        live.emanations,
     )
     for eff in live.active_effects.get(entity_id, []):
         live.ended_effects[(entity_id, eff.id, eff.origin)] = eff
@@ -12472,6 +12624,8 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
     live.pending_reactions[:] = [r for r in live.pending_reactions if r.owner_id != entity_id]
     for construct_id in [k for k, c in live.constructs.items() if c.owner_id == entity_id]:
         del live.constructs[construct_id]
+    for emanation in live.emanations.values():
+        emanation.inside.discard(entity_id)
     _purge_references_to(live, entity_id)
 
 
@@ -12659,7 +12813,8 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     Every opportunity attack a step provokes, from either side, fires before
     the mover leaves its cell (``_fire_opportunity_attacks_on_step``). A step
     that provokes closes the ``ActorMoved`` run walked so far, so the attack
-    lands between two events. A mover an attack stops (0 HP, Speed 0, gone)
+    lands between two events, and so does one that brings somebody into or out of
+    an Emanation (``_follow_emanations``). A mover an attack stops (0 HP, Speed 0, gone)
     stays on the cell it was leaving; a mover an attack pushes stops where
     the push leaves it, keeping its unspent movement.
     """
@@ -12699,8 +12854,27 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         return
     # "To enter a square, you must have enough movement left to pay for
     # entering" — the whole route is priced up front so a rejection is atomic.
-    total_cost = _path_total_distance(live.topology, path, slow=slow)
-    if total_cost is None or current.movement_remaining < total_cost:
+    harm = _emanations_against(live, actor_id)
+    if not harm.isdisjoint(path[1:-1]):
+        # Of two ways as long, the one that comes into no Emanation.
+        round_it = live.topology.shortest_path(
+            start_zone, destination, avoid=barred | harm, slow=slow
+        )
+        cost = _path_total_distance(live.topology, path, slow=slow)
+        if round_it and _path_total_distance(live.topology, round_it, slow=slow) == cost:
+            path = round_it
+    by_cell = _movement_by_cell(live, current)
+    budget_ft = current.movement_remaining
+    if not _walks_all(live.topology, path, slow, budget_ft, by_cell):
+        # Where an Emanation halves its Speed, a longer way round it can be the shorter.
+        path = (
+            live.topology.shortest_path(
+                start_zone, destination, avoid=barred, slow=slow, budget_at=by_cell
+            )
+            if by_cell is not None
+            else []
+        )
+    if not path:
         _emit(live, MoveFailed(actor_id=actor_id, reason="insufficient_movement"))
         return
     # SRD 5.2 Frightened: "You can't willingly move closer to the source of
@@ -12709,10 +12883,14 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     feared = _cell_feared(live, current)
     if feared is not None:
         path = live.topology.shortest_path(
-            start_zone, destination, avoid=barred, slow=slow, never_nearer_to=feared
+            start_zone,
+            destination,
+            avoid=barred,
+            slow=slow,
+            never_nearer_to=feared,
+            budget_at=by_cell,
         )
-        total_cost = _path_total_distance(live.topology, path, slow=slow)
-        if not path or total_cost is None or current.movement_remaining < total_cost:
+        if not path or not _walks_all(live.topology, path, slow, budget_ft, by_cell):
             _emit(live, MoveFailed(actor_id=actor_id, reason="frightened"))
             return
     # Accepted: every gate has passed. Recorded before the first step, so an
@@ -12750,6 +12928,16 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         live.actor_zone[actor_id] = next_cell
         position = next_cell
         run_ft += step_distance
+        if live.emanations and _emanations_would_change(live):
+            _emit(
+                live,
+                ActorMoved(
+                    actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
+                ),
+            )
+            run_start, run_ft = position, 0
+            if _walk_must_stop(live, actor_id):
+                break
     # A summon dropped to 0 HP on the way has left the order, and its
     # departure already opened the next turn: no ActorMoved.
     if run_ft and _find_combatant(live, actor_id) is not None:
@@ -13250,7 +13438,7 @@ def _resolve_construct_attack_intent(
 
 
 def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
-    """Remove every construct and summon whose concentration anchor just
+    """Remove every construct, Emanation and summon whose concentration anchor just
     expired: the force "lasts for the duration" of its concentration spell,
     and a summoned creature "disappears ... when the spell ends", so a broken
     or dropped concentration, the spell's end, its owner's death or
@@ -13260,11 +13448,187 @@ def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
     identity = (event.target_id, event.effect_id, event.origin)
     for construct_id in [cid for cid, c in live.constructs.items() if c.anchor == identity]:
         del live.constructs[construct_id]
+    for owner_id in [i for i, e in live.emanations.items() if e.anchor == identity]:
+        before = _current_movement_cap(live)
+        del live.emanations[owner_id]
+        _refit_movement(live, before)
     reason: CombatantLeftReason = (
         "spell_ended" if event.reason == "duration" else "concentration_drop"
     )
     for summon_id in [sid for sid, s in live.summons.items() if s.anchor == identity]:
         _leave_roster(live, summon_id, reason)
+
+
+# ── Emanations that last (SRD 5.2 Spirit Guardians) ─────────────────────────
+
+
+def _raise_emanation(
+    live: _LiveCombat,
+    caster: Combatant,
+    spell: Spell | None,
+    actx: ActivityResolutionContext | None,
+    spared_ids: Collection[str] | None,
+) -> None:
+    """Keep the Emanation a cast of ``spell`` surrounds its caster with. The save of
+    those the cast was aimed at is made, and was theirs for this turn; whoever else stands
+    there makes it now (a readied cast is aimed at its caster). ``spared_ids`` are the
+    creatures it leaves alone, ``None`` for the caster's side; an Emanation's origin is
+    never in it."""
+    if spell is None or actx is None or lasting_emanation(spell) is None:
+        return
+    spared = _allied_ids(live, caster.entity_id) if spared_ids is None else spared_ids
+    emanation = _Emanation(
+        owner_id=caster.entity_id,
+        spell_id=spell.slug,
+        slot_level=actx.slot_level or spell.level,
+        spellcasting_ability=actx.spellcasting_ability,
+        damage_type_choices=dict(actx.damage_type_choices),
+        spared_ids=frozenset({*spared, caster.entity_id}),
+        halves_speed=emanation_halves_speed(spell),
+        anchor=_anchor_identity(spell.slug, caster.entity_id),
+    )
+    emanation.inside = _caught_in(live, emanation)
+    live.emanation_saves |= {
+        (spell.slug, target.entity_id)
+        for target in actx.targets
+        if target.entity_id in emanation.inside
+    }
+    before = _current_movement_cap(live)
+    live.emanations[caster.entity_id] = emanation
+    _refit_movement(live, before)
+    _force_emanation_save(live, emanation, emanation.inside)
+
+
+def _emanation_save_activity(emanation: _Emanation) -> SaveActivity:
+    spell = get_lib_loader().get_spell(emanation.spell_id)
+    activity = lasting_emanation(spell) if spell is not None else None
+    assert activity is not None  # ``_raise_emanation`` read it
+    return activity
+
+
+def _emanation_cells(live: _LiveCombat, emanation: _Emanation) -> frozenset[str]:
+    """The cells ``emanation`` covers now, around the cell of its caster and with it: only
+    its caster is the origin SRD 5.2 leaves out, not a creature in the same space."""
+    origin = live.actor_zone.get(emanation.owner_id)
+    template = area_template(_emanation_save_activity(emanation))
+    if origin is None or template is None:  # pragma: no cover - its caster is on the map
+        return frozenset()
+    return area_cells(live.topology, template, origin, None) | {origin}
+
+
+def _emanation_view(live: _LiveCombat, emanation: _Emanation) -> EmanationView:
+    template = area_template(_emanation_save_activity(emanation))
+    return EmanationView(
+        owner_id=emanation.owner_id,
+        spell_id=emanation.spell_id,
+        slot_level=emanation.slot_level,
+        size_ft=template.size_ft if template is not None else 0,
+        halves_speed=emanation.halves_speed,
+        cells=tuple(sorted(_emanation_cells(live, emanation), key=parse_cell)),
+        affected_ids=set(emanation.inside),
+        spared_ids=set(emanation.spared_ids),
+    )
+
+
+def _caught_in(live: _LiveCombat, emanation: _Emanation) -> set[str]:
+    """The living creatures in ``emanation`` that it doesn't spare."""
+    exposed = {
+        c.entity_id: live.actor_zone[c.entity_id]
+        for c in live.initiative
+        if c.is_alive and c.entity_id not in emanation.spared_ids and c.entity_id in live.actor_zone
+    }
+    cells = _emanation_cells(live, emanation) if exposed else ()
+    return {entity_id for entity_id, cell in exposed.items() if cell in cells}
+
+
+def _follow_emanations(live: _LiveCombat) -> None:
+    """After any creature has moved or arrived: who stands in each Emanation now, what
+    movement that leaves the current actor, and the saves of whoever is newly in one.
+    SRD 5.2: "whenever the Emanation enters a creature's space and whenever a creature
+    enters the Emanation"."""
+    if not live.emanations:
+        return
+    before = _current_movement_cap(live)
+    entered: list[tuple[_Emanation, set[str]]] = []
+    for emanation in live.emanations.values():
+        now = _caught_in(live, emanation)
+        entered.append((emanation, now - emanation.inside))
+        emanation.inside = now
+    _refit_movement(live, before)
+    for emanation, caught in entered:
+        _force_emanation_save(live, emanation, caught)
+
+
+def _emanations_would_change(live: _LiveCombat) -> bool:
+    """Whether a step just taken, not yet reported, brought somebody into or out of an
+    Emanation."""
+    return any(_caught_in(live, e) != e.inside for e in live.emanations.values())
+
+
+def _hook_emanation_saves(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there". Of two such
+    Emanations "the most potent effect" counts: the one of the higher slot."""
+    for emanation in sorted(live.emanations.values(), key=lambda e: -e.slot_level):
+        if actor_id is not None and actor_id in _caught_in(live, emanation):
+            _force_emanation_save(live, emanation, {actor_id})
+
+
+def _force_emanation_save(
+    live: _LiveCombat, emanation: _Emanation, caught: Collection[str]
+) -> None:
+    """The save of those among ``caught`` that have not made it this turn, and its damage,
+    rolled as at the cast: once for all of them, with the caster's own DC and the slot
+    the spell was cast with."""
+    owner = _find_combatant(live, emanation.owner_id)
+    spell = get_lib_loader().get_spell(emanation.spell_id)
+    if live.emanations.get(emanation.owner_id) is not emanation or owner is None or spell is None:
+        return  # the saves of another one ended it
+    targets = [
+        c
+        for c in live.initiative
+        if c.entity_id in caught
+        and c.is_alive
+        and (emanation.spell_id, c.entity_id) not in live.emanation_saves
+    ]
+    if not targets:
+        return
+    live.emanation_saves |= {(emanation.spell_id, c.entity_id) for c in targets}
+    payload = _build_hydration_payload(live, caster=owner)
+    pre_event_count = len(live.event_log)
+    ctx = build_activity_context(
+        owner,
+        targets,
+        rng=live.rng,
+        event_emitter=_resolution_emitter(live, owner),
+        slot_level=emanation.slot_level,
+        base_spell_level=spell.level,
+        spellcasting_ability=emanation.spellcasting_ability,
+        concentration=False,
+        source_passive_effects=[],
+        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+        spell_book={},
+        damage_type_choices=emanation.damage_type_choices,
+        **_monster_context_kwargs(live, owner, targets, payload),
+    )
+    resolve_activity(_emanation_save_activity(emanation), ctx)
+    _sync_legendary_resistance(live, pre_event_count)
+
+
+def _current_movement_cap(live: _LiveCombat) -> int:
+    current = _find_combatant(live, live.current_actor_id or "")
+    return _movement_cap(live, current) if current is not None else 0
+
+
+def _refit_movement(live: _LiveCombat, cap_before: int) -> None:
+    """The movement the current actor has left once an Emanation has halved its Speed, or
+    no longer does. SRD 5.2: "subtract the distance already moved from the new speed. The
+    result determines how much farther you can move"."""
+    current = _find_combatant(live, live.current_actor_id or "")
+    if current is None or (change := _movement_cap(live, current) - cap_before) == 0:
+        return
+    left = current.movement_remaining - live.movement_overrun + change
+    live.movement_overrun = max(0, -left)
+    _update_combatant(live, current.entity_id, movement_remaining=max(0, left))
 
 
 # ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────
@@ -15055,7 +15419,7 @@ def _take_monks_focus(live: _LiveCombat, actor_id: str, *, patient: bool) -> Non
             two = roll_expr(f"2{die}" if die.startswith("d") else die, live.rng)
             _emit(live, TempHpApplied(target_id=actor_id, amount=two))
         return
-    movement = monk.movement_remaining + _effective_speed(monk, live)
+    movement = _dashed_movement(live, monk)
     _update_combatant(live, actor_id, movement_remaining=movement)
     live.dashes_this_turn += 1
     _emit(
@@ -16413,8 +16777,9 @@ def _resolve_readied_spell_cast(
         undead_fortitude_holds=live.undead_fortitude_holds,
     )
     pre_event_count = len(live.event_log)
-    for activity in cast_activities(spell):
-        resolve_activity(activity, actx, weapon=None)
+    if lasting_emanation(spell) is None:  # not on its caster: ``_raise_emanation``
+        for activity in cast_activities(spell):
+            resolve_activity(activity, actx, weapon=None)
 
     # A readied concentration spell concentrates like an on-turn cast.
     _fold_resolution_outcome(
@@ -17573,6 +17938,7 @@ async def _resolve_player_intent(
         actx=actx,
         pre_event_count=pre_event_count,
         concentration_max_rounds=_concentration_max_rounds(cast_spell),
+        spared_ids=intent.excluded_target_ids,
     )
     _sync_legendary_resistance(live, pre_event_count)
 

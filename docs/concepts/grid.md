@@ -255,6 +255,28 @@ whose size is a formula) affects its named target only, and so does a counted
 area whose creatures the intent names; neither emits `AreaTargeted`.
 `BACKLOG.md` tracks both.
 
+### An area that moves with its caster
+
+Spirit Guardians stays: "the spirits accompany you for the duration". The cast is an
+area of your choice like the others, and may catch nobody. As long as its caster
+concentrates, the engine keeps the 15-foot Emanation around them:
+
+- it moves with its caster, and the creatures the cast spared stay spared;
+- any other creature's Speed is halved inside. Crossing the edge subtracts "the
+  distance already moved from the new speed", both ways, and Dash adds the Speed
+  the creature has where it stands;
+- a creature that walks in or is pushed in, one that the Emanation reaches, and one that
+  ends its turn there makes the Wisdom save against the spell's damage, once per turn. The
+  `ActorMoved` of a walk ends at the cell where that happens, so the save comes in its
+  place among the events.
+
+`LiveCombatView.emanations` has it by caster: its `cells` now, the `affected_ids` that
+stand in it and the `spared_ids`. A host that plans a walk asks
+`movement_by_cell(handle, entity_id)` how far the creature can go by the cell it stands on,
+and gives that to `GridTopology.shortest_path` or `reachable_cells` as `budget_at`. A walk
+goes round an Emanation when that is no longer, or when the way through costs more than the
+movement left.
+
 ### Showing an area before it is placed
 
 `preview_area(handle, actor_id, intent)` answers, for an intent nobody has

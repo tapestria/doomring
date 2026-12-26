@@ -417,6 +417,23 @@ async def test_a_spell_does_not_tell_whether_it_holds_an_unseen_foe(
     assert held == {True, False}
 
 
+async def test_what_a_spell_keeps_around_its_caster_moves_along(
+    watched: Watched, dice: Dice
+) -> None:
+    dice(2)
+    guarded = MIRA | {"spells": ["spirit guardians"], "house_rule": "Mira learns from any list."}
+    await watched.start(guarded, monsters=["shrieker fungus"], distance_ft=60)
+    await watched.player.play("fight_action", action="cast_spell", spell="spirit guardians")
+    before = lines_of(await watched.page(), "Spirit Guardians of Mira")
+    await watched.player.play("fight_action", action="move", cell="9,7")
+    after = lines_of(await watched.page(), "Spirit Guardians of Mira")
+    assert before
+    assert after
+    assert before != after
+    await watched.player.play("fight_action", action="drop_concentration")
+    assert "Spirit Guardians of Mira" not in await watched.page()
+
+
 async def test_a_reaction_that_waits_is_told(watched: Watched, dice: Dice) -> None:
     player = watched.player
     text = await ask(player, dice, WARDED)

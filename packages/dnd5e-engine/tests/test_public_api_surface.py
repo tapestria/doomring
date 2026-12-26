@@ -60,6 +60,7 @@ TOP_LEVEL = {
     "get_live",
     "later_activities",
     "make_build_spec",
+    "movement_by_cell",
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",

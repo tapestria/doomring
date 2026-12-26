@@ -24,6 +24,25 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class EmanationView:
+    """Read-only projection of an area that moves with its caster while a spell lasts
+    (SRD 5.2 Spirit Guardians). ``size_ft`` is how far it extends from ``owner_id``.
+    ``cells`` are what it covers now, by column then row. ``affected_ids`` stand in it and
+    aren't spared, their Speed halved with ``halves_speed``; ``spared_ids`` are the
+    creatures it leaves alone wherever they stand, its caster among them. ``slot_level``
+    is the spell slot its save's damage counts."""
+
+    owner_id: str
+    spell_id: str
+    slot_level: int
+    size_ft: int
+    halves_speed: bool
+    cells: tuple[str, ...]
+    affected_ids: set[str]
+    spared_ids: set[str]
+
+
+@dataclass(frozen=True)
 class ConstructView:
     """Read-only projection of one caster-owned spell construct (C21): SRD 5.2
     Spiritual Weapon's force. Not a combatant: it has no initiative slot, no
@@ -202,6 +221,8 @@ class LiveCombatView:
     # C21 — caster-owned spell constructs keyed by ``construct_id``; empty when
     # none is live.
     constructs: dict[str, ConstructView] = field(default_factory=dict)
+    # The Emanations that move with their casters while a spell lasts, by caster.
+    emanations: dict[str, EmanationView] = field(default_factory=dict)
     # C21 — transformed creatures keyed by entity id; empty when none is.
     transformations: dict[str, TransformView] = field(default_factory=dict)
     # C21 — summoned creatures keyed by entity id; empty when none is seated.
@@ -242,6 +263,7 @@ class LiveCombatView:
         # Imported here: the orchestrator imports this module at load time.
         from dnd5e_engine.orchestrator import (
             _condition_sources,
+            _emanation_view,
             _rage_effect,
             _sacred_weapons,
             _ways_out,
@@ -298,6 +320,7 @@ class LiveCombatView:
                 for c in live.initiative
                 if c.legendary_resistances_max
             },
+            emanations={i: _emanation_view(live, e) for i, e in live.emanations.items()},
             constructs={
                 cid: ConstructView(
                     construct_id=cid,
@@ -353,6 +376,7 @@ __all__ = [
     "BonusAttackKind",
     "BonusAttackPayment",
     "ConstructView",
+    "EmanationView",
     "LiveCombatView",
     "MonsterActionUsesView",
     "SummonView",

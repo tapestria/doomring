@@ -81,7 +81,7 @@ class _AskedError(Exception):
 
 # Raise it with any change to how a fight plays that no version number shows, so that
 # a fight recorded before the change is closed and not played on differently.
-_PLAYS = "3"
+_PLAYS = "4"
 
 
 def rules_version() -> str:

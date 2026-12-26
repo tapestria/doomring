@@ -37,11 +37,11 @@ def _cast(spell: str, *, cell: int, seed: int = 1, target: str | None = FOE) -> 
 
 @pytest.mark.parametrize(
     ("spell", "cells"),
-    [("spirit-guardians", 3), ("vampiric-touch", 1), ("flame-blade", 1), ("produce-flame", 12)],
+    [("vampiric-touch", 1), ("flame-blade", 1), ("produce-flame", 12)],
 )
 def test_a_spell_from_its_caster_reaches_as_far_as_its_text_says(spell: str, cells: int) -> None:
-    """SRD 5.2 Spirit Guardians: "a 15-foot Emanation"; Vampiric Touch: "one creature
-    within reach"; Produce Flame: "a creature ... within 60 feet of you"."""
+    """SRD 5.2 Vampiric Touch: "one creature within reach"; Produce Flame: "a creature
+    ... within 60 feet of you"."""
     assert events(_cast(spell, cell=cells), CastFailed) == []
     far = _cast(spell, cell=cells + 1)
     assert [e.reason for e in events(far, CastFailed)] == ["out_of_range"]

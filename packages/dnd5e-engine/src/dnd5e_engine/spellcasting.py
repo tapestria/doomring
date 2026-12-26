@@ -35,7 +35,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
-from dnd5e_srd_data.schema.common import UtilityActivity
+from dnd5e_srd_data.schema.common import SaveActivity, UtilityActivity
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import Activity, DamagePartBlock
@@ -258,9 +258,9 @@ def on_hit_extra_damage(spell: Spell) -> tuple[DamagePartBlock, ...]:
 
 #: The spells whose cast carries no harm of its own in the data, only a free
 #: activity for what the spell then does: that first use resolves with the cast.
-#: SRD 5.2 Spirit Guardians: "whenever the Emanation enters a creature's space
-#: ..., the creature must make a Wisdom saving throw". Delayed Blast Fireball is
-#: here so that its cast stays refused: its damage counts turns no one tracks.
+#: SRD 5.2 Flame Blade: "You can use a Magic action to make a melee spell attack with
+#: the fiery blade". Delayed Blast Fireball is here so that its cast stays refused: its
+#: damage counts turns no one tracks.
 _FIRST_USE_AT_CAST = frozenset(
     {
         "conjure-celestial",
@@ -268,10 +268,16 @@ _FIRST_USE_AT_CAST = frozenset(
         "dragons-breath",
         "flame-blade",
         "heat-metal",
-        "spirit-guardians",
         "stinking-cloud",
     }
 )
+#: The spells whose Emanation moves with the caster while the spell lasts, by the name
+#: of the save it forces. SRD 5.2 Spirit Guardians: "whenever the Emanation enters a
+#: creature's space and whenever a creature enters the Emanation or ends its turn there,
+#: the creature must make a Wisdom saving throw ... A creature makes this save only once
+#: per turn". Another spell in these words needs its line here and no more.
+_LASTING_EMANATIONS: Final = {"spirit-guardians": "Emanation Save"}
+_WALK: Final = "system.attributes.movement.walk"
 _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})
 
 #: Activities only a later turn or event calls for that nothing in the data
@@ -362,6 +368,29 @@ def cast_options(spell: Spell) -> tuple[CastOption, ...]:
     return tuple(options)
 
 
+def lasting_emanation(spell: Spell) -> SaveActivity | None:
+    """The save ``spell`` forces on whoever is caught in the Emanation that moves with
+    its caster, with the area and the choice of creatures of the cast; ``None`` for
+    every other spell. What the data makes an effect of the save, the halved Speed, is
+    the Emanation's own (``emanation_halves_speed``) and left out here."""
+    name = _LASTING_EMANATIONS.get(spell.slug)
+    if name is None:
+        return None
+    [save] = [a for a in spell.activities if isinstance(a, SaveActivity) and a.name == name]
+    [cast] = [a for a in spell.activities if a.consumption.spell_slot]
+    return save.model_copy(update={"target": cast.target, "effects": [], "applied_effects": []})
+
+
+def emanation_halves_speed(spell: Spell) -> bool:
+    """SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
+    Emanation"."""
+    return any(
+        change.key == _WALK and str(change.value) == "0.5"
+        for effect in spell.passive_effects
+        for change in effect.changes
+    )
+
+
 def _alternatives(spell: Spell) -> tuple[Activity, ...]:
     by_name: dict[str, Activity] = {}
     for activity in spell.activities:
@@ -445,6 +474,9 @@ def _as_chosen(spell: Spell, activity: Activity, chosen: str | None) -> Activity
     if _offered_effects(spell, activity):
         kept = [e for e in getattr(activity, "effects", ()) if e.id == chosen]
         return activity.model_copy(update={"effects": kept})
+    emanation = lasting_emanation(spell)
+    if emanation is not None and activity.id == emanation.id:
+        return emanation
     if spell.slug == "ensnaring-strike" and activity.kind == "save":
         return activity.model_copy(
             update={"damage": activity.damage.model_copy(update={"parts": []})}
@@ -477,6 +509,7 @@ def _is_later(spell: Spell, activity: Activity) -> bool:
         activity.kind in _HARMFUL_KINDS
         and not activity.consumption.spell_slot
         and spell.slug not in _FIRST_USE_AT_CAST
+        and spell.slug not in _LASTING_EMANATIONS
         and spell.slug not in _ON_HIT_DAMAGE_SPELLS
     )
 
@@ -683,7 +716,9 @@ __all__ = [
     "derive_pact_slots",
     "derive_spell_slots",
     "effective_caster_level",
+    "emanation_halves_speed",
     "follows_a_hit",
+    "lasting_emanation",
     "later_activities",
     "multiclass_caster_level",
     "on_hit_extra_damage",

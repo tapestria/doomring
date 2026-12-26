@@ -20,6 +20,7 @@ from dnd5e_engine import (
     ReactionOffer,
     can_use_mastery,
     later_activities,
+    movement_by_cell,
     open_bonus_attacks,
     preview_area,
     unread_changes,
@@ -52,7 +53,7 @@ from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.spellcasting import LEAPS_FT, on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
-from dnd5e_engine.views import WayOut
+from dnd5e_engine.views import EmanationView, WayOut
 from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
@@ -524,8 +525,25 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
         told = [said + there]
         if intent.intent_type == "move" and scene.ground.has_heights:
             told.append(over_an_edge(intent.target_zone_id or "", scene))
+        if intent.intent_type == "move" and "insufficient_movement" in reasons:
+            told.append(_slowed(scene))
         told += [_what_stands_in_the_way(reason, intent, scene) for reason in sorted(reasons)]
         raise GameError(_refused(scene, " ".join(filter(None, told)), left))
+
+
+def _slowed(scene: Scene) -> str:
+    """What halves the Speed of the one whose turn it is on a part of the map."""
+    halving = [
+        f"the {srd.name_of('spells', e.spell_id)} of {scene.names[e.owner_id]}"
+        for e in scene.view.emanations.values()
+        if e.halves_speed and scene.actor.entity_id not in e.spared_ids
+    ]
+    if not halving:
+        return ""
+    return (
+        f"Speed is halved in {' and in '.join(halving)}, and what was walked before counts "
+        "against the half."
+    )
 
 
 def _in_plain_words(detail: str, scene: Scene) -> str:
@@ -892,6 +910,7 @@ def _scene(campaign: Campaign, battle: Battle) -> Scene:
         forms=tuple(picks.named(owner.picks, "form")) if owner else (),
         on_oneself=frozenset(grants.on_oneself(sheet) if sheet else ()),
         features=tuple(sheet.features) if sheet else (),
+        movement=movement_by_cell(battle.handle, actor.entity_id),
     )
 
 
@@ -1599,6 +1618,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         f"{_height(f.zone_id, battle.ground)}"
         for f in view.constructs.values()
     ]
+    lines += [_around(battle, e) for e in view.emanations.values()]
     if fallen := [battle.names[i] for i in sorted(view.dead_ids)]:
         lines.append(f"Dead: {', '.join(fallen)}.")
     out = view.dead_ids | view.knocked_out_ids
@@ -1610,6 +1630,21 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     if foes and all(c.has_fled for c in foes):
         lines.append("Every foe left is fleeing: if nobody goes after them, end_fight fits.")
     return "\n".join(lines)
+
+
+def _around(battle: Battle, emanation: EmanationView) -> str:
+    """The line of the area that a spell keeps around its caster."""
+    names = battle.names
+    inside = [
+        names[c.entity_id] for c in battle.view.initiative if c.entity_id in emanation.affected_ids
+    ]
+    spell = srd.name_of("spells", emanation.spell_id)
+    owner = names[emanation.owner_id]
+    return (
+        f"- {spell} within {emanation.size_ft} ft of {owner} on every side: it moves along"
+        f"{', and halves Speed there' if emanation.halves_speed else ''}. "
+        f"In it now: {', '.join(inside) or 'nobody it affects'}."
+    )
 
 
 def _homebrew(fight: Fight) -> set[str]:

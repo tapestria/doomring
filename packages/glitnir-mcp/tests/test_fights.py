@@ -389,8 +389,7 @@ async def test_a_harmful_aura_does_not_fall_on_its_caster(player: Player, dice: 
     await player.begin(cleric)
     await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     cast = {"action": "cast_spell", "spell": "spirit guardians"}
-    assert "in `targets`" in await player.denied("fight_action", **cast)
-    text = await player.play("fight_action", **cast, targets=["ogre"])
+    text = await player.play("fight_action", **cast)
     assert "Ogre 1 rolls a wis save" in text
     assert "Mira rolls a wis save" not in text
 
