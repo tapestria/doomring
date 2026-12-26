@@ -423,6 +423,9 @@ async def _take(
         _mastered(command.intent, scene, battle),
         _unapplied(command.intent, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
+        _WHAT_NOW.get(command.intent.feature_id or "", "").format(
+            who=scene.names[scene.actor.entity_id]
+        ),
     ]
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
@@ -477,6 +480,10 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         return NOT_PLAYED.format("this").partition(". ")[2]
     if reason == "no_action_economy":
         return "What it takes was used this turn already."
+    if reason == "speed_zero" and scene.actor.speed_held:
+        return "Steady Aim: the Speed is 0 until this turn ends."
+    if reason == "already_moved":
+        return "Steady Aim is for a turn without movement: use it before moving."
     if reason == "speed_zero" and (way := _own_way_out(scene.view, me)) is not None:
         return f"{_held_by(way)}: use escape_grapple first."
     if reason == "no_spellcasting" and me in scene.view.transformations:
@@ -568,6 +575,13 @@ def _free_cast(campaign: Campaign, battle: Battle, actor: Combatant) -> str:
         return f"{spell.name} was cast {grants.slotless(chosen, spell.slug, total, spent)}."
     return ""
 
+
+# What a feature leaves for the rest of the turn or longer, which no event tells.
+_WHAT_NOW = {
+    "steady-aim": (
+        "{who} has Advantage on the next attack roll this turn, and can't move for the rest of it."
+    ),
+}
 
 # Monk's Focus by the engine's name for each way that costs a point: what it does.
 _WITH_A_POINT = {

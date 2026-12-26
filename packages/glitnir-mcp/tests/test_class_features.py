@@ -3,6 +3,7 @@ a reload (the server replays a kept fight for every action)."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -22,9 +23,9 @@ MOE: dict[str, Any] = {
 SHRIEKER = "shrieker fungus"  # It hurts nobody.
 
 
-async def begin(player: Player, hero: dict[str, Any], feet: int = 60) -> None:
+async def begin(player: Player, hero: dict[str, Any], feet: int = 60, foes: int = 1) -> None:
     await player.begin(hero)
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=feet)
+    await player.play("start_fight", monsters=[SHRIEKER] * foes, distance_ft=feet)
     await turn_of(player, hero["name"])
 
 
@@ -68,3 +69,35 @@ async def test_a_monk_spends_a_point_when_asked(player: Player, feature: str, to
     )
     assert "nothing was spent" in text.lower() and "no uses remaining" in text
     assert "without a Focus Point" in await use(player, feature)
+
+
+FINN: dict[str, Any] = {
+    **BROM,
+    "name": "Finn",
+    "class_levels": {"rogue": 3},
+    "subclass": "thief",
+    "equipment": ["shortbow", "leather armor"],
+    "choices": [],
+    "ability_scores": {"str": 8, "dex": 15, "con": 13, "int": 10, "wis": 12, "cha": 14},
+}
+
+
+async def test_steady_aim_gives_advantage_once_and_holds_the_rogue_still(player: Player) -> None:
+    await begin(player, FINN, foes=3)
+    text = await use(player, "steady aim")
+    assert "Advantage on the next attack roll" in text and "can't move" in text
+    text = await player.denied("fight_action", action="move", cell="0,0")
+    assert "Steady Aim: the Speed is 0" in text
+    shot = {"action": "attack", "weapon": "shortbow"}
+    one, two = (shot | {"targets": [f"Shrieker Fungus {n}"]} for n in (1, 2))
+    assert "(Advantage: Steady Aim)" in await player.play("fight_action", **one)
+    # The next turn: moving first is allowed, and then Steady Aim is not.
+    await turn_of(player, "Finn")
+    assert "Steady Aim" not in await player.play("fight_action", **two)
+    where = await turn_of(player, "Finn")
+    step = re.search(r"Finn[^\n]*? at (\d+),(\d+)", where)
+    assert step, where
+    cell = f"{step[1]},{int(step[2]) + 1}"
+    await player.play("fight_action", action="move", cell=cell)
+    text = await player.denied("fight_action", action="use_feature", feature="steady aim")
+    assert "use it before moving" in text and "nothing was spent" in text.lower()

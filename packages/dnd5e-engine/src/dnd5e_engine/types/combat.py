@@ -275,6 +275,11 @@ class Combatant(BaseModel):
     # creature's turn can deal Sneak Attack again. Defaults False (rider may
     # fire) for every combatant.
     sneak_attack_spent_this_turn: bool = False
+    # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
+    # turn" and "your Speed is 0 until the end of the current turn". Both are
+    # cleared at every TurnStarted; the Advantage also by the roll that uses it.
+    steady_aim: bool = False
+    speed_held: bool = False
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into

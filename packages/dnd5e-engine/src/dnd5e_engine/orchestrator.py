@@ -5243,6 +5243,8 @@ def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
     at 0. ``live=None`` (unit-test / pre-combat callers) projects
     conditions only.
     """
+    if c.speed_held:
+        return 0
     walk = c.base_speed
     if live is not None:
         effects = live.active_effects.get(c.entity_id, ())
@@ -6326,6 +6328,7 @@ _MONKS_FOCUS: Final = "monks-focus"
 _PATIENT_DEFENSE_POINT: Final = (_MONKS_FOCUS, "7xj7b6e8tDznDSrE")
 _STEP_OF_THE_WIND_POINT: Final = (_MONKS_FOCUS, "0MuRZ0Ur95xQTKFq")
 _PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
+_STEADY_AIM: Final = ("steady-aim", "VGVYnecMRcu0f5Sq")
 
 
 def _require_bonus_action_form(
@@ -7090,6 +7093,8 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     A ``CastFailed`` gets the refused item or feature the same way
     (``_named_refusal``).
     """
+    if isinstance(event, AttackRolled):
+        _spend_attack_roll_marks(live, event)
     if isinstance(event, EffectExpired):
         event = _named_expiry(live, event)
     elif isinstance(event, CastFailed):
@@ -7153,6 +7158,13 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         _record_death(live, event, killer_id=None)
 
 
+def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
+    """Drop what lasted only until this attack roll."""
+    for idx, c in enumerate(live.initiative):
+        if c.entity_id == event.attacker_id and c.steady_aim:
+            live.initiative[idx] = c.model_copy(update={"steady_aim": False})
+
+
 def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     """Fold a ``TurnStarted`` into running state: set the current actor and
     refresh that actor's per-turn Action / Bonus Action / Reaction / movement
@@ -7160,6 +7172,11 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     live.current_actor_id = event.actor_id
     live.movement_withheld = 0
     live.dashes_this_turn = 0
+    # What lasts "until the end of the current turn", whoever's it was; cleared
+    # before the new actor's movement is read below.
+    for idx, c in enumerate(live.initiative):
+        if c.steady_aim or c.speed_held:
+            live.initiative[idx] = c.model_copy(update={"steady_aim": False, "speed_held": False})
     # SRD §Action Economy — refresh the actor's per-turn budgets on the
     # start of their own turn. The reaction line ("You regain your
     # reaction at the start of your turn") and the Action/Bonus Action
@@ -11809,6 +11826,7 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("monks-focus", "2ghJTBhilLrFn9xT"),  # Flurry of Blows
         _PATIENT_DEFENSE_POINT,
         _STEP_OF_THE_WIND_POINT,
+        _STEADY_AIM,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -11819,7 +11837,9 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
 
 # The feature activities whose whole effect the orchestrator carries out
 # (``_apply_feature_resources``), so none reaches the activity resolver.
-_CARRIED_OUT_HERE: Final = frozenset({_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT})
+_CARRIED_OUT_HERE: Final = frozenset(
+    {_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT, _STEADY_AIM}
+)
 
 
 def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | None:
@@ -14506,6 +14526,9 @@ def _feature_activity_failure(
             reason = "no_slot"
         elif _feature_use_spent(live, current.entity_id, _FONT_OF_MAGIC) == 0:
             reason = "nothing_to_regain"
+    elif intent.feature_id == _STEADY_AIM[0]:
+        if _moved_this_turn(live, current.entity_id):
+            reason = "already_moved"
     elif selected == _LAY_ON_HANDS_REMOVE_POISON:
         # ``_feature_target_failure`` already refused a missing or dead target.
         target = _find_combatant(live, intent.target_id) if intent.target_id else None
@@ -14514,6 +14537,19 @@ def _feature_activity_failure(
     if reason is None:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason=reason)
+
+
+def _moved_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+    """Whether the creature has walked or teleported since the turn started.
+    Standing up is no move, and nor is being pushed."""
+    for event in reversed(live.event_log):
+        if isinstance(event, TurnStarted):
+            break
+        if isinstance(event, ActorMoved) and event.actor_id == actor_id:
+            return True
+        if isinstance(event, CombatantMoved) and event.actor_id == actor_id and not event.forced:
+            return True
+    return False
 
 
 # SRD 5.2 Lay on Hands: "you can touch a creature". Its corpus activities give
@@ -14689,11 +14725,15 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
     * Lay on Hands, Remove Poison: the target's Poisoned condition ends.
     * Patient Defense and Step of the Wind with a Focus Point
       (``_take_monks_focus``).
+    * Steady Aim: Advantage on the next attack roll of the turn, and Speed 0.
     """
     actor_id = current.entity_id
     selected = (intent.feature_id, intent.activity_id)
     if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
         _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+        return
+    if intent.feature_id == _STEADY_AIM[0]:
+        _update_combatant(live, actor_id, steady_aim=True, speed_held=True, movement_remaining=0)
         return
     if selected == _FONT_OF_MAGIC_CREATE and intent.slot_level is not None:
         pool = live.spell_slots_by_entity.setdefault(actor_id, {})

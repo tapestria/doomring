@@ -290,7 +290,6 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
 @pytest.mark.parametrize(
     ("levels", "subclass", "feature"),
     [
-        ({"rogue": 3}, "thief", "steady aim"),
         ({"barbarian": 3}, "berserker", "reckless attack"),
         ({"barbarian": 3}, "berserker", "frenzy"),
         ({"monk": 5}, "warrior-of-the-open-hand", "stunning strike"),

@@ -123,7 +123,6 @@ _NO_PLACE = frozenset(
         "quickened-spell",
         "reckless-attack",
         "sacred-weapon",
-        "steady-aim",
         "stunning-strike",
     }
 )

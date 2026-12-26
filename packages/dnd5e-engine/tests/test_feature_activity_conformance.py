@@ -493,7 +493,14 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     ),
     ("fast-hands", "g6OUYMMm32iPjgCB"): TOOL,  # Thieves' Tools
     ("fast-hands", "5pHgM0ZQStN6rIGE"): EFFECT,  # Use an Object
-    ("steady-aim", "VGVYnecMRcu0f5Sq"): EFFECT,  # Steady Aim
+    # "you give yourself Advantage on your next attack roll on the current turn
+    # ... your Speed is 0 until the end of the current turn."
+    ("steady-aim", "VGVYnecMRcu0f5Sq"): Resolves(
+        check=_all(
+            lambda live: _hero(live).steady_aim and _hero(live).movement_remaining == 0,
+            _paid("bonus_action"),
+        )
+    ),
     ("cunning-strike", "n64fvJMT9fPUy7DH"): RIDES,  # Poison
     ("cunning-strike", "dWcCw1vTWRMx4YzD"): RIDES,  # Trip
     ("cunning-strike", "jR7KqMuPOZYUCDyO"): RIDES,  # Cunning Sneak Attack

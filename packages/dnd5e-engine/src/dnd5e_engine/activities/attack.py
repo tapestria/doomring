@@ -606,6 +606,12 @@ def _attack_roll_sources(
     if heavy_disadvantage:
         dis_sources.append("trait")
         causes.append("Heavy weapon")
+    # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
+    # turn". Collecting the sources is followed by the roll, which uses it up.
+    if ctx.caster.steady_aim and "steady_aim" not in ctx.spent_once:
+        ctx.spent_once.add("steady_aim")
+        adv_sources.append("trait")
+        causes.append("Steady Aim")
     # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: "giving
     # Advantage to the next attack roll by one of your allies against
     # that enemy". ``target_help_advantage`` is already gated to an
