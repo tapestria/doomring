@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import closing
 from pathlib import Path
+from xml.etree import ElementTree
 
 import httpx2
 import pytest
@@ -146,6 +147,38 @@ async def test_a_fireball_scorches_its_squares_and_they_stay(
     # On the picture, and under the lines between the squares.
     assert re.search(r'<image href="/f/map/[^>]*/><g class="traces">', after)
     assert re.search(r'<g class="traces">.*?</g><path d="M', after)
+
+
+async def test_the_marks_tell_nothing_of_the_dice(
+    database: Path, service: SignInService, dice: Dice, tmp_path: Path
+) -> None:
+    """The seed of a fight decides its rolls to come. Whoever sees a mark that it shaped can try
+    all seeds until one draws the same mark."""
+
+    async def marks(seed: int) -> tuple[str, dict[str, str]]:
+        dice(seed)
+        own = tmp_path / f"{seed}.db"
+        with page_server(own, service) as site:
+            async with watching(site, own, service) as watched:
+                await watched.start(
+                    MIRA, BROM, monsters=["stone golem", "goblin warrior"], map="open-field",
+                    surprised="foes",
+                )  # fmt: skip
+                goblin = square_of(await watched.page(), "Goblin Warrior 2")
+                text = await fireball(watched, f"{goblin[0]},{goblin[1]}")
+                assert "Goblin Warrior 2 dies." in text
+                page = await watched.page()
+        drawn = {
+            group.get("data-trace", ""): ElementTree.tostring(group, encoding="unicode")
+            for group in drawing(page).iter("g")
+            if group.get("data-trace")
+        }
+        return text, drawn
+
+    (first, one), (second, other) = await marks(5), await marks(6)
+    assert first != second, "the dice fell alike"
+    assert {"fire", "blood"} <= one.keys()
+    assert one == other
 
 
 async def test_a_foe_that_nobody_sees_leaves_no_trail(watched: Watched, dice: Dice) -> None:

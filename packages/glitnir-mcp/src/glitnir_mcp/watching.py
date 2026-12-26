@@ -74,8 +74,6 @@ class Trace:
     cells: frozenset[str]
     # Whether it is of a creature that fell, which leaves more.
     fell: bool
-    # For the look of it, the same for every viewer.
-    seed: int
     # Of an area's, the rounds since it was placed.
     age: int = 0
 
@@ -117,16 +115,16 @@ def shown(campaign: Campaign, battle: Battle) -> Shown:
             _creature(battle, c, letters[c.entity_id], looks.of(c.entity_id)) for c in seen
         ),
         magic=(*_on_the_ground(battle, eyes, seen), *_forces(battle, eyes, seen)),
-        traces=_traces(battle, looks, fight.seed),
+        traces=_traces(battle, looks),
     )
 
 
-def _traces(battle: Battle, looks: faces.Faces, seed: int) -> tuple[Trace, ...]:
+def _traces(battle: Battle, looks: faces.Faces) -> tuple[Trace, ...]:
     trail = battle.trail
     now = battle.view.round_number
-    areas = (Trace(s.damage, s.cells, False, seed, now - s.round) for s in trail.areas)
+    areas = (Trace(s.damage, s.cells, False, now - s.round) for s in trail.areas)
     spots = (
-        Trace(looks.remains(s.creature, s.form), frozenset({s.cell}), s.fell, seed)
+        Trace(looks.remains(s.creature, s.form), frozenset({s.cell}), s.fell)
         for s in trail.spots.values()
     )
     return (*areas, *spots)

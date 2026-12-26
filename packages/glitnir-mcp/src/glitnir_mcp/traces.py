@@ -2,8 +2,9 @@
 
 Soft and without outlines, so that it can't be taken for a spell that still goes on, for ground
 that slows or for cover. An area is one patch with an uneven rim, or one bolt along its line, and
-fades as the rounds pass. All that differs from mark to mark comes from the fight's seed and the
-squares, so every viewer and every redraw has the same."""
+fades as the rounds pass. All that differs from mark to mark comes from its kind and its squares, so
+every viewer and every redraw has the same. It never comes from the fight's dice seed: whoever sees
+a mark could try all seeds until one draws it, and would know every roll to come."""
 
 from __future__ import annotations
 
@@ -312,10 +313,10 @@ def _patch(roll: Roll, cells: Collection[_Cell], color: str, strength: float) ->
     return _fill(path, color, soft)
 
 
-def _chosen(seed: int, kind: str, cells: Sequence[_Cell]) -> list[_Cell]:
+def _chosen(kind: str, cells: Sequence[_Cell]) -> list[_Cell]:
     """The few squares that get a detail: about one of three, spread by chance."""
     many = max(2, min(16, round(len(cells) / 3)))
-    return sorted(cells, key=lambda cell: _rolls(seed, kind, cell)(0, 1))[:many]
+    return sorted(cells, key=lambda cell: _rolls(kind, cell)(0, 1))[:many]
 
 
 def _middle(cells: Collection[_Cell]) -> _Point:
@@ -417,7 +418,7 @@ def _bolt(roll: Roll, cells: Sequence[_Cell], low: Collection[_Cell], fresh: boo
 
 
 def _area(trace: Trace, cells: Sequence[_Cell], low: Collection[_Cell]) -> str:
-    roll = _rolls(trace.seed, trace.kind, min(trace.cells))
+    roll = _rolls(trace.kind, min(trace.cells))
     fresh = trace.age <= _FRESH
     if trace.kind == _BOLT:
         return _bolt(roll, cells, low, fresh)
@@ -432,8 +433,8 @@ def _area(trace: Trace, cells: Sequence[_Cell], low: Collection[_Cell]) -> str:
         radius = min(70, 9 * math.sqrt(len(cells)))
         found += _fill(_blob(roll, x * _C + 20, y * _C + 20, radius), done.color, ' opacity="0.25"')
     # Nothing on a cart or a crate, which would look pasted there.
-    for x, y in _chosen(trace.seed, trace.kind, [cell for cell in cells if cell not in low]):
-        own = _rolls(trace.seed, trace.kind, x, y)
+    for x, y in _chosen(trace.kind, [cell for cell in cells if cell not in low]):
+        own = _rolls(trace.kind, x, y)
         found += done.within(own, x * _C + 20 + own(-6, 6), y * _C + 20 + own(-6, 6), fresh)
     return found
 
@@ -451,7 +452,7 @@ def draw(traces: Sequence[Trace], here: Collection[_Cell], low: Collection[_Cell
             continue
         if trace.kind in _LEFT:
             [(x, y)] = cells
-            roll = _rolls(trace.seed, x, y, trace.kind)
+            roll = _rolls(x, y, trace.kind)
             at = f'data-at="{x},{y}" transform="translate({x * _C} {y * _C})"'
             left = _LEFT[trace.kind](roll, trace.fell)
             found.append(f'<g data-trace="{trace.kind}" {at}>{left}</g>')
