@@ -1980,14 +1980,18 @@ class _Server(CheckedServer):
                 "doesn't offer it, its list of tools is old: a new chat brings the new one, or "
                 "connecting this server again."
             )
+        # Some apps fill in a text they leave out with an empty one: no map is named by it.
+        wanted = arguments.get("map")
+        if name == "start_fight" and isinstance(wanted, str) and not wanted.strip():
+            arguments = {key: value for key, value in arguments.items() if key != "map"}
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as exc:
             # A map that isn't there: the refusal says what each one is, as the question does.
-            wanted = arguments.get("map")
+            # With a map server the tool itself does, after that server was asked.
+            said = str(exc).removesuffix("Nothing was done.")
             here = self._map_tools is None and name == "start_fight"
-            if here and wanted not in (None, *get_args(MapName)):
-                said = str(exc).removesuffix("Nothing was done.")
+            if here and any(line.startswith("`map`") for line in said.splitlines()):
                 raise ToolError(f"{said}The maps:\n{list_maps()}\nNothing was done.") from None
             raise
 

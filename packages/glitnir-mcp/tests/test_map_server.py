@@ -596,6 +596,7 @@ async def test_without_a_map_the_built_in_ones_are_shown(server: Glitnir, maps: 
             assert text.startswith("No fight yet: nothing was started or rolled.")
             assert "A map from make_map goes there too, by its code, link or saved name." in text
             assert re.findall(r"^- ([a-z-]+): \S", text, re.M) == list(get_args(MapName))
+            assert await player.play("start_fight", monsters=["commoner"], map=" ") == text
             assert maps.tool_calls() == []
             assert "No fight is running" in await player.denied("fight_action", action="dodge")
             assert "Initiative" in await player.play("start_fight", monsters=["commoner"], map=CODE)

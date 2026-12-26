@@ -114,7 +114,8 @@ _NOT_PLAYED_THERE = (
 # The answer to a start without a map. Here, not in the list of tools, which every chat reads.
 CHOOSE_MAP = (
     "No fight yet: nothing was started or rolled. Choose the map closest to the scene, open-field "
-    "if there is nothing around, and call start_fight again with it as `map`."
+    "if there is nothing around, and call start_fight again with the same arguments and it as "
+    "`map`."
 )
 _RUNNING = "A fight is already running. Act in it, or close it with end_fight."
 _WITH_HEIGHTS = (

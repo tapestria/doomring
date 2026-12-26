@@ -118,8 +118,10 @@ async def test_without_a_map_the_maps_are_shown_and_nothing_starts(
     assert "Initiative" not in text
     assert store.load(player.code).campaign == before
     assert "No fight is running" in await player.denied("fight_action", action="dodge")
-    # A null is the same as leaving it out.
-    assert await player.play("start_fight", monsters=["commoner"], map=None) == text
+    assert "with the same arguments" in text
+    # A null or an empty text is the same as leaving it out.
+    for unnamed in (None, "", " "):
+        assert await player.play("start_fight", monsters=["commoner"], map=unnamed) == text
     started = await player.play("start_fight", monsters=["commoner"], map="open-field")
     assert "On the built-in map open-field." in started
     assert not lines_on_the_maps(started)
@@ -139,6 +141,10 @@ async def test_an_unknown_map_is_refused_with_the_line_on_each(player: Player) -
     for name in MAPS:
         assert f"'{name}'" in refusal
     assert "Nothing was done." in refusal
+    # Another complaint about the call comes without the maps.
+    other = await player.denied("start_fight", monsters=["commoner"], map="moon", distance=30)
+    assert "no argument `distance`" in other
+    assert not lines_on_the_maps(other)
 
 
 async def test_a_gorge_is_seen_across_and_not_entered(player: Player, dice: Dice) -> None:
