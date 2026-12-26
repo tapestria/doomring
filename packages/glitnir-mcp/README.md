@@ -77,7 +77,7 @@ length and hands it back when it is needed.
 | Palette | The kinds of foes, people, places and rewards that belong here | game master |
 | Ties | What ties each hero to it | game master |
 | Acts | From the present one on: the question each answers, and how it can end | game master |
-| Scenes | The ones planned ahead, by name, six at most | game master |
+| Scenes | The ones planned ahead, by name, six at most, with notes of up to 1,200 characters each | game master |
 | What happened | What came of each scene, and what an ended act changed for good | players |
 
 `plan_story` writes. It changes what is given and leaves the rest. With `now` it begins a scene and
@@ -86,6 +86,7 @@ premise, the act, the truth, the palette, the ties and the last things that happ
 nobody planned gets the same. A scene that was left or played keeps its notes, and `now` with its name
 brings it back. `act_ends` closes an act and hands over what the next one is drawn from. The players
 read what it says. `acts` with one empty text takes all acts out.
+
 `get_story` only reads: the whole plan, for a chat that goes on with the game. `get_campaign` shows
 the players' part alone.
 
@@ -107,13 +108,15 @@ three:
 `start_campaign` with the title as `name` begins it, and so does `plan_story` with the title as
 `premise` in a campaign that exists, once no other story has a scene, an act or scenes ahead there.
 It is copied into the campaign, and from then on every part of it can change. Its people join the
-campaign when a scene of theirs begins, or sooner when a call names them: save_npc, start_fight, or a
-scene of the table's own. `get_story` shows those still to come, with their secrets. Should somebody
+campaign when a scene of theirs begins, or sooner when `save_npc`, `start_fight` or a scene of the
+table's own names them. `get_story` shows those still to come, with their secrets. Should somebody
 who would fight be dead or gone, another of their kind stands in their place, and a helper stays away.
 While the story lasts and its palette says that nobody dies for good, a fight that ends with a hero
-or one of its people dead says how to bring them back. In such a campaign, `add_character` with only the name or
-first name of a ready hero brings the finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue),
-Oda Quill (cleric) or Ilven Farrow (wizard). After its last scene it goes on as an ordinary story.
+or one of its people dead says how to bring them back.
+
+In such a campaign, `add_character` with only the name or first name of a ready hero brings the
+finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue), Oda Quill (cleric) or Ilven Farrow
+(wizard). After its last scene the adventure goes on as an ordinary story.
 
 ### An example of a premise
 
@@ -138,10 +141,11 @@ Part of "No Rings at Pennyford", as `plan_story` would take it. It gives the who
 >
 > `scenes, "The drains"`: Two ledges, foul water, and Button on a barrel with the brass rings on
 > his claws. He bites one and shows the dent. He is more insulted than dangerous, and he has
-> noticed the smell of goose. In a fight, knock_out for Button too. Talked round, or knocked out
-> and woken, he tells who ordered the rings and where Corvin waits. If he is dead, a note in his
-> waistcoat says: the tannery roof, bring them all, C. If the heroes lose, the kobolds take 10 GP
-> and leave them tied up badly, the brass rings in the water and wet claw prints up to the roofs.
+> noticed the smell of goose. In a fight, the heroes can use knock_out to take Button alive. Talked
+> round, or knocked out and woken, he tells that Corvin Pell sent him and waits on the roofs. If he
+> is dead, a note in his waistcoat says: the tannery roof, bring them all, C. If the heroes lose,
+> the kobolds take 10 GP and leave them tied up badly, the brass rings in the water and wet claw
+> prints up to the roofs.
 
 The stories are TOML files in `src/glitnir_mcp/stories/`. After a release, a story's file, title,
 people and heroes keep their names. A corrected sentence reaches only stories begun later.
@@ -175,6 +179,24 @@ text gives one: Web, Entangle, Black Tentacles, Ensnaring Strike, Maze and a few
 what holds the character, the check and its DC. `help` next to a companion wakes them from Sleep,
 Eyebite or Hypnotic Pattern. A spell's saves come by themselves when its text asks for them: at the
 end of each turn for Hold Person, after damage for Dominate Person.
+
+## Class features in a fight
+
+A class feature is used with `use_feature`, or counts by itself, such as Sneak Attack. A few have
+their own way:
+
+| Feature | How |
+|---|---|
+| Patient Defense, Step of the Wind | `use_feature`. Free, or with `option` "Focus Point" for the stronger form |
+| Steady Aim | `use_feature`, before moving. Advantage on the next attack roll, and no movement this turn |
+| Reckless Attack | `attack` with it as `feature`, for the first attack of the turn |
+| Frenzy | By itself, after a Reckless Attack while raging |
+| Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
+| Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
+| Stunning Strike | `use_feature` on the creature just hit |
+
+The replies say what each gave and what it left to spend, and after a hit that Stunning Strike is
+open. What isn't played of them is under [What isn't covered](#what-isnt-covered).
 
 ## What a hit does besides damage
 
@@ -731,8 +753,8 @@ once it is made anew.
 - What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
   wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is cast. A Spiritual
   Weapon does attack again.
-- True Strike, Sorcerous Burst, Delayed Blast Fireball and Phantasmal Killer. A fight refuses them
-  before a slot is spent.
+- True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
+  spent.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
   the assistant applies it. Mage Armor cast before a fight doesn't count in it.
 - A Monk's Self-Restoration, which ends Charmed, Frightened or Poisoned at the end of the monk's turn.
@@ -804,7 +826,7 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
-  what it doesn't know, such as the story of a campaign, or NPCs. One from before homebrew was kept on accounts
+  what it doesn't know, such as its story, or NPCs. One from before homebrew was kept on accounts
   shows each campaign only its own, and its `--export-account` and `--delete-account` leave out what
   is on the account: run them again with the newer version. Homebrew that a player removes while the
   older version runs is still on the account when the newer one is back. So copy the data folder
@@ -932,7 +954,8 @@ also [a client of it](#http).
   [OpenAI describes](https://developers.openai.com/plugins/build/auth). The server takes a call for
   ChatGPT's when its `params._meta` has `openai/session` or `openai/subject`, and the request has no
   `Authorization` header. Anybody can send the same, and gets only that other form of refusal: the
-  server answers without running a tool. A bad or expired token gets the 401 from every app.
+  server answers without running a tool. A bad or expired token gets the 401 from every app. The
+  sign-in service has to let ChatGPT in too, which the hosted one doesn't do yet.
 - The list of tools says which of them need sign-in, in `_meta["securitySchemes"]` of each one.
 - Access tokens have the form of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with
   RS256 and of the type `at+jwt`. The service publishes its keys at `/.well-known/jwks.json` under
