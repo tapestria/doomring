@@ -1849,9 +1849,9 @@ class _Tools:
         """Do one thing on the current character's turn, then play every monster until a character
         must choose again. The main action usually ends the turn, after its last attack: a move, a
         Bonus Action and free actions come before it. end_turn passes. A refused action costs
-        nothing. When the reply says the fight waits for a player (Shield, Counterspell, Deflect
-        Attacks, Stone's Endurance), react or no_reaction gives their answer. When the foes left
-        only run away, end_fight closes the fight."""
+        nothing. When the reply says the fight waits for a player (Shield, Counterspell), react or
+        no_reaction gives their answer. When the foes left only run away, end_fight closes the
+        fight."""
         request = Request(
             action=action,
             targets=tuple(targets or ()),
