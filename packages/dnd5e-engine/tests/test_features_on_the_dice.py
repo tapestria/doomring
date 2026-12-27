@@ -363,6 +363,25 @@ def test_supreme_healing(level: int, least: int | None) -> None:
     assert (amounts == {least + 3}) if least else len(amounts) > 1
 
 
+@pytest.mark.parametrize(("level", "amounts"), [(16, None), (17, {27})])
+def test_supreme_healing_with_channel_divinity(level: int, amounts: set[int] | None) -> None:
+    """ "with a spell or Channel Divinity": Divine Spark's 3d8 and Wisdom modifier."""
+    found = set()
+    for seed in range(8):
+        healer = pc(
+            HERO,
+            class_slug="cleric",
+            subclass_slug="life",
+            character_level=level,
+            wisdom=16,
+        )
+        handle, live = start([healer], seed=seed, encounter=[foe(hp_current=1)])
+        spark = {"feature_id": "channel-divinity-cleric", "activity_id": "UdbUwbvrWwgDuNy9"}
+        act(handle, HERO, intent_type="use_feature", **spark, target_id=FOE)
+        found.add(events(live, HealingApplied)[0].amount)
+    assert found == amounts if amounts else len(found) > 1
+
+
 def test_fiendish_vigor_rolls_no_dice() -> None:
     """SRD 5.2: "you automatically get the highest number on the die", but only for the False
     Life it lets the Warlock cast without a slot."""

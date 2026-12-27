@@ -15,6 +15,7 @@ policy is applied where the event is folded into live state.
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING, Final
 
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
@@ -94,7 +95,7 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
                 roll_damage_part(
                     healing,
                     ctx.rng,
-                    die_floor=healing.denomination if ctx.heals_at_most else None,
+                    die_floor=sys.maxsize if ctx.heals_at_most else None,
                     slot_level=ctx.slot_level,
                     base_level=ctx.base_spell_level,
                 ),

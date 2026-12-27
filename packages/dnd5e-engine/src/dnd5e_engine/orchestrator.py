@@ -3393,15 +3393,23 @@ def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
 
 
 _SUPREME_HEALING: Final = "supreme-healing"
+_CHANNEL_DIVINITY_CLERIC: Final = "channel-divinity-cleric"
 
 
-def _heals_at_most(caster: Combatant, spell: Spell | None, slot_spent: int | None) -> bool:
-    """Whether the dice of this cast's healing or Temporary Hit Points all show their
-    highest number: SRD 5.2 Supreme Healing, and Fiendish Vigor for the False Life it
-    lets a Warlock cast without a slot."""
-    if spell is None:
+def _heals_at_most(
+    caster: Combatant, spell: Spell | None, slot_spent: int | None, feature_id: str | None
+) -> bool:
+    """Whether the dice of this healing or these Temporary Hit Points all show their highest
+    number: SRD 5.2 Supreme Healing, "with a spell or Channel Divinity", and Fiendish Vigor
+    for the False Life it lets a Warlock cast without a slot."""
+    if spell is None and feature_id != _CHANNEL_DIVINITY_CLERIC:
         return False
-    vigor = spell.slug == "false-life" and spell.slug in caster.at_will_casts and not slot_spent
+    vigor = (
+        spell is not None
+        and spell.slug == "false-life"
+        and spell.slug in caster.at_will_casts
+        and not slot_spent
+    )
     return vigor or _SUPREME_HEALING in _granted_feature_slugs(caster)
 
 
@@ -10961,7 +10969,7 @@ async def _resolve_player_intent(
             affinity=affinity(live, current, cast_spell),
             strike=strike(live, current, intent, fetched_weapon),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
-            heals_at_most=_heals_at_most(current, cast_spell, slot_spent),
+            heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
                 actx.variables | {"in_crit": 1}
                 if cast_spell is not None

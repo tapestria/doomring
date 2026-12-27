@@ -80,8 +80,8 @@ less in the fights of `scripts/fight_check.py`.
   Test. Improved and Superior Critical score on 19 and 18. Evasion takes half or nothing. Elusive takes away
   Advantage. Studied Attacks and Precise Hunter give it, Feral Instinct and Remarkable Athlete give it on
   Initiative, and Survivor on death saves, where 18 and 19 count as a 20.
-- Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing and the
-  False Life of Fiendish Vigor take the highest number of every die.
+- Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing, with a
+  spell or Divine Spark, and the False Life of Fiendish Vigor take the highest number of every die.
 - Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
 - Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
 - A swing with a magic weapon makes one attack. The Dwarven Thrower, the Mace of Smiting and the Rod of
