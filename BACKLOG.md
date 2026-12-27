@@ -662,14 +662,16 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   one cell wide, so a 5-ft-wide Lightning Bolt is treated as a 1-cell ray and a
   wider `template.width` is ignored.
   (`packages/dnd5e-engine/src/dnd5e_engine/spatial.py::cells_in_template`)
-- **An opportunity attack can leave a walking monster on its ally's cell**
-  (2026-11-14). The closing walk passes through an ally's space and plans to end
-  on a free cell (SRD 5.2: "You can't willingly end a move in a space occupied by
-  another creature"), but an opportunity attack that drops its Speed to 0
-  mid-route (a Slow hit on a Speed-10 monster) leaves it on the cell it was
-  leaving, which may be that ally's. It did not choose to end there; the SRD's Prone consequence for
-  ending a turn in another creature's space is not applied.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_plan_closing_route`)
+- **A move that is stopped halfway can leave two creatures on one cell**
+  (2026-11-14, amended 2026-12-27). A hero's `move` and a monster's closing walk
+  pass through an ally's space and plan to end on a free cell (SRD 5.2: "You
+  can't willingly end a move in a space occupied by another creature"), but what
+  stops the mover on the way leaves it on the cell it has reached, which may be
+  that ally's: Web restrains it there, or an opportunity attack grapples it or
+  drops its Speed to 0. It did not choose to end there; the SRD's Prone
+  consequence for ending a turn in another creature's space is not applied.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_move`,
+  `::_plan_closing_route`)
 - **A spaced cell id is stored as written (2026-09-27, C21b).**
   `GridTopology.is_valid_cell` parses with `int()`, which also reads `"1, 1"`
   or `" 1,1"`, so `start_combat` seats a combatant at such a `zone_id` and

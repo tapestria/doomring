@@ -370,6 +370,9 @@ again. A name that no map has is refused with the same lines.
 | `red-canyon` | One 10 ft bridge over a deep desert gorge, rocks for cover. |
 | `deep-gate` | An underground city's gate: foes hold it behind one 10 ft bridge. |
 | `spider-temple` | Webbed temple on a causeway, with slow black water on both sides. |
+| `oasis-camp` | A desert camp behind a slow pool, palms and tents for hiding. |
+| `bazaar-street` | Long market street full of stalls, two stairs to 10 ft roofs. |
+| `mushroom-market` | An underground market: giant mushrooms block sight, stalls give cover. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
 double movement. Monsters find their way round. Every reply in a fight draws the map, with a

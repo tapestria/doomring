@@ -19,7 +19,7 @@ import pytest
 from glitnir_mcp import fights, pages
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.limits import Viewers
-from glitnir_mcp.maps import MapName
+from glitnir_mcp.maps import MapName, battle_map
 from glitnir_mcp.pages import PATH
 from tests.conftest import BROM, MIRA, Player
 from tests.map_service import map_file
@@ -235,6 +235,10 @@ async def test_every_map_is_drawn(watched: Watched, dice: Dice, name: str) -> No
         ("river-crossing", "Water, double movement"),
         ("buried-temple", "Loose sand, double movement"),
         ("spider-temple", "Water or webs, double movement"),
+        ("oasis-camp", "Water, double movement"),
+        ("oasis-camp", "Sand, brush or fire, double movement"),
+        ("bazaar-street", "Rubble, double movement"),
+        ("mushroom-market", "Water, double movement"),
     ],
 )
 async def test_the_legend_tells_the_ground_that_has_no_way_in(
@@ -243,6 +247,72 @@ async def test_the_legend_tells_the_ground_that_has_no_way_in(
     dice(3)
     await watched.start(monsters=["zombie"], map=name)
     assert words in await watched.page()
+
+
+async def test_only_the_pool_of_the_oasis_is_drawn_as_water(watched: Watched, dice: Dice) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map="oasis-camp")
+    drawn: dict[str, set[str]] = {"url(#slow)": set(), "url(#dry)": set()}
+    for path in drawing(await watched.page()).iter("path"):
+        for block in re.findall(r"M(\d+) (\d+)h(\d+)v(\d+)h", path.get("d") or ""):
+            x, y, wide, high = (int(each) // 40 for each in block)
+            drawn.get(path.get("fill") or "", set()).update(
+                f"{x + i},{y + j}" for i in range(wide) for j in range(high)
+            )
+    water, dry = drawn.values()
+    assert {"10,4", "8,7", "15,7", "13,9"} <= water
+    # Brush, the campfire and the sand round the statue.
+    assert {"5,0", "19,7", "1,9", "0,10", "3,12"} <= dry
+    assert not water & dry
+    assert water | dry == set(
+        battle_map("oasis-camp", distance_ft=30).scene.difficult_terrain_cells
+    )
+
+
+def low_things(page: str) -> list[list[str]]:
+    """The squares under each box of low cover."""
+    found = []
+    for box in drawing(page).iter("rect"):
+        if box.get("rx") != "5":
+            continue
+        x, y, wide, high = (float(box.get(key) or 0) for key in ("x", "y", "width", "height"))
+        found.append(
+            [
+                f"{column},{row}"
+                for column in range(int(x) // 40, int(x + wide) // 40 + 1)
+                for row in range(int(y) // 40, int(y + high) // 40 + 1)
+            ]
+        )
+    return found
+
+
+@pytest.mark.parametrize("name", ["rooftops", "bazaar-street"])
+async def test_no_low_thing_is_drawn_across_a_drop(
+    watched: Watched, dice: Dice, name: MapName
+) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map=name)
+    scene = battle_map(name, distance_ft=30).scene
+    boxes = low_things(await watched.page())
+    for cells in boxes:
+        assert len({scene.elevation_ft.get(cell, 0) for cell in cells}) == 1, cells
+    assert sorted(cell for cells in boxes for cell in cells) == sorted(scene.cover_cells)
+
+
+async def test_no_low_thing_of_a_map_file_is_drawn_across_a_drop(
+    watched: Watched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = map_file("map_file_heights")
+    # One on a ledge 10 ft up, and one at its foot.
+    file["fight_map"]["half_cover"] = [[10, 3], [10, 4]]
+
+    async def start(campaign: Any, **chosen: Any) -> str:
+        return await played(campaign, **chosen | {"map_file": file})
+
+    played = fights.start
+    monkeypatch.setattr(fights, "start", start)
+    await watched.start(monsters=["zombie"])
+    assert sorted(low_things(await watched.page())) == [["10,3"], ["10,4"]]
 
 
 @pytest.mark.parametrize(("column", "named"), [(4, True), (44, False)])

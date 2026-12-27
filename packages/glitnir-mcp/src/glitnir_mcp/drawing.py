@@ -16,7 +16,7 @@ from dnd5e_engine.spatial import GridTopology
 
 from glitnir_mcp import tokens, traces
 from glitnir_mcp.maps import span
-from glitnir_mcp.themes import Slow, Theme, shade, theme_of
+from glitnir_mcp.themes import Patch, Slow, Theme, shade, theme_of
 from glitnir_mcp.watching import Creature, Shown
 
 _C = 40
@@ -80,6 +80,8 @@ class _Ground:
     feet: dict[_Cell, int]
     solid: set[_Cell]
     slow: set[_Cell]
+    # The part of it that isn't what the theme's slow ground is.
+    dry: set[_Cell]
     low: set[_Cell]
     # The lower cell of a step, and the higher one it leads to.
     steps: dict[_Cell, _Cell]
@@ -101,7 +103,7 @@ def picture(shown: Shown, show: Show, painted: str | None = None) -> str:
     left, top = ground.columns.start * _C, ground.rows.start * _C
     wide, high = len(ground.columns) * _C, len(ground.rows) * _C
     taken = {parse_cell(c.cell) for c in shown.creatures}
-    patterns = "" if painted else f"{_slow_pattern(theme)}{_plank_pattern(theme)}"
+    patterns = "" if painted else f"{_slow_patterns(theme)}{_plank_pattern(theme)}"
     patterns += _unseen_pattern()
     parts = [
         f"<defs>{patterns}"
@@ -208,20 +210,7 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         )
         entries.append((floor + body, "Low cover, can be crossed"))
     if ground.slow & here:
-        slow = f"{_fill('M0 0h40v40h-40z', theme.slow)}{_fill('M0 0h40v40h-40z', 'url(#slow)')}"
-        looks = theme.slow_called or theme.slow_is.capitalize()
-        kind = looks if theme is not theme_of(None) else "Rough ground"
-        entered = _is_entered(shown, ground.slow)
-        way_in = "double movement" if entered else "nobody can enter"
-        if painted:
-            # A picture's pool or mud need not look like what the drawn map has there.
-            kind = "Slow ground" if entered else kind
-            # Larger than on the map: here it has the square to itself.
-            slow = floor + _either(
-                _slow_samples(ground.slow & here - ground.solid),
-                [f'<g transform="translate(-6 -46) scale(1.9)">{_waves(one)}</g>'],
-            )
-        entries.append((slow, f"{kind}, {way_in}"))
+        entries += _slow_kinds(shown, ground, theme, floor, painted=painted)
     if ground.steps.keys() & here:
         if painted:
             arrows = _either([_arrow((0, 0), (0, -1), calm=True)], [_arrow((0, 0), (0, -1))])
@@ -238,6 +227,32 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         entries.append((_letter(20, 20, "±5", "currentColor"), "Feet above or below the ground"))
     entries += [*_shade(shown, ground, floor), *_spells(shown, floor)]
     return [(_small(body), words) for body, words in entries] + _left_by_it(shown, ground, floor)
+
+
+def _slow_kinds(
+    shown: Shown, ground: _Ground, theme: Theme, floor: str, *, painted: bool
+) -> Iterator[tuple[str, str]]:
+    here = set(ground.cells())
+    entered = _is_entered(shown, ground.slow)
+    way_in = "double movement" if entered else "nobody can enter"
+    looks = theme.slow_called or theme.slow_is.capitalize()
+    kind = looks if theme is not theme_of(None) else "Rough ground"
+    if painted:
+        # Larger than on the map: here it has the square to itself.
+        marks = _either(
+            _slow_samples(ground.slow & here - ground.solid),
+            [f'<g transform="translate(-6 -46) scale(1.9)">{_waves({(0, 0)})}</g>'],
+        )
+        # A picture's pool or mud need not look like what the drawn map has there.
+        yield floor + marks, f"{'Slow ground' if entered else kind}, {way_in}"
+        return
+    square = "M0 0h40v40h-40z"
+    yield f"{_fill(square, theme.slow)}{_fill(square, 'url(#slow)')}", f"{kind}, {way_in}"
+    if ground.dry & here:
+        yield (
+            f"{_fill(square, theme.dry)}{_fill(square, 'url(#dry)')}",
+            (f"{theme.dry_called}, {way_in}"),
+        )
 
 
 def _shade(shown: Shown, ground: _Ground, floor: str) -> Iterator[tuple[str, str]]:
@@ -306,15 +321,23 @@ def _ground(shown: Shown) -> _Ground:
             zip((scene.width, scene.height), _LEAST_SHOWN, strict=True)
         )
     )
+    theme, slow = theme_of(shown.map_name), set(map(parse_cell, scene.difficult_terrain_cells))
     return _Ground(
         columns=columns,
         rows=rows,
         feet={parse_cell(cell): feet for cell, feet in scene.elevation_ft.items()},
         solid=set(map(parse_cell, scene.blocked_cells)),
-        slow=set(map(parse_cell, scene.difficult_terrain_cells)),
+        slow=slow,
+        dry=slow - _patched(theme.water_at) if theme.dry else set(),
         low=set(map(parse_cell, scene.cover_cells)),
         steps={parse_cell(low): parse_cell(top) for low, top in scene.stairs},
     )
+
+
+def _patched(patches: Iterable[Patch]) -> set[_Cell]:
+    return {
+        (x + i, y + j) for x, y, wide, high in patches for i in range(wide) for j in range(high)
+    }
 
 
 def _is_entered(shown: Shown, ground: set[_Cell]) -> bool:
@@ -394,11 +417,16 @@ _SLOW_MARKS: dict[Slow, str] = {
 }
 
 
-def _slow_pattern(theme: Theme) -> str:
-    dark = theme.slow_is != "water"
-    marks = _line(_SLOW_MARKS[theme.slow_is], shade(theme.slow, -0.4 if dark else 0.45), 2.4, 0.6)
+def _slow_patterns(theme: Theme) -> str:
+    dry = _slow_pattern("dry", "brush", theme.dry) if theme.dry else ""
+    return f"{_slow_pattern('slow', theme.slow_is, theme.slow)}{dry}"
+
+
+def _slow_pattern(name: str, looks: Slow, color: str) -> str:
+    marks = _line(_SLOW_MARKS[looks], shade(color, 0.45 if looks == "water" else -0.4), 2.4, 0.6)
     return (
-        f'<pattern id="slow" width="80" height="80" patternUnits="userSpaceOnUse">{marks}</pattern>'
+        f'<pattern id="{name}" width="80" height="80" patternUnits="userSpaceOnUse">'
+        f"{marks}</pattern>"
     )
 
 
@@ -448,12 +476,7 @@ def _floor(ground: _Ground, theme: Theme, left: str) -> Iterator[str]:
     open_cells = [cell for cell in ground.cells() if cell not in ground.solid]
     everywhere = _path(list(ground.cells()))
     yield _fill(everywhere, theme.floor)
-    laid = {
-        (x + i, y + j)
-        for x, y, wide, high in theme.laid_at
-        for i in range(wide)
-        for j in range(high)
-    }
+    laid = _patched(theme.laid_at)
     colors: dict[str, list[_Cell]] = {}
     for cell in open_cells:
         colors.setdefault(_color(ground, theme, cell, laid), []).append(cell)
@@ -466,7 +489,9 @@ def _floor(ground: _Ground, theme: Theme, left: str) -> Iterator[str]:
         and ((cell in laid and theme.laid_planks) or (theme.planks and cell not in laid))
     ]
     yield _fill(_path(planked), "url(#planks)")
-    yield _fill(_path([cell for cell in open_cells if cell in ground.slow]), "url(#slow)")
+    slow = [cell for cell in open_cells if cell in ground.slow]
+    yield _fill(_path([cell for cell in slow if cell not in ground.dry]), "url(#slow)")
+    yield _fill(_path([cell for cell in slow if cell in ground.dry]), "url(#dry)")
     yield left
     yield _line(_grid(ground), "#000000", 1, 0.13)
     for low, up in ground.steps.items():
@@ -486,6 +511,8 @@ def _grid(ground: _Ground) -> str:
 def _color(ground: _Ground, theme: Theme, cell: _Cell, laid: set[_Cell]) -> str:
     """The color of the ground: the higher, the lighter."""
     feet = ground.height(cell)
+    if cell in ground.dry:
+        return theme.dry
     if cell in ground.slow:
         # Water has one color however deep it lies.
         return theme.slow
@@ -559,7 +586,12 @@ def _tick(x: int, y: int, drop: int, *, across: bool, calm: bool = False) -> str
 
 
 def _low_things(ground: _Ground, theme: Theme) -> Iterator[str]:
-    yield from (_box(theme, block) for block in _blocks(ground.low))
+    """One box for each group, but none across the edge between two heights, which it would hide."""
+    levels: dict[int, set[_Cell]] = {}
+    for cell in ground.low:
+        levels.setdefault(ground.height(cell), set()).add(cell)
+    for cells in levels.values():
+        yield from (_box(theme, block) for block in _blocks(cells))
 
 
 def _box(theme: Theme, block: tuple[int, int, int, int]) -> str:

@@ -36,6 +36,11 @@ class Theme:
     solid_is: str = ""
     # What it calls the slow ground, where that is more than it looks like.
     slow_called: str = ""
+    # Where the slow ground is water in some places alone: these, and the color and the name of
+    # the rest, which is drawn as brush.
+    water_at: tuple[Patch, ...] = ()
+    dry: str = ""
+    dry_called: str = ""
 
 
 _WOOD = "#a87c4f"
@@ -92,6 +97,19 @@ _THEMES: dict[MapName, Theme] = {
     ),
     "spider-temple": Theme(
         "#928e9c", "#3f6f86", "#35313f", "#736a80", "water", slow_called="Water or webs"
+    ),
+    "oasis-camp": Theme(
+        "#cfa46c", "#3f9088", "#6f5a35", "#8f6238", "water",
+        round=True, solid_is="Palm, tent, rock or statue",
+        water_at=((8, 4, 8, 6),), dry="#ad8748", dry_called="Sand, brush or fire",
+    ),
+    "bazaar-street": Theme(
+        "#b98468", "#91674f", "#5e4a35", "#8a5a34",
+        laid=_WOOD, laid_at=((6, 0, 2, 3), (15, 0, 2, 1), (5, 13, 2, 1), (15, 11, 2, 3)),
+        solid_is="Statue, fountain or palm",
+    ),
+    "mushroom-market": Theme(
+        "#8b8598", "#34608c", "#3b2f4c", "#7d5a3c", "water", solid_is="Rock or giant mushroom"
     ),
 }  # fmt: skip
 

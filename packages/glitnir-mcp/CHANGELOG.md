@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Four built-in maps, which makes 25: `buried-temple`, `red-canyon`, `deep-gate` and `spider-temple`.
-  `start_fight` without a map names them with the others.
+- Seven built-in maps, which makes 28: `buried-temple`, `red-canyon`, `deep-gate`, `spider-temple`,
+  `oasis-camp`, `bazaar-street` and `mushroom-market`. `start_fight` without a map names them with the
+  others.
 - The bridge and the ruin of "No Light on Tarrow Pass" lie under snow on the page of a fight, where
   the server has pictures of them in `DIR/moods` beside those of `--pictures DIR`: see
   [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
@@ -18,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Put pictures of the four new maps in the folder of `--pictures` together with this version: an older
+- Put pictures of the seven new maps in the folder of `--pictures` together with this version: an older
   one doesn't know the names and doesn't start. Take them out before you go back to one.
 
 ### Fixed
@@ -26,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Misty Step and the other teleports no longer lead into a chasm, the open sea or a street below the
   rooftops, from where nobody could walk out and the fight had no end. The refusal says why and spends
   nothing.
+- On the page of a fight on a map from `make_map`, low things on a ledge and at its foot are no longer
+  drawn as one box, which hid the edge between them.
 
 ## [0.17.0]
 
