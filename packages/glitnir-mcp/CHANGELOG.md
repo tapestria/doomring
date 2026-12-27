@@ -5,7 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.18.0]
+
+Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits
+of a Champion, Evasion, Halfling Luck, a Paladin's aura, Divine Strike, how far an item reaches, and what
+ends Invisibility. What the rules engine leaves out of a spell, an item or a creature's traits is said.
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+The characters keep the Hit Points, spell slots and items they had after the last action.
+
+It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose changelogs have the rest.
 
 ### Added
 

@@ -5,7 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.15.0]
+
+Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors
+between the three rise to `>=0.15.0`: upgrade them together.
+`docs/migration/v0.14-to-v0.15.md` has a checklist.
 
 A walk through every spell, item, class feature and stat block of the data found rules that fights left out
 or got wrong. What "Fixed" lists plays by the text of SRD 5.2 now, so a fight that meets one of those
@@ -42,8 +46,8 @@ less in the fights of `scripts/fight_check.py`.
   six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
   `existing_concentration` and `ieffect_graph`.
 - `orchestrator` does in one place what it did in several for the same thing, and eight parts of it are
-  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. No event or
-  roll changes. The parts keep logging as `dnd5e_engine.orchestrator`.
+  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. The split
+  itself changes no event or roll. The parts keep logging as `dnd5e_engine.orchestrator`.
 - What `dnd5e_engine.orchestrator.__all__` lists is still imported from there. About 270 names that it never
   listed are gone from `orchestrator`: what moved to `dnd5e_engine.combat` or was merged away, and what
   `orchestrator` had only imported for itself, such as `WayOut`, which is in `dnd5e_engine.views`.
@@ -65,10 +69,6 @@ less in the fights of `scripts/fight_check.py`.
 
 ### Fixed
 
-- Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
-  two names at level 1 got one dart each and the third was lost.
-- Eldritch Blast deals 1d10 for each beam at every level. Before, each beam also grew like the other
-  cantrips: two beams of 2d10 at level 5, four of 4d10 at level 17.
 - Death Saving Throws count what every other save does: Bless and Bane, magic items such as a Cloak of
   Protection, and a Paladin's Aura of Protection. `DeathSaveRolled.modifier` holds it.
 - Saving throws in a fight count Danger Sense, Gnomish Cunning and a Paladin's Aura of Protection, the
@@ -83,7 +83,6 @@ less in the fights of `scripts/fight_check.py`.
 - Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing, with a
   spell or Divine Spark, and the False Life of Fiendish Vigor take the highest number of every die.
 - Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
-- Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
 - A swing with a magic weapon makes one attack. The Dwarven Thrower, the Mace of Smiting and the Rod of
   Lordly Might rolled every attack in their data, and powers that cost a charge or a daily use (Staff of
   Withering, Staff of Thunder and Lightning, Rod of Lordly Might), or that belong to an action of their own
