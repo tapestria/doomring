@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Strike add their damage by themselves. `damage_type` on an attack chooses what a strike deals.
 - Relentless Endurance and Relentless Rage answer a fall to 0 Hit Points by themselves, and the sheet counts
   their uses.
+- Asking for a part of a class feature the hero doesn't have, such as Flurry of Blows, says whose it is, not
+  that the SRD has none.
 
 ## [0.17.0]
 

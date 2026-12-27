@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from glitnir_mcp import srd
 from tests.conftest import BROM, MIRA, Player
 from tests.test_told_in_a_fight import ANY_LIST, CLERIC, Dice, turn_of
 
@@ -796,3 +797,24 @@ async def test_an_open_hand_needs_a_flurry(player: Player, dice: Dice) -> None:
         "fight_action", action="use_feature", feature="topple", targets=["Shrieker Fungus"]
     )
     assert "follows a strike of Flurry of Blows" in text and "Stunning Strike" not in text
+
+
+async def test_a_part_of_a_feature_nobody_has_is_named_as_such(player: Player) -> None:
+    """The SRD does have a Flurry of Blows: it is the Monk's."""
+    await player.begin(BROM)
+    await player.play("start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field")
+    await turn_of(player, "Brom")
+    names = {
+        activity.name
+        for slug in srd.library().list_slugs("features")
+        for activity in srd.lookup("features", slug).activities
+        if activity.name and activity.name in srd.lookup("features", slug).description
+    }
+    assert {"Flurry of Blows", "Turn Undead"} <= names
+    for name in sorted(names):
+        refused = await player.denied("fight_action", action="use_feature", feature=name)
+        if srd.features_with(name):
+            assert "The SRD has no feature called" not in refused, name
+    refused = await player.denied("fight_action", action="use_feature", feature="flurry of blows")
+    assert "Brom doesn't have flurry of blows: it is a part of Monk's Focus" in refused
+    assert "Nothing was spent" in refused

@@ -976,8 +976,18 @@ def _feature_named(name: str, scene: Scene) -> tuple[str, str | None]:
             for activity in srd.lookup("features", slug).activities:
                 if wanted and wanted == srd.key(activity.name):
                     return slug, activity.name
-        if inside := [slug for slug in srd.features_with(name) if slug in scene.features]:
-            return inside[0], None
+        inside = srd.features_with(name)
+        if own_parts := [slug for slug in inside if slug in scene.features]:
+            return own_parts[0], None
+        if inside:
+            # Heightened Focus changes the Flurry of Blows that Monk's Focus gives.
+            played = {feature for feature, _ in resolved_feature_activities()}
+            part_of = min(inside, key=lambda slug: slug not in played)
+            raise GameError(
+                f"{scene.actor.name} doesn't have {name}: it is a part of "
+                f"{srd.name_of('features', part_of)} ({part_of}), which they don't have. Nothing "
+                "was spent."
+            ) from None
         raise
 
 
