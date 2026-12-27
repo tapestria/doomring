@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Fights play out exactly as before, event for event and die for die, and take less processor time: about
+15 percent less in the fights of `scripts/fight_check.py`.
+
+### Added
+
+- Modules that hosts already import from are public, each with its names in `__all__`: `areas`,
+  `spellcasting`, `views`, `rules.character`, `rules.uses`, and from `activities` the parts that
+  `docs/api.md` lists.
+- `dnd5e_engine.types.senses` holds `CombatantSenses` and `CombatantMovementModes`. Importing them from
+  `dnd5e_engine.activities.passive_stats` gives the same classes.
+- `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
+  Reactions.
+
+### Changed
+
+- The save, check, damage and attack resolvers share one helper each for a stated DC, the damage type of
+  a part and a rolled formula. Their log messages about damage types now come from the logger
+  `dnd5e_engine.activities.formula`.
+- `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
+  six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
+  `existing_concentration` and `ieffect_graph`.
+
+### Removed
+
+- Internal helpers that nothing called: `activities.scale.resolve_scale_value` (use `build_scale_values`),
+  `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity`, and the switch that made an
+  attack inherit a critical hit from the activity around it.
+
 ## [0.14.0]
 
 Lockstep release with `dnd5e-srd-data` 0.14.0 and `nat20-bridge` 0.14.0. The floors
