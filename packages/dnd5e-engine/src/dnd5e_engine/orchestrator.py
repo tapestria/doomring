@@ -730,9 +730,7 @@ def _versatile_grip_applies(weapon: Weapon | None, distance_ft: int | None) -> b
     if weapon is None or WeaponProperty.VERSATILE not in weapon.properties:
         return False
     if WeaponProperty.THROWN in weapon.properties and distance_ft is not None:
-        reach = 10 if WeaponProperty.REACH in weapon.properties else 5
-        if distance_ft > reach:
-            return False
+        return distance_ft <= _weapon_melee_reach_ft(weapon)
     return True
 
 
@@ -755,18 +753,10 @@ def _target_beyond_normal_range_map(
     if bands is None:
         return {}
     normal, _max_band = bands
-    caster_zone = live.actor_zone.get(actor_id)
-    if caster_zone is None:
-        return {}
-    out: dict[str, bool] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        distance = live.topology.distance_ft(caster_zone, target_zone)
-        if distance is not None:
-            out[target.entity_id] = distance > normal
-    return out
+    return {
+        target_id: distance > normal
+        for target_id, distance in _target_distance_map(live, actor_id, targets).items()
+    }
 
 
 def _monster_attack_range_ft(activities: Sequence[Any], melee_reach_ft: int) -> int | None:
@@ -1644,7 +1634,7 @@ def _cleave_candidate(
     first_zone = live.actor_zone.get(first.entity_id)
     if not allies or attacker_zone is None or first_zone is None:
         return None
-    reach = 10 if WeaponProperty.REACH in weapon.properties else 5
+    reach = _weapon_melee_reach_ft(weapon)
     # F4 — exclude EVERY primary target's id, not just ``first``'s: a
     # multi-target swing (should one ever exist) must never offer a
     # creature that is already being attacked directly as its own cleave
@@ -1681,8 +1671,9 @@ def _cleave_available(
         return False
     if weapon.weapon_category in {"simple_ranged", "martial_ranged"}:
         return False
-    reach = 10 if WeaponProperty.REACH in weapon.properties else 5
-    return main_target_distance_ft is None or main_target_distance_ft <= reach
+    return main_target_distance_ft is None or main_target_distance_ft <= _weapon_melee_reach_ft(
+        weapon
+    )
 
 
 #: ``ActiveEffect.origin`` prefixes whose THIRD ``:``-segment is the entity that
@@ -6873,29 +6864,8 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         IntentSubmitted(actor_id=actor_id, intent_type="hide"),
     )
 
-    modifier = check_modifier(current, "dex", "stealth").total + d20_test_penalty(
-        current.conditions
-    )
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current))
-    dc = 15
-    succeeded = roll.total >= dc
-    _emit(
-        live,
-        CheckRolled(
-            actor_id=actor_id,
-            ability="dex",
-            skill="stealth",
-            dc=dc,
-            roll_total=roll.total,
-            succeeded=succeeded,
-            advantage=roll.mode,
-            natural=roll.kept,
-            modifier=roll.modifier,
-            sources=list(roll.sources),
-            causes=list(roll.causes),
-            dice=list(roll.dice),
-        ),
-    )
+    stealth = check_modifier(current, "dex", "stealth").total
+    succeeded = _roll_skill_check(live, current, "dex", "stealth", stealth, dc=15)
     if succeeded and _emit_condition_applied(live, current, "invisible"):
         live.hidden_entities.add(actor_id)
 
@@ -7056,68 +7026,37 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
       - the new target is missing / dead / out of range
       - no bonus action available
     """
+
+    def refuse(reason: CastFailedReason) -> None:
+        _emit(
+            live,
+            CastFailed(actor_id=caster.entity_id, spell_id=_MOVE_MARK_EFFECT_NAME, reason=reason),
+        )
+
     if not caster.bonus_action_available:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="no_action_economy",
-            ),
-        )
+        refuse("no_action_economy")
         return
 
+    # Every prior mark this caster's concentration holds.
     chain = live.concentration_chain.get(caster.entity_id) or []
-    # Pull every prior-marked target carrying a hunters-mark identity
-    # tuple from this caster's concentration chain.
-    old_mark_entries = [
-        (target_id, effect_id, origin)
-        for target_id, effect_id, origin in chain
-        if effect_id == _MOVE_MARK_EFFECT_ID
-    ]
-    old_targets = [target_id for target_id, _eid, _o in old_mark_entries]
-    if not old_targets:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
-        )
-        return
-
+    old_mark_entries = [entry for entry in chain if entry[1] == _MOVE_MARK_EFFECT_ID]
+    old_targets = {target_id for target_id, _eid, _origin in old_mark_entries}
     new_target_id = intent.target_id
     new_target = _find_combatant(live, new_target_id or "")
-    if new_target_id is None or new_target is None or not new_target.is_alive:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
+    if (
+        not old_targets
+        or new_target_id is None
+        or new_target is None
+        or not new_target.is_alive
+        # SRD 5.2 Hunter's Mark: "If the target drops to 0 Hit Points before this
+        # spell ends, you can take a Bonus Action to move the mark to a new
+        # creature": the trigger is 0 Hit Points, so a dying character frees the
+        # mark as a dead monster does. A target that left the combat does too.
+        or any(
+            c.entity_id in old_targets and c.is_alive and c.hp_current > 0 for c in live.initiative
         )
-        return
-
-    # SRD 5.2 Hunter's Mark: "If the target drops to 0 Hit Points before this
-    # spell ends, you can take a Bonus Action to move the mark to a new
-    # creature": the trigger is 0 Hit Points, so a dying character frees the
-    # mark as a dead monster does. A target that left the combat does too.
-    prior_standing = [
-        tid
-        for tid in old_targets
-        if any(c.entity_id == tid and c.is_alive and c.hp_current > 0 for c in live.initiative)
-    ]
-    if prior_standing:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
-        )
+    ):
+        refuse("target_invalid")
         return
 
     # SRD §Hunter's Mark range 90ft — same gate as the original cast. The
@@ -7140,14 +7079,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
             and target_zone is not None
             and not live.topology.within_range(caster_zone, target_zone, range_ft)
         ):
-            _emit(
-                live,
-                CastFailed(
-                    actor_id=caster.entity_id,
-                    spell_id=_MOVE_MARK_EFFECT_NAME,
-                    reason="out_of_range",
-                ),
-            )
+            refuse("out_of_range")
             return
 
     # Consume the bonus action.
@@ -8608,6 +8540,12 @@ def _name_save_mode(entry: dict[str, Any], ability: str, cause: str) -> None:
         causes.append(cause)
 
 
+def _join_bonus(entry: dict[str, Any], field: str, signed: str) -> None:
+    """Add ``signed`` ("+1", "-1d4") to the formula of bonuses at ``field``."""
+    existing = entry.get(field)
+    entry[field] = f"{existing} {signed}" if existing else signed.lstrip("+")
+
+
 def _fold_active_effect_changes(
     active: Sequence[ActiveEffect],
     per_target_dmg: dict[str, Any],
@@ -8698,85 +8636,40 @@ def _fold_active_effect_changes(
             # attacks alike. Defensive buckets (ac/save) ignore
             # the tag — they apply against any attacker.
             weapon_only = applicable_set is not None and "attack" in applicable_set
+            if key in ("save.bonus", "system.bonuses.abilities.save"):
+                # Only the generic bonus. A per-ability bucket (save.wisdom.bonus)
+                # would leak into every saving throw; ``resolve_check`` reads
+                # those from the effects (``apply_changes_to_check``).
+                _join_bonus(per_target_entry, "passive_save_bonus", signed_str)
+                continue
+            if key in ("ac.bonus", "system.attributes.ac.bonus"):
+                _join_bonus(per_target_entry, "passive_ac_bonus", signed_str)
+                continue
             if key in _FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR:
                 # Foundry-native attack-bonus keys: each normalizes into its OWN
                 # category-scoped to-hit sidecar. An effect restricted to weapon
                 # attacks adds nothing to a spell attack, whatever keys it has.
                 if weapon_only and key in _FOUNDRY_SPELL_ATTACK_BONUS_KEYS:
                     continue
-                to_hit_field = _FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR[key]
-                existing = per_target_dmg.get(to_hit_field)
-                per_target_dmg[to_hit_field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
+                field = _FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR[key]
             elif key in _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR:
-                # Rage's ``system.bonuses.mwak.damage`` (melee weapon attack
-                # damage) and its ``rwak``/``msak``/``rsak`` siblings
-                # 's ranged-weapon analog + melee/ranged spell-attack
-                # damage). Each normalizes into its OWN category-scoped
-                # damage-bonus sidecar; attack.py gates each on the swing's
-                # own melee/ranged + weapon/spell shape.
-                sidecar_field = _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
-                existing = per_target_dmg.get(sidecar_field)
-                per_target_dmg[sidecar_field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
+                # Rage's ``system.bonuses.mwak.damage`` and its siblings, one
+                # sidecar each; attack.py gates each on the swing's own
+                # melee/ranged + weapon/spell shape.
+                field = _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
             elif key == _FOUNDRY_SPELL_DC_BONUS_KEY:
                 # A flat/dice bonus to the CASTER's own spell save DC (e.g. a
-                # Rod of the Pact Keeper). Folds into the save-DC path
-                # (build_context.py::_spell_dc_bonus) on top of the real
-                # spellcasting-ability formula from item 1.
-                existing = per_target_dmg.get("passive_spell_dc_bonus")
-                per_target_dmg["passive_spell_dc_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
-            elif key == "system.bonuses.abilities.save":
-                key = "save.bonus"
-            elif key == "system.attributes.ac.bonus":
-                # SRD Shield's own change key (Foundry-native path). Alias to
-                # the existing "ac.bonus" branch below — not a new branch
-                # the branch already existed, the key never matched).
-                key = "ac.bonus"
-            if key == "attack.roll.bonus":
+                # Rod of the Pact Keeper), on top of the spellcasting-ability
+                # formula (build_context.py::_spell_dc_bonus).
+                field = "passive_spell_dc_bonus"
+            elif key == "attack.roll.bonus":
                 field = "passive_weapon_to_hit_bonus" if weapon_only else "passive_to_hit_bonus"
-                existing = per_target_dmg.get(field)
-                per_target_dmg[field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-            elif key == "save.bonus":
-                # project ONLY the
-                # generic save.bonus into the action-agnostic
-                # sidecar. Per-ability buckets (save.wisdom.bonus,
-                # save.dexterity.bonus) would silently leak into
-                # every saving throw via passive_save_bonus.
-                # combat.saving_throw and resolve_check read
-                # per-ability buckets directly from active_effects
-                # via apply_changes_to_check so the
-                # per-ability path is functional without the
-                # sidecar projection.
-                existing = per_target_entry.get("passive_save_bonus")
-                per_target_entry["passive_save_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-            elif key == "ac.bonus":
-                existing = per_target_entry.get("passive_ac_bonus")
-                per_target_entry["passive_ac_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
             elif key == "damage.bonus":
                 field = "passive_weapon_damage_bonus" if weapon_only else "passive_damage_bonus"
-                existing = per_target_dmg.get(field)
-                per_target_dmg[field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
+            else:
+                continue
+            _join_bonus(per_target_dmg, field, signed_str)
+            dmg_dirty = True
     return dmg_dirty
 
 

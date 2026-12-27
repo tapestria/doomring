@@ -266,10 +266,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: "_combatant_can_see(live, hostile, current)" in _src("orchestrator.py"),
         "out of every living, non-Incapacitated hostile's line of sight (C16b",
     ),
-    # C27: Poisoned / Frightened reach the two checks the engine rolls outside
-    # an activity — Hide's Stealth and escaping a grapple.
+    # C27: Poisoned / Frightened reach the checks the engine rolls outside an
+    # activity (Hide's Stealth, escaping a grapple): both go through one helper.
     "rolls the check at Disadvantage (C27)": (
-        lambda: _src("orchestrator.py").count("_condition_check_sources(live, current)") == 2,
+        lambda: (
+            _src("orchestrator.py").count("_condition_check_sources(live, current)") == 1
+            and '_roll_skill_check(live, current, "dex", "stealth"' in _src("orchestrator.py")
+            and "_roll_skill_check(live, actor, way.ability" in _src("orchestrator.py")
+        ),
         "rolls the check at Disadvantage (C27)",
     ),
     # C16b (Hide Task 4): a dark cell satisfies "Heavily Obscured" via the
