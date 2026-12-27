@@ -122,6 +122,8 @@ class Npc(BaseModel):
     belongings: list[str] = Field(default_factory=list)
     copper: int = 0
     lasting: list[Lasting] = Field(default_factory=list)
+    # What is used up of the stat block's N/Day until a Long Rest, by the engine's keys.
+    uses: dict[str, int] = Field(default_factory=dict)
 
 
 class Command(BaseModel):
@@ -143,6 +145,9 @@ class Fight(BaseModel):
     # The ids of those of them who don't die at 0 Hit Points: the campaign's NPCs. Beside ``foes``
     # and not in them, as a server from before 0.16.0 can't read a foe with a field it doesn't know.
     spared: list[str] = Field(default_factory=list)
+    # What each of those NPCs had used up of their stat block when it began. Beside ``foes`` for
+    # the same reason.
+    used: dict[str, dict[str, int]] = Field(default_factory=dict)
     # The battlefield, kept whole: a later change to the map library, or a map
     # from elsewhere, replays the same.
     scene: GridScene
@@ -174,7 +179,9 @@ class Fight(BaseModel):
 
     @field_serializer("foes")
     def _as_older_servers_read_them(self, foes: list[EncounterMemberSpec]) -> list[dict[str, Any]]:
-        return [foe.model_dump(mode="json", exclude={"like_a_character"}) for foe in foes]
+        return [
+            foe.model_dump(mode="json", exclude={"like_a_character", "uses_spent"}) for foe in foes
+        ]
 
 
 class RulingNote(BaseModel):
@@ -266,8 +273,8 @@ class Campaign(BaseModel):
         if npc := found:
             raise GameError(
                 f"{npc.name} is an NPC, and this works for the players' characters only. An NPC's "
-                "name goes into save_npc, change_hp, change_inventory, take_rest, make_check and "
-                "start_fight (monsters or allies)."
+                "name goes into save_npc, change_hp, change_inventory, take_rest, make_check, "
+                "start_fight (monsters or allies) and cast_or_use (`spell`)."
             )
         known = ", ".join(c.name for c in self.characters) or "none yet"
         raise GameError(f"No character {wanted[:80]!r} in this campaign. Characters: {known}.")

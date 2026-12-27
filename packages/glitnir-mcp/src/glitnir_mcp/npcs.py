@@ -9,7 +9,7 @@ from __future__ import annotations
 import random
 import re
 from collections.abc import Iterable
-from typing import Literal
+from typing import Any, Literal, NamedTuple
 
 from dnd5e_srd_data.schema.monster import Monster
 from nat20_bridge.models import slugify
@@ -18,7 +18,7 @@ from glitnir_mcp import lasting, monsters, srd
 from glitnir_mcp.campaign import MAX_NPCS, Attitude, Campaign, Npc, free_id
 from glitnir_mcp.dice import roll
 from glitnir_mcp.errors import GameError
-from glitnir_mcp.prose import coins
+from glitnir_mcp.prose import coins, joined
 from glitnir_mcp.roster import check_damage_type, counted
 
 _DESCRIPTION, _SECRETS = 300, 1000
@@ -77,6 +77,67 @@ def revive(npc: Npc) -> None:
     npc.dead, npc.wounds = False, block.hp - 1
 
 
+# ── what they cast ───────────────────────────────────────────────────────────
+
+
+class Known(NamedTuple):
+    """A spell of a stat block: the entry, the level it is cast at, and what the engine counts
+    its uses by. ``uses`` is "" for one cast at will."""
+
+    spell: Any
+    level: int
+    uses: str
+
+
+def _activity_uses(action: Any, activity: Any) -> str:
+    return f"{action.slug}:{activity.id}" if activity.uses.max.strip().isdigit() else ""
+
+
+def uses_a_day(block: Monster) -> dict[str, int]:
+    """How often each N/Day of the block can be used, by the engine's keys: the action's
+    slug, or that and the activity's id."""
+    uses = {}
+    for action in block.actions:
+        if action.uses_per_day is not None:
+            uses[action.slug] = action.uses_per_day
+        for activity in action.activities:
+            if key := _activity_uses(action, activity):
+                uses[key] = int(activity.uses.max)
+    return uses
+
+
+def spells_of(block: Monster) -> list[Known]:
+    found = []
+    for action in block.actions:
+        for activity in action.activities:
+            if activity.kind != "cast":
+                continue
+            spell = srd.library().get_spell_by_uuid(activity.spell.uuid)
+            if spell is not None:
+                own = action.slug if action.uses_per_day is not None else ""
+                uses = _activity_uses(action, activity) or own
+                found.append(Known(spell, activity.spell.level or spell.level, uses))
+    return found
+
+
+def uses_left(npc: Npc, block: Monster, uses: str) -> tuple[int, int]:
+    """How many are left, and of how many."""
+    most = uses_a_day(block)[uses]
+    return max(0, most - npc.uses.get(uses, 0)), most
+
+
+def casts(npc: Npc, block: Monster) -> str:
+    """ "light and thaumaturgy at will; bless and healing word 2/3 until a Long Rest"."""
+    together: dict[str, list[str]] = {}
+    for known in spells_of(block):
+        together.setdefault(known.uses, []).append(known.spell.slug)
+    said = []
+    for uses, slugs in together.items():
+        left = "{}/{} until a Long Rest".format(*uses_left(npc, block, uses)) if uses else "at will"
+        said.append(f"{joined(slugs)} {left}")
+    return "; ".join(said)
+
+
 # ── saving and removing ──────────────────────────────────────────────────────
 
 
@@ -107,13 +168,15 @@ def save(
             f"{made.name} is in the fight that is running. The stat block and the name can change "
             "when it is over."
         )
-    changed = {
+    changed: dict[str, Any] = {
         "name": renamed,
         "stat_block": slug,
         "attitude": attitude,
         "description": None if description is None else srd.clean_name(description, _DESCRIPTION),
         "secrets": None if secrets is None else srd.clean_name(secrets, _SECRETS),
     }
+    if slug not in (None, made.stat_block):
+        changed["uses"] = {}
     made = made.model_copy(update={k: v for k, v in changed.items() if v is not None})
     if npc is None:
         campaign.npcs.append(made)
@@ -247,9 +310,15 @@ def check_no_hit_dice(resting: Iterable[Npc]) -> None:
 
 
 def not_rested(npcs: Iterable[Npc], kind: Literal["short", "long"]) -> str:
-    """The wounded friends whom a rest of the heroes left out. Who was there is the story's:
-    the reply asks, and doesn't assume."""
-    friends = [n.name for n in npcs if n.attitude == "friendly" and n.wounds > 0 and not n.dead]
+    """The friends whom a rest of the heroes left out and who could do with one. Who was there is
+    the story's: the reply asks, and doesn't assume."""
+    friends = [
+        npc.name
+        for npc in npcs
+        if npc.attitude == "friendly"
+        and not npc.dead
+        and (npc.wounds > 0 or (kind == "long" and npc.uses))
+    ]
     if not friends:
         return ""
     said = f"Not rested: {', '.join(friends)}. If they rested too, "
@@ -263,7 +332,8 @@ def long_rest(npc: Npc) -> str:
     if npc.dead:
         raise GameError(f"{npc.name} is dead and can't rest.")
     npc.wounds = min(npc.wounds, 0)
-    return f"{npc.name} (NPC): all HP back."
+    used, npc.uses = npc.uses, {}
+    return f"{npc.name} (NPC): all HP{' and uses for each day' if used else ''} back."
 
 
 # ── showing ──────────────────────────────────────────────────────────────────
@@ -300,6 +370,7 @@ def in_full(npc: Npc, *, lies: bool = False) -> str:
         "What the party knows": npc.description,
         "Secrets": npc.secrets,
         "Stat block": numbers,
+        "Casts": casts(npc, block) if block else "",
         "Spells still on": ", ".join(map(lasting.name_of, npc.lasting)),
         "Carries": counted(npc.belongings) or "nothing",
         "Money": coins(npc.copper),
@@ -316,7 +387,9 @@ def in_full(npc: Npc, *, lies: bool = False) -> str:
 
 __all__ = [
     "FOR_THE_GAME_MASTER",
+    "Known",
     "block_of",
+    "casts",
     "change_hp",
     "hp",
     "in_full",
@@ -326,5 +399,8 @@ __all__ = [
     "remove",
     "revive",
     "save",
+    "spells_of",
     "state",
+    "uses_a_day",
+    "uses_left",
 ]

@@ -1208,9 +1208,15 @@ class _Tools:
         if spell is not None:
             text = casting.cast(row.campaign, character, spell, slot_level)
         else:
-            who = row.campaign.character(character)
-            roster.check_can_act(who)
-            text = roster.use_item(who, item or "")
+            user = row.campaign.someone(character)
+            if isinstance(user, Npc):
+                raise GameError(
+                    f"No sheet counts what {user.name}, an NPC, uses. Take it from them with "
+                    "change_inventory and `lose`, then record what it does, such as healing with "
+                    "change_hp. With `spell` they cast what their stat block has."
+                )
+            roster.check_can_act(user)
+            text = roster.use_item(user, item or "")
         self._store.save(row)
         return text
 

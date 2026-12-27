@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   casts of it don't add up.
 - Death Ward: the first damage that would drop its creature to 0 Hit Points leaves 1, and the spell
   ends (`EffectExpired`, reason `"expended"`). An attacker who knocks somebody out doesn't use it up.
+- `EncounterMemberSpec.uses_spent`: what a creature has used up already of the N/Day of its stat
+  block, by the keys of `MonsterActionUsesView.uses_remaining`.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
   `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
 - `GridTopology.reachable_cells` takes `away_from`: cells that no step leads nearer to.

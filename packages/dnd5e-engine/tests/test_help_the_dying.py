@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from dnd5e_engine import get_live
 from dnd5e_engine.events import (
     ActorMoved,
     CheckRolled,
@@ -197,3 +198,16 @@ def test_an_ally_goes_to_the_dying_among_a_foes_spirit_guardians(
     monster_turn(handle)
     assert sum(e.distance_ft for e in _of_ally(live, ActorMoved)) == walked
     assert bool(_of_ally(live, CheckRolled)) == helps
+
+
+@pytest.mark.parametrize(("spent", "left"), [(0, 2), (2, 0), (3, 0), (9, 0)])
+def test_uses_spent_before_the_fight_are_gone(spent: int, left: int) -> None:
+    ally = _ally("priest", uses_spent={"divine-aid": spent})
+    fallen = pc(DOWN, initiative=1, hp_current=0, zone_id=cell_id(1, 2))
+    handle, live = start([pc(), fallen], seed=1, encounter=[ally, foe(zone_id="1,1", initiative=0)])
+    act(handle, "char:hero", intent_type="pass")
+    monster_turn(handle)
+    healed = any(e.spell_id == "healing-word" for e in events(live, SpellCast))
+    assert healed == (spent < 3)
+    uses = get_live(handle).monster_action_uses_by_entity[ALLY]
+    assert uses["divine-aid"].uses_remaining == {"divine-aid": left}

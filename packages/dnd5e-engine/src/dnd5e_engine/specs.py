@@ -366,6 +366,9 @@ class EncounterMemberSpec(BaseModel):
     # by itself, an ally's melee attack or anybody's opportunity attack, knocks a
     # hostile one out; one that a character's own action reduces to 0 dies.
     like_a_character: bool = False
+    # What this creature has used up already of the N/Day uses of its stat block, by the
+    # keys of ``MonsterActionUsesView.uses_remaining``: ``{"divine-aid": 1}``.
+    uses_spent: dict[str, int] = Field(default_factory=dict)
 
 
 class WallSegment(BaseModel):

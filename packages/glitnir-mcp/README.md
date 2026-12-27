@@ -694,6 +694,11 @@ Points, belongings and money. A campaign keeps 30, the dead included.
 - An ally helps a hero or an NPC of its side who is dying, when it can walk there: with a healing
   spell of its Bonus Action (Priest, Deva, Unicorn), and it still attacks after that, or else, if it is a
   Humanoid, with first aid instead of its attack.
+- An NPC casts what the stat block has outside a fight too: `cast_or_use` with the NPC as `character`,
+  such as Mother Hild and "Healing Word". The reply gives the dice for `change_hp`. A Priest's three
+  uses of Divine Aid are three for the whole day, in fights and between them, until a Long Rest of
+  that NPC. `get_campaign` with `npc` shows what is left. There are no spell slots to choose, and an
+  NPC's potion goes through `change_inventory` and `change_hp`.
 - Nobody changes sides during a fight. Close it with `end_fight` and start it again: wounds stay.
 - The party loses when nobody on its side stands. Allies use no Legendary Actions and no Legendary
   Resistance.

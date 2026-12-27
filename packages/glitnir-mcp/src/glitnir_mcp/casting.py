@@ -10,13 +10,15 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.spellcasting import counted_activity, creatures_affected
+from dnd5e_srd_data.schema.monster import Monster
 
-from glitnir_mcp import lasting, roster, srd
+from glitnir_mcp import lasting, npcs, roster, srd
 from glitnir_mcp.campaign import Campaign, Character, Lasting, Npc
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.gear import body_armor
-from glitnir_mcp.prose import joined
+from glitnir_mcp.prose import joined, signed
 
 _ENDING = re.compile(r"\s*(?:end|stop|drop|dismiss)\s+(?:the\s+)?(?:spell\s+)?(.+)", re.IGNORECASE)
 _ON = re.compile(r"\s+on\s+", re.IGNORECASE)
@@ -28,14 +30,17 @@ _ONESELF = frozenset({"me", "self", "myself", "himself", "herself", "themself", 
 def cast(campaign: Campaign, character: str, spell: str, slot_level: int | None) -> str:
     if ending := _ENDING.fullmatch(spell):
         return _end(campaign, campaign.someone(character), ending[1])
-    who = campaign.character(character)
-    roster.check_can_act(who)
+    who = campaign.someone(character)
     named, on = _on_whom(spell)
     slug, energy = _read(named)
     entry = srd.lookup("spells", slug)
     keeps = slug in lasting.SPELLS
-    others = keeps and bool(on) and _named(campaign, who, on) != [who]
-    text, level = roster.cast(who, slug, slot_level, others=others)
+    if isinstance(who, Npc):
+        text, level = _by_an_npc(who, slug, slot_level)
+    else:
+        roster.check_can_act(who)
+        others = keeps and bool(on) and _named(campaign, who, on) != [who]
+        text, level = roster.cast(who, slug, slot_level, others=others)
     lines = [text]
     if entry.concentration:
         lines.append(_let_go(campaign, who, f"to concentrate on {entry.name}"))
@@ -43,6 +48,66 @@ def cast(campaign: Campaign, character: str, spell: str, slot_level: int | None)
         targets = _targets(campaign, who, entry, on, _how_many(entry, level), energy)
         lines.append(_put_on(campaign, who, entry, level, targets, energy))
     return "\n".join(filter(None, lines))
+
+
+# ── an NPC's spells ──────────────────────────────────────────────────────────
+
+
+def _by_an_npc(npc: Npc, slug: str, slot_level: int | None) -> tuple[str, int]:
+    """Spend a use of the stat block's. The text, and the level it is cast at."""
+    if npc.dead:
+        raise GameError(f"{npc.name} is dead.")
+    block, entry = npcs.needed_block(npc), srd.lookup("spells", slug)
+    known = [one for one in npcs.spells_of(block) if one.spell.slug == slug]
+    if not known:
+        has = npcs.casts(npc, block)
+        raise GameError(
+            f"{npc.name}'s stat block doesn't have {entry.name}. "
+            + (f"They cast: {has}." if has else "They cast no spells.")
+        )
+    if slot_level is not None:
+        raise GameError(
+            f"{npc.name} has no spell slots: the stat block says how often they cast each spell. "
+            "Leave slot_level out."
+        )
+    spent = "at will"
+    one = next((k for k in known if not k.uses or npcs.uses_left(npc, block, k.uses)[0]), None)
+    if one is None:
+        raise GameError(
+            f"{npc.name} has no use of {entry.name} left. A Long Rest brings them back: take_rest "
+            f"with characters ['{npc.name}']."
+        )
+    if one.uses:
+        npc.uses[one.uses] = npc.uses.get(one.uses, 0) + 1
+        left, most = npcs.uses_left(npc, block, one.uses)
+        shared = [k.spell.name for k in npcs.spells_of(block) if k.uses == one.uses]
+        what = f" for {joined(shared)} together" if len(shared) > 1 else ""
+        spent = f"one use spent, {left} of {most} left{what} until a Long Rest"
+    text = f"{npc.name} (NPC) casts {entry.name}: {spent}.\n{srd.text_of('spells', slug)}"
+    if slug in lasting.SPELLS:
+        return text, one.level
+    if dice := _healing(block, one):
+        text += f"\nNobody is healed yet: call change_hp for that, healing {dice}."
+    if entry.duration.units != "inst":
+        text += f"\n{roster.NOT_KEPT}"
+    return text, one.level
+
+
+def _healing(block: Monster, known: npcs.Known) -> str:
+    """The dice of a healing spell at this level, with the caster's modifier: "2d4+3"."""
+    for activity in known.spell.activities:
+        if activity.kind != "heal" or activity.healing.types != ["healing"]:
+            continue
+        part = activity.healing
+        if part.number is None:
+            return ""
+        more = part.scaling.number or 0 if part.scaling.mode == "whole" else 0
+        dice = f"{part.number + more * (known.level - known.spell.level)}d{part.denomination}"
+        ability = block.spellcasting_ability
+        if part.bonus != "@mod" or ability is None:
+            return dice
+        return dice + signed(ability_modifier(getattr(block.ability_scores, ability)))
+    return ""
 
 
 # ── reading what was asked ───────────────────────────────────────────────────
@@ -69,13 +134,13 @@ def _how_many(entry: Any, level: int) -> int:
 
 
 def _targets(
-    campaign: Campaign, caster: Character, entry: Any, on: str, most: int, energy: str
+    campaign: Campaign, caster: Character | Npc, entry: Any, on: str, most: int, energy: str
 ) -> list[Character | Npc]:
     """Whom the spell is on: those named, or everybody if it is enough for all."""
     there: list[Character | Npc]
     if on:
         there = _named(campaign, caster, on)
-    elif entry.slug in roster.for_oneself(caster):
+    elif isinstance(caster, Character) and entry.slug in roster.for_oneself(caster):
         there = [caster]
     else:
         there = _around(campaign, entry.slug)
@@ -130,7 +195,7 @@ def _named(campaign: Campaign, caster: Character | Npc, on: str) -> list[Charact
 
 def _put_on(
     campaign: Campaign,
-    caster: Character,
+    caster: Character | Npc,
     entry: Any,
     level: int,
     targets: list[Character | Npc],

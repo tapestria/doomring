@@ -209,6 +209,7 @@ async def start(
         foes=[*foes, *helpers],
         # Whom the campaign keeps is somebody of the story: no stray blow ends them.
         spared=[who.id for who in fighting if isinstance(who, Npc)],
+        used={who.id: dict(who.uses) for who in fighting if isinstance(who, Npc) and who.uses},
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
@@ -1697,6 +1698,7 @@ def _save_characters(campaign: Campaign, battle: Battle) -> None:
     _save_spells(campaign, battle, {npc.id for npc, _ in fighting} | battle.characters)
     for npc, foe in fighting:
         npc.wounds, npc.dead = _hurt_in(npc, foe, view)
+        _save_uses(npc, view)
     for character in campaign.characters:
         if character.id not in battle.characters:
             continue
@@ -1708,6 +1710,20 @@ def _save_characters(campaign: Campaign, battle: Battle) -> None:
             key: dict(count)
             for key, count in view.custom_counters_by_entity.get(character.id, {}).items()
         }
+
+
+def _save_uses(npc: Npc, view: LiveCombatView) -> None:
+    """What the NPC has used up of the stat block's N/Day. In another form they use that one's."""
+    block = npcs.block_of(npc)
+    if block is None or npc.id in view.transformations:
+        return
+    left = {
+        key: count
+        for uses in view.monster_action_uses_by_entity.get(npc.id, {}).values()
+        for key, count in uses.uses_remaining.items()
+    }
+    used = {key: most - left.get(key, most) for key, most in npcs.uses_a_day(block).items()}
+    npc.uses = {key: count for key, count in used.items() if count}
 
 
 def _save_spells(campaign: Campaign, battle: Battle, fighting: Collection[str]) -> None:

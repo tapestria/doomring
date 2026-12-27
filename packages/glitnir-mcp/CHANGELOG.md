@@ -24,6 +24,10 @@ The characters keep the Hit Points, spell slots and items they had after the las
   "Aid on Brom and Finn"), the sheet, the start of a fight and `get_campaign` show what is on, and
   "end Mage Armor" ends it. A Short Rest counts as one hour, and a Long Rest ends them all. See
   [Spells that last](README.md#spells-that-last).
+- An NPC casts the spells of the stat block outside a fight, with `cast_or_use`: a Priest's Healing
+  Word, a Druid's Longstrider. The reply gives the dice of a heal for `change_hp`. The uses for each
+  day are the same in a fight and outside one, come back with a Long Rest, and `get_campaign` with
+  `npc` shows them. Before, an NPC began every fight with all of them.
 - Death Ward and Aid's higher Hit Point maximum work in fights.
 - Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
   Humanoid next to the fallen, or near enough to walk there, tries first aid.

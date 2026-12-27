@@ -11476,6 +11476,10 @@ async def start_combat(
         monster = get_lib_loader().get_monster(slug)
         if monster is not None:
             live.monster_action_uses_by_entity[entity_id] = _hydrate_monster_action_uses(monster)
+    for member in encounter:
+        for uses in live.monster_action_uses_by_entity.get(member.entity_id, {}).values():
+            for key, left in uses.uses_remaining.items():
+                uses.uses_remaining[key] = max(0, left - member.uses_spent.get(key, 0))
     _REGISTRY[handle_id] = live
     _register_default_turn_hooks(live)
 

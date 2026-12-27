@@ -2202,8 +2202,8 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
   (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::SPELLS`).
 - **Nobody can hold back a Reaction.** The server makes a hero's Opportunity Attack at once, and
   Deflect Attacks or Shield then have none (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
-- **An NPC casts nothing outside a fight.** A Priest's healing goes through `change_hp`
-  (`packages/glitnir-mcp/src/glitnir_mcp/roster.py`).
+- **An NPC uses no items by a tool.** Neither side of a fight plays an NPC's potion, and outside one it
+  takes `change_inventory` and `change_hp` (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
 - **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes
   of level 1 from one of level 4 (`packages/glitnir-mcp/src/glitnir_mcp/story.py::_scene`).
 - **The shade's dots blur on a wide map in a small window** (50 squares on a side)

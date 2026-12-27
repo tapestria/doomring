@@ -351,6 +351,12 @@ def _take(character: Character, taken: int, top: int) -> str:
 # ── spells and items between fights ──────────────────────────────────────────
 
 
+NOT_KEPT = (
+    "The sheet doesn't show how long this lasts, and a fight starts without it: keep track of it "
+    "yourself. To count in a fight, the spell has to be cast there."
+)
+
+
 def check_can_act(character: Character) -> None:
     if character.hp == 0:
         raise GameError(f"{character.name} has 0 HP and can't act.")
@@ -388,10 +394,7 @@ def cast(
     if unhealed := _not_healed_yet(entry):
         text += _heals_more(character, slot) + unhealed
     if entry.duration.units != "inst":
-        text += (
-            "\nThe sheet doesn't show how long this lasts, and a fight starts without it: keep "
-            "track of it yourself. To count in a fight, the spell has to be cast there."
-        )
+        text += f"\n{NOT_KEPT}"
     return text, slot or level
 
 
@@ -666,6 +669,7 @@ def discard_used_up(character: Character) -> list[str]:
 
 
 __all__ = [
+    "NOT_KEPT",
     "WAKES",
     "always_prepared",
     "cast",
