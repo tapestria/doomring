@@ -145,7 +145,11 @@ Effects are **combat-scoped and engine-owned**. The engine holds active
 effects in memory during the encounter; concentration and what a spell's `ending`
 says key on `(target_id, id, origin)` identity. You can pass starting effects into
 `start_combat(..., active_effects=...)` and read a combatant's current effects
-during combat with `get_actor_active_effects(handle, entity_id)`.
+during combat with `get_actor_active_effects(handle, entity_id)`. An effect that
+raises the Hit Point maximum (Aid) adds to the `hp_max` of the spec: give that
+without it, and `hp_current` with it. Death Ward is known by its
+`source` (`EffectSource(kind="spell", id="death-ward")`), as its effect has no
+changes.
 
 When combat ends, `end_combat` returns the final tuple on
 `EndCombatResult.final_active_effects` — but the engine itself discards them:
