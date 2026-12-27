@@ -42,7 +42,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **About 65 spell effects are only a name (2026-12-22).** Their
   `passive_effects` entry has no `changes` and no condition, so
   `EffectApplied` lands and nothing reads it: Vicious Mockery's Disadvantage,
-  Guiding Bolt's and Faerie Fire's Advantage, Chill Touch's stopped healing,
+  Faerie Fire's Advantage, Chill Touch's stopped healing,
   Shocking Grasp's lost Opportunity Attacks. The effect ends on time but never
   acts. A host can spot one by its empty `changes` and `statuses`.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::passive_effect_to_active_effect`)
@@ -2203,8 +2203,8 @@ pool entries.
 
 Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 
-- **What the game master decides comes too late.** The Advantage that Guiding Bolt gives, and what
-  Stinking Cloud does as a turn starts, fall in turns that the same reply has played
+- **What the game master decides comes too late.** What Stinking Cloud does as a turn starts, or
+  Vicious Mockery to the next attack, falls in turns that the same reply has played
   (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
 - **A long spell cast before a fight doesn't count in it.** Mage Armor and Aid have to be cast again
   or judged by hand (`packages/glitnir-mcp/src/glitnir_mcp/roster.py::cast`).

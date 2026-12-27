@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Monsters and items cast them the same way. `LiveCombatView.grounds` (`GroundView`) shows them, and
   `spellcasting.lasting_ground` says what each does.
 - Conjure Woodland Beings lasts as an Emanation, like Spirit Guardians.
+- Guiding Bolt: the next attack roll against its target before the end of the caster's next turn has
+  Advantage, whoever makes it, and ends the effect (`Combatant.lit_by_guiding_bolt`).
 - `hold_opportunity_attacks`: a creature makes none from now on, or makes them again. It costs
   nothing, at any moment, and `Combatant.holds_opportunity_attacks` shows it.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.

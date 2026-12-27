@@ -95,6 +95,13 @@ _MOMENT_BY_SOURCE: dict[str, tuple[str, str]] = {
 _ENDS_ON_DAMAGE: frozenset[str] = frozenset({"iUeSbfduM7K8XrCF"})
 
 
+def opens_to_attack(effect: ActiveEffect) -> bool:
+    """Whether the next attack roll against the bearer has Advantage and ends the effect
+    (Guiding Bolt, whose data has no change that says so)."""
+    source = effect.source
+    return source is not None and (source.kind, source.id) == ("spell", "guiding-bolt")
+
+
 def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[str] = ()) -> bool:
     """SRD 5.2 §Immunity: "If you have Immunity to a damage type or a
     condition, it doesn't affect you in any way." A target immune to

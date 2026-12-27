@@ -145,7 +145,11 @@ from dnd5e_engine.activities.context import (
 )
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr, rolled_damage_part
-from dnd5e_engine.activities.effects import effect_id_from_name, is_condition_immune
+from dnd5e_engine.activities.effects import (
+    effect_id_from_name,
+    is_condition_immune,
+    opens_to_attack,
+)
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError, resolve_damage_block
 from dnd5e_engine.activities.monster_actions import (
@@ -7426,6 +7430,12 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = event.model_copy(update={"bloodied": True})
     _publish(live, event)
 
+    if isinstance(event, AttackRolled):
+        for effect in list(live.active_effects.get(event.target_id, [])):
+            if opens_to_attack(effect):
+                _expire_effect(live, effect, "expended")
+        return
+
     if isinstance(event, TurnStarted):
         _emit_apply_turn_started(live, event)
         return
@@ -7471,10 +7481,12 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
 
     if isinstance(event, EffectApplied):
         _emit_apply_effect_applied(live, event)
+        _note_guiding_bolt(live, event.effect.target_id)
         return
 
     if isinstance(event, EffectExpired):
         _emit_apply_effect_expired(live, event)
+        _note_guiding_bolt(live, event.target_id)
         _restore_withheld_movement(live, event.target_id)
         return
 
@@ -7484,6 +7496,14 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         # A ``Death`` reaches this fold only from a failed death save, rolled
         # by the dying creature on its own turn: nobody dealt it.
         _record_death(live, event, killer_id=None)
+
+
+def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
+    """Copy onto the creature whether it bears Guiding Bolt's effect."""
+    target = _find_combatant(live, target_id)
+    lit = any(map(opens_to_attack, live.active_effects.get(target_id, [])))
+    if target is not None and target.lit_by_guiding_bolt is not lit:
+        _update_combatant(live, target_id, lit_by_guiding_bolt=lit)
 
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:

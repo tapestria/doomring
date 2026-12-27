@@ -29,6 +29,7 @@ from dnd5e_engine import (
 )
 from dnd5e_engine.activities.attack import is_monk_weapon
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, SUMMONS
+from dnd5e_engine.activities.effects import opens_to_attack
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
@@ -1395,6 +1396,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
     return (
         not effect.changes
         and not _hits_harder(spell)
+        and not opens_to_attack(effect)
         and not effect.flags.get("concentration_anchor")
         and not effect.flags.get("sacred_weapon")
         and not any(status in real for status in effect.statuses)
@@ -2123,7 +2125,8 @@ def _left_on(battle: Battle, creature: Combatant) -> list[str]:
         "no Opportunity Attacks": creature.holds_opportunity_attacks,
         f"concentrating on {spell}": bool(spell),
         "Speed halved": creature.speed_halved_by is not None,
-        "the next attack on it has Advantage": creature.open_to_attack_by is not None,
+        "the next attack on it has Advantage": creature.open_to_attack_by is not None
+        or creature.lit_by_guiding_bolt,
     }
     left = [text for text, holds in told.items() if holds]
     if weapon is not None:

@@ -39,6 +39,7 @@ The characters keep the Hit Points, spell slots and items they had after the las
   left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
   throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
   sheet.
+- The next attack on whoever Guiding Bolt hit has Advantage, and the reply marks them until then.
 - A player can hold back their Opportunity Attacks and keep the Reaction for Shield, Counterspell,
   Deflect Attacks or Stone's Endurance: `no_reaction` while no question is open, for the character
   named or the one whose turn it is, until `react` allows them again. It is free at any time. The
