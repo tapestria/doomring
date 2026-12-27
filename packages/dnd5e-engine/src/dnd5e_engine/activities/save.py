@@ -51,6 +51,7 @@ from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, stated_dc
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.events import Ability, LegendaryResistanceUsed, SaveRolled
+from dnd5e_engine.rules.conditions import conditions_block_actions
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import SaveActivity
@@ -275,14 +276,31 @@ def _apply_save_damage(
     on_save = activity.damage.on_save
     if ctx.potent_cantrip and on_save == "none":
         on_save = "half"
+    evades = on_save == "half" and _evades(activity, ctx, target)
     by_type: dict[str, int] = defaultdict(int)
     rolls: dict[str, RolledDice] = defaultdict(RolledDice)
     for damage_type, rolled in shared_parts:
-        by_type[damage_type] += _scale_on_save(rolled.total, on_save, succeeded=succeeded)
+        by_type[damage_type] += (
+            _scale_on_save(rolled.total, "none" if succeeded else "half", succeeded=True)
+            if evades
+            else _scale_on_save(rolled.total, on_save, succeeded=succeeded)
+        )
         rolls[damage_type] += rolled
 
     # cast attribution is a C17+ seam — source_id left None here.
     apply_damage(target, dict(by_type), ctx, magical=ctx.base_spell_level is not None, rolls=rolls)
+
+
+def _evades(activity: SaveActivity, ctx: ActivityResolutionContext, target: Combatant) -> bool:
+    """SRD 5.2 Evasion: "When you're subjected to an effect that allows you to make a
+    Dexterity saving throw to take only half damage, you instead take no damage if you
+    succeed on the saving throw and only half damage if you fail. You can't use this
+    feature if you have the Incapacitated condition." """
+    return (
+        activity.save.ability[:1] == ["dex"]
+        and ctx.has_feature(target, "evasion")
+        and not conditions_block_actions(ctx.target_conditions.get(target.entity_id, []))
+    )
 
 
 def _scale_on_save(raw_part: int, on_save: str, *, succeeded: bool) -> int:

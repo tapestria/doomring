@@ -78,6 +78,7 @@ from dnd5e_srd_data.schema.common import (
 )
 from dnd5e_srd_data.schema.item import ArmorCategory, Weapon, WeaponProperty
 from dnd5e_srd_data.schema.monster import (
+    CreatureSize,
     Monster,
     MonsterAction,
     MonsterActionKind,
@@ -101,6 +102,7 @@ from dnd5e_engine.activities.actor_stats import (
 )
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.attack import (
+    STUDIED_ATTACKS,
     expected_weapon_damage,
     is_melee_attack,
     is_monk_weapon,
@@ -130,7 +132,7 @@ from dnd5e_engine.activities.conjuration import (
 from dnd5e_engine.activities.context import (
     ActivityResolutionContext,
 )
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
+from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
 from dnd5e_engine.activities.effects import (
     is_condition_immune,
@@ -298,6 +300,7 @@ from dnd5e_engine.combat.roster import (
     _escapable_grapple,
     _feature_use_cap,
     _feature_use_spent,
+    _features_in_force,
     _fell,
     _find_combatant,
     _granted_feature_slugs,
@@ -317,6 +320,7 @@ from dnd5e_engine.combat.roster import (
     _rage_effect,
     _remove_from_roster,  # noqa: F401
     _scale_values_of,
+    _size_of,
     _stat_block_magnitudes_of,  # noqa: F401
     _target_kind_for,
     _transform_of,
@@ -713,25 +717,21 @@ def _pop_vex_grants(
     grant against, if an ``AttackRolled`` by ``attacker_id`` against that
     target landed in this resolution's event slice, the grant is spent
     (removed) regardless of hit/miss/cancellation — mirrors
-    ``_pop_help_grant``.
+    ``_pop_help_grant``. Studied Attacks' grant goes the same way.
     """
-    grants = live.vex_grants.get(attacker_id)
-    if not grants:
-        return
     recent = live.event_log[pre_event_count:]
-    for target in targets:
-        if target.entity_id not in grants:
-            continue
-        fired = any(
-            isinstance(ev, AttackRolled)
-            and ev.attacker_id == attacker_id
-            and ev.target_id == target.entity_id
-            for ev in recent
-        )
-        if fired:
-            del grants[target.entity_id]
-    if not grants:
-        del live.vex_grants[attacker_id]
+    attacked = {
+        ev.target_id
+        for ev in recent
+        if isinstance(ev, AttackRolled) and ev.attacker_id == attacker_id
+    }
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(attacker_id, {})
+        for target in targets:
+            if target.entity_id in attacked:
+                grants.pop(target.entity_id, None)
+        if not grants:
+            held.pop(attacker_id, None)
 
 
 def _pop_sap_mark(live: _LiveCombat, attacker_id: str, pre_event_count: int) -> None:
@@ -808,11 +808,12 @@ def _fold_mastery_procs(
     """
     attacker_cell = live.actor_zone.get(attacker_id)
     for mastery_slug, target_id in ctx.mastery_procs:
-        if mastery_slug == "vex":
+        if mastery_slug in ("vex", STUDIED_ATTACKS):
             # "before the end of your next turn": on the attacker's own turn
             # that is two of its turn ends; on another creature's turn (an
             # opportunity attack) only its next one.
-            live.vex_grants.setdefault(attacker_id, {})[target_id] = (
+            held = live.vex_grants if mastery_slug == "vex" else live.study_grants
+            held.setdefault(attacker_id, {})[target_id] = (
                 2 if live.current_actor_id == attacker_id else 1
             )
         elif mastery_slug == "sap":
@@ -821,7 +822,13 @@ def _fold_mastery_procs(
             live.slow_marks.setdefault(target_id, set()).add(attacker_id)
             _clamp_movement_budget(live, target_id)
         elif mastery_slug == "push":
-            if attacker_cell is not None:
+            # SRD 5.2 Push: "if it is Large or smaller".
+            target = _find_combatant(live, target_id)
+            if (
+                attacker_cell is not None
+                and target is not None
+                and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
+            ):
                 push_combatant(live, target_id, attacker_cell, 10)
         elif mastery_slug == "cleave":
             _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
@@ -2614,7 +2621,8 @@ def _roll_skill_check(
     # already threads this (mirroring ``_run_end_of_turn_saves``); the
     # escape check must too.
     modifier += d20_test_penalty(current.conditions)
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current))
+    lucky = HALFLING_LUCK in _features_in_force(live, current)
+    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current), lucky=lucky)
     succeeded = roll.total >= dc
     _emit(
         live,
@@ -3288,6 +3296,22 @@ def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
         _expire_effect(live, effect, "duration")
 
 
+_SUPREME_HEALING: Final = "supreme-healing"
+
+
+def _heals_at_most(caster: Combatant, spell: Spell | None, slot_spent: int | None) -> bool:
+    """Whether the dice of this cast's healing or Temporary Hit Points all show their
+    highest number: SRD 5.2 Supreme Healing, and Fiendish Vigor for the False Life it
+    lets a Warlock cast without a slot."""
+    if spell is None:
+        return False
+    vigor = spell.slug == "false-life" and spell.slug in caster.at_will_casts and not slot_spent
+    return vigor or _SUPREME_HEALING in _granted_feature_slugs(caster)
+
+
+_SURVIVOR: Final = "survivor"
+
+
 def _maybe_roll_death_save(live: _LiveCombat) -> None:
     """SRD §Dying — when a PC starts their turn at 0 HP, roll a death save.
 
@@ -3316,7 +3340,13 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     if actor.death_saves and actor.death_saves.get("is_stable"):
         return
     # PC is at 0 HP — roll one death save.
-    result = roll_death_save(actor, live.rng)
+    features = _features_in_force(live, actor)
+    result = roll_death_save(
+        actor,
+        live.rng,
+        defies_death=_SURVIVOR in features,
+        lucky=HALFLING_LUCK in features,
+    )
     for ev in result.events:
         _emit(live, ev)
     # Replace the combatant in initiative with the updated copy.
@@ -3680,15 +3710,14 @@ def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
     lapse path. No RNG."""
     if actor_id is None:
         return
-    grants = live.vex_grants.get(actor_id)
-    if not grants:
-        return
-    for target_id in list(grants):
-        grants[target_id] -= 1
-        if grants[target_id] <= 0:
-            del grants[target_id]
-    if not grants:
-        del live.vex_grants[actor_id]
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(actor_id, {})
+        for target_id in list(grants):
+            grants[target_id] -= 1
+            if grants[target_id] <= 0:
+                del grants[target_id]
+        if not grants:
+            held.pop(actor_id, None)
 
 
 _RAGE_FEATURE: Final = "rage"
@@ -4502,8 +4531,17 @@ def _resolve_initiative(
     if spec.initiative is not None:
         return spec.initiative
     disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated
-    sources = AdvantageSources(disadvantage=("condition:attacker",) if disadvantage else ())
-    return roll_d20_test(rng, _initiative_modifier(spec), sources).total
+    features = _granted_feature_slugs(spec) if isinstance(spec, PartyMemberSpec) else set()
+    sources = AdvantageSources(
+        advantage=("trait",) if features & _QUICK_TO_ACT else (),
+        disadvantage=("condition:attacker",) if disadvantage else (),
+    )
+    modifier = _initiative_modifier(spec)
+    return roll_d20_test(rng, modifier, sources, lucky=HALFLING_LUCK in features).total
+
+
+#: SRD 5.2 Feral Instinct, Remarkable Athlete: "you have Advantage on Initiative rolls".
+_QUICK_TO_ACT: Final = frozenset({"feral-instinct", "remarkable-athlete"})
 
 
 # SRD 5.2 feat slugs this module applies (``PartyMemberSpec.feats``).
@@ -10509,6 +10547,7 @@ async def _resolve_player_intent(
                 else 0
             ),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
+            heals_at_most=_heals_at_most(current, cast_spell, slot_spent),
             variables=(
                 actx.variables | {"in_crit": 1}
                 if cast_spell is not None

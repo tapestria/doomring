@@ -47,7 +47,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, get_args
 
 from dnd5e_engine.activities.actor_stats import skill_ability
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import stated_dc
 from dnd5e_engine.events import Ability, CheckRolled
@@ -180,7 +185,8 @@ def _roll_d20(ctx: ActivityResolutionContext, actor: Combatant, modifier: int) -
     if entry.get("disadvantage"):
         causes = tuple(entry.get("disadvantage_causes", ()))
         sources = AdvantageSources(disadvantage=("condition:attacker",), causes=causes)
-    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural)
+    lucky = ctx.has_feature(actor, HALFLING_LUCK)
+    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
 def _check_modifier(

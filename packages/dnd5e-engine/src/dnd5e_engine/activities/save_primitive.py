@@ -37,7 +37,12 @@ from typing import TYPE_CHECKING, Final
 
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
 from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
@@ -290,7 +295,8 @@ def _roll_save_d20(
         disadvantage=("condition:target",) if has_dis else (),
         causes=tuple(causes),
     )
-    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural)
+    lucky = ctx.has_feature(target, HALFLING_LUCK)
+    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
 def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> int:

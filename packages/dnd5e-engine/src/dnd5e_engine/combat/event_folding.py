@@ -23,7 +23,12 @@ from dnd5e_engine.activities.context import (
     DamageReaction,
     DamageReduction,
 )
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
 from dnd5e_engine.activities.dice import roll_expr, rolled_damage_part
 from dnd5e_engine.activities.effects import (
     effect_id_from_name,
@@ -38,6 +43,7 @@ from dnd5e_engine.combat.effect_projection import (
     _avoided_with_advantage,
     _build_hydration_payload,
     _hp_max_raise,
+    _marked_by,
     _on_hit_extra_damage,
     _save_entry,
 )
@@ -255,7 +261,8 @@ def _attacker_context_kwargs(
         live, current, target_list
     )
     return {
-        "on_hit_extra_damage": _on_hit_extra_damage(live, current.entity_id),
+        "on_hit_extra_damage": _on_hit_extra_damage(live, current),
+        "hunted_ids": _marked_by(live, current.entity_id, _HUNTERS_MARK),
         "passive_damage_modifiers": payload["passive_damage_modifiers"],
         "save_modifiers": payload["save_modifiers"],
         "check_modifiers": payload["check_modifiers"],
@@ -852,7 +859,8 @@ def _roll_save_d20(
         causes=(*entry.get("save_mode_causes", {}).get(code, ()), *favor_causes),
     )
     modifier = entry["saves"][ability] + d20_test_penalty(target.conditions)
-    roll = roll_d20_test(live.rng, modifier, sources)
+    lucky = HALFLING_LUCK in _features_in_force(live, target)
+    roll = roll_d20_test(live.rng, modifier, sources, lucky=lucky)
     dice = entry.get("passive_save_bonus")
     return roll, roll.total + (roll_expr(dice, live.rng) if dice else 0)
 
@@ -903,6 +911,8 @@ def _roll_plain_save(
 
 _MONKS_FOCUS: Final = "monks-focus"
 _ELDRITCH_MIND: Final = "eldritch-mind"
+_RELENTLESS_HUNTER: Final = "relentless-hunter"
+_HUNTERS_MARK: Final = "hunters-mark"
 
 
 def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
@@ -1371,7 +1381,7 @@ def _emit_apply_damage(
     # still surface the cascade before the Death event.
     caster_chain = live.concentration_chain.get(event.target_id)
     concentrator = _find_combatant(live, event.target_id) if caster_chain else None
-    if concentrator is not None and hit.damage > 0:
+    if concentrator is not None and hit.damage > 0 and not _hunts_relentlessly(live, concentrator):
         dc = min(30, max(10, hit.damage // 2))
         # SRD 5.2 Eldritch Mind: "Advantage on Constitution saving throws that you make
         # to maintain Concentration".
@@ -1435,6 +1445,14 @@ def _emit_apply_damage(
                 death_event = Death(target_id=event.target_id, reason="damage")
                 _record_death(live, death_event, killer_id=dealer_id)
                 _publish(live, death_event)
+
+
+def _hunts_relentlessly(live: _LiveCombat, concentrator: Combatant) -> bool:
+    """SRD 5.2 Relentless Hunter: "Taking damage can't break your Concentration on
+    Hunter's Mark"."""
+    return _RELENTLESS_HUNTER in _features_in_force(live, concentrator) and bool(
+        _marked_by(live, concentrator.entity_id, _HUNTERS_MARK)
+    )
 
 
 def _is_warded(live: _LiveCombat, event: DamageApplied) -> bool:

@@ -68,6 +68,13 @@ less in the fights of `scripts/fight_check.py`.
 - The Constitution save that keeps Concentration, a repeated save and the save against a Grapple or a Shove
   count what every other save does: Bless and Bane, magic items, Dodge and features. Before, only the
   numbers of the sheet counted. Eldritch Mind gives its Advantage on the first.
+- Class and species features that change a roll count in a fight. Halfling Luck rolls a 1 again on every D20
+  Test. Improved and Superior Critical score on 19 and 18. Evasion takes half or nothing. Elusive takes away
+  Advantage. Studied Attacks and Precise Hunter give it, Feral Instinct and Remarkable Athlete give it on
+  Initiative, and Survivor on death saves, where 18 and 19 count as a 20.
+- Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing and the
+  False Life of Fiendish Vigor take the highest number of every die.
+- Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
 
 ## [0.14.0]
 

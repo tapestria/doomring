@@ -178,6 +178,8 @@ class ActivityResolutionContext:
     # and consumed in ``attack.py:_apply_on_hit_damage`` gated to a melee weapon.
     # Absent attacker → +0. Empty default keeps the golden corpus identical.
     passive_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
+    # Rage's, which only an attack using Strength adds.
+    passive_strength_damage_bonus: dict[str, str] = field(default_factory=dict)
     # The same for a melee weapon but no Unarmed Strike (Divine Favor's 1d4 Radiant).
     passive_held_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive WEAPON damage bonus, keyed entity_id -> a signed
@@ -223,6 +225,9 @@ class ActivityResolutionContext:
     # What put an ability on those two lists, by name ("Dodge", "Haste"), keyed
     # entity_id -> ability -> list (``SaveRolled.causes``).
     save_mode_causes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # The slugs of the features each creature has in force, by ``entity_id``, for the
+    # ones a resolver reads by name (Evasion, Elusive). Characters only.
+    features: dict[str, frozenset[str]] = field(default_factory=dict)
     # Per-target auto-fail ability-code list (UPPER-case), keyed entity_id ->
     # list[ability]. SRD §Conditions: Paralyzed / Stunned / Petrified /
     # Unconscious creatures auto-fail STR + DEX saves; Restrained does not. When
@@ -555,7 +560,7 @@ class ActivityResolutionContext:
     # one-use pop (mirrors ``target_help_advantage``'s ``_pop_help_grant``) is
     # an orchestrator-side write after resolution.
     # Empty default keeps the golden corpus identical (no mastery geometry).
-    attacker_vex_advantage: dict[str, bool] = field(default_factory=dict)
+    attacker_vex_advantage: dict[str, str] = field(default_factory=dict)
     # SRD 5.2 §Weapon Mastery — Sap: "If you hit a creature with
     # this weapon, that creature has Disadvantage on its next attack roll
     # before the start of your next turn." Per-ATTACKER (the caster
@@ -697,6 +702,8 @@ class ActivityResolutionContext:
     # 1d6 Force damage to the target whenever you hit it with an attack roll",
     # and Hex. Projected by ``combat/effect_projection.py::_on_hit_extra_damage``.
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
+    # The creatures under the caster's own Hunter's Mark.
+    hunted_ids: frozenset[str] = frozenset()
     # SRD 5.2 Potent Cantrip: "When you cast a cantrip at a creature and you miss
     # with the attack roll or the target succeeds on a saving throw against the
     # cantrip, the target takes half the cantrip's damage (if any) but suffers no
@@ -707,6 +714,9 @@ class ActivityResolutionContext:
     # 5.2 Disciple of Life: "The additional Hit Points equal 2 plus the spell slot's
     # level." The orchestrator sets it for a spell cast with a slot, and only then.
     healing_bonus: int = 0
+    # SRD 5.2 Supreme Healing: "don't roll those dice for the healing; instead use the
+    # highest number possible for each die". Fiendish Vigor says it of False Life.
+    heals_at_most: bool = False
     # Whether the targets share one roll of healing between them, each taking what it
     # lacks in the order named (Mass Heal), instead of each regaining the whole.
     healing_is_shared: bool = False
@@ -735,6 +745,9 @@ class ActivityResolutionContext:
     def ungoverned_spell_modifier(self) -> int | None:
         """``item_spell_modifier`` inside the spell an item casts, else ``None``."""
         return self.item_spell_modifier if self.parent_chain else None
+
+    def has_feature(self, creature: Combatant, slug: str) -> bool:
+        return slug in self.features.get(creature.entity_id, frozenset())
 
     def ability_mod(self, ability: str) -> int:
         return (self.caster_abilities.get(ability, 10) - 10) // 2

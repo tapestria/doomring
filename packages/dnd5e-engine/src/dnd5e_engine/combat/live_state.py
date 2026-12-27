@@ -266,6 +266,8 @@ class _LiveCombat:
     # sites, mirroring ``help_grants``' ``_pop_help_grant``. Populated by
     # folding ``ActivityResolutionContext.mastery_procs`` post-resolution.
     vex_grants: dict[str, dict[str, int]] = field(default_factory=dict)
+    # The same for a miss of a fighter with Studied Attacks.
+    study_grants: dict[str, dict[str, int]] = field(default_factory=dict)
     # SRD 5.2 Rage — "Take a Bonus Action to extend your Rage." The barbarians
     # who took that Bonus Action this turn. The ``engine:rage-extension`` hook
     # reads and clears the mark at that barbarian's turn end; the other two

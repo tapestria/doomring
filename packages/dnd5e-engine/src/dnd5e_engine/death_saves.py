@@ -161,22 +161,32 @@ class DeathSaveResult:
     outcome: DeathSaveOutcome
 
 
-def _roll_d20(rng: random.Random, modifier: int = 0) -> D20Result:
+def _roll_d20(
+    rng: random.Random, modifier: int = 0, *, defies_death: bool = False, lucky: bool = False
+) -> D20Result:
     """The death save's D20 Test through the shared primitive (F2c).
 
-    SRD §Dying — a death saving throw draws one d20 with no advantage source
-    the engine models today, so ``activities/d20.py::roll_d20_test`` is called
-    with an empty ``AdvantageSources``: exactly one ``rng.randint(1, 20)``
-    draw, identical to the pre-F2c stream. ``modifier`` is the SRD 5.2
+    ``modifier`` is the SRD 5.2
     Exhaustion penalty (a death save is a saving throw, hence a D20 Test); a
     flat modifier never adds a draw, so an unexhausted PC's stream is unmoved.
     """
-    return roll_d20_test(rng, modifier, AdvantageSources())
+    sources = AdvantageSources(advantage=("trait",)) if defies_death else AdvantageSources()
+    return roll_d20_test(rng, modifier, sources, lucky=lucky)
 
 
-def roll_death_save(combatant: Combatant, rng: random.Random) -> DeathSaveResult:
+def roll_death_save(
+    combatant: Combatant,
+    rng: random.Random,
+    *,
+    defies_death: bool = False,
+    lucky: bool = False,
+) -> DeathSaveResult:
     """Roll a single death save for ``combatant`` and return the resulting
     events + updated combatant state.
+
+    ``defies_death`` is SRD 5.2 Survivor: "You have Advantage on Death Saving
+    Throws. Moreover, when you roll 18-20 on a Death Saving Throw, you gain the
+    benefit of rolling a 20 on it." ``lucky`` is Halfling Luck.
 
     Caller-owned preconditions:
     - ``combatant`` is a Character at 0 HP and not yet stable / not yet dead.
@@ -194,10 +204,13 @@ def roll_death_save(combatant: Combatant, rng: random.Random) -> DeathSaveResult
 
     # The Exhaustion penalty reduces the TOTAL; the nat-1 / nat-20 special
     # outcomes still read the KEPT die (SRD 5.2 Exhaustion + §Dying).
-    roll = _roll_d20(rng, d20_test_penalty(combatant.conditions))
+    roll = _roll_d20(
+        rng, d20_test_penalty(combatant.conditions), defies_death=defies_death, lucky=lucky
+    )
     natural = roll.kept
-    is_critical = natural in (1, 20)
-    success = natural == 20 or (natural != 1 and roll.total >= 10)
+    as_a_20 = natural >= (18 if defies_death else 20)
+    is_critical = natural == 1 or as_a_20
+    success = as_a_20 or (natural != 1 and roll.total >= 10)
 
     # Mutate the state machine (in-place on a fresh copy via from_dict above).
     outcome = prior_state.apply_save(success, is_critical)

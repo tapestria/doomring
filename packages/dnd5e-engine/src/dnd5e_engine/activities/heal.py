@@ -88,6 +88,7 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
                 roll_damage_part(
                     healing,
                     ctx.rng,
+                    die_floor=healing.denomination if ctx.heals_at_most else None,
                     slot_level=ctx.slot_level,
                     base_level=ctx.base_spell_level,
                 ),

@@ -20,6 +20,7 @@ from dnd5e_engine.activities.effects import HP_MAX_KEY, passive_effect_to_active
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
+    _RAGE_EFFECT_ID,
     _class_levels,
     _dodge_benefit_active,
     _features_in_force,
@@ -49,12 +50,14 @@ from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 
 
 def _on_hit_extra_damage(
-    live: _LiveCombat, attacker_id: str
+    live: _LiveCombat, attacker: Combatant
 ) -> dict[str, tuple[DamagePartBlock, ...]]:
-    """Per creature ``attacker_id`` has Hunter's Mark or Hex on, the damage each
+    """Per creature ``attacker`` has Hunter's Mark or Hex on, the damage each
     of its attack rolls that hit adds (``spellcasting.on_hit_extra_damage``).
     Read from the live effects, so it follows a moved mark and ends with the
-    spell; Hex lands several effects and still adds its damage once."""
+    spell; Hex lands several effects and still adds its damage once. SRD 5.2 Foe
+    Slayer: "The damage die of your Hunter's Mark is a d10 rather than a d6." """
+    slays = "foe-slayer" in _features_in_force(live, attacker)
     extra: dict[str, tuple[DamagePartBlock, ...]] = {}
     for target_id, effects in live.active_effects.items():
         slugs = {
@@ -62,13 +65,32 @@ def _on_hit_extra_damage(
             for effect in effects
             if effect.source is not None
             and effect.source.kind == "spell"
-            and effect.origin.split(":", 2)[2:] == [attacker_id]
+            and effect.origin.split(":", 2)[2:] == [attacker.entity_id]
         }
         spells = [get_lib_loader().get_spell(slug) for slug in slugs]
-        parts = tuple(p for spell in spells if spell for p in on_hit_extra_damage(spell))
+        parts = tuple(
+            p.model_copy(update={"denomination": 10})
+            if slays and spell.slug == "hunters-mark"
+            else p
+            for spell in spells
+            if spell
+            for p in on_hit_extra_damage(spell)
+        )
         if parts:
             extra[target_id] = parts
     return extra
+
+
+def _marked_by(live: _LiveCombat, caster_id: str, spell_slug: str) -> frozenset[str]:
+    """The creatures an effect of ``caster_id``'s own ``spell_slug`` is on."""
+    return frozenset(
+        target_id
+        for target_id, effects in live.active_effects.items()
+        for effect in effects
+        if effect.source is not None
+        and effect.source.id == spell_slug
+        and effect.origin.split(":", 2)[2:] == [caster_id]
+    )
 
 
 # Features whose lasting effect is extra damage on a hit, by the class that has them. SRD
@@ -326,6 +348,8 @@ def _join_bonus(entry: dict[str, Any], field: str, signed: str) -> None:
 
 def _damage_bonus_sidecar(key: str, effect: ActiveEffect) -> str:
     """The sidecar for ``effect``'s bonus to damage under ``key``."""
+    if key == "system.bonuses.mwak.damage" and effect.id == _RAGE_EFFECT_ID:
+        return "passive_strength_damage_bonus"
     source = effect.source
     if key == "system.bonuses.mwak.damage" and source is not None and source.id in _WEAPONS_ALONE:
         return "passive_held_melee_damage_bonus"
@@ -646,7 +670,7 @@ def _add_what_helps_saves(live: _LiveCombat, c: Combatant, entry: dict[str, Any]
     if avoided := _avoided_with_advantage(live, c):
         entry["save_adv_against"] = avoided
     if c.entity_type == "Character":
-        features = _features_in_force(live, c)
+        features = entry["features"] = _features_in_force(live, c)
         blocked = conditions_block_actions(active_condition_names(c.conditions))
         for feature, abilities in _ADVANTAGE_ON_SAVES.items():
             if feature not in features or (feature == _DANGER_SENSE and blocked):

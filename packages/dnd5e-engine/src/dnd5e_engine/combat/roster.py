@@ -526,7 +526,7 @@ def _scale_values_of(c: Combatant) -> dict[str, int | str]:
     )
 
 
-def _granted_feature_slugs(caster: Combatant) -> frozenset[str]:
+def _granted_feature_slugs(caster: Combatant | PartyMemberSpec) -> frozenset[str]:
     """Feature slugs the caster's class(es) (+ subclass) + species grants at/below
     each source's own level, plus the options picked from their feature-choice
     pools (``Combatant.chosen_features``: an Eldritch Invocation, a Metamagic
@@ -677,6 +677,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         live.reaction_effects_pending_expiry,
         live.help_grants,
         live.vex_grants,
+        live.study_grants,
         live.sap_marks,
         live.slow_marks,
         live.monster_action_uses_by_entity,
@@ -717,10 +718,11 @@ def _purge_references_to(live: _LiveCombat, entity_id: str) -> None:
             live.help_grants[target] = helpers
         else:
             del live.help_grants[target]
-    for attacker in list(live.vex_grants):
-        live.vex_grants[attacker].pop(entity_id, None)
-        if not live.vex_grants[attacker]:
-            del live.vex_grants[attacker]
+    for grants in (live.vex_grants, live.study_grants):
+        for attacker in list(grants):
+            grants[attacker].pop(entity_id, None)
+            if not grants[attacker]:
+                del grants[attacker]
     for sapped in [s for s, source in live.sap_marks.items() if source == entity_id]:
         del live.sap_marks[sapped]
     for slowed in list(live.slow_marks):

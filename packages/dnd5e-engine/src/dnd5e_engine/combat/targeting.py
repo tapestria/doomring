@@ -517,18 +517,20 @@ def _target_help_advantage_map(
 
 def _attacker_vex_advantage_map(
     live: _LiveCombat, attacker_id: str, targets: Sequence[Combatant]
-) -> dict[str, bool]:
+) -> dict[str, str]:
     """SRD 5.2 §Weapon Mastery — Vex: per-TARGET, does
     ``attacker_id`` hold a live Vex grant against that target
-    (``live.vex_grants[attacker_id]``)? Threaded into
+    (``live.vex_grants[attacker_id]``), or one of Studied Attacks, and which of
+    the two? Threaded into
     ``ActivityResolutionContext.attacker_vex_advantage``; the one-use pop
     happens after resolution (``_pop_vex_grants``) — this is a read-only
     projection, mirrors ``_target_help_advantage_map``.
     """
-    grants = live.vex_grants.get(attacker_id)
-    if not grants:
-        return {}
-    return {t.entity_id: True for t in targets if t.entity_id in grants}
+    held = {
+        **dict.fromkeys(live.study_grants.get(attacker_id, ()), "Studied Attacks"),
+        **dict.fromkeys(live.vex_grants.get(attacker_id, ()), "Vex"),
+    }
+    return {t.entity_id: held[t.entity_id] for t in targets if t.entity_id in held}
 
 
 def _cleave_candidate(

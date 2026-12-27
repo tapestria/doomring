@@ -160,7 +160,7 @@ def _evaluate_attack(
     to_hit = _passive_to_hit_expr(activity, ctx, weapon)
     if to_hit:
         roll_expr(to_hit, ctx.rng)
-    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon))
+    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon, ability))
     if activity.damage.include_base and weapon is not None:
         _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)

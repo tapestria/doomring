@@ -212,7 +212,7 @@ def test_vex_advantage_makes_a_swing_a_sneak_attack() -> None:
             caster_level=5,
             variables={"force_d20": 15},
             scale_values={"rogue.sneak-attack": "1d6"},
-            attacker_vex_advantage={"mon:foe": True} if vex else {},
+            attacker_vex_advantage={"mon:foe": "Vex"} if vex else {},
         )
         resolve_activity(activity, ctx, weapon=shortsword)
         from dnd5e_engine.events import DamageApplied

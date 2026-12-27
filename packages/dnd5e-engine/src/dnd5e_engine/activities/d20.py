@@ -22,8 +22,12 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from typing import Final
 
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
+
+#: The slug of the halfling's Luck (``roll_d20_test``'s ``lucky``).
+HALFLING_LUCK: Final = "luck"
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,7 @@ def roll_d20_test(
     sources: AdvantageSources,
     *,
     forced_natural: int | None = None,
+    lucky: bool = False,
 ) -> D20Result:
     """Resolve one SRD 5.2 D20 Test.
 
@@ -90,6 +95,10 @@ def roll_d20_test(
     exactly two and keeps the higher/lower. ``forced_natural`` bypasses
     the RNG entirely (zero draws) and is used by callers that need to
     pin the natural roll (e.g. deterministic crit/fumble scaffolding).
+
+    ``lucky`` is SRD 5.2 Halfling Luck: "When you roll a 1 on the d20 of a D20
+    Test, you can reroll the die, and you must use the new roll." Of two dice
+    it is one.
     """
     mode = resolve_mode(sources)
     applied = sources.advantage + sources.disadvantage
@@ -103,5 +112,10 @@ def roll_d20_test(
         first, second = rng.randint(1, 20), rng.randint(1, 20)
         kept = max(first, second) if mode == "advantage" else min(first, second)
         dice = (first, second)
+    if lucky and 1 in dice:
+        new = rng.randint(1, 20)
+        in_use = [new, *dice[1 + dice.index(1) :], *dice[: dice.index(1)]]
+        kept = min(in_use) if mode == "disadvantage" else max(in_use)
+        dice = (*dice, new)
     total = kept + modifier
     return D20Result(first, kept, modifier, total, mode, applied, dice, sources.causes)
