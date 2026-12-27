@@ -7,8 +7,6 @@ Replacements:
                               into a check bucket's running total.
   - filter_changes_by_bucket  selects ActiveEffectChange entries whose
                               key matches a target bucket.
-  - dedupe_by_identity        dedupes effects by (target_id, id, origin)
-                              — the Foundry-shaped identity tuple.
 
 Pure functions, zero I/O.
 """
@@ -185,19 +183,3 @@ def apply_changes_to_check(
         # custom mode reserved per BACKLOG.md "## Blocked" — no Foundry-core
         # semantics to port (host-callback driven); documented no-op.
     return base_total + contribution, breakdown
-
-
-def dedupe_by_identity(
-    effects: Iterable[ActiveEffect],
-) -> list[ActiveEffect]:
-    """Dedupe by (target_id, id, origin) — Foundry-shaped identity tuple.
-    Keeps the FIRST instance per identity."""
-    seen: set[tuple[str, str, str]] = set()
-    out: list[ActiveEffect] = []
-    for eff in effects:
-        key = (eff.target_id, eff.id, eff.origin)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(eff)
-    return out

@@ -257,7 +257,6 @@ from dnd5e_engine.outcome import (
     CombatOutcome,
     DeathRecord,
     KnockOutRecord,
-    LootDrop,
 )
 from dnd5e_engine.rest import (
     FEATURE_USE_COUNTER_PREFIX,
@@ -4208,7 +4207,7 @@ def _resolve_monster_attack_activities(
     that took: Shield drain, ``build_activity_context`` (via
     ``_monster_context_kwargs``), the ``resolve_activity`` loop,
     Help/Vex/Sap grant consumption, mastery-proc fold, the Hide break
-    clause, and concentration/effect-lifecycle writeback — the ONE
+    clause, and the effect-lifecycle links — the ONE
     resolution sequence shared by the mundane monster-attack branch of
     ``advance_monster_turn`` (which may close distance with a move before
     calling this, through ``_resolve_monster_parts``) and a legendary
@@ -4286,7 +4285,7 @@ def _resolve_monster_attack_activities(
             and target.hp_current > 0
             and target.entity_id not in live.knocked_out_ids
         ]
-        if (not up and cover_origin is None) or _fell(live, actor):
+        if (not up and cover_origin is None) or _fell(live, actor) or taken == len(parts):
             break
         actx = context([target for target in now if target is not None and target.is_alive])
     # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap:
@@ -4303,9 +4302,6 @@ def _resolve_monster_attack_activities(
     # issues a Hide intent, so this is defensive symmetry, not a
     # reachable path today).
     _break_hide(live, actor.entity_id)
-    # Symmetric concentration writeback for spellcaster monsters
-    # (mirrors the PC path; no-op for non-caster monsters).
-    _writeback_concentration(live, actor, pre_event_count)
     # ``concentration_max_rounds`` stays on the default (None) here: the
     # monster path has no typed ``Spell`` in scope (monster stat-block
     # casts resolve straight off the monster's own activities, not a
@@ -6029,10 +6025,7 @@ def _drop_concentration(
     ]
     # Clear ``Combatant.concentration_effect_id`` so subsequent hydration
     # payloads project an empty ``existing_concentration`` for this
-    # caster. The ``_writeback_concentration`` path only fires when the
-    # caster is the active turn-actor, but damage-driven drops happen on
-    # arbitrary turns — clear inline so the canonical session-state field
-    # stays consistent with the lifecycle event stream.
+    # caster.
     for idx, c in enumerate(live.initiative):
         if c.entity_id == caster_id and c.concentration_effect_id is not None:
             live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
@@ -6787,7 +6780,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     )
 
 
-def _handle_drop_concentration(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def _handle_drop_concentration(live: _LiveCombat, current: Combatant) -> None:
     """SRD 5.2 §Concentration — "The creator can end Concentration at any
     time (no action required)." (Foundry actor.mjs:1065-1108
     ``endConcentration``: callable at any time, no action-economy gate.)
@@ -7257,8 +7250,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # re-target is not a new cast, it's the SAME concentration effect
     # continuing on a new target, so it must preserve the original
     # ``concentration_rounds_remaining`` countdown rather than restart or
-    # clear it. A future change touching either path should keep this
-    # divergence intentional, not reintroduce the general-cast gap here.
+    # clear it.
     new_origin = f"cast:{_MOVE_MARK_EFFECT_NAME}:{caster.entity_id}"
     new_identity = (new_target_id, _MOVE_MARK_EFFECT_ID, new_origin)
     surviving_chain = [
@@ -9825,7 +9817,7 @@ def _apply_teleport(
         )
 
 
-# ── Concentration writeback ─────────────────────────────────────────────────
+# ── Persistent IEffect-graph lifecycle linkage ──────────────────────────────
 
 
 def _begins_concentration(event: CombatEvent) -> bool:
@@ -9836,58 +9828,6 @@ def _begins_concentration(event: CombatEvent) -> bool:
         and bool(event.effect.flags.get("concentration"))
         and not event.effect.flags.get(_GOES_ON_FLAG)
     )
-
-
-def _writeback_concentration(live: _LiveCombat, caster: Combatant, pre_event_count: int) -> None:
-    """Project post-evaluation concentration events onto the caster's Combatant.
-
-    Per SRD §Concentration the caster carries at most one concentration
-    effect at a time. When the evaluator emits ``EffectApplied(is_concentration=True)``
-    during this turn, the caster's ``concentration_effect_id`` must be
-    updated so the next ``_build_hydration_payload`` projects the existing
-    concentration onto the sidecar (the ieffect2 handler's single-conc
-    rule reads it). Symmetric: when ``ConcentrationDropped`` or an
-    ``EffectExpired`` for the caster's tracked effect fires, clear it.
-
-    ``EffectApplied`` does not carry the caster's id; we rely on the
-    canonical pairing — the *current actor* (active caster on this turn)
-    is the one who emits the concentration spell. Events on prior turns
-    are ignored via ``pre_event_count`` slicing.
-    """
-    new_events = live.event_log[pre_event_count:]
-    tracked_name: str | None = None
-    for ev in new_events:
-        if isinstance(ev, EffectApplied) and _begins_concentration(ev):
-            # The active caster is the one who initiated this concentration
-            # spell. ``EffectApplied`` carries ``target_id`` on the
-            # embedded ActiveEffect (the affected combatant) but not the
-            # source caster — pairing by "active turn" is the canonical
-            # projection here.
-            tracked_name = ev.effect.id
-        elif isinstance(ev, ConcentrationDropped) and ev.target_id == caster.entity_id:
-            tracked_name = None
-    # Find caster's index in initiative and update in place. ``Combatant``
-    # is a pydantic model; ``model_copy`` returns a new instance.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster.entity_id:
-            if tracked_name is not None and c.concentration_effect_id != tracked_name:
-                live.initiative[idx] = c.model_copy(
-                    update={"concentration_effect_id": tracked_name}
-                )
-            elif tracked_name is None and c.concentration_effect_id is not None:
-                # Only clear if a ConcentrationDropped was observed this turn —
-                # not when no conc events fired at all (the absent EffectApplied
-                # case is "nothing happened", not "concentration dropped").
-                cleared = any(
-                    isinstance(ev, ConcentrationDropped) and ev.target_id == caster.entity_id
-                    for ev in new_events
-                )
-                if cleared:
-                    live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
-            break
-
-
-# ── Persistent IEffect-graph lifecycle linkage ──────────────────────────────
 
 
 def _record_effect_lifecycle_links(
@@ -9991,9 +9931,7 @@ def _record_effect_lifecycle_links(
             key = (ev.target_id, eff.id, eff.origin)
             live.conditions_by_effect.setdefault(key, []).append(ev.condition)
             continue
-    # _writeback_concentration ran before this fold and pointed
-    # concentration_effect_id at the new effect; _drop_concentration's
-    # inline clear (correct for every other drop path) wiped it. Restore.
+    # After _drop_concentration, which clears it for the spell that made way.
     if new_conc_identities:
         new_effect_id = new_conc_identities[-1][1]
         for idx, c in enumerate(live.initiative):
@@ -10157,8 +10095,8 @@ def _fold_resolution_outcome(
     placed_since: int | None = None,
 ) -> None:
     """Fold one resolution into live state, the same way at every cast site
-    (on-turn, monster, readied). The anchor comes first so C13's writeback and
-    lifecycle links see it like any concentration effect: they record the
+    (on-turn, monster, readied). The anchor comes first so C13's lifecycle
+    links see it like any concentration effect: they record the
     chain and end a different concentration the caster held before this
     resolution. ``actx`` is the resolution's context, ``None`` when nothing
     resolved. ``spared_ids`` is ``_raise_emanation``'s. ``placed_since`` counts the events
@@ -10170,7 +10108,6 @@ def _fold_resolution_outcome(
     _apply_construct_requests(live, caster, actx)
     _raise_emanation(live, caster, spell, actx, spared_ids)
     _apply_summon_requests(live, caster, actx)
-    _writeback_concentration(live, caster, pre_event_count)
     _record_effect_lifecycle_links(
         live,
         caster,
@@ -15500,7 +15437,7 @@ def _second_exhalation_failure(
     return None
 
 
-def _consume_attack_budget(live: _LiveCombat, actor_id: str, current: Combatant) -> Combatant:
+def _consume_attack_budget(live: _LiveCombat, actor_id: str) -> Combatant:
     """SRD §Extra Attack — soft-consume the Action for a main-hand attack:
     the Action is spent only on the FIRST swing of a multi-attack
     sequence (``attack_action_engaged`` False); a later swing this Action
@@ -15603,7 +15540,7 @@ def _is_offhand_attack_swing(
 
 
 def _consume_offhand_attack_budget(
-    live: _LiveCombat, actor_id: str, current: Combatant, weapon: Weapon | None
+    live: _LiveCombat, actor_id: str, weapon: Weapon | None
 ) -> Combatant:
     """SRD 5.2 §Two-Weapon Fighting — the off-hand swing spends the Bonus
     Action, NOT the per-Action attack budget: ``attacks_remaining`` is left
@@ -16202,12 +16139,12 @@ def _consume_intent_budget(
     if _economy_intent_type(intent) != "attack":
         return _consume_action_budget(live, actor_id, cost, intent.intent_type)
     if funding == "action":
-        refreshed = _consume_attack_budget(live, actor_id, current)
+        refreshed = _consume_attack_budget(live, actor_id)
         if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
             live.exhalations.add(actor_id)
         return refreshed
     if funding == "light_offhand":
-        return _consume_offhand_attack_budget(live, actor_id, current, weapon)
+        return _consume_offhand_attack_budget(live, actor_id, weapon)
     if funding == "flurry":
         _update_combatant(
             live, actor_id, flurry_strikes_remaining=current.flurry_strikes_remaining - 1
@@ -16257,9 +16194,7 @@ def _grant_action_surge(live: _LiveCombat, actor_id: str, intent: PlayerIntent) 
     )
 
 
-def _record_light_weapon_swing(
-    live: _LiveCombat, actor_id: str, current: Combatant, weapon_slug: str
-) -> Combatant:
+def _record_light_weapon_swing(live: _LiveCombat, actor_id: str, weapon_slug: str) -> Combatant:
     """Record ``weapon_slug`` as this turn's main-hand Light-weapon swing so
     ``_twf_window_open`` opens for a same-turn off-hand Bonus Action swing
     (SRD 5.2 §Two-Weapon Fighting)."""
@@ -16270,7 +16205,7 @@ def _record_light_weapon_swing(
     return _current_actor(live)
 
 
-def _record_loading_weapon_fired(live: _LiveCombat, actor_id: str, current: Combatant) -> Combatant:
+def _record_loading_weapon_fired(live: _LiveCombat, actor_id: str) -> Combatant:
     """Record that this turn's one permitted Loading-weapon shot has been
     fired (SRD 5.2 Loading), closing the window for any further same-turn
     attack attempt with a Loading weapon (checked pre-budget in
@@ -17997,7 +17932,7 @@ async def _dispatch_turn_nonending_intent(
         _handle_disengage(live, current, intent)
         return True
     if intent.intent_type == "drop_concentration":
-        _handle_drop_concentration(live, current, intent)
+        _handle_drop_concentration(live, current)
         return True
     if intent.intent_type == "hide":
         _handle_hide(live, current, intent)
@@ -18840,7 +18775,7 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LIGHT in fetched_weapon.properties
         ):
-            current = _record_light_weapon_swing(live, actor_id, current, fetched_weapon.slug)
+            current = _record_light_weapon_swing(live, actor_id, fetched_weapon.slug)
 
         # SRD 5.2 Loading — after ANY resolved swing (main-hand or off-hand)
         # with a Loading weapon, mark the actor's one-fire-per-turn cap so a
@@ -18853,14 +18788,14 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LOADING in fetched_weapon.properties
         ):
-            current = _record_loading_weapon_fired(live, actor_id, current)
+            current = _record_loading_weapon_fired(live, actor_id)
 
     _apply_teleport(live, current, intent, activities)
     if _stabilizes(intent) and intent.target_id is not None:
         _emit(live, Stabilized(target_id=intent.target_id))
 
-    # SRD §Concentration — the concentration anchor, then C13's writeback of
-    # ``Combatant.concentration_effect_id`` and its persistent lifecycle links
+    # SRD §Concentration — the concentration anchor, then ``Combatant.concentration_effect_id``
+    # and the persistent lifecycle links
     # (concentration ownership, effect→condition bijection, ways out).
     cast_spell, actx = _what_was_cast(intent, activities, cast_spell, actx)
     _fold_resolution_outcome(
@@ -19968,15 +19903,12 @@ def _project_outcome(live: _LiveCombat) -> CombatOutcome:
         if per_pc > 0:
             xp_awarded = {pc: per_pc for pc in surviving_pcs}
 
-    loot_drops: list[LootDrop] = []
-
     return CombatOutcome(
         handle_id=live.handle_id,
         ended_reason=_derive_ended_reason(live),
         deaths=[record.model_copy() for record in live.deaths_recorded],
         residual_hp=residual_hp,
         residual_temp_hp=residual_temp_hp,
-        loot_drops=loot_drops,
         xp_awarded=xp_awarded,
         expended_resources={k: dict(v) for k, v in live.expended_resources.items()},
         knock_outs=[record.model_copy() for record in live.knock_outs],

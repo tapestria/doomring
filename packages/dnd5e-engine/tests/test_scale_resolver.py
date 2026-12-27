@@ -11,9 +11,8 @@ Match rule for ``@scale.<owner>.<key>[.<suffix>]``:
     not just classes.
   * Walk the owner doc's ``advancement[]`` for entries with
     ``type == AdvancementType.SCALE_VALUE`` carrying ``configuration.scale``.
-  * ``<key>`` matches when ``configuration.identifier == key`` OR
-    ``slugify(advancement.title) == key`` (Sneak Attack has an EMPTY identifier
-    and is reached only via the title slug).
+  * ``<key>`` is ``configuration.identifier``, or the title as a slug where that
+    is empty (Sneak Attack).
   * Levels in ``configuration.scale`` are sparse — pick the entry at the highest
     level <= target level.
 
@@ -36,7 +35,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine.activities.conjuration import SummonRollData
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_roll_data
-from dnd5e_engine.activities.scale import build_scale_values, resolve_scale_value
+from dnd5e_engine.activities.scale import build_scale_values
 from dnd5e_engine.types.combat import Combatant
 
 L = BundledAssetLoader()
@@ -64,71 +63,33 @@ def _ctx(**kw: object) -> ActivityResolutionContext:
     return ActivityResolutionContext(**params)  # type: ignore[arg-type]
 
 
-def test_rage_damage_number_scale_at_l5() -> None:
-    # number scale {1:2, 9:3, 16:4} -> +2 at level 5 (highest <= 5 is level 1)
-    assert resolve_scale_value("barbarian", "rage-damage", level=5, loader=L) == 2
-
-
-def test_rage_damage_number_scale_at_l9() -> None:
-    assert resolve_scale_value("barbarian", "rage-damage", level=9, loader=L) == 3
-
-
-def test_rage_damage_number_scale_at_l16() -> None:
-    assert resolve_scale_value("barbarian", "rage-damage", level=16, loader=L) == 4
-
-
-def test_sneak_attack_dice_scale_bare_at_l5() -> None:
-    # dice scale, identifier is empty -> matched via slugify(title)=="sneak-attack"
-    # L5 entry: {number: 3, faces: 6} -> bare returns the full dice expr
-    assert resolve_scale_value("rogue", "sneak-attack", level=5, loader=L) == "3d6"
-
-
-def test_sneak_attack_dice_scale_number_suffix() -> None:
-    # ``.number`` selects the dice count as an int
-    assert resolve_scale_value("rogue", "sneak-attack", level=5, loader=L, suffix="number") == 3
-
-
-def test_monk_die_bare_with_no_count() -> None:
-    # Martial Arts Die: dice scale with number=None -> bare returns just the die
-    assert resolve_scale_value("monk", "die", level=5, loader=L) == "d8"
-
-
-def test_bard_inspiration_die_suffix() -> None:
-    # ``.die`` suffix returns the die string
-    assert resolve_scale_value("bard", "inspiration", level=5, loader=L, suffix="die") == "d8"
-
-
-def test_dragonborn_species_owner() -> None:
-    # owner space includes species: Dragonborn Breath Weapon dice scale at L5
-    assert resolve_scale_value("dragonborn", "breath", level=5, loader=L) == "2d10"
-
-
-def test_land_subclass_owner() -> None:
-    # owner space includes subclasses: Land druid Lands Aid dice scale at L3
-    assert resolve_scale_value("land", "lands-aid", level=3, loader=L) == "2d6"
-
-
-def test_paladin_aura_distance_scale() -> None:
-    # distance scale {6:10, 18:30} -> 10 at level 6
-    assert resolve_scale_value("paladin", "aura", level=6, loader=L) == 10
-
-
-def test_below_first_scale_level_returns_none() -> None:
-    # rage-damage starts at level 1; level 0 has no entry <= it
-    assert resolve_scale_value("barbarian", "rage-damage", level=0, loader=L) is None
-
-
-def test_feature_owned_scale_resolves_via_get_feature_fallback() -> None:
-    # C04-S02 (Cluster 4): channel-divinity-cleric is a feature-specific scale
-    # (Divine Spark die count), not a class/subclass/species doc. `_owner_doc`
-    # now falls back to `loader.get_feature(identifier)`, so it resolves like
-    # any other owner. Scale table {2:1, 7:2, 13:3, 18:4}; level 5's highest
-    # entry <= 5 is the level-2 tier (value 1).
-    assert resolve_scale_value("channel-divinity-cleric", "spark", level=5, loader=L) == 1
-
-
-def test_unresolved_key_returns_none() -> None:
-    assert resolve_scale_value("barbarian", "no-such-key", level=5, loader=L) is None
+@pytest.mark.parametrize(
+    ("owner", "level", "token", "value"),
+    [
+        # {1: 2, 9: 3, 16: 4}: the entry at the highest level that is reached counts.
+        ({"class_slug": "barbarian"}, 5, "barbarian.rage-damage", 2),
+        ({"class_slug": "barbarian"}, 9, "barbarian.rage-damage", 3),
+        ({"class_slug": "barbarian"}, 16, "barbarian.rage-damage", 4),
+        ({"class_slug": "barbarian"}, 0, "barbarian.rage-damage", None),
+        ({"class_slug": "barbarian"}, 5, "barbarian.no-such-key", None),
+        # Its identifier is empty: the title names it.
+        ({"class_slug": "rogue"}, 5, "rogue.sneak-attack", "3d6"),
+        ({"class_slug": "rogue"}, 5, "rogue.sneak-attack.number", 3),
+        # Martial Arts has a die without a count.
+        ({"class_slug": "monk"}, 5, "monk.die", "d8"),
+        ({"class_slug": "bard"}, 5, "bard.inspiration.die", "d8"),
+        ({"species_slug": "dragonborn"}, 5, "dragonborn.breath", "2d10"),
+        ({"subclass_slug": "land"}, 3, "land.lands-aid", "2d6"),
+        ({"class_slug": "paladin"}, 6, "paladin.aura", 10),
+        # A granted feature has a table of its own: {2: 1, 7: 2, 13: 3, 18: 4}.
+        ({"class_slug": "cleric"}, 5, "channel-divinity-cleric.spark", 1),
+    ],
+)
+def test_what_a_scale_is_worth_at_a_level(
+    owner: dict[str, str], level: int, token: str, value: int | str | None
+) -> None:
+    nobody = {"class_slug": None, "subclass_slug": None, "species_slug": None}
+    assert build_scale_values(**nobody | owner, level=level, loader=L).get(token) == value
 
 
 def test_build_scale_values_collects_class_subclass_species() -> None:

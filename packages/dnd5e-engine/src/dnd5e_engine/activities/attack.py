@@ -92,10 +92,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# In-crit signal key consumed by the shared dice helper's crit path — the same
-# convention ``activities/damage.py`` reads. Scoped to a single target+call here.
-_IN_CRIT = "in_crit"
-
 # SRD 5.2 Archery: "You gain a +2 bonus to attack rolls you make with Ranged weapons."
 _ARCHERY_BONUS: Final = 2
 
@@ -1195,134 +1191,117 @@ def _apply_on_hit_damage(
     — the Cleave chain passes ``"mastery:cleave"`` so its ``DamageApplied``
     is distinguishable from the main weapon hit.
 
-    Sets ``variables["in_crit"]`` for the duration of this target's damage rolls so
-    the shared dice helper doubles dice on a crit, then restores the prior value so
-    the signal never leaks to a sibling target or a later caller (push/pop
-    discipline).
-
     Returns the total (post-modifier) damage actually dealt to ``target``
     (``apply_damage``'s return) — Vex needs this to gate its
     on-hit proc on damage actually landing, not merely a hit.
     """
-    previous = ctx.variables.get(_IN_CRIT)
-    if is_crit:
-        ctx.variables[_IN_CRIT] = 1
-    total_dealt = 0
-    try:
-        die_floor = _great_weapon_fighting_floor(ctx, weapon)
-        by_type: dict[str, RolledDice] = defaultdict(RolledDice)
-        first_type: str | None = None
+    die_floor = _great_weapon_fighting_floor(ctx, weapon)
+    by_type: dict[str, RolledDice] = defaultdict(RolledDice)
+    first_type: str | None = None
 
-        if activity.damage.include_base and weapon is not None:
-            first_type = _roll_base_weapon_damage(
-                weapon, ctx, by_type, governing_ability, is_crit=is_crit, die_floor=die_floor
-            )
-
-        for part in _stat_block_damage_parts(activity, ctx, weapon):
-            damage_type = _part_type(part, activity.id, ctx)
-            if damage_type is None:
-                continue
-            if first_type is None:
-                first_type = damage_type
-            resolved = resolve_damage_block(part, ctx, ability=governing_ability)
-            by_type[damage_type] += rolled_damage_part(
-                resolved,
-                ctx.rng,
-                crit=is_crit,
-                die_floor=die_floor,
-                character_level=ctx.caster_level,
-                slot_level=ctx.slot_level,
-                base_level=ctx.base_spell_level,
-            )
-
-        if is_crit and activity.damage.critical.bonus and first_type is not None:
-            by_type[first_type] += _resolve_critical_bonus(
-                activity.damage.critical.bonus, ctx, governing_ability
-            )
-
-        # Added once, to the first damage type, and never doubled on a crit.
-        # Rolled through ``ctx.rng`` so a dice-valued bonus lands in the same
-        # seed stream (numeric bonuses are seed-inert).
-        if first_type is not None:
-            for bonus_expr in _passive_damage_exprs(activity, ctx, weapon):
-                by_type[first_type] += rolled_expr(bonus_expr, ctx.rng)
-
-        # SRD §Sneak Attack (Rogue) — once per turn, on a qualifying hit (Finesse
-        # or Ranged weapon, made with Advantage OR the ally-adjacent alternative,
-        # rider unspent this turn), add the feature's extra dice. Folded into the
-        # FIRST damage type ("the extra damage's type is the same as the
-        # weapon's"). Rolled through ``ctx.rng`` (via ``rolled_expr``, matching the
-        # passive-bonus fold pattern) so the dice land in the same seed stream.
-        # On a crit the rider dice DOUBLE — SRD 5.2 §Critical Hit ("Roll all of
-        # the attack's damage dice twice and add them together",
-        # 09_rules_glossary.md; the rider is part of the attack's damage dice) —
-        # via the SAME ``_double_dice`` count-doubling idiom the base-weapon
-        # crit path (``rolled_damage_part(crit=...)``) uses.
-        # The once-per-turn cap gates the FOLD itself (``sneak_attack_spent``)
-        # and is marked here, so a Cleave's second hit sees it; the orchestrator
-        # copies the mark to a per-turn ``Combatant`` flag cleared at
-        # ``TurnStarted``.
-        sneak_attack_type: str | None = None
-        if (
-            first_type is not None
-            and weapon is not None
-            and not half_on_miss
-            and not ctx.sneak_attack_spent.get(ctx.caster.entity_id)
-            and sneak_attack_triggers(ctx, weapon, target, mode=mode)
-        ):
-            sneak_dice = sneak_attack_dice(ctx)
-            if sneak_dice:
-                by_type[first_type] += rolled_expr(sneak_dice, ctx.rng, crit=is_crit)
-                sneak_attack_type = first_type
-                ctx.sneak_attack_spent[ctx.caster.entity_id] = True
-
-        # SRD 5.2 Frenzy: "If you use Reckless Attack while your Rage is active,
-        # you deal extra damage to the first target you hit on your turn with a
-        # Strength-based attack", as many d6s as the Rage Damage bonus, of the
-        # weapon's type.
-        frenzy_type: str | None = None
-        if (
-            first_type is not None
-            and weapon is not None
-            and not half_on_miss
-            and governing_ability == "str"
-            and ctx.caster.frenzy_ready
-            and not ctx.is_opportunity_attack
-            and "frenzy" not in ctx.spent_once
-        ):
-            dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
-            by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit)
-            frenzy_type = first_type
-            ctx.spent_once.add("frenzy")
-
-        on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
-        for part in on_hit:
-            by_type[part.types[0]] += rolled_damage_part(part, ctx.rng, crit=is_crit)
-
-        # spell-delivered attack rolls are magical too (spells are magical effects)
-        total_dealt = apply_damage(
-            target,
-            {
-                damage_type: rolled.total // 2 if half_on_miss else rolled.total
-                for damage_type, rolled in by_type.items()
-            },
-            ctx,
-            magical=(weapon is not None and weapon.magical) or ctx.base_spell_level is not None,
-            source_id=_damage_source_id(activity, weapon, source_id_override),
-            is_crit=is_crit,
-            knock_out=_pulls_blow(activity, ctx, weapon, target),
-            rolls=by_type,
-            sneak_attack_type=sneak_attack_type,
-            frenzy_type=frenzy_type,
-            attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
+    if activity.damage.include_base and weapon is not None:
+        first_type = _roll_base_weapon_damage(
+            weapon, ctx, by_type, governing_ability, is_crit=is_crit, die_floor=die_floor
         )
-    finally:
-        if is_crit:
-            if previous is None:
-                ctx.variables.pop(_IN_CRIT, None)
-            else:
-                ctx.variables[_IN_CRIT] = previous
-    return total_dealt
+
+    for part in _stat_block_damage_parts(activity, ctx, weapon):
+        damage_type = _part_type(part, activity.id, ctx)
+        if damage_type is None:
+            continue
+        if first_type is None:
+            first_type = damage_type
+        resolved = resolve_damage_block(part, ctx, ability=governing_ability)
+        by_type[damage_type] += rolled_damage_part(
+            resolved,
+            ctx.rng,
+            crit=is_crit,
+            die_floor=die_floor,
+            character_level=ctx.caster_level,
+            slot_level=ctx.slot_level,
+            base_level=ctx.base_spell_level,
+        )
+
+    if is_crit and activity.damage.critical.bonus and first_type is not None:
+        by_type[first_type] += _resolve_critical_bonus(
+            activity.damage.critical.bonus, ctx, governing_ability
+        )
+
+    # Added once, to the first damage type, and never doubled on a crit.
+    # Rolled through ``ctx.rng`` so a dice-valued bonus lands in the same
+    # seed stream (numeric bonuses are seed-inert).
+    if first_type is not None:
+        for bonus_expr in _passive_damage_exprs(activity, ctx, weapon):
+            by_type[first_type] += rolled_expr(bonus_expr, ctx.rng)
+
+    # SRD §Sneak Attack (Rogue) — once per turn, on a qualifying hit (Finesse
+    # or Ranged weapon, made with Advantage OR the ally-adjacent alternative,
+    # rider unspent this turn), add the feature's extra dice. Folded into the
+    # FIRST damage type ("the extra damage's type is the same as the
+    # weapon's"). Rolled through ``ctx.rng`` (via ``rolled_expr``, matching the
+    # passive-bonus fold pattern) so the dice land in the same seed stream.
+    # On a crit the rider dice DOUBLE — SRD 5.2 §Critical Hit ("Roll all of
+    # the attack's damage dice twice and add them together",
+    # 09_rules_glossary.md; the rider is part of the attack's damage dice) —
+    # via the SAME ``_double_dice`` count-doubling idiom the base-weapon
+    # crit path (``rolled_damage_part(crit=...)``) uses.
+    # The once-per-turn cap gates the FOLD itself (``sneak_attack_spent``)
+    # and is marked here, so a Cleave's second hit sees it; the orchestrator
+    # copies the mark to a per-turn ``Combatant`` flag cleared at
+    # ``TurnStarted``.
+    sneak_attack_type: str | None = None
+    if (
+        first_type is not None
+        and weapon is not None
+        and not half_on_miss
+        and not ctx.sneak_attack_spent.get(ctx.caster.entity_id)
+        and sneak_attack_triggers(ctx, weapon, target, mode=mode)
+    ):
+        sneak_dice = sneak_attack_dice(ctx)
+        if sneak_dice:
+            by_type[first_type] += rolled_expr(sneak_dice, ctx.rng, crit=is_crit)
+            sneak_attack_type = first_type
+            ctx.sneak_attack_spent[ctx.caster.entity_id] = True
+
+    # SRD 5.2 Frenzy: "If you use Reckless Attack while your Rage is active,
+    # you deal extra damage to the first target you hit on your turn with a
+    # Strength-based attack", as many d6s as the Rage Damage bonus, of the
+    # weapon's type.
+    frenzy_type: str | None = None
+    if (
+        first_type is not None
+        and weapon is not None
+        and not half_on_miss
+        and governing_ability == "str"
+        and ctx.caster.frenzy_ready
+        and not ctx.is_opportunity_attack
+        and "frenzy" not in ctx.spent_once
+    ):
+        dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
+        by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit)
+        frenzy_type = first_type
+        ctx.spent_once.add("frenzy")
+
+    on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
+    for part in on_hit:
+        by_type[part.types[0]] += rolled_damage_part(part, ctx.rng, crit=is_crit)
+
+    # spell-delivered attack rolls are magical too (spells are magical effects)
+    return apply_damage(
+        target,
+        {
+            damage_type: rolled.total // 2 if half_on_miss else rolled.total
+            for damage_type, rolled in by_type.items()
+        },
+        ctx,
+        magical=(weapon is not None and weapon.magical) or ctx.base_spell_level is not None,
+        source_id=_damage_source_id(activity, weapon, source_id_override),
+        is_crit=is_crit,
+        knock_out=_pulls_blow(activity, ctx, weapon, target),
+        rolls=by_type,
+        sneak_attack_type=sneak_attack_type,
+        frenzy_type=frenzy_type,
+        attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
+    )
 
 
 def _passive_damage_exprs(

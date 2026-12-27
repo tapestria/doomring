@@ -73,8 +73,6 @@ CONDITION_EFFECTS: dict[Condition, list[str]] = {
         "Automatically fails ability checks requiring hearing",
     ],
     # SRD 5.2 replaced the 2014 six-tier ladder with two scaling penalties.
-    # NOT ENFORCED by the engine today: the level is tracked but applies no
-    # penalty (see BACKLOG.md).
     Condition.EXHAUSTION: [
         "D20 Tests are reduced by 2 times the creature's Exhaustion level",
         "Speed is reduced by 5 feet times the creature's Exhaustion level",

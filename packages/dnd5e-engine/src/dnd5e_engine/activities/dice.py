@@ -91,21 +91,6 @@ class RolledDice:
         return DamageRoll(dice=self.dice, flat_bonus=self.flat_bonus, total=self.total)
 
 
-def damage_part_to_expr(part: DamagePart | DamagePartBlock) -> str:
-    """Build a ``d20`` dice expression string from a damage primitive.
-
-    * Weapon ``DamagePart`` (``common.py:125``) carries a verbatim ``.dice``
-      string ("1d8", "2d6+3") — passed through unchanged.
-    * Activity ``DamagePartBlock`` (``common.py:313``) mirrors Foundry's
-      ``DamageData._automaticFormula``: ``{number}d{denomination}`` plus an
-      optional ``+{bonus}``; ``custom.formula`` wins when ``custom.enabled``.
-    """
-    dice = getattr(part, "dice", None)
-    if dice is not None:
-        return str(dice)
-    return _block_to_expr(part)  # type: ignore[arg-type]
-
-
 def _block_to_expr(part: DamagePartBlock, *, die_increase: int = 0) -> str:
     """Foundry ``DamageData._automaticFormula(increase)`` — number+increase dice
     of the configured denomination, with the bonus appended."""

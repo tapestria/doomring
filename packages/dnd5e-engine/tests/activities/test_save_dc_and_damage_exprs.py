@@ -13,15 +13,12 @@ import random
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.common import (
-    DamageCustomBlock,
-    DamagePart,
     DamagePartBlock,
     DamageScalingBlock,
     SaveActivity,
 )
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
-from dnd5e_engine.activities.dice import damage_part_to_expr
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.save import _resolve_dc, _roll_shared_damage
 from dnd5e_engine.types.combat import Combatant
@@ -122,28 +119,6 @@ def test_an_ability_dc_governs_mod_in_the_damage() -> None:
     ctx = _ctx(rng=_MaxDice(0), caster_abilities={"str": 19}, spellcasting_ability=None)
     [(damage_type, rolled)] = _roll_shared_damage(constrict, ctx)
     assert (damage_type, rolled.total) == ("bludgeoning", 2 * 8 + 4)
-
-
-# ── damage_part_to_expr ──────────────────────────────────────────────────────
-
-
-def test_weapon_damage_part_passes_its_dice_string_through() -> None:
-    assert damage_part_to_expr(DamagePart(dice="2d6+3", damage_type="slashing")) == "2d6+3"
-
-
-def test_activity_block_builds_the_automatic_formula() -> None:
-    assert damage_part_to_expr(DamagePartBlock(number=2, denomination=6, bonus="3")) == "2d6+3"
-
-
-def test_activity_block_with_only_a_bonus_is_the_bare_bonus() -> None:
-    assert damage_part_to_expr(DamagePartBlock(bonus="5")) == "5"
-
-
-def test_activity_block_custom_formula_wins_when_enabled() -> None:
-    block = DamagePartBlock(
-        number=2, denomination=6, custom=DamageCustomBlock(enabled=True, formula="1d4")
-    )
-    assert damage_part_to_expr(block) == "1d4"
 
 
 # ── resolve_damage_block ─────────────────────────────────────────────────────
