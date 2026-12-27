@@ -209,7 +209,8 @@ def legend(shown: Shown, *, painted: bool = False) -> list[tuple[str, str]]:
         entries.append((floor + body, "Low cover, can be crossed"))
     if ground.slow & here:
         slow = f"{_fill('M0 0h40v40h-40z', theme.slow)}{_fill('M0 0h40v40h-40z', 'url(#slow)')}"
-        kind = theme.slow_is.capitalize() if theme is not theme_of(None) else "Rough ground"
+        looks = theme.slow_called or theme.slow_is.capitalize()
+        kind = looks if theme is not theme_of(None) else "Rough ground"
         entered = _is_entered(shown, ground.slow)
         way_in = "double movement" if entered else "nobody can enter"
         if painted:

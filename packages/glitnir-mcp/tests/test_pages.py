@@ -233,6 +233,8 @@ async def test_every_map_is_drawn(watched: Watched, dice: Dice, name: str) -> No
         ("gorge-bridge", "Chasm, nobody can enter"),
         ("ship-deck", "Water, nobody can enter"),
         ("river-crossing", "Water, double movement"),
+        ("buried-temple", "Loose sand, double movement"),
+        ("spider-temple", "Water or webs, double movement"),
     ],
 )
 async def test_the_legend_tells_the_ground_that_has_no_way_in(

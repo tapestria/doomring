@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
   the line under a picture says that light and weather are only decoration too.
 
+### Changed
+
+- Put pictures of the four new maps in the folder of `--pictures` together with this version: an older
+  one doesn't know the names and doesn't start. Take them out before you go back to one.
+
 ### Fixed
 
 - Misty Step and the other teleports no longer lead into a chasm, the open sea or a street below the

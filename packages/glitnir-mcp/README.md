@@ -1038,6 +1038,8 @@ needs one.
 - The folder is read once, at start, so restart the server after a change. A file that is cut
   short, animated, too big or wrongly shaped, or a `.png` or `.webp` whose name is no built-in
   map's, stops the start and is named. Files of other kinds are left alone.
+- An older version doesn't know the maps that came after it, and a picture of one stops its start. So
+  add such pictures together with the new version, and take them out before you go back to an old one.
 - The server does not decode the pictures: of a PNG it checks that every part is whole, of a WebP
   only the header. Look at a page with a new picture once. One that the browser can't show leaves a
   plain floor with all the marks.
