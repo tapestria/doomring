@@ -5,7 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.14.0]
+
+Lockstep release with `dnd5e-srd-data` 0.14.0 and `nat20-bridge` 0.14.0. The floors
+between the three rise to `>=0.14.0`: upgrade them together.
+`docs/migration/v0.13-to-v0.14.md` has a checklist.
+
+Areas of spells stay: Spirit Guardians around its caster, and Web, Moonbeam, Spike Growth and seven
+more on the ground. Turn Undead, Open Hand Technique, Aid, Death Ward and Guiding Bolt work, a Monk
+and a Goliath are asked about Reactions to damage, and allies look after the dying. A turn has room for
+one spell slot. `PlayerIntent` has no new field.
 
 ### Added
 

@@ -5,10 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.17.0]
+
+What is cast before a fight counts in it, from Mage Armor to Death Ward, and what a spell leaves on the
+ground stays there: webs, spikes, a Moonbeam. Clerics turn Undead, Monks use Open Hand Technique and
+deflect attacks, and allies help the dying. The page of a fight shades what no hero can see.
 
 A fight that is open during the update is closed once, because it can't be played on by other rules.
 The characters keep the Hit Points, spell slots and items they had after the last action.
+
+It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.14.0, whose changelogs have the rest.
 
 ### Added
 

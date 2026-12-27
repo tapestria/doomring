@@ -147,7 +147,9 @@ says key on `(target_id, id, origin)` identity. You can pass starting effects in
 `start_combat(..., active_effects=...)` and read a combatant's current effects
 during combat with `get_actor_active_effects(handle, entity_id)`. An effect that
 raises the Hit Point maximum (Aid) adds to the `hp_max` of the spec: give that
-without it, and `hp_current` with it. Death Ward is known by its
+without it, and `hp_current` with it. Mage Armor sets the base Armor Class anew: say
+in `PartyMemberSpec.ac_on_top` how much of `ac` lies on top of the base, such as a Cloak of
+Protection's 1. Death Ward is known by its
 `source` (`EffectSource(kind="spell", id="death-ward")`), as its effect has no
 changes.
 
