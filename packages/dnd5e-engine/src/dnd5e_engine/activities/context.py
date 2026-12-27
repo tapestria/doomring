@@ -9,7 +9,7 @@ from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
 
 if TYPE_CHECKING:
-    from dnd5e_srd_data.schema.common import DamagePartBlock, PassiveEffect
+    from dnd5e_srd_data.schema.common import AttackActivity, DamagePartBlock, PassiveEffect
     from dnd5e_srd_data.schema.spell import Spell
 
     from dnd5e_engine.activities.conjuration import (
@@ -118,6 +118,12 @@ class ActivityResolutionContext:
     # Saves that go one way without a die, as the text of the spell or item says of such a
     # creature, and why (``spell_clauses.save_clause``).
     settled_saves: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    # The attack whose damage a stat block's hit deals instead, and whether only with
+    # Advantage on the roll: "plus 2 (1d4) Slashing damage if the attack roll had Advantage".
+    other_damage: tuple[AttackActivity, bool] | None = None
+    # What gives a stat block's attack roll Advantage against a creature by its own text, by
+    # the creature: "with Advantage if the target is Grappled by the bugbear".
+    favored_by_text: dict[str, str] = field(default_factory=dict)
     # What gives every attack roll against a creature Advantage, by the creature.
     shown_up_by: dict[str, str] = field(default_factory=dict)
     # Player-supplied damage-type choice per activity id, for parts that offer a

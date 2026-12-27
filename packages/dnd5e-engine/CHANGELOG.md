@@ -115,6 +115,12 @@ less in the fights of `scripts/fight_check.py`.
   creature attacks, deals damage or casts a spell.
 - Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage.
 - Heroism gives its Temporary Hit Points at the start of each turn of the creature, and none with the cast.
+- An attack whose stat block deals other damage in some case deals it: a Goblin's extra 1d4 and a Chimera's
+  bite with Advantage, the smaller bite of a Bloodied swarm, a Blood Hawk's beak on a Bloodied target, a
+  Mimic's bite on whom it holds, and a Goat's or Giant Seahorse's charge.
+- An attack that has Advantage by its own text has it: a Shark on a creature that is hurt, a Bugbear on a
+  creature it has Grappled, and a Doppelganger in the first round.
+- A monster no longer counts damage that its target is immune to when it chooses what to do.
 
 ## [0.14.0]
 

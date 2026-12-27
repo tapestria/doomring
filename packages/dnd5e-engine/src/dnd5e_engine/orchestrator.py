@@ -141,6 +141,7 @@ from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
     multiattack_count,
+    other_damage,
     resolved_activities,
 )
 from dnd5e_engine.activities.monster_choice import (
@@ -1818,6 +1819,8 @@ def _resolve_monster_attack_activities(
             activity_source_id=action.slug if action else None,
             save_conditions=_conditions_at_stake(action),
             spared_failure_damage=_too_frail_for_damage(live, action, target_list),
+            other_damage=_other_damage(live, actor, target_list, action),
+            favored_by_text=_favored_by_text(live, actor, target_list, action),
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
@@ -1862,6 +1865,70 @@ def _resolve_monster_attack_activities(
 # text: the conditions a hit or a failed save gives with their limits, the save a
 # hit forces, and the sentences no field states. The first two are resolved here;
 # the last are handed to the host at that moment (``ActionOutcomeText``).
+
+
+def _other_damage(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> tuple[AttackActivity, bool] | None:
+    """The attack whose damage a hit of ``action`` deals instead (``other_damage``), and
+    whether the roll's Advantage decides that; ``None`` when what it asks for isn't so."""
+    found = other_damage(action) if action is not None else None
+    target = _find_combatant(live, targets[0].entity_id) if targets else None
+    if found is None or target is None:
+        return None
+    when, other = found
+    now = _find_combatant(live, actor.entity_id) or actor
+    holds = {
+        "advantage": True,
+        "bloodied": now.hp_current * 2 <= now.hp_max,
+        "charge": _charged_ft(live, actor.entity_id, target.entity_id) >= 20,
+        "grappled": _condition_source_entity(live, target, "grappled") == actor.entity_id,
+        "target_bloodied": target.hp_current * 2 <= target.hp_max,
+    }
+    return (other, when == "advantage") if holds[when] else None
+
+
+def _charged_ft(live: _LiveCombat, mover_id: str, target_id: str) -> int:
+    """How far ``mover_id`` has just walked straight toward ``target_id`` this turn."""
+
+    def away(a: str, b: str) -> int:
+        return live.topology.distance_ft(a, b) or 0
+
+    target_zone = live.actor_zone[target_id]
+    feet, there = 0, live.actor_zone[mover_id]
+    for event in reversed(_current_turn_events(live, mover_id)):
+        if isinstance(event, ActorMoved) and event.actor_id == mover_id:
+            start, end = event.from_zone, event.to_zone
+            closer = away(start, target_zone) - away(end, target_zone)
+            straight = away(start, there) == feet + event.distance_ft
+            if closer != event.distance_ft or not straight:
+                break
+            feet += event.distance_ft
+        elif isinstance(event, AttackRolled | CombatantMoved):
+            break
+    return feet
+
+
+def _favored_by_text(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> dict[str, str]:
+    """Per creature that the attack's own text gives it Advantage against, why. SRD 5.2
+    Bugbear Warrior: "with Advantage if the target is Grappled by the bugbear"; Hunter
+    Shark: "if the target doesn't have all its Hit Points"; Doppelganger: "during the first
+    round of each combat"."""
+    conditions = [a.activation.condition for a in action.activities] if action is not None else []
+    said = next((c for c in conditions if c.startswith("with Advantage")), "")
+    favored: dict[str, str] = {}
+    for target in targets:
+        if "Grappled by" in said:
+            if _condition_source_entity(live, target, "grappled") == actor.entity_id:
+                favored[target.entity_id] = "target Grappled by the attacker"
+        elif "have all its Hit Points" in said:
+            if target.hp_current < target.hp_max:
+                favored[target.entity_id] = "target is hurt"
+        elif "first round" in said and live.round_number == 1:
+            favored[target.entity_id] = "first round"
+    return favored
 
 
 def _apply_action_outcome(

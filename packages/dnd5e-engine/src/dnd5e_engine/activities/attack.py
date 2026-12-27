@@ -325,7 +325,7 @@ def resolve_attack(
 
         if is_hit:
             damage_dealt = _apply_on_hit_damage(
-                activity,
+                _with_its_damage(activity, ctx, mode),
                 ctx,
                 target,
                 weapon,
@@ -766,8 +766,11 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     # currently marked by your Hunter's Mark." No roll uses that up.
     if target.entity_id in ctx.hunted_ids and ctx.has_feature(ctx.caster, _PRECISE_HUNTER):
         now.append("Precise Hunter")
-    if target.entity_id in ctx.shown_up_by:
-        now.append(ctx.shown_up_by[target.entity_id])
+    now += [
+        by[target.entity_id]
+        for by in (ctx.shown_up_by, ctx.favored_by_text)
+        if target.entity_id in by
+    ]
     ctx.spent_once.update(opened)
     return now
 
@@ -1224,6 +1227,16 @@ def _great_weapon_fighting_floor(
         WeaponProperty.VERSATILE in weapon.properties and ctx.use_versatile_damage
     )
     return _GREAT_WEAPON_FIGHTING_FLOOR if two_hands else None
+
+
+def _with_its_damage(
+    activity: AttackActivity, ctx: ActivityResolutionContext, mode: AdvantageMode
+) -> AttackActivity:
+    """The attack whose damage this hit deals (``ctx.other_damage``)."""
+    if ctx.other_damage is None:
+        return activity
+    other, only_with_advantage = ctx.other_damage
+    return activity if only_with_advantage and mode != "advantage" else other
 
 
 def _apply_on_hit_damage(
