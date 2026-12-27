@@ -230,33 +230,17 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `stat_block_action_id` emits only `IntentSubmitted` and ends the turn: no
   attack roll, the Action gone. It should be refused before anything is spent.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
-- **An `attack` still resolves every attack and every activation-less
-  activity on its weapon, and an unchosen `use_item` with no charged activity
-  resolves every activity on its item (2026-10-04, C26a; narrowed
-  2026-11-27).** An `attack` no longer fires a weapon's activated abilities
-  (an activity with an activation of its own that is not an attack), but it
-  still swings every attack activity (Mace of Smiting's Attack Construct
-  beside its plain attack, the Rod of Lordly Might's buttons, the Dwarven
-  Thrower's throw) and resolves every activation-less activity on every
-  swing, hit or miss: optional on-hit riders that should spend a charge (the
-  Staff of Withering, the Staff of Thunder and Lightning's Thunder and
-  Lightning) fire free, and the follow-ups of an activated ability (Thunderous
-  Greatclub's Earthquake fissure and object damage) fire as if it had been
-  activated. An on-hit rider the data gives an activation (the Hammer of
-  Thunderbolts' critical-hit save, the Staff of Striking's charge damage)
-  fires only through `use_item`, detached from the hit. An item's
-  alternative modes with no charged activity (Javelin of Lightning, Horn of
-  Blasting) all resolve together on an unchosen `use_item`. C26a's area
-  resolver guards the one visible symptom (none of these intents ever
-  area-expands), but the proper fix resolves only the chosen activity,
-  requiring `activity_id` when an item carries alternatives, as a feature
-  already does, and gates on-hit riders on the hit. Three items also
-  carry a formula that reads `@scaling`, which the item path never supplies:
-  the Hat of Many Spells' Unknown Spell Check (`10 + @scaling`), the Helm of
-  Brilliance's Explosive Emanation and the Staff of Striking's Charge Damage
-  (`(@scaling)d6`). An unchosen use resolves that activity too, so it is
-  refused `unsupported_activity` with nothing spent (amended 2026-12-21;
-  before, it raised `ValueError` after the Action was spent).
+- **What a weapon's power adds to a hit is never offered (2026-10-04, C26a; narrowed
+  2026-12-27).** An `attack` makes one attack and deals its damage, and no longer fires what
+  costs a charge or a daily use, nor the follow-ups of an activated ability. So the riders
+  that go with a hit (the Staff of Withering, the Staff of Striking's charge
+  damage, the Hammer of Thunderbolts' critical save) stay with the host:
+  `use_item` can fire some of them, detached from the hit. It needs a "just hit" gate, as
+  Stunning Strike has. An unchosen `use_item` with no charged activity still resolves every
+  activity on its item. Three items carry a formula that reads `@scaling`, which the item path
+  never supplies: the Hat of Many Spells' Unknown Spell Check (`10 + @scaling`), the Helm of
+  Brilliance's Explosive Emanation and the Staff of Striking's Charge Damage (`(@scaling)d6`).
+  They are refused `unsupported_activity` with nothing spent.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
 - **An `attack` naming a magic weapon whose activities hold no attack makes
   no attack roll (2026-11-14).** Flame Tongue, Frost Brand, Vorpal Sword,
@@ -1519,6 +1503,25 @@ zone + apply logic:
   nothing there but look for the way out, but others can still attack it, as they can
   after Banishment, and a character can act from it.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
+- **Nobody can command a creature (2026-12-27).** Dominate Beast, Person and Monster, Command,
+  Compulsion and Charm Person's "Friendly" leave a creature the engine plays to its own AI, which
+  only spares the one who charmed it. Needs an intent that names an act for another creature, and
+  an AI that reads whose friend it is.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
+- **What a spell forces on somebody else's turn isn't played (2026-12-27).** Fear's flight and
+  dropped weapons, Dissonant Whispers' flight with the Reaction, Irresistible Dance's movement and
+  Disadvantage, Slow's Reactions and its choice between an action and a Bonus Action, Warding Bond's
+  shared damage, Fire Shield's burn and Harm's lower Hit Point maximum are in the text alone.
+  Aura of Life holds for the creatures it is cast on, foes among them, and not for its caster. A
+  Chromatic Orb doesn't leap. `glitnir-mcp` says each when it comes up (`leftovers.py`).
+  (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py`)
+- **A Two-Handed weapon goes with a Shield (2026-12-27).** An attack with one is resolved and the
+  Armor Class keeps the Shield, as nothing says what a character has in its hands. Refusing it would
+  forbid the bow of everybody who carries a Shield.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
+- **Two copies of an item share one count of uses (2026-12-27).** `item_use:<slug>` counts by the
+  item, so a second Wand of Magic Missiles adds no charges.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_item_use_counter_key`)
 - **An escape ends the turn (2026-12-25).** SRD 5.2 lets a creature move after its
   action; a character that gets free with `escape_grapple` moves on its next turn. A
   creature the engine plays uses its movement at once.
@@ -1583,14 +1586,6 @@ zone + apply logic:
   Sunbeam or Wall of Ice hits its own caster; only a self-targeted spell
   (Shield) resolves as written.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_readied_spell_cast`)
-- **A potion's spell concentrates (2026-09-26, pre-existing).** SRD 5.2
-  potions give a spell's effect "(no Concentration required)" — Potion of
-  Speed: "the effect of the *Haste* spell for 1 minute (no Concentration
-  required) without suffering the wave of lethargy". A potion's effects keep
-  the spell's concentration flag and join the drinker's concentration chain,
-  and both options land at once: Potion of Speed applies `effect:hasted` and
-  `effect:lethargy`, Potion of Growth `effect:enlarged` and `effect:reduced`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_record_effect_lifecycle_links`)
 
 ## Audit 2026-08-26 — character derivation
 
@@ -1675,6 +1670,14 @@ now calls the engine rather than standing in for it. Residual gaps:
   modelled; Keen Senses and Aggressive are absent from the SRD 5.2 corpus
   entirely.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/save_primitive.py`)
+- **Most traits that change a fight's numbers are a text (2026-12-27).** Greater Magic Resistance,
+  the golems' absorptions, Death Burst, Death Throes, Fire Aura, Stench, Fear Aura, Aura of
+  Authority, Blood Frenzy, Bloodied Fury, Blurred Form, Evasion, Reflective Carapace, a Hydra's heads
+  and more have no `MonsterTraitMechanic`, and nothing plays them. `glitnir-mcp` tells them as a
+  fight starts. (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::MonsterTraitMechanic`)
+- **A Dryad keeps every creature it charmed (2026-12-27).** SRD 5.2: her Charm Monster "ends early if
+  the dryad casts the spell again". The clause is in the action's description alone.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
 - **A monster's skills lose its Expertise (2026-12-23).** Seating a stat block
   keeps the names of its skills and not their modifiers, so each adds the
   Proficiency Bonus once. 158 printed modifiers on 126 monsters are higher: an
