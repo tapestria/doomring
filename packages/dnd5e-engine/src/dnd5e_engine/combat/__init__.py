@@ -6,5 +6,6 @@ only from the ones before it:
 3. ``roster``
 4. ``targeting``
 5. ``effect_projection``
+6. ``area_aiming``
 
 None of this is public: hosts import from ``dnd5e_engine``."""
