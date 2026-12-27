@@ -17167,15 +17167,10 @@ def _count_scaled_targets(
         return None
     activity, n = counted
     targets = _named_targets(live, intent)
-    # A single implicit target on a damage-kind count activity (Magic Missile
-    # with a bare ``target_id``, no explicit ``target_ids``) fans every dart at
-    # that one creature: one shared damage roll applied N times.
-    if (
-        intent.target_ids is None
-        and len(targets) == 1
-        and getattr(activity, "kind", None) == "damage"
-    ):
-        targets = targets * n
+    # Magic Missile's darts go round the named creatures in turn until none is left, as
+    # beams do: one shared damage roll, applied once per dart.
+    if targets and activity.kind == "damage":
+        return [targets[i % len(targets)] for i in range(n)]
     return targets
 
 
