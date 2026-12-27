@@ -86,6 +86,7 @@ from glitnir_mcp.actions import (
     Scene,
     block_attacks,
     build_intent,
+    called,
     find_creature,
     over_an_edge,
     stat_block_of,
@@ -401,6 +402,11 @@ _WAYS = {
 }
 
 
+# The Reactions that halve damage the fight has dealt already. SRD 5.2: "Whenever you divide or
+# multiply a number in the game, round down", so the larger half was not to be dealt.
+_HALVES = ("uncanny-dodge", "superior-hunters-defense")
+
+
 def _ways(party: Sequence[Character]) -> list[str]:
     said = []
     for hero in party:
@@ -410,9 +416,15 @@ def _ways(party: Sequence[Character]) -> list[str]:
         if unasked := [srd.name_of("features", slug) for slug in unasked_reactions(sheet)]:
             said.append(
                 f"{hero.name}: no fight stops to ask about {_or(unasked)}. Say when it fits, and "
-                "record what it changes with make_ruling and its name as `rule`: half of the "
-                "damage told, given back, is `kind` healing with the plain number as `dice`."
+                "play it from its text, with roll_dice and with make_ruling, which takes its name "
+                "as `rule`."
             )
+        said += [
+            f"{hero.name}: {srd.name_of('features', slug)} gives back half of the damage told, "
+            "rounded up: `kind` healing with the plain number as `dice`."
+            for slug in _HALVES
+            if slug in has
+        ]
         if for_what := _reactions_of(hero):
             said.append(
                 f"{hero.name}: Opportunity Attacks are made at once, and each takes the "
@@ -599,7 +611,8 @@ async def rule(
 
 def _is_here(rule: str, campaign: Campaign, fight: Fight) -> bool:
     """Whether the entry ``rule``, such as "monsters/giant-spider", is a creature of the fight,
-    or a spell, an item or a feature that somebody in it has."""
+    or a spell, an item or a feature that somebody in it has, or a spell that such an item
+    casts."""
     here: set[str] = set()
     for foe in fight.foes:
         block = srd.lookup("monsters", foe.monster_template_slug or "")
@@ -608,6 +621,11 @@ def _is_here(rule: str, campaign: Campaign, fight: Fight) -> bool:
     for hero in campaign.characters:
         if hero.id in fighting:
             here |= {*hero.build.equipment, *castable(hero), *derive(hero.build).features}
+            here |= {
+                spell
+                for item in {*hero.build.equipment}
+                for spell in using.spells_in(srd.lookup("items", item))
+            }
     return rule.partition("/")[2] in here
 
 
@@ -658,7 +676,7 @@ async def _take(
     notes = [
         _free_cast(campaign, battle, scene.actor, moving=moving) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
-        _HIDE_IS_FREE if command.intent.intent_type == "hide" else "",
+        _HIDE_IS_FREE if _hid_for_free(command.intent) else "",
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
@@ -676,6 +694,11 @@ async def _take(
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
     )
+
+
+def _hid_for_free(intent: PlayerIntent) -> bool:
+    """Not by Cunning Action, which has paid with the Bonus Action."""
+    return intent.intent_type == "hide" and not intent.use_bonus_action
 
 
 def _ends_the_turn(intent: PlayerIntent, scene: Scene) -> str:
@@ -761,8 +784,8 @@ def _why_no_help(intent: PlayerIntent, scene: Scene) -> str:
     if away > 5:
         return f"Help reaches 5 ft: {scene.names[target]}, at {there}, is {away} ft away."
     return (
-        f"Help is for a foe who still stands, for somebody dying, or for somebody a spell holds, "
-        f"and {scene.names[target]} is none of these."
+        "Help is for a foe who still stands, for somebody dying or burning, or for somebody a "
+        f"spell holds, and {scene.names[target]} is none of these."
     )
 
 
@@ -883,7 +906,10 @@ def _how_much_there_is(reason: str, intent: PlayerIntent, scene: Scene) -> str:
         spent = counters.get(FEATURE_USE_COUNTER_PREFIX + feature, {}).get("spent", 0)
         left = scene.uses.get(feature, 0) - spent
         if (intent.pool_points or 0) > left:
-            return f"{who} has {left} left of {srd.name_of('features', feature)}: `amount` {left}."
+            name = srd.name_of("features", feature)
+            if left < 1:
+                return f"{who} has nothing left of {name} until a rest brings it back."
+            return f"{who} has {left} left of {name}: `amount` {left}."
         return _NO_AMOUNT
     item = srd.lookup("items", intent.item_id or "")
     limit = next(
@@ -892,9 +918,22 @@ def _how_much_there_is(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     if limit is None or item.uses is None:
         return _NO_AMOUNT
     spent = counters.get(ITEM_USE_COUNTER_PREFIX + item.slug, {}).get("spent", 0)
-    left = int(item.uses.max) * scene.equipment.count(item.slug) - spent
+    # Of what isn't used up the engine counts one, however many are carried.
+    copies = scene.equipment.count(item.slug)
+    left = int(item.uses.max) * (copies if item.uses.auto_destroy else 1) - spent
     most = min(limit or left, left)
-    return f"One use takes up to {most} charges, and {left} are left: `amount` 1 to {most}."
+    one = ""
+    if copies > 1 and not item.uses.auto_destroy:
+        one = f" Carrying {copies} of them counts as one."
+    if left < 1:
+        return f"No charges are left until they come back.{one}"
+    if left == 1:
+        return f"1 charge is left: `amount` 1.{one}"
+    upto = f"1 to {most}" if most > 1 else "1"
+    return (
+        f"One use takes up to {most} charge{'s' if most > 1 else ''}, and {left} are left: "
+        f"`amount` {upto}.{one}"
+    )
 
 
 _NO_AMOUNT = "`amount` changes nothing about this: leave it out."
@@ -1679,20 +1718,33 @@ def _reactions_spent(campaign: Campaign, battle: Battle) -> str:
     return "\n".join(lines)
 
 
+# What ends the Invisible condition. SRD 5.2 Invisibility and its Potion: "makes an attack roll,
+# deals damage, or casts a spell"; Hide: "you make a sound louder than a whisper, an enemy finds
+# you, you make an attack roll, or you cast a spell with a Verbal component".
+_SHOWN = "they make an attack roll, deal damage or cast a spell."
+_FOUND_OUT = (
+    "they make an attack roll or cast a spell with a Verbal component, or until they make a sound "
+    "louder than a whisper or an enemy finds them. The last two are for the game master to say: "
+    "make_ruling ends it with `kind` end_condition."
+)
+
+
 def _unseen(campaign: Campaign, battle: Battle) -> str:
     """Of a hero who has just become Invisible until they attack, or stopped being so by an
     Opportunity Attack: that the server makes those, and how to hold them back."""
-    struck, now, over = "", set[str](), set[str]()
+    struck, hiding, now, over = "", "", dict[str, str](), set[str]()
     for event in battle.events:
         match event:
             case AttackRolled(is_opportunity_attack=True):
                 struck = event.attacker_id
-            case IntentSubmitted() | TurnStarted():
-                struck = ""
+            case IntentSubmitted():
+                struck, hiding = "", event.actor_id if event.intent_type == "hide" else ""
+            case TurnStarted():
+                struck = hiding = ""
             case ConditionApplied(condition="invisible"):
-                now.add(event.target_id)
+                now[event.target_id] = _FOUND_OUT if event.target_id == hiding else _SHOWN
             case ConditionRemoved(condition="invisible"):
-                now.discard(event.target_id)
+                now.pop(event.target_id, None)
                 over |= {event.target_id} & {struck}
     lines = []
     for hero in campaign.characters:
@@ -1707,8 +1759,8 @@ def _unseen(campaign: Campaign, battle: Battle) -> str:
             )
         elif hero.id in now and not lasts:
             lines.append(
-                f"{hero.name} stays Invisible until they attack or cast a spell. An "
-                f"Opportunity Attack counts, and is made at once. {_how_to_hold_back(hero)}"
+                f"{hero.name} stays Invisible until {now[hero.id]} An Opportunity Attack "
+                f"counts, and is made at once. {_how_to_hold_back(hero)}"
             )
     return "\n".join(lines)
 
@@ -2020,6 +2072,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
             f"A bonus attack is open with {', '.join(map(srd.marked, weapons))}: attack with "
             "bonus_action true."
         )
+    lines += _marks(battle)
     if actor.action_available:
         lines += _ways_out(battle)
     grid = _running(campaign).scene
@@ -2138,6 +2191,24 @@ def _bonus_weapons(campaign: Campaign, battle: Battle) -> list[str]:
     return sorted({slug for attack in opened for slug in attack.weapon_ids} & carried)
 
 
+def _marks(battle: Battle) -> list[str]:
+    """The Hex or Hunter's Mark of the current creature that has nobody standing to be on."""
+    view, me = battle.view, battle.current()
+    now = view.marks_to_move.get(me.entity_id, frozenset())
+    later = view.marks_to_move_later.get(me.entity_id, frozenset())
+    who = battle.names[me.entity_id]
+    return [
+        f"{who} can move {srd.name_of('spells', slug)} to a new creature now: cast_spell takes the "
+        "Bonus Action and no slot."
+        for slug in sorted(now)
+        if me.bonus_action_available
+    ] + [
+        f"{who} can move {srd.name_of('spells', slug)} to a new creature from their next turn on, "
+        "without a slot. Cast in this turn it takes one."
+        for slug in sorted(later)
+    ]
+
+
 def _own_way_out(view: LiveCombatView, entity_id: str) -> WayOut | None:
     """What escape_grapple tries for this creature."""
     return next((w for w in view.ways_out_by_entity.get(entity_id, []) if w.by_itself), None)
@@ -2152,19 +2223,47 @@ def _held_by(way: WayOut) -> str:
 def _ways_out(battle: Battle) -> list[str]:
     """What the current creature can do about what holds it, or an ally of it."""
     view, me = battle.view, battle.current().entity_id
-    lines = []
-    if (way := _own_way_out(view, me)) is not None:
-        lines.append(f"{_held_by(way)}: escape_grapple takes the action for {_roll_against(way)}.")
+    own = _one_of_each(w for w in view.ways_out_by_entity.get(me, []) if w.by_itself)
+    lines = [
+        f"{_held_by(way)}: escape_grapple{f' (`option` {called(way)!r})' if len(own) > 1 else ''} "
+        f"takes the action for {_roll_against(way)}."
+        for way in own
+    ]
     for entity_id, ways in view.ways_out_by_entity.items():
-        other = next((w for w in ways if w.by_others), None)
-        if other is None or entity_id == me or not battle.with_the_party(view, entity_id):
+        if entity_id == me or not battle.with_the_party(view, entity_id):
             continue
-        frees = f"{_roll_against(other)} that frees them" if other.ability else "freeing them"
-        lines.append(
-            f"{battle.names[entity_id]} is held by {srd.name_of('spells', other.spell_id or '')}: "
-            f"help from someone within 5 ft of them takes the action for {frees}."
-        )
+        others = _one_of_each(w for w in ways if w.by_others)
+        dying = _at_zero(entity_id, battle)
+        lines += [
+            _freed_by_help(battle, entity_id, way, named=dying or len(others) > 1) for way in others
+        ]
     return lines
+
+
+def _one_of_each(ways: Iterable[WayOut]) -> list[WayOut]:
+    """The first way out of each spell, which is the one the engine takes."""
+    first: dict[str | None, WayOut] = {}
+    for way in ways:
+        first.setdefault(way.spell_id, way)
+    return [*first.values()]
+
+
+def _freed_by_help(battle: Battle, entity_id: str, way: WayOut, *, named: bool) -> str:
+    """What somebody beside a held or burning friend can do. ``named``: `help` alone would do
+    something else."""
+    who = battle.names[entity_id]
+    helped = f"help with `option` {called(way)!r}" if named else "help"
+    if way.spell_id == BURNING:
+        dying = " and a failed death save each time" if _at_zero(entity_id, battle) else ""
+        return (
+            f"{who} is burning, 1d4 Fire damage as each of their turns starts{dying}: {helped} "
+            "from someone within 5 ft of them takes the action and puts the flames out."
+        )
+    frees = f"{_roll_against(way)} that frees them" if way.ability else "freeing them"
+    return (
+        f"{who} is held by {srd.name_of('spells', way.spell_id or '')}: {helped} from someone "
+        f"within 5 ft of them takes the action for {frees}."
+    )
 
 
 def _roll_against(way: WayOut) -> str:

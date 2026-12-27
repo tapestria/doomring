@@ -185,7 +185,12 @@ Hellish Rebuke is cast on the caster's own next turn instead of at once.
 `fight_action` with `escape_grapple` takes the action against a grapple, and against a spell whose
 text gives one: Web, Entangle, Black Tentacles, Ensnaring Strike, Maze and a few more. The reply names
 what holds the character, the check and its DC. `help` next to a companion wakes them from Sleep,
-Eyebite or Hypnotic Pattern. A spell's saves come by themselves when its text asks for them: at the
+Eyebite or Hypnotic Pattern. Who is on fire puts the flames out with `escape_grapple` too, and ends up
+Prone, or somebody beside them does it with `help`. Where there are several to choose from, `option` says
+which to end: "grapple", "flames" or the spell. On somebody dying `help` stabilizes, and with "flames" it
+puts the fire out, as the flames cost them a failed death save on each of their turns.
+
+A spell's saves come by themselves when its text asks for them: at the
 end of each turn for Hold Person, after damage for Dominate Person.
 
 ## Class features in a fight
@@ -247,6 +252,9 @@ until it ends:
   them, and so does falling to 0 Hit Points. A fight rolls the saves after damage, also when the
   creature that has the spell isn't there. After damage outside one, `change_hp` says which save to
   roll, and "end concentration" records that it failed.
+- Hex and Hunter's Mark move to a new creature when theirs falls to 0 Hit Points: `cast_spell` on the next
+  one takes the Bonus Action and no slot. Hunter's Mark moves at once, Hex from the caster's next turn on.
+  The line of the turn says so.
 - Every other spell ends with the fight it was cast in, or is the table's to remember. Hex and Hunter's
   Mark need a creature of the fight, [`make_ruling`](#rulings) can make somebody Invisible, and of
   Foresight and Warding Bond the rules engine plays only a part.
@@ -804,7 +812,8 @@ a condition. It is a last resort, and it always shows:
 - Rulings need a reason, which the players read. The reply marks each one "not from the rules
   engine", the end of the fight lists it, and it stays on the campaign.
 - A fight takes 5. Ending a condition doesn't count, nor do rulings that name a creature, spell,
-  item or feature of the fight as their rule: the server leaves such texts to the assistant.
+  item or feature of the fight as their rule, or a spell that such an item casts: the server leaves such
+  texts to the assistant.
 - The creature's Resistances and Immunities still apply.
 - Outside a fight, rulings can only bring back a dead character or NPC, with 1 Hit Point.
 

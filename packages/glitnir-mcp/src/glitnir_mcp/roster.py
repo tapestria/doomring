@@ -526,13 +526,17 @@ def use_item(character: Character, item: str, option: str | None = None) -> str:
         text += f"\nIt casts {way.spell.name}: {srd.text_of('spells', way.spell.slug)}"
         text += _not_healed_yet(way.spell)
     text += _not_healed_yet(entry)
-    return f"{text}\n{_NOT_IN_A_FIGHT}" if way is not None and _goes_on(way) else text
+    if way is None or not _goes_on(way):
+        return text
+    there = f" {_USED_THERE}" if using.fits_a_turn(way, entry) else ""
+    return f"{text}\n{_NOT_ON_THE_SHEET}{there}"
 
 
-_NOT_IN_A_FIGHT = (
-    "The sheet doesn't show how long this lasts, and a fight starts without it: keep track of it "
-    "yourself. To count in a fight, the item has to be used there."
+_NOT_ON_THE_SHEET = (
+    "The sheet doesn't show this, nor how long it lasts, and a fight starts without it: keep track "
+    "of it yourself."
 )
+_USED_THERE = "To count in a fight, the item has to be used there."
 
 
 def _goes_on(way: using.Way) -> bool:

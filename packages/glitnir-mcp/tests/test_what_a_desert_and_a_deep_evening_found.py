@@ -280,7 +280,7 @@ async def test_the_invisible_are_told_how_to_hold_their_opportunity_attack_back(
     await act(player, "move", cell="5,14")
     await turn_of(player, "Tor")
     text = await act(player, "use_item", item="potion of invisibility")
-    assert "Tor stays Invisible until they attack or cast a spell" in text
+    assert "Tor stays Invisible until they make an attack roll, deal damage or cast a" in text
     assert "action no_reaction and character Tor" in text
     for _ in range(6):
         if "Tor's Opportunity Attack ended their Invisible condition" in text:

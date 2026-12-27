@@ -221,6 +221,25 @@ def after_a_hit(entry: Any) -> str:
     )
 
 
+def fits_a_turn(chosen: Way, entry: Any) -> bool:
+    """Whether a fight takes this use of the item: it needs no days or minutes, and is no
+    effect of a card, which comes of drawing it."""
+    if chosen.spell is None and not chosen.activity.activation.type:
+        return False
+    try:
+        check_on_a_turn(entry, None)
+        check_way_on_a_turn(chosen, entry)
+    except GameError:
+        return False
+    return True
+
+
+def spells_in(entry: Any) -> set[str]:
+    """The spells that the item casts."""
+    uuids = [a.spell.uuid for a in entry.activities if a.kind == "cast"]
+    return {s.slug for s in map(srd.library().get_spell_by_uuid, uuids) if s is not None}
+
+
 def cost(entry: Any, activity: Any) -> int:
     """How many of the item's uses the activity spends."""
     if entry.uses is None or not entry.uses.max.strip().isdigit():
@@ -270,10 +289,12 @@ __all__ = [
     "check_on_a_turn",
     "check_way_on_a_turn",
     "cost",
+    "fits_a_turn",
     "item_counted",
     "most_charges",
     "own_uses",
     "pick",
+    "spells_in",
     "way",
     "ways",
 ]

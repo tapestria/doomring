@@ -42,6 +42,7 @@ from dnd5e_engine.spellcasting import (
     resistance_choices,
 )
 from dnd5e_engine.types.combat import Combatant
+from dnd5e_engine.views import BURNING, WayOut
 
 from glitnir_mcp import lasting, picks, srd
 from glitnir_mcp.errors import GameError
@@ -99,7 +100,8 @@ ONE_OF_ITS_AREA = frozenset(
 _NAMES_ITS_TARGET = {
     "grapple": "who to grapple",
     "help": "the foe next to the hero that an ally will attack, or who is dying there, to "
-    "stabilize them, or whom a spell holds there, to free them",
+    "stabilize them, or whom a spell holds there, to free them, or who is burning there, to put "
+    "the flames out",
     "shove": "who to shove",
 }
 # Features that change a roll, an attack or the turn itself, for which the engine has no rule
@@ -769,8 +771,11 @@ def _choice(request: Request, options: tuple[CastOption, ...]) -> str:
 
 def _slot(request: Request, level: int, slug: str, scene: Scene) -> int | None:
     """The slot to spend: the one asked for, else the lowest that will do. A
-    Warlock's slots are all of one level, above most spells' own."""
+    Warlock's slots are all of one level, above most spells' own. A mark that moves on
+    from the fallen takes none, whichever was asked for."""
     me = scene.actor.entity_id
+    if slug in scene.view.marks_to_move.get(me, ()):
+        return None
     if request.slot_level is not None or level == 0 or scene.casts_free(slug):
         return request.slot_level
     pools = (scene.view.spell_slots_by_entity, scene.view.pact_slots_by_entity)
@@ -1338,6 +1343,38 @@ def _cost(way: list[str], ground: GridTopology, slow: set[str]) -> int:
     return sum(ground.edge_distance(a, b, slow=slow) or 0 for a, b in pairwise(way))
 
 
+def called(way: WayOut) -> str:
+    """How `option` names what an action frees somebody from."""
+    if way.spell_id is None:
+        return "grapple"
+    return "flames" if way.spell_id == BURNING else srd.name_of("spells", way.spell_id)
+
+
+def _escape(request: Request, scene: Scene, _targets: tuple[str, ...]) -> dict[str, Any]:
+    held = scene.view.ways_out_by_entity.get(scene.actor.entity_id, [])
+    return _which_hold(request, scene.actor.name, [way for way in held if way.by_itself])
+
+
+def _help(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    held = scene.view.ways_out_by_entity.get(targets[0], [])
+    return _which_hold(request, scene.names[targets[0]], [way for way in held if way.by_others])
+
+
+def _which_hold(request: Request, who: str, ways: list[WayOut]) -> dict[str, Any]:
+    """The one of ``ways`` that `option` names. Without it the engine takes the first."""
+    if request.option is None:
+        return {}
+    for hold in ways:
+        if key(request.option) == key(called(hold)):
+            return {"spell_id": hold.spell_id}
+    names = " or ".join(repr(name) for name in dict.fromkeys(map(called, ways)))
+    if names:
+        raise GameError(f"`option` names what to end: {names}. Nothing was spent.")
+    raise GameError(
+        f"Nothing holds {who} that `{request.action}` ends: leave `option` out. Nothing was spent."
+    )
+
+
 _FIELDS = {
     "attack": _attack,
     "cast_spell": _cast,
@@ -1345,6 +1382,8 @@ _FIELDS = {
     "use_feature": _use_feature,
     "move": _move,
     "shove": _shove,
+    "escape_grapple": _escape,
+    "help": _help,
 }
 
 
@@ -1358,6 +1397,7 @@ __all__ = [
     "Scene",
     "block_attacks",
     "build_intent",
+    "called",
     "find_creature",
     "over_an_edge",
     "spell_cast_by",
