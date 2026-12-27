@@ -176,7 +176,8 @@ packages/dnd5e-engine/
 │   └── smoke_clean_install.sh    builds wheels + installs them + runs the smoke
 ├── src/dnd5e_engine/
 │   ├── __init__.py         public API (__all__)
-│   ├── orchestrator.py     start/submit/advance/end combat seam + live state
+│   ├── orchestrator.py     start/submit/advance/end combat seam, the turn loop
+│   ├── combat/             what the seam stands on: live state, targeting, event folding, ...
 │   ├── spatial.py          grid topology, cell_id / parse_cell
 │   ├── specs.py            GridScene, party/encounter specs
 │   ├── check.py            out-of-combat ability check / saving throw resolver

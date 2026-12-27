@@ -239,7 +239,7 @@ class PartyMemberSpec(BaseModel):
     # projects to ``None`` and assumes proficient with every weapon (the
     # legacy behaviour); an explicitly-set field, even an empty tuple/list,
     # projects to a real list and every attack is enforced against it by
-    # category or slug. See ``orchestrator.py::_is_proficient_with_weapon``.
+    # category or slug. See ``combat/roster.py::_is_proficient_with_weapon``.
     save_proficiencies: tuple[str, ...] = ()
     skill_proficiencies: tuple[str, ...] = ()
     skill_expertise: tuple[str, ...] = ()

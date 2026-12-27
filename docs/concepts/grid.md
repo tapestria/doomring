@@ -360,7 +360,7 @@ The model is entirely opt-in — a scene with no lighting data resolves exactly 
 a scene did before the fields existed. No light sources, and darkness does not
 apply the Blinded condition.
 
-A composite predicate (`orchestrator.py::_combatant_can_see`) layers Blinded
+A composite predicate (`combat/targeting.py::_combatant_can_see`) layers Blinded
 (viewer) and Invisible (target) on top of `can_see`: only Blindsight in range
 sees through Blinded, and Blindsight or Truesight in range, with line of
 sight, sees an Invisible target — never darkvision. Every SRD

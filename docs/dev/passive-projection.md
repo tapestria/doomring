@@ -56,7 +56,7 @@ known and *how long* it is active.
    build time**. The interpreter is pure (zero I/O, never raises); allowlist
    misses go to `skipped_keys` for the calling seam to log.
 
-2. **Combat-time, active-effect fold** — `orchestrator.py::_fold_active_effect_changes`,
+2. **Combat-time, active-effect fold** — `combat/effect_projection.py::_fold_active_effect_changes`,
    run per intent inside `_project_target_modifiers` over each combatant's live
    `active_effects`. Folds a *currently-live* `ActiveEffect`'s Foundry-shaped
    `changes` into the per-target sidecar dicts the resolvers read
@@ -66,7 +66,7 @@ known and *how long* it is active.
    feature fires, so the fold naturally sees it exactly while it is active and
    never at rest.
 
-3. **Per-intent, target-modifier projection** — `orchestrator.py::_project_target_modifiers`,
+3. **Per-intent, target-modifier projection** — `combat/effect_projection.py::_project_target_modifiers`,
    the caller of tiers 2's fold. Merges each combatant's *static* `Combatant`
    defensive lists (`damage_resistances`/`damage_immunities`) plus SRD-condition
    projections (`rules/conditions.py::project_passive_damage_modifiers`) into

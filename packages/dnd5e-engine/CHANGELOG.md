@@ -31,8 +31,13 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
 - `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
   six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
   `existing_concentration` and `ieffect_graph`.
-- `orchestrator` is about 540 lines shorter: what it did in several places for the same thing, it does in one.
-  No public name, event or roll changes.
+- `orchestrator` does in one place what it did in several for the same thing, and eight parts of it are
+  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. No public name,
+  event or roll changes, and the names that hosts import from `orchestrator` are still there. The parts keep
+  logging as `dnd5e_engine.orchestrator`.
+- The classes `PlayerIntent`, `CombatHandle`, `ReactionOffer` and `IntentRejectedError` are defined in
+  `dnd5e_engine.combat.intents`, so their `__module__` says that.
+- `dnd5e_engine.orchestrator.__all__` lists `ReactionOffer`.
 
 ### Removed
 

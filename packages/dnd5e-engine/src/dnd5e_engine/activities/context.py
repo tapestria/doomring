@@ -693,7 +693,7 @@ class ActivityResolutionContext:
     # Extra damage the caster deals each time it hits a creature with an attack
     # roll, by target ``entity_id``: SRD 5.2 Hunter's Mark, "you deal an extra
     # 1d6 Force damage to the target whenever you hit it with an attack roll",
-    # and Hex. Projected by ``orchestrator.py::_on_hit_extra_damage``.
+    # and Hex. Projected by ``combat/effect_projection.py::_on_hit_extra_damage``.
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
     # SRD 5.2 Potent Cantrip: "When you cast a cantrip at a creature and you miss
     # with the attack roll or the target succeeds on a saving throw against the

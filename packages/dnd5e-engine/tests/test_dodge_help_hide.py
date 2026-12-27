@@ -6,7 +6,7 @@ and you make Dexterity saving throws with Advantage. You lose these benefits
 if you have the Incapacitated condition or if your Speed is 0."
 
 The "if you can see the attacker" conjunct on the attack-disadvantage half is
-now gated (C16b: ``orchestrator.py::_combatant_can_see``, folded into
+now gated (C16b: ``combat/targeting.py::_combatant_can_see``, folded into
 ``ActivityResolutionContext.target_dodging`` before ``activities/attack.py``
 sees it) — see ``tests/test_c16b_vision.py`` for the vision-gated coverage.
 
