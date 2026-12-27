@@ -15,7 +15,6 @@ from dnd5e_srd_data.schema.common import Activity, HealActivity, SaveActivity
 from dnd5e_srd_data.schema.monster import ActionCondition, CreatureSize, MonsterAction
 from dnd5e_srd_data.schema.spell import Spell, SpellEnding
 
-from dnd5e_engine.activities.actor_stats import save_modifier
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import UNSUMMONED_ROLL_DATA
 from dnd5e_engine.activities.context import (
@@ -24,8 +23,8 @@ from dnd5e_engine.activities.context import (
     DamageReaction,
     DamageReduction,
 )
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import rolled_damage_part
+from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.dice import roll_expr, rolled_damage_part
 from dnd5e_engine.activities.effects import (
     effect_id_from_name,
     is_condition_immune,
@@ -40,6 +39,7 @@ from dnd5e_engine.combat.effect_projection import (
     _build_hydration_payload,
     _hp_max_raise,
     _on_hit_extra_damage,
+    _save_entry,
 )
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat, _OpenHit, _Volley
@@ -56,6 +56,7 @@ from dnd5e_engine.combat.roster import (
     _effective_speed,
     _endings_of,
     _feature_uses_left,
+    _features_in_force,
     _fell,
     _find_combatant,
     _granted_feature_slugs,
@@ -140,7 +141,6 @@ from dnd5e_engine.rules.conditions import (
     Condition,
     d20_test_penalty,
     is_condition_active,
-    project_passive_save_modifiers,
 )
 from dnd5e_engine.spellcasting import (
     emanation_halves_speed,
@@ -828,6 +828,35 @@ def _end_webs_left(live: _LiveCombat, mover_id: str) -> None:
             _end_hold(live, identity, spec, reason="moved")
 
 
+def _roll_save_d20(
+    live: _LiveCombat,
+    target: Combatant,
+    ability: Ability,
+    *,
+    favor: tuple[AdvantageSource, ...] = (),
+    favor_causes: tuple[str, ...] = (),
+) -> tuple[D20Result, int] | None:
+    """The roll and the total of a save that no activity forces, with all that counts on a
+    save an activity does (``_save_entry``): conditions, spells, items, features and an Aura
+    of Protection. ``None`` where a condition fails it without a die: SRD 5.2 Paralyzed and
+    its like fail Strength and Dexterity saves."""
+    entry = _save_entry(live, target)
+    code = ability.upper()
+    if code in entry.get("passive_save_auto_fail", []):
+        return None
+    favored = code in entry["passive_save_adv"]
+    hindered = code in entry["passive_save_dis"]
+    sources = AdvantageSources(
+        advantage=(*(("condition:target",) if favored else ()), *favor),
+        disadvantage=("condition:target",) if hindered else (),
+        causes=(*entry.get("save_mode_causes", {}).get(code, ()), *favor_causes),
+    )
+    modifier = entry["saves"][ability] + d20_test_penalty(target.conditions)
+    roll = roll_d20_test(live.rng, modifier, sources)
+    dice = entry.get("passive_save_bonus")
+    return roll, roll.total + (roll_expr(dice, live.rng) if dice else 0)
+
+
 def _roll_plain_save(
     live: _LiveCombat,
     target: Combatant,
@@ -841,32 +870,20 @@ def _roll_plain_save(
     source_id: str | None,
     cause: SaveCause,
 ) -> SaveRolled:
-    """One save outside an activity, rolled and reported: ``target``'s ability
-    modifier and proficiency bonus, under the conditions it has now. SRD 5.2
-    Paralyzed and its like fail a Strength or Dexterity save without a die,
-    Restrained rolls Dexterity at Disadvantage.
+    """One save outside an activity, rolled (``_roll_save_d20``) and reported.
 
     ``activities/save_primitive.roll_save`` never sees these saves, so an armed
     Legendary Resistance is used here: the ``SaveRolled`` carries what it makes
     of the roll, and ``LegendaryResistanceUsed`` follows it."""
-    projected = project_passive_save_modifiers(_condition_names(target))
-    roll = None
-    if ability.upper() not in projected.get("passive_save_auto_fail", []):
-        hindered = ability.upper() in projected.get("passive_save_dis", [])
-        sources = AdvantageSources(
-            advantage=favor,
-            disadvantage=("condition:target",) if hindered else (),
-            causes=(*(("Restrained",) if hindered else ()), *favor_causes),
-        )
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        roll = roll_d20_test(live.rng, modifier, sources)
-    succeeded = roll is not None and roll.total >= dc
+    rolled = _roll_save_d20(live, target, ability, favor=favor, favor_causes=favor_causes)
+    roll, total = rolled or (None, 0)
+    succeeded = roll is not None and total >= dc
     lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
     save = SaveRolled(
         target_id=target.entity_id,
         ability=ability,
         dc=dc,
-        roll_total=roll.total if roll else 0,
+        roll_total=total,
         succeeded=succeeded or lr_remaining is not None,
         advantage=roll.mode if roll else "normal",
         natural=roll.kept if roll else None,
@@ -885,6 +902,7 @@ def _roll_plain_save(
 
 
 _MONKS_FOCUS: Final = "monks-focus"
+_ELDRITCH_MIND: Final = "eldritch-mind"
 
 
 def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
@@ -1346,32 +1364,21 @@ def _emit_apply_damage(
     # its damage; damage an immunity reduced to 0 was not taken. If the damaged
     # combatant is concentrating on an effect (tracked in
     # ``concentration_chain``), roll the CON save and cascade on
-    # failure. The save applies the concentrating creature's real CON
-    # modifier + proficiency bonus (F1c, via ``actor_stats``) and goes
-    # through the shared ``roll_d20_test`` primitive (F2c) with no
-    # advantage source, so it is still a single draw.
+    # failure.
     # Capped at 30 — SRD 5.2 "up to a maximum DC of 30" (2024-specific; the 2014
     # formula has no cap).
     # Done BEFORE death synthesis so a dropped-conc + slain caster
     # still surface the cascade before the Death event.
     caster_chain = live.concentration_chain.get(event.target_id)
-    if caster_chain and hit.damage > 0:
+    concentrator = _find_combatant(live, event.target_id) if caster_chain else None
+    if concentrator is not None and hit.damage > 0:
         dc = min(30, max(10, hit.damage // 2))
-        concentrator = _find_combatant(live, event.target_id)
-        # The ``else 0`` cannot fire in practice: ``concentration_chain`` is
-        # only ever keyed by an entity that is in ``live.initiative``, and the
-        # damage that got us here was applied to that same combatant. It stays
-        # because ``_emit_apply_damage`` is contractually non-throwing — a
-        # missing combatant degrades to an unmodified save rather than
-        # aborting damage application mid-flight.
-        # SRD 5.2 Exhaustion — the concentration CON save is a D20 Test.
-        modifier = (
-            save_modifier(concentrator, "con").total + d20_test_penalty(concentrator.conditions)
-            if concentrator
-            else 0
-        )
-        roll = roll_d20_test(live.rng, modifier, AdvantageSources())
-        roll_total = roll.total
+        # SRD 5.2 Eldritch Mind: "Advantage on Constitution saving throws that you make
+        # to maintain Concentration".
+        keen = _ELDRITCH_MIND in _features_in_force(live, concentrator)
+        rolled = _roll_save_d20(live, concentrator, "con", favor=("trait",) if keen else ())
+        assert rolled is not None  # no condition fails a Constitution save
+        roll, roll_total = rolled
         succeeded = roll_total >= dc
         # C18 §Monster action economy — Legendary Resistance: the
         # concentration check bypasses ``activities/save_primitive.roll_save``
@@ -1380,9 +1387,7 @@ def _emit_apply_damage(
         # ``LegendaryResistanceUsed`` is emitted after it — via the same
         # shared helpers the repeat save uses.
         lr_remaining = (
-            _consume_armed_legendary_resistance(live, concentrator)
-            if not succeeded and concentrator is not None
-            else None
+            _consume_armed_legendary_resistance(live, concentrator) if not succeeded else None
         )
         if lr_remaining is not None:
             succeeded = True

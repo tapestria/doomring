@@ -1,0 +1,174 @@
+"""What features, spells and an Aura of Protection add to a saving throw counts on every
+saving throw of a combat: the one a spell forces, the one that keeps Concentration, the one
+against a Shove."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from dnd5e_srd_data.schema.common import PassiveEffect
+
+from dnd5e_engine import ActiveEffect
+from dnd5e_engine.events import ConcentrationCheck, SaveRolled
+from dnd5e_engine.lib_loader import get_lib_loader
+from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.spatial import cell_id
+from tests.c21_support import act, events, foe, monster_turn, pc, start
+
+HERO, MAGE, FRIEND = "char:hero", "char:mage", "char:friend"
+FORCES = {
+    "DEX": "sacred-flame",
+    "INT": "befuddlement",
+    "WIS": "hold-person",
+    "CHA": "banishment",
+}
+LOADER = get_lib_loader()
+
+
+def _always_on(slug: str) -> list[PassiveEffect]:
+    feature = LOADER.get_feature(slug)
+    return [e for e in feature.passive_effects if not e.disabled] if feature else []
+
+
+# (feature, ability) of every feature of the data with Advantage on an ability's saves that
+# nobody has to switch on.
+ADVANTAGE = sorted(
+    (slug, change.key.split(".")[2].upper())
+    for slug in LOADER.list_slugs("features")
+    for effect in _always_on(slug)
+    for change in effect.changes
+    if change.key.endswith(".save.roll.mode")
+)
+
+
+def _owner(feature: str) -> dict[str, Any]:
+    """A character of the class or species that grants ``feature``."""
+    for slug in LOADER.list_slugs("classes"):
+        found = LOADER.get_class(slug)
+        if found and feature in {g.slug for g in found.granted_features}:
+            return {"class_slug": slug, "character_level": 20}
+    for slug in LOADER.list_slugs("species"):
+        species = LOADER.get_species(slug)
+        if species and feature in {g.slug for g in species.granted_features}:
+            return {"species_slug": slug, "character_level": 1}
+    raise AssertionError(f"nobody has {feature}")
+
+
+def _forced(spell: str, seed: int = 1, **hero: Any) -> tuple[SaveRolled, _LiveCombat]:
+    """The save a mage's ``spell`` forces on the hero, 10 feet from a friend."""
+    party = [
+        pc(
+            MAGE,
+            class_slug="wizard",
+            character_level=17,
+            intelligence=20,
+            spells_known=[spell],
+            spell_slots={level: 1 for level in range(1, 10)},
+            zone_id=cell_id(0, 0),
+        ),
+        pc(HERO, **({"initiative": 10, "zone_id": cell_id(3, 0)} | hero)),
+    ]
+    handle, live = start(party, seed=seed, encounter=[foe(zone_id=cell_id(9, 9))])
+    act(handle, MAGE, intent_type="cast_spell", spell_id=spell, target_id=HERO)
+    [save] = [e for e in events(live, SaveRolled) if e.target_id == HERO]
+    return save, live
+
+
+def test_the_data_has_such_features() -> None:
+    assert {"danger-sense", "gnomish-cunning"} <= {feature for feature, _ in ADVANTAGE}
+
+
+@pytest.mark.parametrize(("feature", "ability"), ADVANTAGE)
+def test_a_feature_gives_advantage_on_the_save_a_spell_forces(feature: str, ability: str) -> None:
+    save, _ = _forced(FORCES[ability], **_owner(feature))
+    assert save.advantage == "advantage"
+    assert save.causes == [feature.replace("-", " ").title()]
+    assert _forced(FORCES[ability])[0].advantage == "normal"
+
+
+def _paladin(level: int, away: int, **fields: Any) -> Any:
+    return pc(
+        FRIEND,
+        **(
+            {
+                "class_slug": "paladin",
+                "character_level": level,
+                "charisma": 18,
+                "initiative": 5,
+                "zone_id": cell_id(away, 5),
+            }
+            | fields
+        ),
+    )
+
+
+def _shoved(friend: Any) -> int | None:
+    """The modifier of a hero 25 feet down the map whom a companion shoves."""
+    party = [pc(MAGE, zone_id=cell_id(0, 4)), pc(HERO, initiative=15, zone_id=cell_id(0, 5))]
+    handle, live = start([*party, friend], seed=1, encounter=[foe(zone_id=cell_id(9, 9))])
+    act(handle, MAGE, intent_type="shove", target_id=HERO)
+    return events(live, SaveRolled)[0].modifier
+
+
+@pytest.mark.parametrize(
+    ("level", "away", "bonus"),
+    [(5, 1, 0), (6, 2, 4), (6, 3, 0), (17, 3, 0), (18, 6, 4), (18, 7, 0)],
+)
+def test_an_aura_of_protection_reaches_as_far_as_its_level(
+    level: int, away: int, bonus: int
+) -> None:
+    """SRD 5.2: "a 10-foot Emanation"; Aura Expansion, level 18: "a 30-foot Emanation"."""
+    assert _shoved(_paladin(level, away)) == bonus
+
+
+def test_an_aura_ends_with_its_paladin_s_senses_and_adds_one_at_least() -> None:
+    asleep = ActiveEffect(
+        id="e", name="Sleep", origin="cast:e:e", target_id=FRIEND, statuses=["unconscious"]
+    )
+    party = [
+        pc(MAGE),
+        pc(HERO, initiative=15, zone_id=cell_id(0, 1)),
+        _paladin(6, 1, zone_id=cell_id(1, 1)),
+    ]
+    handle, live = start(party, seed=1, active_effects=[asleep])
+    act(handle, MAGE, intent_type="shove", target_id=HERO)
+    assert events(live, SaveRolled)[0].modifier == 0
+    assert _shoved(_paladin(6, 1, charisma=8)) == 1
+
+
+def test_a_paladin_has_the_aura_too() -> None:
+    save, _ = _forced("sacred-flame", class_slug="paladin", character_level=6, charisma=18)
+    assert save.modifier == 4
+
+
+def _concentration(**hero: Any) -> ConcentrationCheck:
+    """The hero is hit while concentrating on Bless."""
+    for seed in range(1, 30):
+        fields = {
+            "class_slug": "cleric",
+            "character_level": 5,
+            "wisdom": 16,
+            "hp_current": 400,
+            "hp_max": 400,
+            "spells_known": ["bless"],
+            "spell_slots": {1: 1},
+            "ac": 1,
+        }
+        handle, live = start([pc(HERO, **(fields | hero))], seed=seed)
+        act(handle, HERO, intent_type="cast_spell", spell_id="bless", target_ids=[HERO])
+        monster_turn(handle)
+        if checks := events(live, ConcentrationCheck):
+            return checks[0]
+    raise AssertionError("the foe never hit")
+
+
+def test_what_helps_a_save_helps_to_keep_concentration() -> None:
+    """The blessed cleric's d4; and Eldritch Mind's Advantage."""
+    check = _concentration()
+    assert check.natural is not None
+    assert check.modifier is not None
+    assert 1 <= check.roll_total - check.natural - check.modifier <= 4
+    assert check.advantage == "normal"
+    warlock = {"classes": {"cleric": 4, "warlock": 1}, "chosen_features": ("eldritch-mind",)}
+    assert _concentration(**warlock).advantage == "advantage"

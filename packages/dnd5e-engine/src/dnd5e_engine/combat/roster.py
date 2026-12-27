@@ -552,6 +552,16 @@ def _granted_feature_slugs(caster: Combatant) -> frozenset[str]:
     return frozenset(leveled) | frozenset(caster.chosen_features)
 
 
+def _features_in_force(live: _LiveCombat, c: Combatant) -> frozenset[str]:
+    """The features ``c`` has in the body it has now. SRD 5.2 Wild Shape lets it retain "class
+    features ... and feats", not its species' traits; a Polymorph keeps neither."""
+    if c.entity_id not in live.transforms:
+        return _granted_feature_slugs(c)
+    if not _is_wild_shaped(live, c.entity_id):
+        return frozenset()
+    return _granted_feature_slugs(c.model_copy(update={"species_slug": None}))
+
+
 def _uses_roll_data(caster: Combatant, scale_values: Mapping[str, int | str]) -> UsesRollData:
     """The caster's numbers for a ``uses.max`` formula."""
     return UsesRollData(

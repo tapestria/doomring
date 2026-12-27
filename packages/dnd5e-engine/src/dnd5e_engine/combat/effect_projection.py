@@ -22,13 +22,20 @@ from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
     _class_levels,
     _dodge_benefit_active,
+    _features_in_force,
     _flat_change_value,
     _from_spell,
     _granted_feature_slugs,
 )
-from dnd5e_engine.combat.targeting import _condition_check_sources, _fear_source_in_sight
+from dnd5e_engine.combat.targeting import (
+    _allied_ids,
+    _condition_check_sources,
+    _fear_source_in_sight,
+)
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import (
+    active_condition_names,
+    conditions_block_actions,
     d20_test_penalty,
     project_passive_check_modifiers,
     project_passive_damage_modifiers,
@@ -585,10 +592,78 @@ def _avoided_with_advantage(live: _LiveCombat, c: Combatant) -> list[str]:
     """The conditions ``c`` has Advantage on saves to avoid or end. A shape-shifted
     creature has none: species traits aren't among what SRD 5.2 Wild Shape and
     Polymorph let it retain."""
-    if c.species_slug is None or c.entity_id in live.transforms:
+    if c.species_slug is None:
         return []
-    granted = _granted_feature_slugs(c)
+    granted = _features_in_force(live, c)
     return [condition for trait, condition in _ADVANTAGE_TO_AVOID.items() if trait in granted]
+
+
+#: Features that give Advantage on every saving throw with these abilities. SRD 5.2 Danger
+#: Sense: "You have Advantage on Dexterity saving throws unless you have the Incapacitated
+#: condition." Gnomish Cunning: "on Intelligence, Wisdom, and Charisma saving throws."
+_DANGER_SENSE: Final = "danger-sense"
+_ADVANTAGE_ON_SAVES: Final = {
+    _DANGER_SENSE: ("DEX",),
+    "gnomish-cunning": ("INT", "WIS", "CHA"),
+}
+_AURA_OF_PROTECTION: Final = "aura-of-protection"
+
+
+def _aura_of_protection(live: _LiveCombat, c: Combatant) -> int:
+    """What the best Aura of Protection around ``c`` adds to its saving throws. SRD 5.2: "You
+    and your allies in the aura gain a bonus to saving throws equal to your Charisma modifier
+    (minimum bonus of +1)"; "a creature can benefit from only one Aura of Protection at a
+    time"; "inactive while you have the Incapacitated condition"."""
+    best = 0
+    cell = live.actor_zone.get(c.entity_id)
+    for paladin in live.initiative:
+        if "paladin" not in _class_levels(paladin) or not paladin.is_alive:
+            continue
+        features = _features_in_force(live, paladin)
+        if _AURA_OF_PROTECTION not in features or conditions_block_actions(
+            active_condition_names(paladin.conditions)
+        ):
+            continue
+        center = live.actor_zone.get(paladin.entity_id)
+        reach = 30 if "aura-expansion" in features else 10
+        if paladin.entity_id == c.entity_id or (
+            cell is not None
+            and center is not None
+            and c.entity_id in _allied_ids(live, paladin.entity_id)
+            and live.topology.within_range(center, cell, reach)
+        ):
+            best = max(best, 1, ability_modifier_of(paladin, "cha"))
+    return best
+
+
+def _add_what_helps_saves(live: _LiveCombat, c: Combatant, entry: dict[str, Any]) -> None:
+    """Add to ``c``'s save entry what neither its conditions nor its active effects say."""
+    # SRD 5.2 Dodge: "you make Dexterity saving throws with Advantage". Unlike the attack
+    # half of the benefit it asks for no sight of whoever forces the save.
+    if _dodge_benefit_active(live, c):
+        entry["passive_save_adv"].append("DEX")
+        _name_save_mode(entry, "DEX", "Dodge")
+    if avoided := _avoided_with_advantage(live, c):
+        entry["save_adv_against"] = avoided
+    if c.entity_type == "Character":
+        features = _features_in_force(live, c)
+        blocked = conditions_block_actions(active_condition_names(c.conditions))
+        for feature, abilities in _ADVANTAGE_ON_SAVES.items():
+            if feature not in features or (feature == _DANGER_SENSE and blocked):
+                continue
+            for ability in abilities:
+                entry["passive_save_adv"].append(ability)
+                _name_save_mode(entry, ability, feature.replace("-", " ").title())
+    if bonus := _aura_of_protection(live, c):
+        entry["saves"] = {ability: mod + bonus for ability, mod in entry["saves"].items()}
+
+
+def _save_entry(live: _LiveCombat, c: Combatant) -> dict[str, Any]:
+    """``c``'s entry of ``save_modifiers`` (``_build_hydration_payload``), for a save that no
+    activity forces."""
+    entry, _ = _project_target_modifiers(c, live, {})
+    _add_what_helps_saves(live, c, entry)
+    return entry
 
 
 def _build_hydration_payload(live: _LiveCombat) -> dict[str, Any]:
@@ -608,24 +683,9 @@ def _build_hydration_payload(live: _LiveCombat) -> dict[str, Any]:
     check_modifiers: dict[str, dict[str, Any]] = {}
     for c in live.initiative:
         per_target_entry, check_entry = _project_target_modifiers(c, live, passive_damage_modifiers)
+        _add_what_helps_saves(live, c, per_target_entry)
         save_modifiers[c.entity_id] = per_target_entry
         check_modifiers[c.entity_id] = check_entry
-
-    # SRD 5.2 §Actions in Combat — Dodge: "you make Dexterity saving throws
-    # with Advantage" while the benefit is active. Folded onto the SAME
-    # per-target ``passive_save_adv`` list ``build_context.py`` reshapes
-    # into ``ActivityResolutionContext.passive_save_adv`` — no separate
-    # sidecar. SRD 5.2 gives this DEX-save half no "can see" conjunct at
-    # all — unlike the sibling attack-disadvantage half, whose "if you can
-    # see the attacker" conjunct is applied at the ``target_dodging`` ctx
-    # sites (C16b, ``_combatant_can_see``), this half stays unconditioned
-    # on vision.
-    for c in live.initiative:
-        if _dodge_benefit_active(live, c):
-            save_modifiers[c.entity_id]["passive_save_adv"].append("DEX")
-            _name_save_mode(save_modifiers[c.entity_id], "DEX", "Dodge")
-        if avoided := _avoided_with_advantage(live, c):
-            save_modifiers[c.entity_id]["save_adv_against"] = avoided
 
     # ── C12 — SRD 5.2 Exhaustion ``-2 x level`` on every D20 Test, per entity ─
     # Only exhausted entities get a row, so an unexhausted combat hands the
