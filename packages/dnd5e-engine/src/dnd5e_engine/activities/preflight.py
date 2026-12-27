@@ -46,14 +46,12 @@ from .attack import (
     _stat_block_damage_parts,
 )
 from .attack import _governing_ability as _attack_ability
-from .attack import _resolve_critical_bonus as _attack_critical_bonus
 from .cast import delegate_cast
 from .check import _resolve_dc as _check_dc
 from .check import _resolve_skill_ability
-from .damage import _resolve_critical_bonus as _damage_critical_bonus
 from .dice import RolledDice, roll_damage_part, roll_expr
 from .effects import passive_effect_to_active_effect
-from .formula import resolve_damage_block
+from .formula import resolve_damage_block, rolled_formula
 from .heal import has_healing
 from .save import _governing_ability as _save_damage_ability
 from .save import _resolve_dc as _save_dc
@@ -138,7 +136,7 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
     elif isinstance(activity, DamageActivity):
         damage = _roll_parts(activity.damage.parts, ctx, ctx.spellcasting_ability)
         if activity.damage.critical.bonus:
-            _damage_critical_bonus(activity.damage.critical.bonus, ctx)
+            rolled_formula(activity.damage.critical.bonus, ctx, ability=ctx.spellcasting_ability)
     elif isinstance(activity, AttackActivity):
         damage = _evaluate_attack(activity, ctx, weapon)
     elif isinstance(activity, SaveActivity):
@@ -167,7 +165,7 @@ def _evaluate_attack(
         _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
     if activity.damage.critical.bonus:
-        _attack_critical_bonus(activity.damage.critical.bonus, ctx, ability)
+        rolled_formula(activity.damage.critical.bonus, ctx, ability=ability)
     return damage
 
 

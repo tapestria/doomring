@@ -58,7 +58,6 @@ baked in, so the mod is added here, not double-counted.
 
 from __future__ import annotations
 
-import logging
 import re
 from collections import defaultdict
 from dataclasses import replace
@@ -72,7 +71,12 @@ from dnd5e_engine.activities.apply import apply_damage, damage_share
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import RolledDice, roll_expr, rolled_damage_part, rolled_expr
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import resolve_damage_block, resolve_roll_data
+from dnd5e_engine.activities.formula import (
+    part_damage_type,
+    resolve_damage_block,
+    resolve_roll_data,
+    rolled_formula,
+)
 from dnd5e_engine.activities.mastery import apply_mastery_on_hit, apply_mastery_on_miss
 from dnd5e_engine.events import AdvantageMode, AdvantageSource, AttackRolled
 from dnd5e_engine.rules.conditions import (
@@ -89,8 +93,6 @@ if TYPE_CHECKING:
     from dnd5e_engine.types.combat import Combatant
 
     from .context import ActivityResolutionContext, AttackKind
-
-_LOGGER = logging.getLogger(__name__)
 
 # SRD 5.2 Archery: "You gain a +2 bonus to attack rolls you make with Ranged weapons."
 _ARCHERY_BONUS: Final = 2
@@ -1205,7 +1207,7 @@ def _apply_on_hit_damage(
         )
 
     for part in _stat_block_damage_parts(activity, ctx, weapon):
-        damage_type = _part_type(part, activity.id, ctx)
+        damage_type = part_damage_type(part, activity.id, ctx)
         if damage_type is None:
             continue
         if first_type is None:
@@ -1222,8 +1224,8 @@ def _apply_on_hit_damage(
         )
 
     if is_crit and activity.damage.critical.bonus and first_type is not None:
-        by_type[first_type] += _resolve_critical_bonus(
-            activity.damage.critical.bonus, ctx, governing_ability
+        by_type[first_type] += rolled_formula(
+            activity.damage.critical.bonus, ctx, ability=governing_ability
         )
 
     # Added once, to the first damage type, and never doubled on a crit.
@@ -1571,55 +1573,3 @@ def _roll_base_weapon_damage(
             first_type = part.damage_type
         by_type[part.damage_type] += rolled
     return first_type
-
-
-def _part_type(
-    part: DamagePartBlock, activity_id: str, ctx: ActivityResolutionContext
-) -> str | None:
-    """The single damage type an activity part applies as.
-
-    Mirrors ``activities/damage.py:_part_type``: a single-type part applies as that
-    type; a multi-type part resolves the player's ``ctx.damage_type_choices`` (or
-    defaults to the first, logged at INFO); a typeless part is logged and skipped.
-    """
-    if not part.types:
-        _LOGGER.warning(
-            "damage_part_untyped activity_id=%s denomination=%s number=%s",
-            activity_id,
-            part.denomination,
-            part.number,
-        )
-        return None
-    if len(part.types) == 1:
-        return part.types[0]
-
-    chosen = ctx.damage_type_choices.get(activity_id)
-    if chosen is not None and chosen in part.types:
-        return chosen
-    if chosen is not None:
-        _LOGGER.warning(
-            "damage_type_choice_invalid activity_id=%s chose=%s options=%s",
-            activity_id,
-            chosen,
-            part.types,
-        )
-    _LOGGER.info(
-        "damage_type_defaulted activity_id=%s chose=%s options=%s",
-        activity_id,
-        part.types[0],
-        part.types,
-    )
-    return part.types[0]
-
-
-def _resolve_critical_bonus(
-    bonus: str, ctx: ActivityResolutionContext, governing_ability: str | None
-) -> RolledDice:
-    """Resolve @-tokens in ``damage.critical.bonus`` and evaluate it.
-
-    The crit bonus is a flat formula (the Mace of Smiting ships ``"7"``); it folds
-    via the seeded rng for parity with the dice path even though the SRD corpus
-    carries no dice in it.
-    """
-    resolved = resolve_roll_data(bonus, ctx, ability=governing_ability)
-    return rolled_expr(resolved, ctx.rng)

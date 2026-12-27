@@ -46,18 +46,14 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, Final, get_args
 
 from dnd5e_engine.activities.apply import apply_damage
-from dnd5e_engine.activities.dice import RolledDice, roll_expr, rolled_damage_part
+from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import (
-    MissingSpellcastingAbilityError,
-    resolve_damage_block,
-    resolve_roll_data,
-)
+from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, stated_dc
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.events import Ability, LegendaryResistanceUsed, SaveRolled
 
 if TYPE_CHECKING:
-    from dnd5e_srd_data.schema.common import DamagePartBlock, SaveActivity
+    from dnd5e_srd_data.schema.common import SaveActivity
 
     from dnd5e_engine.types.combat import Combatant
 
@@ -174,24 +170,13 @@ def _conditions_given(activity: SaveActivity, ctx: ActivityResolutionContext) ->
 
 
 def _resolve_dc(activity: SaveActivity, ctx: ActivityResolutionContext) -> int:
-    """Resolve ``save.dc`` to a concrete int per ``save.dc.calculation``.
+    """The save's DC, as ``formula.stated_dc`` reads it: a save that states none
+    raises ``ValueError``.
 
-    * ``"spellcasting"`` → ``8 + prof + ability_mod(spellcasting_ability)`` (SRD
-      §Spellcasting — Spell Save DCs). Requires a caster spellcasting ability;
-      absent → ``ValueError`` (via ``ctx.ability_mod`` reading no score is fine,
-      but the calculation is meaningless without one, so guard explicitly).
-    * an ability code (``"str"`` … ``"cha"``) → ``8 + prof + ability_mod(code)``,
-      Foundry's ``abilities.<code>.dc``; any formula beside it is not read. This
-      is how a stat block's own save actions state their DC, and it gives the
-      SRD-printed numbers (Giant Spider Web: 8 + DEX 3 + PB 2 = DC 13).
-    * ``"flat"`` → the parsed ``save.dc.formula`` (@-tokens resolved, folded off
-      the seeded rng); a flat DC carries no dice in the SRD corpus.
-    * empty ``calculation`` → the formula, as ``"flat"`` (Foundry's custom-formula
-      branch). SRD 5.2 Saving Throw Effect Notation: a stat block's effect
-      "provides the save's DC"; the formula carries it, as a literal (Aboleth
-      16) or an expression (Swarm of Ravens Cacophony: ``8 + @prof`` = DC 10).
-    * an empty formula there, or any other ``calculation`` → ``ValueError`` (loud,
-      rather than silently defaulting).
+    SRD 5.2 Saving Throw Effect Notation: a stat block's effect "provides the
+    save's DC". It comes as an ability code (Giant Spider Web: 8 + DEX 3 + PB 2 =
+    DC 13), a literal (Aboleth 16) or an expression (Swarm of Ravens Cacophony:
+    ``8 + @prof`` = DC 10).
 
     A fixed ``ctx.save_dc_override`` bypasses the calculation entirely: a cast
     wrapper's challenge (a scroll/item DC, Dragon Orb 18, used verbatim) or the
@@ -200,24 +185,10 @@ def _resolve_dc(activity: SaveActivity, ctx: ActivityResolutionContext) -> int:
     """
     if ctx.save_dc_override is not None:
         return ctx.save_dc_override
-    calculation = activity.save.dc.calculation
-    formula = activity.save.dc.formula
-    if calculation == "spellcasting":
-        if ctx.spellcasting_ability is None:
-            raise MissingSpellcastingAbilityError(
-                "save.dc.calculation == 'spellcasting' requires a caster "
-                "spellcasting ability but the context supplies none"
-            )
-        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(ctx.spellcasting_ability)
-    if calculation in _ABILITIES:
-        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(calculation)
-    if calculation == "flat" or (calculation == "" and formula):
-        resolved = resolve_roll_data(formula, ctx, ability=ctx.spellcasting_ability)
-        return roll_expr(resolved, ctx.rng)
-    raise ValueError(
-        f"save.dc.calculation {calculation!r} is not resolvable (expected 'spellcasting', "
-        f"an ability code, 'flat', or a formula); refusing to default a save DC silently"
-    )
+    dc = stated_dc(activity.save.dc, ctx, field="save.dc")
+    if dc is None:
+        raise ValueError("save.dc is not resolvable: it has neither a calculation nor a formula")
+    return dc
 
 
 def _governing_ability(activity: SaveActivity, ctx: ActivityResolutionContext) -> str | None:
@@ -266,7 +237,7 @@ def _roll_shared_damage(
     """
     parts: list[tuple[str, RolledDice]] = []
     for part in activity.damage.parts:
-        damage_type = _part_type(part, activity.id, ctx)
+        damage_type = part_damage_type(part, activity.id, ctx)
         if damage_type is None:
             continue
         resolved = resolve_damage_block(part, ctx, ability=_governing_ability(activity, ctx))
@@ -331,43 +302,3 @@ def _scale_on_save(raw_part: int, on_save: str, *, succeeded: bool) -> int:
         return raw_part
     _LOGGER.warning("save_on_save_unknown on_save=%s; treating as full", on_save)
     return raw_part
-
-
-def _part_type(
-    part: DamagePartBlock, activity_id: str, ctx: ActivityResolutionContext
-) -> str | None:
-    """The single damage type a save-damage part applies as.
-
-    Mirrors ``activities/damage.py:_part_type``: a single-type part applies as
-    that type; a multi-type CHOICE part (e.g. Spirit Guardians' [necrotic,
-    radiant]) resolves ``ctx.damage_type_choices`` (or defaults to the first,
-    logged at INFO); a typeless part (a data defect) is logged and skipped.
-    """
-    if not part.types:
-        _LOGGER.warning(
-            "damage_part_untyped activity_id=%s denomination=%s number=%s",
-            activity_id,
-            part.denomination,
-            part.number,
-        )
-        return None
-    if len(part.types) == 1:
-        return part.types[0]
-
-    chosen = ctx.damage_type_choices.get(activity_id)
-    if chosen is not None and chosen in part.types:
-        return chosen
-    if chosen is not None:
-        _LOGGER.warning(
-            "damage_type_choice_invalid activity_id=%s chose=%s options=%s",
-            activity_id,
-            chosen,
-            part.types,
-        )
-    _LOGGER.info(
-        "damage_type_defaulted activity_id=%s chose=%s options=%s",
-        activity_id,
-        part.types[0],
-        part.types,
-    )
-    return part.types[0]
