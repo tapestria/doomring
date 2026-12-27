@@ -499,8 +499,11 @@ async def test_a_big_map_is_shown_whole_once_and_then_around_everyone(
                 row = f"{high - 5:2} {'.' * (wide - 2)}a."
                 assert row in whole
                 assert "Shown is the part" not in whole
-                text = await player.play("fight_action", action="dodge")
-                assert f"{high - 5:2} {'.' * 10}a." in text and row not in text
+                await player.play("fight_action", action="dodge")
+                text = await player.play(
+                    "fight_action", action="move", cell=f"{wide - 1},{high - 2}"
+                )
+                assert f"{high - 5:2} {'.' * 6}a." in text and row not in text
                 assert f"of {wide} columns and {high} rows. get_campaign shows the whole" in text
                 assert len(text) < len(whole) / 2
                 assert row in await player.play("get_campaign")

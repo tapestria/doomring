@@ -544,7 +544,7 @@ def _hold_back(
     held = held - {who} if action == "react" else held | {who}
     fight.holding[len(fight.commands)] = sorted(held)
     battle.hold_back(held)
-    battle.told(len(battle.events))
+    battle.begin()
     if action == "react":
         return _report(campaign, battle, note=f"{name} makes Opportunity Attacks again.")
     for_what = _reactions_of(campaign.character(name))
@@ -2056,9 +2056,14 @@ def _began_against(fight: Fight) -> str:
     return f"It began against {foes}. Which of them have fallen can't be told any more."
 
 
+# The lines below still say where everyone is. The chat may have lost the last drawing, or be
+# another one.
+_NOT_DRAWN = "places unchanged, so not drawn: get_campaign shows it"
+
+
 def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
-    """Whose turn it is, what they can still do, and where everyone is. ``whole`` shows all
-    of a big map."""
+    """Whose turn it is, what they can still do, and where everyone is. The map is drawn once
+    a round and when somebody moved, and all of it, however big, for ``whole``."""
     if battle.question is not None:
         return _question(battle, battle.question)
     view, actor = battle.view, battle.current()
@@ -2082,7 +2087,10 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     bad = {*grid.difficult_terrain_cells}.union(*(g.cells for g in view.grounds if g.difficult))
     drawing = draw(grid, {view.actor_zone[i]: letter for i, letter in letters.items()}, whole=whole)
     code = _running(campaign).map_code
-    lines += [f"On the map{f' {code}' if code else ''} (column,row; one cell is 5 ft):", *drawing]
+    known = drawing and not whole and battle.shows_the_same_map()
+    about = _NOT_DRAWN if known else "column,row; one cell is 5 ft"
+    lines.append(f"On the map{f' {code}' if code else ''} ({about}):")
+    lines += [] if known else drawing
     for creature in present:
         mark = f" ({letters[creature.entity_id]})" if drawing else ""
         placed = _placed(battle, creature, here, mark)
@@ -2099,8 +2107,10 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     ]
     lines += [_around(battle, e) for e in view.emanations.values()]
     lines += [_lying(battle, g) for g in view.grounds]
-    if fallen := [battle.names[i] for i in sorted(view.dead_ids)]:
-        lines.append(f"Dead: {', '.join(fallen)}.")
+    # Dead foes are no news. A dead hero always counts.
+    if whole or not battle.nobody_fell() or view.dead_ids & view.party_ids:
+        fallen = ", ".join(battle.names[i] for i in sorted(view.dead_ids))
+        lines += [f"Dead: {fallen}."] if fallen else []
     out = view.dead_ids | view.knocked_out_ids
     foes = [
         c

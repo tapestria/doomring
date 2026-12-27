@@ -385,9 +385,10 @@ again. A name that no map has is refused with the same lines.
 | `mushroom-market` | An underground market: giant mushrooms block sight, stalls give cover. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
-double movement. Monsters find their way round. Every reply in a fight draws the map, with a
-capital letter for each hero and ally and a small one for each foe. The list below the map says who
-stands on rough ground, because the letter hides it.
+double movement. Monsters find their way round. A reply in a fight draws the map when somebody moved or
+joined and as a round begins, with a capital letter for each hero and ally and a small one for each
+foe. The list below it says in every reply where everyone stands, and who is on rough ground, because
+the letter hides it. `get_campaign` always draws the whole map.
 
 `start_fight` also takes the code or link of a map from `make_map`. Then:
 
@@ -412,8 +413,8 @@ a tower, a gallery or a canal:
 - Climbing, jumping down, falling and flying aren't played. `make_ruling` can deal the damage of a
   fall.
 
-A map can have 2,500 squares, and 60 on a side. One of more than 1,600 is drawn whole when the fight
-starts and in `get_campaign`, and otherwise only around the creatures.
+A map can have 2,500 squares, and 60 on a side. One of more than 600 is drawn whole when the fight
+starts and in `get_campaign`, and otherwise only 30 feet around the creatures.
 
 Everyone starts where the map's picture shows their letter. A fight keeps its map even when the map is
 deleted later.

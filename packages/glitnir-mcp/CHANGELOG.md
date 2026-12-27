@@ -7,9 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Shorter replies in a fight, by about three tenths, and faster ones.
+
 ### Changed
 
-- An action in a fight with many creatures takes the server about half the time it took.
+- A reply in a fight draws the map when somebody moved or joined, and once a round in any case. Otherwise
+  it says that the places are unchanged and that `get_campaign` shows the map. The lines below still say
+  where everyone stands, in every reply.
+- On a map of more than 600 squares, a reply draws the 30 feet around everyone. It was 50 feet, on maps of
+  more than 1,600 squares. The start of a fight and `get_campaign` draw all of it, and every built-in map
+  is always drawn whole.
+- Dead foes are named when somebody falls and by `get_campaign`, not in every reply. As long as a dead hero
+  or ally lies there, every reply names the dead.
+- An action in a fight with many creatures takes the server about half the time it took, and a third less
+  after hundreds of actions.
 - A fight that nobody played on for six hours leaves the server's memory with the next fight that comes in.
   It goes on from its record, as after a restart.
 

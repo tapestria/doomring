@@ -662,9 +662,11 @@ def draw(scene: GridScene, creatures: Mapping[str, str], *, whole: bool = True) 
 
 # Wider maps, and parts of one, number their columns by tens too.
 _COUNTED_BY_ONES = 40
-# A map of more cells is shown whole only when it is asked for: every reply in a fight has one.
-_BIG = 1600
-_MARGIN = 10  # cells shown on each side of the creatures of a big map
+# A map of more cells is shown whole only when it is asked for: a reply has one whenever somebody
+# moved. No built-in map has as many.
+_BIG = 600
+# Cells shown on each side of the creatures of a big map: as far as most walk in a turn.
+_MARGIN = 6
 
 
 def _part_shown(scene: GridScene, creatures: Iterable[str]) -> tuple[range, range]:

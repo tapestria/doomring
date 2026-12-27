@@ -76,6 +76,10 @@ class Moment:
     creatures: dict[str, Combatant]
     round: int
 
+    def standing(self) -> dict[str, str]:
+        """The place of everyone who is in the fight and not dead."""
+        return {who: self.places[who] for who in self.creatures if who not in self.dead}
+
     def copy(self) -> Moment:
         return Moment(
             dict(self.places),

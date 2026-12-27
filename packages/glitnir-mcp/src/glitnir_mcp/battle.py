@@ -146,6 +146,8 @@ class Battle:
     events: list[CombatEvent] = field(default_factory=list)
     earlier: list[CombatEvent] = field(default_factory=list)
     stalled: bool = False
+    # The fight as the last reply showed it, or None when no reply did.
+    last: Moment | None = None
     # The Reaction the fight stopped to ask about. Nothing can happen in this
     # battle any more: the answer is given by playing the fight again with it.
     question: ReactionOffer | None = None
@@ -220,10 +222,31 @@ class Battle:
         self.earlier += [event for event in self.events[:count] if _is_for_later(event)]
         del self.events[:count]
 
+    def begin(self) -> None:
+        """A new step of the fight. The last reply told all that came before."""
+        self.told(len(self.events))
+        self.last = self.moment
+
+    def shows_the_same_map(self) -> bool:
+        """Whether everyone who is still there stands where the last reply had them, in the same
+        round. A long chat loses sight of a map that is never drawn again."""
+        last, now = self.last, self.moment
+        return (
+            last is not None
+            and last.round == now.round
+            and now.standing().items() <= last.standing().items()
+        )
+
+    def nobody_fell(self) -> bool:
+        """Whether everyone whom the last reply had standing in the fight still is."""
+        return (
+            self.last is not None and self.last.standing().keys() <= self.moment.standing().keys()
+        )
+
     async def act(self, command: Command) -> None:
         """One action of a character, then every turn nobody has to choose.
         ``events`` holds what this one brought about."""
-        self.told(len(self.events))
+        self.begin()
         with self._until_asked():
             await submit_player_intent(self.handle, command.actor, command.intent)
             self.collect()
@@ -232,7 +255,7 @@ class Battle:
     async def rule(self, ruling: Adjudication) -> None:
         """A change the assistant decided. It takes no turn, but may leave the
         current creature unable to go on with its own."""
-        self.told(len(self.events))
+        self.begin()
         with self._until_asked():
             adjudicate(self.handle, ruling)
             self.collect()
