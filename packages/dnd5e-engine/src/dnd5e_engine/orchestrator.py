@@ -1101,6 +1101,8 @@ def _plan_closing_route(
     way, it comes up to that enemy; with no way at all it stays where it is. A creature
     too slow for the first free cell of its route (over a body, in a bog) Dashes there,
     or else goes round the bodies: it would stand before them for good.
+
+    No step brings a Frightened mover nearer to what it fears (``_cell_feared``).
     """
     mover_id = mover.entity_id
     start = live.actor_zone[mover_id]
@@ -1111,6 +1113,12 @@ def _plan_closing_route(
     speed = _effective_speed(mover, live)
     by_cell = _movement_by_cell(live, mover)
     dashed_by_cell = None if by_cell is None else _movement_by_cell(live, mover, dashing=True)
+    feared = _cell_feared(live, mover)
+
+    def way(avoid: Collection[str], slow: Collection[str] = ()) -> list[str]:
+        return grid.shortest_path(
+            start, target_zone, avoid=avoid, slow=slow, never_nearer_to=feared
+        )
 
     def in_range(cell: str) -> bool:
         return _in_range_with_los(grid, cell, target_zone, range_ft)
@@ -1121,7 +1129,12 @@ def _plan_closing_route(
         budget_at: Callable[[str], int] | None = None,
     ) -> list[str] | None:
         reached = grid.reachable_cells(
-            start, budget_ft, avoid=enemy_cells, slow=slow, budget_at=budget_at
+            start,
+            budget_ft,
+            avoid=enemy_cells,
+            slow=slow,
+            away_from=() if feared is None else (feared,),
+            budget_at=budget_at,
         )
         free = sorted(
             (cost, parse_cell(cell), cell)
@@ -1136,7 +1149,7 @@ def _plan_closing_route(
             route.append(previous)
         return route[::-1]
 
-    path = grid.shortest_path(start, target_zone, avoid=enemy_cells - {target_zone}, slow=slow)
+    path = way(enemy_cells - {target_zone}, slow)
     stop = next((i for i in range(1, len(path)) if in_range(path[i])), None)
     stop_cost = (
         _path_total_distance(grid, path[: stop + 1], slow=slow)
@@ -1159,11 +1172,7 @@ def _plan_closing_route(
         path = (
             cheapest_cell(sys.maxsize)
             or cheapest_cell(sys.maxsize, ())
-            or [
-                *itertools.takewhile(
-                    lambda cell: cell not in enemy_cells, grid.shortest_path(start, target_zone)
-                )
-            ]
+            or [*itertools.takewhile(lambda cell: cell not in enemy_cells, way(()))]
         )
     walked = _free_prefix(grid, path, movement, occupied, slow, by_cell)
     if len(walked) < 2 and len(path) > 1:
@@ -1171,9 +1180,7 @@ def _plan_closing_route(
             dashed = _free_prefix(grid, path, movement + speed, occupied, slow, dashed_by_cell)
             if len(dashed) > 1:
                 return _ClosingRoute(dashed, movement + speed)
-        round_bodies = grid.shortest_path(
-            start, target_zone, avoid=(enemy_cells | slow) - {target_zone}
-        )
+        round_bodies = way((enemy_cells | slow) - {target_zone})
         walked = _free_prefix(grid, round_bodies, movement, occupied, slow, by_cell)
     return _ClosingRoute(walked, None)
 
@@ -1276,11 +1283,14 @@ def _walk_away(
 ) -> None:
     """Spend ``monster``'s movement to get as far from ``threat_cells`` as it goes
     (``_plan_flee_route``), for as long as ``goes_on`` holds; with ``never_nearer``
-    without a step that brings it closer to one of them."""
+    without a step that brings it closer to one of them, and never with one closer to
+    what it fears."""
     start = live.actor_zone.get(monster.entity_id)
     if start is None:
         return
     barred, slow = _spaces_in_the_way(live, monster.entity_id)
+    feared = _cell_feared(live, monster)
+    dreaded = [*(threat_cells if never_nearer else ()), *([feared] if feared is not None else [])]
     route = _plan_flee_route(
         live.topology,
         start,
@@ -1289,7 +1299,7 @@ def _walk_away(
         enemy_cells=barred,
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
-        away_from=threat_cells if never_nearer else (),
+        away_from=dreaded,
         budget_at=_movement_by_cell(live, monster),
     )
     if route is not None:

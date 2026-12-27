@@ -1660,11 +1660,9 @@ now calls the engine rather than standing in for it. Residual gaps:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::start_combat`)
 - **The monster AI picks the enemy with the fewest Hit Points (amended 2026-12-24).** Of
   those it can harm this turn, else of those it can walk to: a character, a party-side
-  ally or a summon. It weighs no threat, never consults `_combatant_can_see`, and a
-  Frightened monster still walks toward the source of its fear, which SRD 5.2 forbids ("You
-  can't willingly move closer to the source of fear"); a `move` intent keeps to that.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_plan_closing_route`)
+  ally or a summon. It weighs no threat and never consults `_combatant_can_see`. One
+  that is Frightened and can harm nobody without coming nearer to what it fears stands still.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
 - **The default of `physical_resistances_nonmagical_only` is the 2014 rule**
   (2026-08-30; amended 2026-12-25). In SRD 5.2 a magic weapon or a spell gets
   past no Resistance. Both specs take `False`, and `build_party_member` and the

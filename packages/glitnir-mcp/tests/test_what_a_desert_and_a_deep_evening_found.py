@@ -421,3 +421,24 @@ async def test_a_curse_moves_on_from_the_fallen_without_a_slot(player: Player) -
     await act(player, "end_turn")
     await turn_of(player, "Mira")
     assert "Mira casts Hex with a level 3 slot." in await curse(3)
+
+
+async def test_a_frightened_monster_comes_no_nearer(player: Player, dice: Dice) -> None:
+    """An Ogre 30 feet from Mira has a Greatclub and Javelins, and walks up to her unafraid."""
+    await player.begin(MIRA | {"class_levels": {"wizard": 5}, "spells": ["fear"]})
+    for feared in (False, True):
+        dice(1)
+        await player.play(
+            "start_fight", map="open-field", monsters=["ogre"], distance_ft=30, surprised="foes"
+        )
+        assert "30 ft away" in await turn_of(player, "Mira")
+        if feared:
+            # The end of the turn too: nothing is left to do in it.
+            text = await act(player, "cast_spell", spell="fear", targets=["Ogre 1"])
+            assert "Ogre 1 is now frightened." in text
+        else:
+            text = await act(player, "end_turn")
+        assert "Ogre 1 attacks Mira" in text
+        assert ("Ogre 1 moves" in text) is not feared
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")

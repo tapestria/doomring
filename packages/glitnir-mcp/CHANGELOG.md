@@ -16,6 +16,10 @@ A fight that is open during the update is closed once, because it can't be playe
 - Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
   whom the player doesn't want to push.
 
+### Fixed
+
+- A Frightened monster doesn't come nearer to whom it fears.
+
 ## [0.18.0]
 
 Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits

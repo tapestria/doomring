@@ -84,6 +84,7 @@ from dnd5e_engine.combat.roster import (
 )
 from dnd5e_engine.combat.targeting import (
     _allied_ids,
+    _cell_feared,
     _combatant_can_see,
     _condition_source_entities,
     _condition_source_entity,
@@ -147,15 +148,17 @@ def _has_a_way(
     ``target_id``, however many turns it takes. An enemy who stands in the only way
     closes it, unless the question is asked ``past_enemies``; an ally there may move
     on. The walk is looked for from ``mover_id`` outward and ends at the first such
-    cell, so a yes costs little."""
+    cell, so a yes costs little. No step brings it nearer to what it fears."""
     grid = live.topology
     start, target_zone = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
     if range_ft is None or start is None or target_zone is None:
         return True
     closed = set() if past_enemies else _spaces_in_the_way(live, mover_id)[0]
+    mover = _find_combatant(live, mover_id)
+    feared = _cell_feared(live, mover) if mover is not None else None
     return any(
         _in_range_with_los(grid, cell, target_zone, range_ft)
-        for cell in grid.cells_from(start, avoid=closed)
+        for cell in grid.cells_from(start, avoid=closed, never_nearer_to=feared)
     )
 
 
@@ -773,10 +776,16 @@ def _walks_into_reach(
         return False
     barred, slow = _spaces_in_the_way(live, current.entity_id)
     occupied = _occupied_cells(live, exclude=(current.entity_id,))
+    feared = _cell_feared(live, current)
     return any(
         cell not in occupied and _in_range_with_los(live.topology, cell, target_zone, range_ft)
         for cell in live.topology.reachable_cells(
-            here, current.movement_remaining, avoid=barred, slow=slow, budget_at=by_cell
+            here,
+            current.movement_remaining,
+            avoid=barred,
+            slow=slow,
+            away_from=() if feared is None else (feared,),
+            budget_at=by_cell,
         )
     )
 

@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
   straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
 
+### Fixed
+
+- A Frightened creature that the engine plays takes no step nearer to what it fears: not to attack, not
+  with a Dash and not in flight. It attacks from where it stands, or somebody it reaches another way.
+  A `move` intent kept to that already.
+
 ### Changed
 
 - `DamageReduced.roll` is `None` for Uncanny Dodge, which rolls nothing.
