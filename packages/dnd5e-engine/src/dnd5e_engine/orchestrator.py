@@ -151,7 +151,6 @@ from dnd5e_engine.activities.passive_stats import (
     CombatantSenses,
     interpret_passive_stats,
 )
-from dnd5e_engine.activities.preflight import unresolvable_formula
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.activities.scale import feature_owners
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS, Teleport
@@ -8936,28 +8935,30 @@ def _unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = _resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
-    ctx = build_activity_context(
-        current,
-        [],
-        rng=random.Random(0),  # nosec B311 - a scratch stream, never the combat's
-        event_emitter=lambda _event: None,
-        slot_level=intent.slot_level,
-        base_spell_level=spell.level if spell is not None else None,
-        spellcasting_ability=resolved.spellcasting_ability,
-        concentration=False,
-        source_passive_effects=resolved.source_passive_effects,
-        spell_book=_build_cast_spell_book(resolved.activities),
-        passive_damage_modifiers={},
-        save_modifiers={},
-        scale_values=_scale_values_of(current),
-        class_levels=_class_levels(current),
-        cast_level_override=_item_cast_level_override(intent),
-        activities_state_own_dc=not casts_spell,
-        item_user_abilities=resolved.item_user_abilities,
-        item_spell_modifier=resolved.item_spell_modifier,
-        item_uses_remaining=_item_uses_remaining(live, current.entity_id, intent),
+    payload = _build_hydration_payload(live)
+    error = _formula_error(
+        lambda: build_activity_context(
+            current,
+            [],
+            **_scratch_context_args(),
+            slot_level=intent.slot_level,
+            base_spell_level=spell.level if spell is not None else None,
+            spellcasting_ability=resolved.spellcasting_ability,
+            concentration=False,
+            source_passive_effects=resolved.source_passive_effects,
+            spell_book=_build_cast_spell_book(resolved.activities),
+            passive_damage_modifiers=payload["passive_damage_modifiers"],
+            save_modifiers=payload["save_modifiers"],
+            scale_values=_scale_values_of(current),
+            class_levels=_class_levels(current),
+            cast_level_override=_item_cast_level_override(intent),
+            activities_state_own_dc=not casts_spell,
+            item_user_abilities=resolved.item_user_abilities,
+            item_spell_modifier=resolved.item_spell_modifier,
+            item_uses_remaining=_item_uses_remaining(live, current.entity_id, intent),
+        ),
+        resolved.activities,
     )
-    error = unresolvable_formula(resolved.activities, ctx)
     if error is None and casts_spell and any(map(_swings_a_weapon, resolved.activities)):
         error = ValueError("the spell's attack is made with a weapon, which a cast does not name")
     if error is None:
@@ -8973,6 +8974,46 @@ def _unresolvable_formula_failure(
         spell_id=(intent.spell_id or "") if casts_spell else "",
         reason="no_spellcasting" if no_ability else "unsupported_activity",
     )
+
+
+def _unreadable_bonus_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``AttackFailed(reason="no_attack")`` for an ``attack`` to which an active effect
+    gives a bonus the engine can't read, ``None`` otherwise. A creature's own attack is
+    refused for it too (``_monster_act_refused``). One of ``submit_player_intent``'s
+    ``pre_resolution_gates``: nothing is spent."""
+    if intent.intent_type != "attack" or not any(live.active_effects.values()):
+        return None
+    resolved = _resolve_intent_activities(
+        intent, None, current, stat_block_slug=_current_stat_block_slug(live, current.entity_id)
+    )
+    weapon = _enchanted_weapon(live, current, resolved.fetched_weapon)
+    error = _formula_error(
+        lambda: build_activity_context(
+            current,
+            [],
+            **_scratch_context_args(),
+            **_NO_SPELL,
+            stat_block_magnitudes=(
+                _own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
+            ),
+            **_pc_attack_context_kwargs(
+                live,
+                current,
+                [],
+                base_weapon=resolved.fetched_weapon,
+                weapon=weapon,
+                payload=_build_hydration_payload(live),
+            ),
+        ),
+        resolved.activities,
+        weapon,
+    )
+    if error is None:
+        return None
+    _LOGGER.warning("intent_attack_unresolvable slug=%s error=%s", intent.weapon_id, error)
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason="no_attack")
 
 
 def _swings_a_weapon(activity: Any) -> bool:
@@ -10094,7 +10135,8 @@ async def _resolve_player_intent(
     # (``_feature_activity_failure``: Font of Magic's slot level and slot, Lay
     # on Hands' Remove Poison target) -> a cast or an item use naming a spell or
     # item the dataset does not hold (``_unknown_content_failure``) -> an attack
-    # with nothing to roll (``_no_attack_failure``) -> a cast or item use whose
+    # with nothing to roll (``_no_attack_failure``) or with a bonus that cannot be
+    # read (``_unreadable_bonus_failure``) -> a cast or item use whose
     # formulas cannot be evaluated (``_unresolvable_formula_failure``) -> a cast
     # nothing can pay for, or a Ritual (``_uncastable_failure``) -> more named
     # creatures than a counted spell affects (``_over_count_targets_failure``).
@@ -10122,6 +10164,7 @@ async def _resolve_player_intent(
         lambda: _second_exhalation_failure(live, current, intent),
         lambda: _unknown_content_failure(current, intent),
         lambda: _no_attack_failure(current, intent),
+        lambda: _unreadable_bonus_failure(live, current, intent),
         lambda: _unresolvable_formula_failure(live, current, intent),
         lambda: _uncastable_failure(live, current, intent),
         lambda: _over_count_targets_failure(live, current, intent),

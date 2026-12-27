@@ -16,7 +16,7 @@ from dnd5e_engine.activities.actor_stats import (
     skill_ability,
 )
 from dnd5e_engine.activities.conjuration import ENCHANTED_WEAPON_FLAG
-from dnd5e_engine.activities.effects import HP_MAX_KEY
+from dnd5e_engine.activities.effects import HP_MAX_KEY, passive_effect_to_active_effect
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
@@ -60,6 +60,25 @@ def _on_hit_extra_damage(
         if parts:
             extra[target_id] = parts
     return extra
+
+
+# Features whose lasting effect is extra damage on a hit. SRD 5.2 Radiant Strikes: "When
+# you hit a target with an attack roll using a Melee weapon or an Unarmed Strike, the target
+# takes an extra 1d8 Radiant damage."
+_EXTRA_DAMAGE_FEATURES: Final = ("radiant-strikes",)
+
+
+def _extra_damage_features(c: Combatant) -> list[ActiveEffect]:
+    """The effects of the ``_EXTRA_DAMAGE_FEATURES`` that ``c`` has. Nobody invokes them,
+    so they are not among the combat's own active effects."""
+    granted = _granted_feature_slugs(c)
+    features = [get_lib_loader().get_feature(s) for s in _EXTRA_DAMAGE_FEATURES if s in granted]
+    return [
+        passive_effect_to_active_effect(passive, target_id=c.entity_id, caster_id=c.entity_id)
+        for feature in features
+        if feature is not None
+        for passive in feature.passive_effects
+    ]
 
 
 def _hp_max_raise(effects: Sequence[ActiveEffect]) -> int:
@@ -516,7 +535,7 @@ def _project_target_modifiers(
         list(_condition_check_sources(live, c).causes) if hindered_checks else []
     )
 
-    active = live.active_effects.get(c.entity_id, [])
+    active = [*_extra_damage_features(c), *live.active_effects.get(c.entity_id, [])]
     if active:
         per_target_dmg = passive_damage_modifiers.get(c.entity_id, dict(damage_proj))
         dmg_dirty = _fold_active_effect_changes(

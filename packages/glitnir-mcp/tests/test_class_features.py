@@ -235,6 +235,29 @@ async def test_sacred_weapon_refuses_a_bow_and_an_empty_pool(player: Player) -> 
     assert "no uses remaining" in text
 
 
+async def test_divine_favor_and_radiant_strikes_deal_radiant_damage(
+    player: Player, dice: Dice
+) -> None:
+    """With each hit, in the fight that the server replays for every action."""
+    swing = {"action": "attack", "weapon": "longsword", "targets": ["Shrieker Fungus 1"]}
+    ana = ANA | {"spells": ["divine-favor"]}
+    for level, dealt in ((5, "takes [1-4] radiant damage"), (11, r"takes \d+ radiant damage")):
+        dice(2)
+        hero = ana | {"name": f"Ana {level}", "class_levels": {"paladin": level}}
+        await begin(player, hero, feet=5, foes=3)
+        text = await player.play("fight_action", action="cast_spell", spell="divine-favor")
+        assert "doesn't work out" not in text
+        text = await player.play("fight_action", **swing)
+        while ", hits" not in text:
+            await turn_of(player, f"Ana {level}")
+            text = await player.play("fight_action", **swing)
+        assert re.search(r"takes \d+ slashing damage", text), text
+        assert re.search(dealt, text), text
+        # The next action replays the fight with that hit in it.
+        await player.play("fight_action", action="end_turn")
+        await player.play("end_fight")
+
+
 ZIA: dict[str, Any] = {
     **MIRA,
     "name": "Zia",

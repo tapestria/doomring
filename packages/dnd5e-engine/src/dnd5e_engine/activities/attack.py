@@ -69,7 +69,13 @@ from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.apply import apply_damage, damage_share
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import RolledDice, roll_expr, rolled_damage_part, rolled_expr
+from dnd5e_engine.activities.dice import (
+    RolledDice,
+    roll_expr,
+    rolled_by_type,
+    rolled_damage_part,
+    rolled_expr,
+)
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import (
     part_damage_type,
@@ -1228,12 +1234,11 @@ def _apply_on_hit_damage(
             activity.damage.critical.bonus, ctx, ability=governing_ability
         )
 
-    # Added once, to the first damage type, and never doubled on a crit.
     # Rolled through ``ctx.rng`` so a dice-valued bonus lands in the same
     # seed stream (numeric bonuses are seed-inert).
     if first_type is not None:
-        for bonus_expr in _passive_damage_exprs(activity, ctx, weapon):
-            by_type[first_type] += rolled_expr(bonus_expr, ctx.rng)
+        for kind, bonus in _passive_damage(activity, ctx, weapon, is_crit=is_crit):
+            by_type[kind or first_type] += bonus
 
     # SRD §Sneak Attack (Rogue) — once per turn, on a qualifying hit (Finesse
     # or Ranged weapon, made with Advantage OR the ally-adjacent alternative,
@@ -1304,6 +1309,24 @@ def _apply_on_hit_damage(
         frenzy_type=frenzy_type,
         attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
     )
+
+
+def _passive_damage(
+    activity: AttackActivity,
+    ctx: ActivityResolutionContext,
+    weapon: Weapon | None,
+    *,
+    is_crit: bool = False,
+) -> list[tuple[str | None, RolledDice]]:
+    """What the attacker's active effects add to a hit with this attack, each with its
+    damage type. Extra damage with a type of its own (Divine Favor's 1d4 Radiant) is among
+    the attack's damage dice, which a Critical Hit doubles. A bonus without one (``None``)
+    joins the attack's first type, as it is on any hit."""
+    return [
+        part
+        for expr in _passive_damage_exprs(activity, ctx, weapon)
+        for part in rolled_by_type(expr, ctx.rng, crit=is_crit)
+    ]
 
 
 def _passive_damage_exprs(

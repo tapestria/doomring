@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fights with the bundled data play out exactly as before, event for event and die for die, and take less
-processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
+Fights with the bundled data play out exactly as before, event for event and die for die, but for those
+with Divine Favor or a Paladin's Radiant Strikes (see Fixed). They take less processor time: about 15
+percent less in the fights of `scripts/fight_check.py`.
 
 ### Added
 
@@ -44,6 +45,21 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
 - For content of a host's own: `ReactionTriggered.reaction_name` of a readied spell is the spell's slug, as
   in `SpellCast`, also where the intent named the spell by another id that the loader knows. The range of a
   Counterspell given in miles counts as miles, no longer as feet.
+
+### Fixed
+
+- Under Divine Favor a hit with a weapon no longer raises `ValueError: Unsupported node in dice
+  expression: AnnotatedNumber`. Extra damage that an effect writes with its type in brackets
+  (`1d4[radiant]`) is a damage part of that type beside the weapon's: a `DamageApplied` of its own, to
+  which Resistance, Immunity and Vulnerability to that type apply, and a Critical Hit doubles its
+  dice.
+- A Paladin's Radiant Strikes (level 11) adds its 1d8 Radiant damage to each hit with a Melee weapon or
+  an Unarmed Strike. Before, nothing applied it: a host that adds it itself stops doing so. A fight
+  recorded with such a paladin plays differently.
+- An `attack`, or a cast with an attack roll, to which an active effect gives a bonus that the engine
+  can't read is refused before anything is spent, as a creature's own attack already is: `AttackFailed`
+  with `"no_attack"`, `CastFailed` with `"unsupported_activity"`. Before, it raised a `ValueError` after
+  the Action or the slot was spent.
 
 ### Removed
 
