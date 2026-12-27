@@ -42,17 +42,18 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **About 65 spell effects are only a name (2026-12-22).** Their
   `passive_effects` entry has no `changes` and no condition, so
   `EffectApplied` lands and nothing reads it: Vicious Mockery's Disadvantage,
-  Faerie Fire's Advantage, Chill Touch's stopped healing,
-  Shocking Grasp's lost Opportunity Attacks. The effect ends on time but never
-  acts. A host can spot one by its empty `changes` and `statuses`.
+  Chill Touch's stopped healing, Shocking Grasp's lost Opportunity Attacks. The
+  effect ends on time but never acts. A host can spot one by its empty `changes`
+  and `statuses`, but for those that the engine knows by their spell: Hunter's
+  Mark, Death Ward, Guiding Bolt, Faerie Fire and Starry Wisp (2026-12-27). The
+  Dim or Bright Light that the last two and Shining Smite shed lights no cell.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::passive_effect_to_active_effect`)
 - **Some changes a spell's effect makes are never read (2026-12-24).**
   `unread_changes` lists them for a host: Advantage or Disadvantage on ability
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
   without Trace), a Fly, Climb or Swim Speed, senses,
-  immunity to conditions. Advantage on a saving throw is read for the save a
-  spell or a feature calls for, not for a Grapple, a Shove or a save that is
-  repeated. Haste's additional action has no change at all.
+  immunity to conditions, Advantage on Death Saving Throws (Beacon of Hope).
+  Haste's additional action has no change at all.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
