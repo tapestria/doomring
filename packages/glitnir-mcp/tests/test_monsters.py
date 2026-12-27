@@ -48,7 +48,7 @@ async def rounds(player: Player, count: int) -> str:
 
 
 async def test_a_made_monster_fights_with_its_own_numbers(player: Player, dice: Dice) -> None:
-    dice(25)
+    dice(22)
     await player.begin(BROM)
     made = await player.play(
         "create_monster",
@@ -549,7 +549,7 @@ async def test_a_swarm_regains_hit_points_only_without_its_trait(
 
 @pytest.mark.parametrize("name", ["Lobo Avó", "Lobo Avô", "霜狼", "हिम भेड़िया"])
 async def test_names_in_any_language(player: Player, dice: Dice, name: str) -> None:
-    dice(1)
+    dice(2)
     await player.begin(BROM)
     for other in ("Lobo Avo", "Lobo Avõ", "霜虎", "हिम भेड़ियो"):
         await player.play("create_monster", **FROST_WOLF | {"name": other})

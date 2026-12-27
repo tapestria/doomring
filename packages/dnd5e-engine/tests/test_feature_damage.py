@@ -9,7 +9,7 @@ import pytest
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.orchestrator import _LiveCombat
-from tests.c21_support import act, events, foe, monster_turn, pc, start
+from tests.c21_support import act, events, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
 SCORES = {"intelligence": 18, "wisdom": 18, "charisma": 18}

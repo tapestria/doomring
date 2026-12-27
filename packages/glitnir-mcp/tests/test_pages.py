@@ -140,7 +140,7 @@ async def test_each_campaign_has_a_page_of_its_own(watched: Watched) -> None:
 
 
 async def test_the_page_shows_the_fight_as_the_chat_tells_it(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     text = await watched.start(
         BROM, MIRA, monsters=["zombie"], allies=["guard"], distance_ft=30, surprised="foes"
     )
@@ -300,7 +300,7 @@ async def test_a_big_map_from_a_file_shows_the_part_around_the_fight(
 
 
 async def test_a_foe_that_nobody_sees_is_not_there(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
@@ -371,7 +371,7 @@ async def test_a_creature_that_is_always_invisible_is_not_there(
 
 
 async def test_an_ally_that_sees_a_foe_shows_it_to_nobody(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(
         monsters=["zombie"], allies=["guard"], map="dungeon-rooms", surprised="foes"

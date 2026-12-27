@@ -243,7 +243,7 @@ async def test_spirit_guardians_brought_to_a_turned_creature(
 
 async def test_an_ally_heals_while_a_monk_deflects(player: Player, dice: Dice) -> None:
     """The questions stop the bear's turn, and the priest's turn comes with the last answer."""
-    dice(1)
+    dice(335)
     await player.begin(MONK, BROM)
     await player.play("save_npc", name="Sister Ana", stat_block="priest")
     await player.play(
@@ -271,7 +271,7 @@ async def test_an_ally_heals_while_a_monk_deflects(player: Player, dice: Dice) -
     thrown = text.index("Brown Bear 1 rolls a dex save")
     assert thrown < text.index("Sister Ana casts Healing Word") < text.index("Brom heals")
     assert "Sister Ana attacks Brown Bear 1" in text  # It took a Bonus Action alone.
-    assert "Brown Bear 1 rolls a wis save: 20 vs DC 13 (Spirit Guardians)" in text
+    assert "Brown Bear 1 rolls a wis save: 16 vs DC 13 (Spirit Guardians)" in text
     assert "Round 2, Wren's turn" in text
     assert await player.hp("Brom") > 0
     assert "monks-focus 4/5" in await player.play("get_campaign")

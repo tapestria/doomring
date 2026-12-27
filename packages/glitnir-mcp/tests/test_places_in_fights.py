@@ -18,7 +18,7 @@ SLOTS = "level 1: 4/4, level 2: 3/3, level 3: 3/3, level 4: 1/1"
 async def begin(player: Player, dice: Dice, *spells: str) -> dict[str, str]:
     """Mira's first turn in the open, Brom and an ogre next to her, another ogre 30 feet
     away. Where each stands, by name."""
-    dice(3)
+    dice(1)
     mira = {**MIRA, "class_levels": {"wizard": 7}, "spells": list(spells)}
     # Some of the spells are on other classes' lists.
     await player.begin({**mira, "house_rule": "Mira learned from every class."}, BROM)

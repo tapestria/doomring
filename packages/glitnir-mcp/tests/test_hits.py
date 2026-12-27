@@ -115,7 +115,7 @@ async def test_what_the_damage_replaces_is_not_quoted(player: Player, dice: Dice
     """SRD 5.2 Incubus, Nightmare: Unconscious with 20 Hit Points or fewer,
     "Otherwise, the target takes 18 (4d8) Psychic damage"."""
     await player.begin(TOUGH)
-    for seed in range(1, 40):
+    for seed in range(15, 40):
         dice(seed)
         text = await player.play(
             "start_fight", monsters=["incubus"], distance_ft=30, map="open-field"

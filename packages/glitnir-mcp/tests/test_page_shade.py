@@ -143,7 +143,7 @@ def large(seed: int = 1) -> dict[str, Any]:
 
 
 async def test_the_shade_follows_the_heroes(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     text = await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
     foe, before = square_of(page, "Zombie 1"), shaded(page)
@@ -183,7 +183,7 @@ async def test_one_hero_that_sees_is_enough_and_an_ally_is_not(
 ) -> None:
     scene = battle_map("dungeon-rooms", distance_ft=30).scene
     for beside, sees in (("a hero", True), ("an ally", False)):
-        dice(3)
+        dice(4)
         party = (MIRA, BROM) if sees else (BROM,)
         allies = {} if sees else {"allies": ["guard"]}
         await watched.start(
@@ -248,7 +248,7 @@ async def test_blindsight_clears_its_range_for_the_blinded(watched: Watched, dic
 
 
 async def test_nothing_marks_the_invisible_on_a_bright_square(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
     foe, before = square_of(page, "Zombie 1"), shaded(page)

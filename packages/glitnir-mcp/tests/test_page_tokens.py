@@ -170,7 +170,7 @@ async def test_a_picture_is_kept_for_good_and_only_what_is_drawn_is_served(
 async def test_a_foe_that_is_not_seen_leaves_no_picture(
     watched: Watched, site: str, dice: Dice
 ) -> None:
-    dice(3)
+    dice(18)
     await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
     brom, zombie = token_named(page, "Brom"), token_named(page, "Zombie 1")

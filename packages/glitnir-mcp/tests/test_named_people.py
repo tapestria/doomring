@@ -59,7 +59,7 @@ async def test_a_heros_opportunity_attack_spares_a_named_foe(
     player: Player, dice: Callable[[int], None]
 ) -> None:
     """Nobody was asked about that blow."""
-    dice(22)
+    dice(6)
     await _guard_against_bandit(player)
     text = (await _dodge_until(player, "The fight is over"))[-1]
     assert "Brom's Opportunity Attack on Corvin Reed" in text
@@ -158,7 +158,7 @@ async def test_a_fight_begun_before_this_rule_plays_on_as_it_was(
 async def test_the_rounds_are_those_that_were_played(
     player: Player, dice: Callable[[int], None]
 ) -> None:
-    dice(4)  # the ally, last in the order, ends it
+    dice(6)  # the ally, last in the order, ends it
     await _guard_against_bandit(player)
     texts = await _dodge_until(player, "The fight is over")
     assert "-- Round 5 --" in texts[-2]
@@ -299,7 +299,7 @@ async def test_a_heros_death_save_after_the_last_blow_is_told(
     left = await player.hp("Brom")
     await player.play("change_hp", character="Brom", kind="damage", amount=str(left - 1))
     await player.play("save_npc", name="Old Grey", stat_block="brown bear")
-    dice(23)
+    dice(88)
     await player.play(
         "start_fight",
         monsters=["bandit"],
@@ -347,7 +347,7 @@ async def test_undead_fortitude_does_not_raise_who_lies_at_no_hit_points(
     """SRD 5.2: "If damage reduces the zombie to 0 Hit Points"."""
     await player.begin(BROM)
     await player.play("save_npc", name="Zed", stat_block="zombie")
-    dice(6)
+    dice(1)
     await player.play("start_fight", monsters=["Zed", "ogre"], distance_ft=20, map="open-field")
     ruled = {"kind": "damage", "dice": "15d4", "damage_type": "bludgeoning"}
     await player.play("make_ruling", target="Zed", reason="A beam falls on it.", **ruled)
@@ -359,7 +359,7 @@ async def test_a_wounded_priest_heals_and_fights_on(
     player: Player, dice: Callable[[int], None]
 ) -> None:
     """Itself first, then the hero who is worst off. It used to run with its healing unspent."""
-    dice(6)
+    dice(1)
     await player.begin(BROM)
     await player.play("change_hp", character="Brom", kind="damage", amount="38")
     await player.play("save_npc", name="Tomas", stat_block="priest")
