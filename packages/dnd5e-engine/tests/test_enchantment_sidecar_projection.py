@@ -63,7 +63,7 @@ def _topology():
 
 def _project(live):
     """Run the hydration payload projection and return its dicts."""
-    return _build_hydration_payload(live, caster=None)
+    return _build_hydration_payload(live)
 
 
 def test_cloak_ac_bonus_folds_into_passive_ac_bonus():

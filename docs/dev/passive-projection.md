@@ -225,7 +225,7 @@ unit tests on the interpreter and the build seam.
 
 ## Public-surface additions (all additive)
 
-- `CombatantMovementModes` (new type, `activities/passive_stats.py`) — field
+- `CombatantMovementModes` (`types/senses.py`) — field
   type only, not a top-level `__all__` export (mirrors `CombatantSenses`).
 - `DerivedPassiveStats.condition_immunities`, `.walk_speed_bonus`,
   `.movement_modes` (new fields on the interpreter's output type).

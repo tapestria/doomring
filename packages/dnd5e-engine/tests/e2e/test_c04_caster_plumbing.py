@@ -5,7 +5,7 @@ from __future__ import annotations
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import PlayerIntent
-from dnd5e_engine.activities.scale import build_scale_values, resolve_scale_value
+from dnd5e_engine.activities.scale import build_scale_values
 from dnd5e_engine.events import DamageApplied, SaveRolled
 from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
@@ -105,23 +105,16 @@ def test_c04_s02_feature_owned_scale_id_resolves_against_granting_feature():
     all (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/feature.py::Feature`
     has no `advancement` field); engine:
     packages/dnd5e-engine/src/dnd5e_engine/activities/scale.py
-    (`_owner_doc` — class / subclass / species only, no `get_feature`
-    fallback; `build_scale_values` — same three-slug walk, never a caster's
-    granted FEATURE slugs).
+    (`build_scale_values`, which walks the caster's granted FEATURE slugs too).
 
-    Pure resolver-level probe (no live combat needed), mirroring
-    packages/dnd5e-engine/tests/test_scale_resolver.py, which already
-    documents this exact token in its "UNRESOLVED set" docstring and locks
-    it as `None` at lines 121-123. This scenario deliberately targets the
+    Pure resolver-level probe (no live combat needed). This scenario
+    deliberately targets the
     internal `activities/scale.py` seam the task brief names directly —
     there is no public-spec path to a feature-owned `@scale` id today
     because reaching Channel Divinity's activities at all is independently
     blocked by the C07-S03 multi-activity gap.
     """
     loader = BundledAssetLoader()
-
-    resolved = resolve_scale_value("channel-divinity-cleric", "spark", level=13, loader=loader)
-    assert resolved == 3
 
     scale_values = build_scale_values(
         class_slug="cleric",

@@ -17,8 +17,8 @@ from typing import Any, Literal
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 from pydantic import BaseModel, Field, model_validator
 
-from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.types.conditions import ActiveCondition
+from dnd5e_engine.types.senses import CombatantMovementModes, CombatantSenses
 
 # SRD 5.2 Fighting Style feats (``feats24/fighting-style-feats``): the four the
 # SRD ships. Dueling and the other 2024 styles are not SRD 5.2 content.

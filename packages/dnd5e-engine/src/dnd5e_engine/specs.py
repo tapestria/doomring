@@ -11,9 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.events import ConditionType, DamageType
 from dnd5e_engine.types.combat import FightingStyle, SpellcastingAbility
+from dnd5e_engine.types.senses import CombatantMovementModes, CombatantSenses
 
 
 class PartyMemberSpec(BaseModel):

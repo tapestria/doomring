@@ -1583,7 +1583,7 @@ zone + apply logic:
   the spell's concentration flag and join the drinker's concentration chain,
   and both options land at once: Potion of Speed applies `effect:hasted` and
   `effect:lethargy`, Potion of Growth `effect:enlarged` and `effect:reduced`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_writeback_concentration`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_record_effect_lifecycle_links`)
 
 ## Audit 2026-08-26 — character derivation
 

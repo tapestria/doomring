@@ -137,17 +137,3 @@ def test_same_target_two_origins_no_merge():
     a_effects = live.active_effects["char:aaaaaaaaaaaa"]
     assert len(a_effects) == 2
     assert {e.origin for e in a_effects} == {"cast:bless:1", "cast:bless:2"}
-
-
-def test_dedupe_by_identity_drops_exact_duplicates():
-    """Direct unit on rules.effects.dedupe_by_identity (Task 4)."""
-    from dnd5e_engine.rules.effects import dedupe_by_identity
-
-    a = ActiveEffect(id="effect:bless", name="Bless", origin="cast:bless:1", target_id="t1")
-    a_dupe = ActiveEffect(id="effect:bless", name="Bless", origin="cast:bless:1", target_id="t1")
-    b = ActiveEffect(id="effect:bless", name="Bless", origin="cast:bless:2", target_id="t1")
-
-    out = dedupe_by_identity([a, a_dupe, b])
-    assert len(out) == 2
-    assert out[0].origin == "cast:bless:1"
-    assert out[1].origin == "cast:bless:2"

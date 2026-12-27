@@ -35,10 +35,10 @@ from collections.abc import Collection
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
-import d20
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
 from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
 from dnd5e_engine.spatial import cover_bonus
@@ -305,46 +305,9 @@ def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> in
     if not expr:
         return 0
     try:
-        ast = d20.parse(expr)
-    except d20.RollError as exc:
-        raise ValueError(
-            f"Unparseable passive_save_bonus dice expression {expr!r}; the "
-            "orchestrator hydration must emit a d20-parseable signed expression "
-            "(e.g. '-1d4' for Bane, '+1d4' for Bless)."
-        ) from exc
-    return _eval_node(ast.roll, ctx)
-
-
-def _eval_node(node: d20.ast.Node, ctx: ActivityResolutionContext) -> int:
-    """Evaluate a parsed ``d20`` AST against ``ctx.rng`` (deterministic seed).
-
-    ``d20.roll`` uses the global RNG;
-    walking the AST and drawing each die face via ``ctx.rng`` keeps the bonus in
-    the seeded stream. Supports the literal / dice / unary / binary / parenthetical
-    node set the signed bonus expressions exercise.
-    """
-    if isinstance(node, d20.ast.Literal):
-        return int(node.value)
-    if isinstance(node, d20.ast.Dice):
-        return sum(ctx.rng.randint(1, int(node.size)) for _ in range(int(node.num)))
-    if isinstance(node, d20.ast.UnOp):
-        inner = _eval_node(node.value, ctx)
-        if node.op == "+":
-            return inner
-        if node.op == "-":
-            return -inner
-        raise ValueError(f"Unsupported unary op in passive_save_bonus: {node.op!r}")
-    if isinstance(node, d20.ast.BinOp):
-        left = _eval_node(node.left, ctx)
-        right = _eval_node(node.right, ctx)
-        if node.op == "+":
-            return left + right
-        if node.op == "-":
-            return left - right
-        raise ValueError(f"Unsupported binary op in passive_save_bonus: {node.op!r}")
-    if isinstance(node, d20.ast.Parenthetical):
-        return _eval_node(node.value, ctx)
-    raise ValueError(f"Unsupported node in passive_save_bonus: {type(node).__name__}")
+        return roll_expr(expr, ctx.rng)
+    except ValueError as exc:
+        raise ValueError(f"Can't roll passive_save_bonus {expr!r}: {exc}") from exc
 
 
 def _target_save_modifier(ctx: ActivityResolutionContext, target: Combatant, ability: str) -> int:

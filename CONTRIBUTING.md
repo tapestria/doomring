@@ -57,7 +57,7 @@ that the public API actually runs.
 #### Did a fight change?
 
 A refactor or a speed-up of the engine must leave every fight as it was. `scripts/fight_check.py`
-plays 60 seeded fights in a few seconds and takes a fingerprint of each: its events, where everybody
+plays 120 seeded fights in half a minute and takes a fingerprint of each: its events, where everybody
 ends up, and the state of its dice.
 
 ```bash

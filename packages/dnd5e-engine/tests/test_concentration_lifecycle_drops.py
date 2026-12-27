@@ -154,16 +154,10 @@ def test_second_concentration_cast_drops_the_first() -> None:
     assert [e[1] for e in chain] == ["effect:shield-of-faith"]
 
 
-def test_new_concentration_cast_restores_the_writeback_effect_id() -> None:
-    # _writeback_concentration runs BEFORE the links fold and has already set
-    # concentration_effect_id to the NEW effect; the one-at-a-time drop's
-    # inline clear must not leave it None.
+def test_new_concentration_cast_leaves_the_new_effect_id() -> None:
+    # The one-at-a-time drop clears concentration_effect_id: it must not stay None.
     live = _concentrating_live()
-    caster = live.initiative[0].model_copy(
-        update={"concentration_effect_id": "effect:shield-of-faith"}
-    )
-    live.initiative[0] = caster
-    _links_with_new_conc_effect(live, caster, "effect:shield-of-faith")
+    _links_with_new_conc_effect(live, live.initiative[0], "effect:shield-of-faith")
     assert live.initiative[0].concentration_effect_id == "effect:shield-of-faith"
 
 
@@ -231,9 +225,8 @@ def test_voluntary_drop_keeps_turn_and_spends_no_budget() -> None:
     live.rng = random.Random(0)
     caster = live.initiative[0]
     live.current_actor_id = caster.entity_id
-    from dnd5e_engine import PlayerIntent
 
-    orch._handle_drop_concentration(live, caster, PlayerIntent(intent_type="drop_concentration"))
+    orch._handle_drop_concentration(live, caster)
     dropped, expired = _drop_events(live)
     assert dropped
     assert expired
@@ -249,13 +242,12 @@ def test_voluntary_drop_keeps_turn_and_spends_no_budget() -> None:
 
 
 def test_voluntary_drop_without_concentration_is_a_marked_noop() -> None:
-    from dnd5e_engine import PlayerIntent
     from dnd5e_engine.events import IntentSubmitted
 
     live = _fake_live()
     caster = _caster()
     live.initiative.append(caster)
-    orch._handle_drop_concentration(live, caster, PlayerIntent(intent_type="drop_concentration"))
+    orch._handle_drop_concentration(live, caster)
     dropped, _ = _drop_events(live)
     assert not dropped
     assert [e for e in live.event_log if isinstance(e, IntentSubmitted)]

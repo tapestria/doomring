@@ -19,15 +19,14 @@ extended to feature-owned scales:
   such ScaleValue itself; ``build_scale_values`` walks the caster's granted
   feature slugs, via the same ``granted_feature_slugs`` helper the
   orchestrator's USE_FEATURE repertoire gate uses, to reach it).
-* Key match: ``configuration.identifier == key`` OR ``slugify(title) == key``.
-  Rogue Sneak Attack has an EMPTY identifier and is reached only via the title
-  slug.
+* The key is ``configuration.identifier``, or the title as a slug where that is
+  empty (Rogue Sneak Attack).
 * ``configuration.type`` drives the value shape:
   - ``number`` / ``distance`` -> entry ``{value}`` (int).
   - ``dice`` -> entry ``{number, faces}``; bare -> ``f"{number}d{faces}"``
     (or ``f"d{faces}"`` when ``number is None``, e.g. Monk Martial Arts Die);
     suffix ``number`` -> the int count; suffix ``die`` -> ``f"d{faces}"``.
-* Unresolvable owner/key -> ``None`` (caller logs + defers).
+* An unresolvable owner contributes nothing.
 
 This module is PURE w.r.t. combat state: it takes a loaded loader (or owner doc)
 and returns plain ints/strings. The orchestrator/build-party seam — which has
@@ -56,33 +55,6 @@ def _slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower().strip()).strip("-")
 
 
-def _owner_doc(identifier: str, loader: AssetLoader) -> Any | None:
-    """Resolve an owner slug against class -> subclass -> species -> FEATURE
-    (first hit). The feature fallback reaches a feature-owned
-    ``@scale.<feature-slug>.<key>`` token (e.g. Channel Divinity's Divine
-    Spark die count) whose ScaleValue advancement lives on the granting
-    feature's OWN doc, not its class/subclass/species."""
-    return (
-        loader.get_class(identifier)
-        or loader.get_subclass(identifier)
-        or loader.get_species(identifier)
-        or loader.get_feature(identifier)
-    )
-
-
-def _scale_config(doc: Any, key: str) -> dict[str, Any] | None:
-    """Find the ScaleValue advancement config on ``doc`` matching ``key``."""
-    for entry in getattr(doc, "advancement", None) or []:
-        if entry.type != AdvancementType.SCALE_VALUE:
-            continue
-        config = entry.configuration or {}
-        if config.get("scale") is None:
-            continue
-        if config.get("identifier") == key or _slugify(entry.title) == key:
-            return config
-    return None
-
-
 def _entry_at_level(scale: dict[str, Any], level: int) -> dict[str, Any] | None:
     """Pick the scale entry at the highest defined level <= ``level``."""
     eligible = [int(lvl) for lvl in scale if int(lvl) <= level]
@@ -106,32 +78,6 @@ def _project(config: dict[str, Any], entry: dict[str, Any], suffix: str | None) 
         return f"{number}d{faces}" if number is not None else f"d{faces}"
     # number / distance scales carry a plain {value}
     return int(entry["value"])
-
-
-def resolve_scale_value(
-    identifier: str,
-    key: str,
-    *,
-    level: int,
-    loader: AssetLoader,
-    suffix: str | None = None,
-) -> int | str | None:
-    """Resolve ``@scale.<identifier>.<key>[.<suffix>]`` at ``level``.
-
-    Returns an int (number/distance scales, dice ``.number`` count), a dice-expr
-    string (dice scales, bare or ``.die``), or ``None`` when the owner / key /
-    level has no matching ScaleValue entry.
-    """
-    doc = _owner_doc(identifier, loader)
-    if doc is None:
-        return None
-    config = _scale_config(doc, key)
-    if config is None:
-        return None
-    entry = _entry_at_level(config["scale"], level)
-    if entry is None:
-        return None
-    return _project(config, entry, suffix)
 
 
 def _walk_owner_scales(slug: str, doc: Any, level: int, out: dict[str, int | str]) -> None:
@@ -235,3 +181,6 @@ def build_scale_values(
         if feature_doc is not None:
             _walk_owner_scales(feature_slug, feature_doc, feature_level, out)
     return out
+
+
+__all__ = ["build_scale_values", "feature_owners"]

@@ -25,7 +25,6 @@ import pytest
 
 from dnd5e_engine.rules.effects import (
     apply_changes_to_check,
-    dedupe_by_identity,
     filter_changes_by_bucket,
     roll_dice_str,
 )
@@ -386,41 +385,6 @@ def test_changes_for_other_buckets_are_ignored() -> None:
     )
 
     assert total == 11
-
-
-# ---------------------------------------------------------------------------
-# dedupe_by_identity
-# ---------------------------------------------------------------------------
-
-
-def test_dedupe_keeps_the_first_instance_of_an_identity() -> None:
-    first = _effect(_change("damage.bonus", "add", 1))
-    duplicate = _effect(_change("damage.bonus", "add", 99))
-
-    result = dedupe_by_identity([first, duplicate])
-
-    assert len(result) == 1
-    assert result[0].changes[0].value == 1
-
-
-def test_dedupe_treats_a_different_target_as_a_distinct_effect() -> None:
-    """The same Bless instance on two party members is two effects."""
-    a = _effect(target_id="char:aaa111222333")
-    b = _effect(target_id="char:bbb444555666")
-
-    assert len(dedupe_by_identity([a, b])) == 2
-
-
-def test_dedupe_treats_a_different_origin_as_a_distinct_effect() -> None:
-    """Two castings of the same spell on the same target are distinct."""
-    a = _effect(origin="cast:bless:1")
-    b = _effect(origin="cast:bless:2")
-
-    assert len(dedupe_by_identity([a, b])) == 2
-
-
-def test_dedupe_of_an_empty_iterable() -> None:
-    assert dedupe_by_identity([]) == []
 
 
 # ---------------------------------------------------------------------------

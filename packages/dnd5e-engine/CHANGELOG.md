@@ -5,6 +5,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Fights with the bundled data play out exactly as before, event for event and die for die, and take less
+processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
+
+### Added
+
+- Modules that hosts already import from are public, each with its names in `__all__`: `areas`,
+  `spellcasting`, `views`, `rules.character`, `rules.effects`, `rules.uses`, and from `activities` the
+  parts that `docs/api.md` lists.
+- `dnd5e_engine.types.senses` holds `CombatantSenses` and `CombatantMovementModes`. Importing them from
+  `dnd5e_engine.activities.passive_stats` gives the same classes.
+- `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
+  Reactions.
+
+### Changed
+
+- The save, check, damage and attack resolvers share one helper each for a stated DC, the damage type of
+  a part and a rolled formula. Their log messages about damage types now come from the logger
+  `dnd5e_engine.activities.formula`.
+- A bonus to saves that a host's effect gives can hold a product, such as `1d4*2`, as a bonus to attacks
+  already could. Before, the save raised a `ValueError`. Where the engine can't roll a bonus to saves, the
+  `ValueError` now names the bonus and why.
+- `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
+  six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
+  `existing_concentration` and `ieffect_graph`.
+
+### Removed
+
+- Internal helpers that nothing called: `activities.scale.resolve_scale_value` (use `build_scale_values`),
+  `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity`, and the `in_crit`
+  variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
+  activity still reads `in_crit`.
+
 ## [0.14.0]
 
 Lockstep release with `dnd5e-srd-data` 0.14.0 and `nat20-bridge` 0.14.0. The floors

@@ -15,8 +15,8 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from functools import lru_cache
 from typing import Literal, Protocol, runtime_checkable
 
-from dnd5e_engine.activities.passive_stats import CombatantSenses
 from dnd5e_engine.specs import GridScene, LightLevel, Obscurement, WallSegment
+from dnd5e_engine.types.senses import CombatantSenses
 
 CoverDegree = Literal["none", "half", "three_quarters", "total"]
 
