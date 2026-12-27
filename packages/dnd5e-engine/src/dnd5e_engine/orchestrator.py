@@ -5342,6 +5342,19 @@ def resolved_feature_activities() -> frozenset[tuple[str, str]]:
     }
 
 
+def hold_opportunity_attacks(handle: CombatHandle, entity_id: str, *, hold: bool) -> None:
+    """Whether a creature makes no Opportunity Attacks from now on, at any moment of the combat
+    and until the next call says otherwise. SRD 5.2: "You can make an Opportunity Attack", and it
+    takes the Reaction, which a player may want for Shield or Deflect Attacks. Costs nothing and
+    emits nothing. An id that isn't in the combat raises ``IntentRejectedError``."""
+    live = _get_live(handle)
+    if _find_combatant(live, entity_id) is None:
+        raise IntentRejectedError(
+            "actor_not_in_initiative", f"actor_id={entity_id!r} not in initiative order"
+        )
+    _update_combatant(live, entity_id, holds_opportunity_attacks=hold)
+
+
 def preview_area(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> AreaPreview | None:
     """Where ``intent`` would place its area of effect, and whom that would
     affect, were ``actor_id`` to submit it now. Read-only: it emits no events,
@@ -18766,7 +18779,8 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer") or under a monk's Addle. Nobody takes it against an
+    can't attack the charmer"), under a monk's Addle or holding back
+    (``hold_opportunity_attacks``). Nobody takes it against an
     Undead that their own side turned (``_spares_turned``). The step provokes when
     ``from_cell`` is within that attack's reach, with line of sight and short of
     total cover, and ``to_cell`` is not: reach is Chebyshev, so stepping around
@@ -18786,7 +18800,7 @@ def _opportunity_attackers(
             continue
         if not reactor.is_alive or reactor.hp_current <= 0 or not reactor.reaction_available:
             continue
-        if conditions_block_actions(_condition_names(reactor)):
+        if reactor.holds_opportunity_attacks or conditions_block_actions(_condition_names(reactor)):
             continue
         reactor_cell = live.actor_zone.get(reactor_id)
         if reactor_cell is None or not _steps_away(live.topology, reactor_cell, from_cell, to_cell):
@@ -19923,6 +19937,7 @@ __all__ = [
     "freeze_combat",
     "get_actor_active_effects",
     "get_live",
+    "hold_opportunity_attacks",
     "narration_events",
     "open_bonus_attacks",
     "preview_area",

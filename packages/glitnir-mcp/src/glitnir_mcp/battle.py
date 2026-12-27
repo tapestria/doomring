@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import pickle  # nosec B403
 import uuid
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import version
@@ -31,6 +31,7 @@ from dnd5e_engine import (
     drain_pending_events,
     freeze_combat,
     get_live,
+    hold_opportunity_attacks,
     release_combat,
     resolve_legendary_resistance,
     start_combat,
@@ -223,9 +224,17 @@ class Battle:
             self.collect()
             self.question = asked.offer
 
-    async def play(self, commands: Sequence[Command | Adjudication]) -> None:
+    def hold_back(self, who: Collection[str] | None) -> None:
+        """Whichever characters make no Opportunity Attacks from here on; ``None`` when
+        nobody said anything here."""
+        for character in self.characters if who is not None else ():
+            hold_opportunity_attacks(self.handle, character, hold=character in (who or ()))
+
+    async def play(self, fight: Fight, steps: range) -> None:
         """Steps the engine once accepted."""
-        for command in commands:
+        for place in steps:
+            self.hold_back(fight.holding.get(place))
+            command = fight.commands[place]
             if self.question is not None:
                 raise ReplayError("a Reaction is asked about before the last action")
             if isinstance(command, Adjudication):
@@ -352,10 +361,12 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
             await battle._play_out()
         if fight.commands:
             # The last action may stop at a question. Its answer goes on from before it.
-            await battle.play(fight.commands[:-1])
-            battle.keep(fight, len(fight.commands) - 1)
-            await battle.play(fight.commands[-1:])
+            last = len(fight.commands) - 1
+            await battle.play(fight, range(last))
+            battle.keep(fight, last)
+            await battle.play(fight, range(last, last + 1))
         battle.keep(fight, len(fight.commands))
+        battle.hold_back(fight.holding.get(len(fight.commands)))
     return battle
 
 
@@ -369,8 +380,9 @@ async def _from_memory(fight: Fight, kept: Kept, *, keeps: bool) -> Battle:
         battle.names, battle.events, battle.earlier = names, events, earlier
         battle.stalled, battle.trail = stalled, trail
         if kept.steps < len(fight.commands):
-            await battle.play(fight.commands[kept.steps :])
+            await battle.play(fight, range(kept.steps, len(fight.commands)))
             battle.keep(fight, len(fight.commands))
+        battle.hold_back(fight.holding.get(len(fight.commands)))
     return battle
 
 

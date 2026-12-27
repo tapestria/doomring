@@ -103,7 +103,8 @@ walk goes on (see
 
 Each creature has one reaction per round, refreshed at the start of its turn —
 the same budget an opportunity attack spends. Arming a reaction does not spend
-it; firing does.
+it; firing does. For a player who would rather keep it, `hold_opportunity_attacks(handle,
+entity_id, hold=True)` has the creature make none until it is called with `hold=False`.
 
 ## Known limits
 

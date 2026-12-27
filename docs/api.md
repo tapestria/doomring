@@ -30,6 +30,7 @@ For what the engine actually resolves behind these signatures, see the
         - drain_pending_events
         - open_bonus_attacks
         - preview_area
+        - hold_opportunity_attacks
         - adjudicate
         - resolved_feature_activities
         - can_use_mastery

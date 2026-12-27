@@ -100,10 +100,7 @@ async def test_without_a_question_there_is_no_reaction_to_take(player: Player, d
     dice(1)
     await player.begin(BROM)
     await player.play("start_fight", monsters=["wolf"], distance_ft=60, map="open-field")
-    for answer in ("react", "no_reaction"):
-        assert "No Reaction is being asked about" in await player.denied(
-            "fight_action", action=answer
-        )
+    assert "No Reaction is being asked about" in await player.denied("fight_action", action="react")
 
 
 async def test_a_question_waits_through_a_restart(

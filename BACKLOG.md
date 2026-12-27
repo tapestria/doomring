@@ -2208,8 +2208,6 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
   (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
 - **A long spell cast before a fight doesn't count in it.** Mage Armor and Aid have to be cast again
   or judged by hand (`packages/glitnir-mcp/src/glitnir_mcp/roster.py::cast`).
-- **Nobody can hold back a Reaction.** The server makes a hero's Opportunity Attack at once, and
-  Deflect Attacks or Shield then have none (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
 - **An NPC casts nothing outside a fight.** A Priest's healing goes through `change_hp`
   (`packages/glitnir-mcp/src/glitnir_mcp/roster.py`).
 - **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes

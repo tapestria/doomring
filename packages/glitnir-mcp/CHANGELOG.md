@@ -37,6 +37,11 @@ The characters keep the Hit Points, spell slots and items they had after the las
   left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
   throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
   sheet.
+- A player can hold back their Opportunity Attacks and keep the Reaction for Shield, Counterspell,
+  Deflect Attacks or Stone's Endurance: `no_reaction` while no question is open, for the character
+  named or the one whose turn it is, until `react` allows them again. It is free at any time. The
+  start of a fight says so for whoever has such a Reaction, and so does the reply in which an
+  Opportunity Attack took it.
 - The page of a fight shades the squares that no hero can see now, with fine dots, so that an empty
   corner and an unseen one look different. The ground shows through, the legend has a line for it,
   and the shade tells nothing of unseen foes.

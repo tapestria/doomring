@@ -334,6 +334,11 @@ def _ways(party: Sequence[Character]) -> list[str]:
         sheet = derive(hero.build)
         has = {*sheet.features, *sheet.feats}
         said += [f"{hero.name}: {how}." for slug, how in _WAYS.items() if slug in has]
+        if for_what := _reactions_of(hero):
+            said.append(
+                f"{hero.name}: Opportunity Attacks are made at once, and each takes the "
+                f"Reaction from {_or(for_what)}. {_how_to_hold_back(hero)}"
+            )
     return said
 
 
@@ -379,7 +384,9 @@ async def act(campaign: Campaign, character: str | None, request: Request) -> st
                         f"A fight takes {MAX_COMMANDS} actions. Close it with end_fight."
                     )
                 return await _take(campaign, fight, battle, character, request)
-            asked = _asked(character, battle)
+            if battle.question is None:
+                return _hold_back(campaign, fight, battle, character, request.action)
+            asked = _asked(character, battle.question, battle)
             told = len(battle.events)
             answered = [*fight.reactions, request.action == "react"]
             chosen = dict(fight.chosen)
@@ -406,18 +413,47 @@ def _nothing_asked(battle: Battle) -> None:
         )
 
 
-def _asked(character: str | None, battle: Battle) -> ReactionOffer:
+def _asked(character: str | None, asked: ReactionOffer, battle: Battle) -> ReactionOffer:
     """The open question, if it is ``character``'s to answer."""
-    if battle.question is None:
+    who = battle.names[asked.reactor_id]
+    if character is not None and not _means(character, asked.reactor_id, battle):
+        raise GameError(f"This Reaction is {who}'s to answer, not {character[:60]}'s.")
+    return asked
+
+
+def _hold_back(
+    campaign: Campaign, fight: Fight, battle: Battle, character: str | None, action: str
+) -> str:
+    """``no_reaction`` while nothing is asked: the character makes no Opportunity Attacks, until
+    ``react`` allows them again."""
+    who = (
+        battle.current().entity_id
+        if character is None
+        else find_creature(character, battle.view, battle.names)
+    )
+    name = battle.names[who]
+    if who not in battle.characters:
+        raise GameError(f"{name} isn't a player's character: the server decides its Reactions.")
+    held = {c.entity_id for c in battle.view.initiative if c.holds_opportunity_attacks}
+    if action == "react" and who not in held:
         raise GameError(
             "No Reaction is being asked about. The fight stops by itself and asks when a "
             "character could use Shield, Counterspell, Deflect Attacks or Stone's Endurance. "
             "Another Reaction is yours to judge: make_ruling records what it changes."
         )
-    who = battle.names[battle.question.reactor_id]
-    if character is not None and not _means(character, battle.question.reactor_id, battle):
-        raise GameError(f"This Reaction is {who}'s to answer, not {character[:60]}'s.")
-    return battle.question
+    held = held - {who} if action == "react" else held | {who}
+    fight.holding[len(fight.commands)] = sorted(held)
+    battle.hold_back(held)
+    battle.told(len(battle.events))
+    if action == "react":
+        return _report(campaign, battle, note=f"{name} makes Opportunity Attacks again.")
+    for_what = _reactions_of(campaign.character(name))
+    kept = f" and keeps the Reaction for {_or(for_what)}" if for_what else ""
+    note = (
+        f"{name} makes no Opportunity Attacks from now on{kept}. It costs nothing, and react with "
+        f"character {name} allows them again."
+    )
+    return _report(campaign, battle, note=note)
 
 
 def _chosen(request: Request, asked: ReactionOffer, battle: Battle) -> str | None:
@@ -1621,17 +1657,34 @@ def _reactions_spent(campaign: Campaign, battle: Battle) -> str:
         hero = heroes.get(creature.entity_id)
         if hero is None or hero.id not in struck:
             continue
-        features = derive(hero.build).features
-        missed = [srd.name_of("features", f) for f in features if f in REACTION_FEATURES]
-        known = castable(hero)
-        missed += [srd.name_of("spells", s) for s in _REACTION_SPELLS if s in known]
-        if missed:
+        if missed := _reactions_of(hero):
             verb = "was" if creature.reaction_available else "is"
             lines.append(
                 f"{hero.name}'s Reaction went on the Opportunity Attack: until their next turn "
-                f"there {verb} none for {' or '.join(missed)}."
+                f"there {verb} none for {_or(missed)}. {_how_to_hold_back(hero)}"
             )
     return "\n".join(lines)
+
+
+def _reactions_of(hero: Character) -> list[str]:
+    """What the fight asks ``hero`` about, which an Opportunity Attack leaves no Reaction for."""
+    features = derive(hero.build).features
+    known = castable(hero)
+    return [
+        *(srd.name_of("features", f) for f in features if f in REACTION_FEATURES),
+        *(srd.name_of("spells", s) for s in _REACTION_SPELLS if s in known),
+    ]
+
+
+def _or(names: Sequence[str]) -> str:
+    return " or ".join(names)
+
+
+def _how_to_hold_back(hero: Character) -> str:
+    return (
+        f"To hold them back, call fight_action with action no_reaction and character {hero.name} "
+        "at any time: it costs nothing, and react allows them again."
+    )
 
 
 def _question(battle: Battle, asked: ReactionOffer) -> str:
@@ -2067,6 +2120,7 @@ def _left_on(battle: Battle, creature: Combatant) -> list[str]:
         "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,
         "dodging": creature.dodging,
+        "no Opportunity Attacks": creature.holds_opportunity_attacks,
         f"concentrating on {spell}": bool(spell),
         "Speed halved": creature.speed_halved_by is not None,
         "the next attack on it has Advantage": creature.open_to_attack_by is not None,

@@ -142,6 +142,8 @@ All exported names live in `__all__` in `src/dnd5e_engine/__init__.py`. The key 
   doesn't resolve. The event log says so.
 - `preview_area(handle, actor_id, intent)` — where a not-yet-submitted intent would place its
   area of effect and whom it would affect (`AreaPreview`), or `None`. Changes nothing.
+- `hold_opportunity_attacks(handle, entity_id, hold=...)`: whether a creature makes no Opportunity
+  Attacks from now on, which keeps its Reaction. Costs nothing.
 - `open_bonus_attacks(handle, actor_id)` — the bonus attacks a creature could make now and what
   pays for each (`BonusAttack`): Light, Bonus Unarmed Strike, owed Flurry strikes. Changes nothing.
 - `resolved_feature_activities()` — the `(feature_id, activity_id)` pairs `use_feature`

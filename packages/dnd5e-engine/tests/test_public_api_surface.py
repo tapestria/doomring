@@ -65,6 +65,7 @@ TOP_LEVEL = {
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",
+    "hold_opportunity_attacks",
     "preview_area",
     "recover_feature_uses",
     "recover_item_uses",

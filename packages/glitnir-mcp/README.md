@@ -172,7 +172,12 @@ spell components", such as a Vampire's Charm. While a question is open the fight
 action and no [rulings](#rulings), but `end_fight` can close it. The question is part of the saved
 fight, so it can wait for days.
 
-Opportunity Attacks are taken for you when a foe leaves a character's reach, and use up the Reaction.
+Opportunity Attacks are made for you when a foe leaves a character's reach, and use up the Reaction. To
+keep it for one of the above, say `no_reaction` while no question is open: that character makes no
+Opportunity Attacks until `react` allows them again. Both cost nothing, at any time and on anybody's
+turn, with the character's name in `character`. The start of a fight says so for a character who has
+one of these Reactions, and so does the reply in which an Opportunity Attack took it.
+
 Hellish Rebuke is cast on the caster's own next turn instead of at once.
 
 ## Held by a grapple or a spell
