@@ -23,7 +23,7 @@ import math
 import re
 import typing
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 from dnd5e_engine.activities.formula import resolve_roll_data
 from dnd5e_engine.events import ConditionApplied, ConditionType, EffectApplied
@@ -63,6 +63,9 @@ _MODE_MAP: dict[int, ChangeMode] = {
     4: "upgrade",
     5: "override",
 }
+
+# What Aid adds to: the Hit Point maximum for as long as the spell lasts.
+HP_MAX_KEY: Final = "system.attributes.hp.tempmax"
 
 _DEFAULT_CHANGE_PRIORITY = 20
 _SECONDS_PER_ROUND = 6

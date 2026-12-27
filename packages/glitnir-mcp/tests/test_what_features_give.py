@@ -283,8 +283,10 @@ async def test_signature_spells_come_back_after_a_short_rest(player: Player) -> 
 
 
 async def test_what_lasts_after_a_cast_is_left_to_the_table(player: Player) -> None:
-    await made(player, WARLOCK, choices=["armor-of-shadows"], spells=["hellish-rebuke"])
+    await made(player, WARLOCK, choices=["armor-of-shadows"], spells=["hellish-rebuke", "hex"])
     text = await player.play("cast_or_use", character="Vex", spell="mage-armor")
+    assert "counting in fights: Mage Armor on Vex" in text
+    text = await player.play("cast_or_use", character="Vex", spell="hex")
     assert "a fight starts without it" in text
     text = await player.play("cast_or_use", character="Vex", spell="hellish-rebuke")
     assert "a fight starts without it" not in text

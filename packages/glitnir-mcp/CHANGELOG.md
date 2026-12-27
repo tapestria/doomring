@@ -18,6 +18,13 @@ The characters keep the Hit Points, spell slots and items they had after the las
   to the hit says that it is open.
 - `cast_or_use` draws on Lay on Hands outside a fight, with the points in the name: `item` "Lay on
   Hands 10".
+- A spell of an hour or longer that is cast before a fight counts in the next ones: Mage Armor, Aid,
+  Longstrider, Death Ward, Barkskin, Stoneskin, Protection from Energy and Protection from Poison.
+  One cast in a fight goes on after it, too. `cast_or_use` takes the target with the name (`spell`
+  "Aid on Brom and Finn"), the sheet, the start of a fight and `get_campaign` show what is on, and
+  "end Mage Armor" ends it. A Short Rest counts as one hour, and a Long Rest ends them all. See
+  [Spells that last](README.md#spells-that-last).
+- Death Ward and Aid's higher Hit Point maximum work in fights.
 - Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
   Humanoid next to the fallen, or near enough to walk there, tries first aid.
 - Fights play Spirit Guardians for as long as it lasts, for heroes and for the monsters and NPCs the

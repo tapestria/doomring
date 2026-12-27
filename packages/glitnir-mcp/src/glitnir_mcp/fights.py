@@ -65,7 +65,7 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import grants, npcs, picks, srd
+from glitnir_mcp import grants, lasting, npcs, picks, srd
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
@@ -92,7 +92,7 @@ from glitnir_mcp.kept import SHELF
 from glitnir_mcp.map_file import map_code, read_map_file
 from glitnir_mcp.maps import MapName, battle_map, draw, level, places
 from glitnir_mcp.names import matching, several
-from glitnir_mcp.prose import plain
+from glitnir_mcp.prose import joined, plain
 from glitnir_mcp.roster import WAKES, castable, derive, discard_used_up, member_spec, summary
 
 MAX_FOES = 12
@@ -186,6 +186,7 @@ async def start(
         for cell, name in zip(theirs, monsters, strict=True)
     ]
     ids = {member.entity_id for member in (*foes, *helpers)}
+    fighting: list[Character | Npc] = [*party, *(npc for npc in campaign.npcs if npc.id in ids)]
     campaign.fight = Fight(
         rules=rules_version(),
         seed=secrets.randbits(32),
@@ -202,14 +203,17 @@ async def start(
         map_code=map_code(map_file),
         effects=[
             *(effect for c in party for effect in roll_bonuses(c.id, c.build)),
+            *(effect for who in fighting for effect in lasting.into_a_fight(who)),
             *(effect for member in (*foes, *helpers) for effect in _lasting(member)),
         ],
         foes=[*foes, *helpers],
         # Whom the campaign keeps is somebody of the story: no stray blow ends them.
-        spared=[npc.id for npc in campaign.npcs if npc.id in ids],
+        spared=[who.id for who in fighting if isinstance(who, Npc)],
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
+        if spells := lasting.told(campaign, battle.names):
+            lead.append(f"Spells from before the fight that count in it: {spells}.")
         if map_file is not None:
             lead.append(_NOT_PLAYED_THERE)
         else:
@@ -1300,21 +1304,15 @@ def _missing(own: list[CombatEvent], battle: Battle, used: str) -> list[str]:
     unread = {e.name: [_about(key) for key in unread_changes(e)] for e in effects}
     empty = dict.fromkeys(e.name for e in effects if _only_a_name(e) or None in unread[e.name])
     verb = "do" if len(empty) > 1 else "does"
-    said = [f"what {'else ' if used in empty else ''}{_and(empty)} {verb}"] if empty else []
+    said = [f"what {'else ' if used in empty else ''}{joined(empty)} {verb}"] if empty else []
     for name, parts in unread.items():
         if parts and name not in empty:
             said.append(f"what {name} does to {' and '.join(dict.fromkeys(filter(None, parts)))}")
     return said
 
 
-def _and(names: Iterable[str]) -> str:
-    *most, last = names
-    return f"{', '.join(most)} and {last}" if most else last
-
-
 # What the changes the engine reads nowhere are about, by how their keys begin.
 _ABOUT = {
-    "system.attributes.hp": "the Hit Point maximum",
     "system.attributes.movement": "the ways of moving",
     "system.attributes.senses": "the senses",
     "system.attributes.death": "death saves",
@@ -1343,6 +1341,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
     spell = effect.source.id if effect.source and effect.source.kind == "spell" else ""
     return (
         not effect.changes
+        and spell != "death-ward"
         and not _hits_harder(spell)
         and not effect.flags.get("concentration_anchor")
         and not effect.flags.get("sacred_weapon")
@@ -1556,7 +1555,7 @@ def _matches(campaign: Campaign, battle: Battle) -> bool:
     """The replay stands where the last call left it."""
     hp = battle.view.tracked_hp
     return all(hp.get(c.id, c.hp) == c.hp for c in campaign.characters) and all(
-        (npc.wounds, npc.dead) == _hurt_in(foe, battle.view)
+        (npc.wounds, npc.dead) == _hurt_in(npc, foe, battle.view)
         for npc, foe in _fighting_npcs(campaign)
     )
 
@@ -1566,10 +1565,12 @@ def _fighting_npcs(campaign: Campaign) -> list[tuple[Npc, EncounterMemberSpec]]:
     return [(npc, foes[npc.id]) for npc in campaign.npcs if npc.id in foes]
 
 
-def _hurt_in(foe: EncounterMemberSpec, view: LiveCombatView) -> tuple[int, bool]:
-    """An NPC's Hit Points lost, and whether they died, as the fight stands."""
+def _hurt_in(npc: Npc, foe: EncounterMemberSpec, view: LiveCombatView) -> tuple[int, bool]:
+    """An NPC's Hit Points lost, and whether they died, as the fight stands. Aid alone gives
+    more than the stat block's."""
     left = max(0, view.tracked_hp.get(foe.entity_id, foe.hp_current))
-    return max(0, foe.hp_max - left), foe.entity_id in view.dead_ids
+    above = lasting.hp_raise(npc.lasting)
+    return max(-above, foe.hp_max - left), foe.entity_id in view.dead_ids
 
 
 def _report(
@@ -1692,8 +1693,10 @@ def _reactor(battle: Battle, asked: ReactionOffer) -> Combatant:
 
 def _save_characters(campaign: Campaign, battle: Battle) -> None:
     view = battle.view
-    for npc, foe in _fighting_npcs(campaign):
-        npc.wounds, npc.dead = _hurt_in(foe, view)
+    fighting = _fighting_npcs(campaign)
+    _save_spells(campaign, battle, {npc.id for npc, _ in fighting} | battle.characters)
+    for npc, foe in fighting:
+        npc.wounds, npc.dead = _hurt_in(npc, foe, view)
     for character in campaign.characters:
         if character.id not in battle.characters:
             continue
@@ -1705,6 +1708,30 @@ def _save_characters(campaign: Campaign, battle: Battle) -> None:
             key: dict(count)
             for key, count in view.custom_counters_by_entity.get(character.id, {}).items()
         }
+
+
+def _save_spells(campaign: Campaign, battle: Battle, fighting: Collection[str]) -> None:
+    """Which spells are on whom, for after the fight."""
+    creatures = {c.entity_id: c for c in battle.view.initiative}
+    for who in lasting.everyone(campaign):
+        if who.id in battle.view.dead_ids:
+            who.lasting = []
+        elif who.id in fighting:
+            effects = get_actor_active_effects(battle.handle, who.id)
+            who.lasting = lasting.after_a_fight(who.lasting, effects)
+        else:
+            # On somebody who isn't here, but held by a caster who is and has let go since.
+            who.lasting = [
+                one
+                for one in who.lasting
+                if not lasting.is_held(one)
+                or one.by not in creatures
+                or _still_holds(battle, creatures[one.by])
+            ]
+
+
+def _still_holds(battle: Battle, caster: Combatant) -> bool:
+    return caster.concentration_effect_id is None and not _at_zero(caster.entity_id, battle)
 
 
 def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
@@ -1724,7 +1751,7 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
         lines += [f"- {ruling.reason}" for ruling in rulings]
     fought = {member.entity_id for member in fight.party}
     others = {foe.entity_id for foe in fight.foes}
-    lasting = False
+    conditions = False
     for character in campaign.characters:
         if character.id in fought:
             used = discard_used_up(character)
@@ -1733,7 +1760,7 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
             had = f" Still {', '.join(left)}." if left else ""
             told = f"{_down(character, battle)}{gone}{_thrown(character, battle)}{had}"
             lines.append(f"- {summary(character)}{told}")
-            lasting = lasting or bool(left)
+            conditions = conditions or bool(left)
     for npc in campaign.npcs:
         if npc.id in others:
             out = battle is not None and npc.id in battle.view.knocked_out_ids
@@ -1742,9 +1769,11 @@ def _close(campaign: Campaign, battle: Battle | None, ending: str) -> str:
             had = f" Still {', '.join(left)}." if left else ""
             fate = _KNOCKED_OUT if out else _FALLEN if down else _fate(npc)
             lines.append(f"- {npc.name} (NPC): {fate}{had}")
-            lasting = lasting or bool(left)
-    if lasting:
+            conditions = conditions or bool(left)
+    if conditions:
         lines.append(_AFTERWARDS)
+    if spells := lasting.told(campaign, fought | others):
+        lines.append(f"Spells still on, which count in the next fight too: {spells}.")
     lines.append(plot.after_fight(campaign))
     return "\n".join(filter(None, lines))
 

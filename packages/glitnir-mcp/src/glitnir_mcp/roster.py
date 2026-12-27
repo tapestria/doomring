@@ -31,7 +31,7 @@ from dnd5e_engine.rest import (
 from nat20_bridge.models import BuildRequest
 from nat20_bridge.sheet import derive_sheet as build_member
 
-from glitnir_mcp import gear, grants, picks, srd
+from glitnir_mcp import gear, grants, lasting, picks, srd
 from glitnir_mcp.actions import spell_cast_by
 from glitnir_mcp.campaign import Character
 from glitnir_mcp.dice import roll
@@ -64,7 +64,12 @@ def derive(build: BuildRequest) -> DerivedSheet:
 
 
 def sheet_of(character: Character) -> DerivedSheet:
-    """The numbers the rules derive from the character's choices and gear."""
+    """The numbers the rules derive from the character's choices and gear, and from the spells
+    that are still on them."""
+    return lasting.on_the_sheet(_own_sheet(character), character.build, character.lasting)
+
+
+def _own_sheet(character: Character) -> DerivedSheet:
     with _explained(character):
         for spell in (
             *character.spells,
@@ -189,7 +194,8 @@ def member_spec(
             zone_id=zone_id,
             initiative=None,
         )
-    sheet = sheet_of(character)
+    # The engine adds what the spells change, as they come into the fight.
+    sheet = _own_sheet(character)
     return member.model_copy(
         update={
             **sheet.ability_scores.model_dump(),
@@ -345,30 +351,48 @@ def _take(character: Character, taken: int, top: int) -> str:
 # ── spells and items between fights ──────────────────────────────────────────
 
 
-def cast(character: Character, spell: str, slot_level: int | None) -> str:
-    """Spend the slot of a spell cast outside a fight, and give its text."""
-    slug = srd.find("spells", spell)
+def check_can_act(character: Character) -> None:
+    if character.hp == 0:
+        raise GameError(f"{character.name} has 0 HP and can't act.")
+
+
+def for_oneself(character: Character) -> list[str]:
+    """The spells that a feature lets the character cast on nobody else, such as Armor of
+    Shadows: "You can cast Mage Armor on yourself without expending a spell slot"."""
+    return grants.on_oneself(sheet_of(character))
+
+
+def cast(
+    character: Character, slug: str, slot_level: int | None, *, others: bool = False
+) -> tuple[str, int]:
+    """Spend the slot of a spell cast outside a fight. Its text, and the level it is cast at.
+    ``others``: whether it is on anybody besides its caster."""
     if slug not in castable(character):
         known = ", ".join(castable(character)) or "none"
         name = srd.name_of("spells", slug)
         raise GameError(f"{character.name} doesn't have {name} prepared. Known: {known}.")
     entry = srd.lookup("spells", slug)
     level, slot = entry.level, 0
+    own = others and slug in for_oneself(character)
+    if own and slug not in character.spells:
+        raise GameError(f"{character.name} can cast {entry.name} on themself alone.")
     if level == 0:
         spent = "a cantrip, so no slot is spent"
-    elif slot_level in (None, level) and (free := _cast_free(character, slug)):
+    elif not own and slot_level in (None, level) and (free := _cast_free(character, slug)):
         spent = free
     else:
         slot, spent = _spend_slot(character, entry, slot_level)
     text = f"{character.name} casts {entry.name}: {spent}.\n{srd.text_of('spells', slug)}"
+    if slug in lasting.SPELLS:
+        return text, slot or level
     if unhealed := _not_healed_yet(entry):
         text += _heals_more(character, slot) + unhealed
-    if entry.duration.units == "inst":
-        return text
-    return (
-        f"{text}\nThe sheet doesn't show what lasts, and a fight starts without it: keep track of "
-        "it yourself. To count in a fight, the spell has to be cast there."
-    )
+    if entry.duration.units != "inst":
+        text += (
+            "\nThe sheet doesn't show how long this lasts, and a fight starts without it: keep "
+            "track of it yourself. To count in a fight, the spell has to be cast there."
+        )
+    return text, slot or level
 
 
 def _cast_free(character: Character, slug: str) -> str:
@@ -647,10 +671,12 @@ __all__ = [
     "cast",
     "castable",
     "change_hp",
+    "check_can_act",
     "check_damage_type",
     "counted",
     "derive",
     "discard_used_up",
+    "for_oneself",
     "leveled",
     "member_spec",
     "refusal",

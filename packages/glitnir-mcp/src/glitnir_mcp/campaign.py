@@ -26,6 +26,18 @@ Attitude = Literal["friendly", "indifferent", "hostile"]
 _NOT_IN_THE_SRD = frozenset({"arcane-vigor"})
 
 
+class Lasting(BaseModel):
+    """A spell that stays on somebody after its cast and into the next fight."""
+
+    spell: str
+    # The id of its caster.
+    by: str
+    # How long it can go on yet. No clock runs: a rest takes from it.
+    hours: int
+    # What the rules engine plays of it.
+    effect: ActiveEffect
+
+
 class Character(BaseModel):
     """One character: the choices that made it, and what it has left now."""
 
@@ -59,6 +71,7 @@ class Character(BaseModel):
     taken_off: list[str] = Field(default_factory=list)
     # The table's own rule that lets the character break those of the SRD, or "".
     house_rule: str = ""
+    lasting: list[Lasting] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _hand_over_masteries(self) -> Self:
@@ -102,11 +115,13 @@ class Npc(BaseModel):
     # For the game master alone.
     secrets: str = ""
     # Hit Points lost, not left: the maximum is the stat block's, which can be made anew.
+    # Below 0 for those that Aid gives above that maximum.
     wounds: int = 0
     dead: bool = False
     # Slugs, one for each copy.
     belongings: list[str] = Field(default_factory=list)
     copper: int = 0
+    lasting: list[Lasting] = Field(default_factory=list)
 
 
 class Command(BaseModel):
@@ -344,6 +359,7 @@ __all__ = [
     "Character",
     "Command",
     "Fight",
+    "Lasting",
     "Npc",
     "RulingNote",
     "Scene",

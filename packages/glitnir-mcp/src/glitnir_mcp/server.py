@@ -37,12 +37,14 @@ from glitnir_mcp import (
     adventures,
     asking,
     browsing,
+    casting,
     checks,
     creation,
     fights,
     homebrew,
     inventory,
     items,
+    lasting,
     levels,
     monsters,
     npcs,
@@ -476,6 +478,8 @@ class _Tools:
         ]
         if state.npcs:
             parts.append(npcs.listed(state))
+        if spells := lasting.listed(state):
+            parts.append(spells)
         if state.items:
             names = ", ".join(_named(i.name, items.lost(i), "create_item") for i in state.items)
             parts.append(f"Homebrew items (read one with find_items): {names}.")
@@ -1169,14 +1173,17 @@ class _Tools:
             raise GameError("A fight is running: Hit Points change there, through fight_action.")
         who = row.campaign.someone(character)
         harm = damage_type.strip().lower() if damage_type else None
+        before = who.wounds if isinstance(who, Npc) else -who.hp
         if isinstance(who, Npc):
             text = npcs.change_hp(
                 who, healing=kind == "healing", amount=amount, damage_type=harm, rng=new_rng()
             )
         else:
             text = roster.change_hp(who, kind=kind, amount=amount, damage_type=harm, rng=new_rng())
+        lost = (who.wounds if isinstance(who, Npc) else -who.hp) - before
+        spells = casting.hurt(row.campaign, who, lost) if kind == "damage" else ""
         self._store.save(row)
-        return text
+        return "\n".join(filter(None, [text, spells]))
 
     async def cast_or_use(
         self,
@@ -1198,12 +1205,11 @@ class _Tools:
             raise GameError("A fight is running: use fight_action for spells and items there.")
         if (spell is None) == (item is None):
             raise GameError("Give either a spell or an item.")
-        who = row.campaign.character(character)
-        if who.hp == 0:
-            raise GameError(f"{who.name} has 0 HP and can't act.")
         if spell is not None:
-            text = roster.cast(who, spell, slot_level)
+            text = casting.cast(row.campaign, character, spell, slot_level)
         else:
+            who = row.campaign.character(character)
+            roster.check_can_act(who)
             text = roster.use_item(who, item or "")
         self._store.save(row)
         return text
@@ -1276,6 +1282,8 @@ class _Tools:
             take_off=take_off or [],
             attuned_items=attuned_items,
         )
+        if ended := casting.armor_put_on(row.campaign, who):
+            text += f" {ended}"
         saved = self._store.save(row)
         return f"{text}\n{belongings(who)}{_brought(saved)}"
 
@@ -1653,8 +1661,11 @@ class _Tools:
                 roster.too_hurt_to_rest(idle) or f"{idle.name} is in hit_dice and not resting."
             )
         rng = new_rng()
+        # An NPC may rest in a call of its own after the heroes, and that is the same night.
+        ended = casting.time_passed(state, long=kind == "long") if resting else ""
         lines = [roster.rest(c, kind=kind, dice=spend.get(c.id, 0), rng=rng) for c in resting]
         lines += map(npcs.long_rest, guests)
+        lines += filter(None, [ended])
         self._store.save(row)
         if characters is None:
             lines += filter(None, map(roster.too_hurt_to_rest, state.living()))

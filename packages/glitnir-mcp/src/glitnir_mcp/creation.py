@@ -21,7 +21,7 @@ from dnd5e_engine.rules.character import (
 from nat20_bridge.encounter import sanitize_name
 from nat20_bridge.models import ABILITY_ALIASES, AbilityScoresModel, BuildRequest, slugify
 
-from glitnir_mcp import carrying, gear, picks, rulings, srd
+from glitnir_mcp import carrying, gear, lasting, picks, rulings, srd
 from glitnir_mcp.abilities import placed_for, primary_abilities
 from glitnir_mcp.campaign import MAX_LIVING, Campaign, Character, Npc, ScoreMethod, free_id, meant
 from glitnir_mcp.errors import GameError
@@ -286,7 +286,7 @@ def add(
             "player's choice, named in `drop`. Nothing was changed."
         )
     notes += _what_went(carried, given, character)
-    notes += _from_before(character, old, joining, sheet)
+    notes += _from_before(campaign, character, old, joining, sheet)
     notes += _warnings(build)
     if former is not None:
         notes = [
@@ -314,7 +314,11 @@ def _derived(build: BuildRequest, house_rule: str | None) -> DerivedSheet:
 
 
 def _from_before(
-    character: Character, old: Character | None, joining: Npc | None, sheet: DerivedSheet
+    campaign: Campaign,
+    character: Character,
+    old: Character | None,
+    joining: Npc | None,
+    sheet: DerivedSheet,
 ) -> list[str]:
     """What stays as it was on the character who is corrected, or the NPC who joins."""
     notes = []
@@ -330,13 +334,18 @@ def _from_before(
             notes.append(moved)
         if less := _less_than_before(old, character, sheet):
             notes.append(less)
-        _keep_wounds(character, old, sheet)
+        character.lasting = old.lasting
+        lasting.called_anew(campaign, old.id, character.id)
+        _keep_wounds(character, old, sheet_of(character))
         if old.dead:
             character.dead, character.hp = True, 0
-    if joining is not None and joining.wounds:
+    if joining is not None:
+        character.lasting = joining.lasting
+        lasting.called_anew(campaign, joining.id, character.id)
         lost = min(joining.wounds, sheet.hp_max - 1)
         character.hp = sheet.hp_max - lost
-        notes.append(f"{character.name} keeps their wounds: {lost} Hit Points lost.")
+        if lost > 0:
+            notes.append(f"{character.name} keeps their wounds: {lost} Hit Points lost.")
     return notes
 
 
@@ -474,6 +483,7 @@ def _keep_wounds(character: Character, old: Character, after: DerivedSheet) -> N
     character is at full strength. The charges of an item are the item's own and stay."""
     character.counters = _charges(old, [*character.build.equipment, *character.stowed])
     if old.build.classes != character.build.classes:
+        character.hp = after.hp_max
         return
     try:
         before = sheet_of(old)

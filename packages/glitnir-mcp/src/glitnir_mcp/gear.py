@@ -131,6 +131,12 @@ def without_training(slug: str, training: Collection[str]) -> str:
     )
 
 
+def body_armor(build: BuildRequest) -> Any:
+    """The armor worn, a Shield not counted, or ``None``."""
+    pieces = map(srd.library().get_armor, build.equipment)
+    return next((p for p in pieces if p is not None and p.armor_category != "shield"), None)
+
+
 def _traits(changes: list[PassiveEffectChange], base_speed: int) -> DerivedPassiveStats:
     return interpret_passive_stats(
         changes=changes, trait_grants=(), species_senses=None, species_base_speed=base_speed
@@ -148,14 +154,7 @@ def dressed(sheet: DerivedSheet, build: BuildRequest) -> DerivedSheet:
     scores = {name: _score(name, sheet, changes) for name in _ABILITIES.values()}
     modifiers = {name: ability_modifier(score) for name, score in scores.items()}
     gained = {name: modifiers[name] - sheet.ability_modifiers[name] for name in modifiers}
-    body = next(
-        (
-            armor
-            for armor in map(srd.library().get_armor, build.equipment)
-            if armor is not None and armor.armor_category != "shield"
-        ),
-        None,
-    )
+    body = body_armor(build)
 
     def base_ac(using: dict[AbilityName, int]) -> int:
         return armor_class(
@@ -248,6 +247,7 @@ def roll_bonuses(character_id: str, build: BuildRequest) -> list[ActiveEffect]:
 __all__ = [
     "ADVANTAGE_ON",
     "AGAINST_SPELLS",
+    "body_armor",
     "dressed",
     "needs_a_hand",
     "roll_bonuses",

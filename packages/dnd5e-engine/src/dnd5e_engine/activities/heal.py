@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Final
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.dice import roll_damage_part
-from dnd5e_engine.activities.effects import apply_activity_effects
+from dnd5e_engine.activities.effects import HP_MAX_KEY, apply_activity_effects
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.events import HealingApplied, TempHpApplied
 
@@ -64,6 +64,13 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
     is_temp_hp = _TEMP_HP_TYPE in healing.types
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
     left: int | None = None
+    # SRD 5.2 Aid: "Each target's Hit Point maximum and current Hit Points increase". The
+    # maximum comes first, or somebody unhurt has no room for the healing.
+    raises_the_maximum = any(
+        change.key == HP_MAX_KEY
+        for effect in ctx.source_passive_effects
+        for change in effect.changes
+    )
     for target in ctx.targets:
         # C18 §Monster action economy — SRD 5.2 stat-block trait "Swarm":
         # "The swarm can't regain Hit Points or gain Temporary Hit Points"
@@ -89,6 +96,10 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
         if ctx.healing_is_shared:
             pool, amount = amount, min(amount, max(0, target.hp_max - target.hp_current))
             left = pool - amount
+        if raises_the_maximum:
+            apply_activity_effects(
+                activity, ctx, target, save_succeeded=None, cast_level=cast_level
+            )
         if is_temp_hp:
             ctx.event_emitter(TempHpApplied(target_id=target.entity_id, amount=amount))
         else:
@@ -97,4 +108,7 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
         # Heal carries effect riders too (Aid's +max-HP, Heroism's frightened-
         # immunity): apply them PER target AFTER that target's heal event, matching
         # save.py's event-then-rider order. Heal has no save, so save_succeeded=None.
-        apply_activity_effects(activity, ctx, target, save_succeeded=None, cast_level=cast_level)
+        if not raises_the_maximum:
+            apply_activity_effects(
+                activity, ctx, target, save_succeeded=None, cast_level=cast_level
+            )

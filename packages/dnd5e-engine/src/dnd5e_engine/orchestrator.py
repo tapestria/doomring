@@ -144,7 +144,11 @@ from dnd5e_engine.activities.context import (
 )
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr, rolled_damage_part
-from dnd5e_engine.activities.effects import effect_id_from_name, is_condition_immune
+from dnd5e_engine.activities.effects import (
+    HP_MAX_KEY,
+    effect_id_from_name,
+    is_condition_immune,
+)
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError, resolve_damage_block
 from dnd5e_engine.activities.monster_actions import (
@@ -7686,6 +7690,10 @@ def _emit_apply_damage(
     held_on = not event.hit_continues and live.undead_fortitude_holds.pop(event.target_id, False)
     if held_on and hit.hp_before > 0:
         new_hp = max(1, new_hp)
+    warded = None
+    if new_hp <= 0 < hit.hp_before and not (event.hit_continues or event.knock_out):
+        warded = _death_ward_on(live, event.target_id)
+        new_hp = 0 if warded is None else 1
     # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     # Hit Points with a melee attack, you can instead reduce the creature to 1
     # Hit Point." Only a creature that has Hit Points to lose can be reduced
@@ -7726,6 +7734,8 @@ def _emit_apply_damage(
     hit.damage_after_temp += remaining
     if event.hit_continues:
         return
+    if warded is not None:
+        _expire_effect(live, warded, "expended")
     if hit.damage > 0:
         for effect in list(live.active_effects.get(event.target_id, [])):
             if effect.flags.get(_ENDS_ON_DAMAGE_FLAG):
@@ -7826,6 +7836,20 @@ def _emit_apply_damage(
                 death_event = Death(target_id=event.target_id, reason="damage")
                 _record_death(live, death_event, killer_id=dealer_id)
                 _publish(live, death_event)
+
+
+def _death_ward_on(live: _LiveCombat, target_id: str) -> ActiveEffect | None:
+    """SRD 5.2 Death Ward: "The first time the target would drop to 0 Hit Points before
+    the spell ends, the target instead drops to 1 Hit Point, and the spell ends." The
+    dataset has the effect with nothing behind it, so its spell names it here."""
+    return next(
+        (
+            effect
+            for effect in live.active_effects.get(target_id, [])
+            if effect.source is not None and effect.source.id == "death-ward"
+        ),
+        None,
+    )
 
 
 def _falls_unconscious(
@@ -8078,6 +8102,35 @@ def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
             break
 
 
+def _hp_max_raise(effects: Sequence[ActiveEffect]) -> int:
+    """What the effects on a creature add to its Hit Point maximum. Aid alone does it in the
+    SRD 5.2, and "the effects of the same spell cast multiple times don't combine": the
+    highest counts."""
+    return max(
+        (
+            _flat_change_value(change.value) or 0
+            for effect in effects
+            for change in effect.changes
+            if change.key == HP_MAX_KEY and change.mode == "add"
+        ),
+        default=0,
+    )
+
+
+@contextmanager
+def _following_hp_max(live: _LiveCombat, target_id: str) -> Iterator[None]:
+    """Bring the target's Hit Point maximum in line with a change to its effects made
+    within. Its Hit Points never stay above the maximum, and what raises them is healing."""
+    before = _hp_max_raise(live.active_effects.get(target_id, ()))
+    yield
+    change = _hp_max_raise(live.active_effects.get(target_id, ())) - before
+    if not change or target_id not in live.tracked_hp:
+        return
+    top = _hp_max_for(live, target_id) + change
+    live.tracked_hp[target_id] = min(live.tracked_hp[target_id], top)
+    _update_combatant(live, target_id, hp_max=top, hp_current=live.tracked_hp[target_id])
+
+
 def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
     """Fold an ``EffectApplied`` into running state: track the active effect,
     stamp one ``ActiveCondition`` entry per (status, effect) — the same key
@@ -8085,7 +8138,8 @@ def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
     target's conditions, and record concentration spell-slot expenditure
     for PCs."""
     applied = event.effect
-    live.active_effects.setdefault(applied.target_id, []).append(applied)
+    with _following_hp_max(live, applied.target_id):
+        live.active_effects.setdefault(applied.target_id, []).append(applied)
     # One entry per (status, effect), the seed's key: an effect that lands a
     # condition the target already holds from another effect gets its own
     # entry, so losing either effect later (``_emit_apply_effect_expired`` /
@@ -8190,7 +8244,8 @@ def _emit_apply_effect_expired(live: _LiveCombat, event: EffectExpired) -> None:
     expired_effect: ActiveEffect | None = None
     for i, eff in enumerate(target_effects):
         if eff.id == event.effect_id and eff.origin == event.origin:
-            expired_effect = target_effects.pop(i)
+            with _following_hp_max(live, event.target_id):
+                expired_effect = target_effects.pop(i)
             live.ended_effects[(event.target_id, eff.id, eff.origin)] = expired_effect
             live.repeat_save_on_turn_end.pop((event.target_id, eff.id, eff.origin), None)
             break
@@ -8504,6 +8559,7 @@ _ADDED_KEYS = (
         "save.bonus",
         "speed.walk.bonus",
         "system.bonuses.abilities.save",
+        HP_MAX_KEY,
     }
 )
 # What a change says about how an item is shown, not what it does.
@@ -11128,7 +11184,8 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
     project active_conditions + per-combatant Combatant.conditions.
     """
     for eff in active_effects:
-        live.active_effects.setdefault(eff.target_id, []).append(eff)
+        with _following_hp_max(live, eff.target_id):
+            live.active_effects.setdefault(eff.target_id, []).append(eff)
 
         # Concentration chain: parse caster_id from origin convention
         # "cast:<slug>:<caster_id>". Equipped-item enchantments use

@@ -14,7 +14,7 @@ from typing import Literal
 from dnd5e_srd_data.schema.monster import Monster
 from nat20_bridge.models import slugify
 
-from glitnir_mcp import monsters, srd
+from glitnir_mcp import lasting, monsters, srd
 from glitnir_mcp.campaign import MAX_NPCS, Attitude, Campaign, Npc, free_id
 from glitnir_mcp.dice import roll
 from glitnir_mcp.errors import GameError
@@ -52,6 +52,10 @@ def hp(npc: Npc, block: Monster) -> int:
     return 0 if npc.dead else max(1, block.hp - npc.wounds)
 
 
+def most_hp(npc: Npc, block: Monster) -> int:
+    return block.hp + lasting.hp_raise(npc.lasting)
+
+
 def state(npc: Npc, *, lies: bool = False) -> str:
     """How hurt they are, as anyone sees it. "" when the stat block is gone. ``lies``:
     ``Campaign.lies`` says so."""
@@ -62,10 +66,10 @@ def state(npc: Npc, *, lies: bool = False) -> str:
     block = block_of(npc)
     if block is None:
         return ""
-    left = hp(npc, block)
-    if left * 2 <= block.hp:
+    left, most = hp(npc, block), most_hp(npc, block)
+    if left * 2 <= most:
         return "Bloodied"
-    return "hurt" if left < block.hp else "unhurt"
+    return "hurt" if left < most else "unhurt"
 
 
 def revive(npc: Npc) -> None:
@@ -200,13 +204,13 @@ def change_hp(
     check_damage_type(damage_type)
     block = needed_block(npc)
     rolled = roll(amount, rng)
-    total, before = max(0, rolled.total), hp(npc, block)
+    total, before, most = max(0, rolled.total), hp(npc, block), most_hp(npc, block)
     if healing:
-        now = min(block.hp, before + total)
+        now = min(most, before + total)
         npc.wounds = block.hp - now
         return (
             f"{npc.name} regains {now - before} HP (rolled {total}: {rolled.working}). "
-            f"Now {now}/{block.hp} HP."
+            f"Now {now}/{most} HP."
         )
     taken, why = _after_defenses(block, total, damage_type)
     now = max(0, before - taken)
@@ -218,7 +222,7 @@ def change_hp(
             f"{text} {npc.name} drops to 0 HP and dies. To spare them, call make_ruling with "
             "kind revive."
         )
-    return f"{text} Now {now}/{block.hp} HP."
+    return f"{text} Now {now}/{most} HP."
 
 
 def _after_defenses(block: Monster, amount: int, damage_type: str | None) -> tuple[int, str]:
@@ -245,7 +249,7 @@ def check_no_hit_dice(resting: Iterable[Npc]) -> None:
 def not_rested(npcs: Iterable[Npc], kind: Literal["short", "long"]) -> str:
     """The wounded friends whom a rest of the heroes left out. Who was there is the story's:
     the reply asks, and doesn't assume."""
-    friends = [n.name for n in npcs if n.attitude == "friendly" and n.wounds and not n.dead]
+    friends = [n.name for n in npcs if n.attitude == "friendly" and n.wounds > 0 and not n.dead]
     if not friends:
         return ""
     said = f"Not rested: {', '.join(friends)}. If they rested too, "
@@ -258,7 +262,7 @@ def not_rested(npcs: Iterable[Npc], kind: Literal["short", "long"]) -> str:
 def long_rest(npc: Npc) -> str:
     if npc.dead:
         raise GameError(f"{npc.name} is dead and can't rest.")
-    npc.wounds = 0
+    npc.wounds = min(npc.wounds, 0)
     return f"{npc.name} (NPC): all HP back."
 
 
@@ -289,13 +293,14 @@ def in_full(npc: Npc, *, lies: bool = False) -> str:
     else:
         left = 0 if lies else hp(npc, block)
         numbers = (
-            f"{srd.marked(npc.stat_block, 'monsters')}, {left}/{block.hp} HP, "
+            f"{srd.marked(npc.stat_block, 'monsters')}, {left}/{most_hp(npc, block)} HP, "
             f"AC {block.ac} (find_monsters shows it)"
         )
     rows = {
         "What the party knows": npc.description,
         "Secrets": npc.secrets,
         "Stat block": numbers,
+        "Spells still on": ", ".join(map(lasting.name_of, npc.lasting)),
         "Carries": counted(npc.belongings) or "nothing",
         "Money": coins(npc.copper),
     }

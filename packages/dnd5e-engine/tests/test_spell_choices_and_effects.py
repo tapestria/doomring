@@ -355,7 +355,7 @@ def _effect(spell: str, name: str | None = None) -> ActiveEffect:
         ("barkskin", None, ()),
         ("hex", "Hexed Wisdom", ("system.abilities.wis.check.roll.mode",)),
         ("enlarge-reduce", "Enlarged", ("system.abilities.str.check.roll.mode",)),
-        ("aid", None, ("system.attributes.hp.tempmax",)),
+        ("aid", None, ()),
         ("fly", None, None),
         ("darkvision", None, ("system.attributes.senses.darkvision",)),
     ],

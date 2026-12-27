@@ -34,7 +34,7 @@ Notes on working on the code are under [Development](#development).
 | `roll_dice` | Rolls any dice |
 | `make_check` | Rolls a skill check, an ability check or a saving throw for heroes, NPCs and monsters, against a DC or another creature: see [Checks](#checks) |
 | `change_hp` | Damages or heals a character or an NPC outside a fight |
-| `cast_or_use` | Spends a spell slot, a charge, a potion, a use of Second Wind or points of Lay on Hands (`item` "Lay on Hands 10") outside a fight, and gives the rules text to apply |
+| `cast_or_use` | Spends a spell slot, a charge, a potion, a use of Second Wind or points of Lay on Hands (`item` "Lay on Hands 10") outside a fight, and gives the rules text to apply. [Spells that last](#spells-that-last) go on the sheet, and `spell` "end Mage Armor" ends one |
 | `change_inventory` | Adds and removes items and gold of characters and NPCs, puts on armor, attunes to magic items |
 | `find_items` | Finds the SRD's items and [homebrew](#homebrew) by name or by what they do, and lists them by kind, rarity and price |
 | `create_item` | Makes a new item |
@@ -206,6 +206,37 @@ turned alone, and nobody on the Cleric's side takes an Opportunity Attack on one
 Guardians ends it too: name the turned in `spare` when it is cast, together with the friends it should
 spare, or keep away from them. What isn't played of these features is under [What isn't
 covered](#what-isnt-covered).
+
+## Spells that last
+
+A spell of an hour or longer can be cast before a fight, or in one, and counts in every fight after it
+until it ends:
+
+| Spell | What counts |
+| --- | --- |
+| Aid | the higher Hit Point maximum, and as many Hit Points at once |
+| Barkskin | an Armor Class of 17 at least |
+| Death Ward | the first drop to 0 Hit Points leaves 1, and the spell ends |
+| Longstrider | 10 feet more Speed |
+| Mage Armor | Armor Class 13 plus Dexterity |
+| Protection from Energy | Resistance to the damage type that was chosen |
+| Protection from Poison | Resistance to Poison damage. The Advantage on saves against being Poisoned is the table's to count |
+| Stoneskin | Resistance to Bludgeoning, Piercing and Slashing damage |
+
+- `cast_or_use` takes whom it is on with the name: `spell` "Aid on Brom, Mira and Mother Hild", or
+  "Protection from Energy (fire) on Brom". Without a name it is on everybody when it is enough for
+  all, and else the server asks and spends nothing. NPCs can have these spells too.
+- The sheet shows the numbers, `get_campaign` lists what is on whom, and the start of a fight says
+  what came in.
+- The server keeps no clock. A Short Rest of the heroes takes one hour off every such spell, and a
+  Long Rest ends them all. `spell` "end Aid", or "end Aid on Brom", ends one before, for any reason in
+  the story. Putting on armor ends Mage Armor.
+- Stoneskin and Protection from Energy need Concentration. Another such spell of the same caster ends
+  them, and so does falling to 0 Hit Points. After damage outside a fight, `change_hp` says which save
+  to roll, and "end concentration" records that it failed.
+- Every other spell ends with the fight it was cast in, or is the table's to remember. Hex and Hunter's
+  Mark need a creature of the fight, [`make_ruling`](#rulings) can make somebody Invisible, and of
+  Foresight and Warding Bond the rules engine plays only a part.
 
 ## What a hit does besides damage
 
@@ -799,13 +830,14 @@ once it is made anew.
 - Web's ground as Difficult Terrain, and what `make_ruling` would have to change in turns that the same
   reply has already played, such as the Advantage that Guiding Bolt gives.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
-  the assistant applies it. Mage Armor cast before a fight doesn't count in it.
+  the assistant applies it, but for the [spells that last](#spells-that-last).
 - A Monk's Self-Restoration, which ends Charmed, Frightened or Poisoned at the end of the monk's turn.
   The assistant ends it with [`make_ruling`](#rulings).
 - Features that let a class cast more, such as Arcane Recovery, Magical Cunning and Natural Recovery.
 - Damage in a fight that no creature deals, such as a falling tree, other than by
   [rulings](#rulings).
-- Temporary Hit Points and lasting effects don't carry from one fight to the next.
+- Temporary Hit Points and conditions don't carry from one fight to the next, and of the lasting
+  effects only the [spells that last](#spells-that-last) do.
 - Changing prepared spells, weapon masteries or Wild Shape forms after a Long Rest, other than with
   `add_character`, `replaces` and `drop`.
 - Experience points, and homebrew spells and classes.

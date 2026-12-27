@@ -40,7 +40,6 @@ async def no_cast(player: Player, spell: str, *targets: str, **rest: Any) -> str
     ("spell", "targets", "option", "left_to_do"),
     [
         ("mirror-image", [], None, "Duplicate A, Duplicate B and Duplicate C do"),
-        ("aid", ["Mira"], None, "does to the Hit Point maximum"),
         ("darkvision", ["Mira"], None, "what Darkvision does to the senses"),
         ("hex", ["Ogre"], "Strength", "what Hexed Strength does to ability checks"),
         ("call-lightning", ["Ogre"], None, "what it does after this turn"),

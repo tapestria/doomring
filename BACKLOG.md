@@ -49,11 +49,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Some changes a spell's effect makes are never read (2026-12-24).**
   `unread_changes` lists them for a host: Advantage or Disadvantage on ability
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
-  without Trace), a raised Hit Point maximum (Aid), a Fly, Climb or Swim Speed,
-  senses, immunity to conditions. Advantage on a saving throw is read for the
-  save a spell or a feature calls for, not for a Grapple, a Shove or a save that
-  is repeated. Haste's additional action has no change
-  at all.
+  without Trace), a Fly, Climb or Swim Speed, senses,
+  immunity to conditions. Advantage on a saving throw is read for the save a
+  spell or a feature calls for, not for a Grapple, a Shove or a save that is
+  repeated. Haste's additional action has no change at all.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::unread_changes`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
@@ -2197,8 +2196,10 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 - **What the game master decides comes too late.** Web's saves at the start of a turn and
   the Advantage that Guiding Bolt gives fall in turns that the same reply has played
   (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
-- **A long spell cast before a fight doesn't count in it.** Mage Armor and Aid have to be cast again
-  or judged by hand (`packages/glitnir-mcp/src/glitnir_mcp/roster.py::cast`).
+- **Some long spells cast before a fight still don't count in it.** Foresight and Warding Bond, of which
+  the engine plays only a part, Magic Weapon, Invisibility, and Hex or Hunter's Mark carried from one
+  creature to the next. Nor does what a potion leaves
+  (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::SPELLS`).
 - **Nobody can hold back a Reaction.** The server makes a hero's Opportunity Attack at once, and
   Deflect Attacks or Shield then have none (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
 - **An NPC casts nothing outside a fight.** A Priest's healing goes through `change_hp`

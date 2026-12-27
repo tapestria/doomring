@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
   the same way, and so does an item, against its own DC. `LiveCombatView.emanations`
   (`EmanationView`) shows it.
+- Aid raises the Hit Point maximum for as long as it lasts, also when it is among the
+  `active_effects` a combat starts with: give `hp_max` without it, and `hp_current` with it. Two
+  casts of it don't add up.
+- Death Ward: the first damage that would drop its creature to 0 Hit Points leaves 1, and the spell
+  ends (`EffectExpired`, reason `"expended"`). An attacker who knocks somebody out doesn't use it up.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
   `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
 - `GridTopology.reachable_cells` takes `away_from`: cells that no step leads nearer to.
