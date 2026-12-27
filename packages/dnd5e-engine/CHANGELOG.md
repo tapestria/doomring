@@ -61,6 +61,8 @@ less in the fights of `scripts/fight_check.py`.
 
 - Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
   two names at level 1 got one dart each and the third was lost.
+- Eldritch Blast deals 1d10 for each beam at every level. Before, each beam also grew like the other
+  cantrips: two beams of 2d10 at level 5, four of 4d10 at level 17.
 
 ## [0.14.0]
 

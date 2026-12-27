@@ -355,7 +355,8 @@ def _scaling_steps(
 
     * cantrip (``base_level == 0`` — the EXPLICIT cantrip marker):
       ``character_level`` → SRD tier dice count → steps = tier−1. A leveled
-      spell's ``character_level`` is inert here.
+      spell's ``character_level`` is inert here. A blank ``scaling.mode`` marks the
+      one cantrip whose dice stay as they are: Eldritch Blast gains beams instead.
     * leveled spell (``base_level >= 1``): ``slot_level − base_level``, halved
       when ``scaling.mode == "half"``. The cantrip table is never consulted.
     * non-spell (``base_level is None`` — item / monster activity): NO scaling
@@ -377,7 +378,7 @@ def _scaling_steps(
     # like Ring of the Ram / basic poison carry no spell level but still pass the
     # caster's level through ``resolve_attack`` / ``resolve_damage``).
     if base_level == 0 and character_level is not None:
-        return _cantrip_dice_count(character_level) - 1
+        return _cantrip_dice_count(character_level) - 1 if scaling.mode else 0
     if slot_level is not None and base_level is not None and base_level >= 1:
         steps = max(slot_level - base_level, 0)
         if scaling.mode == "half":
