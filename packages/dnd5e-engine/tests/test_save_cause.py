@@ -101,7 +101,11 @@ def test_a_features_save_names_the_feature() -> None:
 
 def test_a_weapon_riders_save_names_the_weapon() -> None:
     """The Mace of Disruption's rider, on the swing that hit."""
-    handle, live = start([pc(attuned_items=("mace-of-disruption",), attack_bonus=30)], seed=1)
+    handle, live = start(
+        [pc(attuned_items=("mace-of-disruption",), attack_bonus=30)],
+        seed=1,
+        encounter=[foe(creature_type="undead")],
+    )
     act(handle, HERO, intent_type="attack", weapon_id="mace-of-disruption", target_id=FOE)
     assert _causes(live) == [(FOE, "activity", "mace-of-disruption", HERO)]
 

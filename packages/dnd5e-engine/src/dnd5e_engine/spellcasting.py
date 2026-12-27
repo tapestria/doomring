@@ -412,6 +412,26 @@ _EFFECT_CHOICES = frozenset(
 )
 
 
+#: The spells whose caster chooses the type of the damage. SRD 5.2 Chromatic Orb:
+#: "Choose Acid, Cold, Fire, Lightning, Poison, or Thunder"; Dragon's Breath, Sorcerous
+#: Burst.
+_DAMAGE_CHOSEN = frozenset({"chromatic-orb", "dragons-breath", "sorcerous-burst"})
+
+
+def damage_choices(spell: Spell) -> tuple[str, ...]:
+    """The damage types the caster of ``spell`` chooses between; empty where there is
+    nothing to choose."""
+    if spell.slug not in _DAMAGE_CHOSEN:
+        return ()
+    parts = [
+        part
+        for activity in spell.activities
+        if activity.kind in ("attack", "damage", "save")
+        for part in activity.damage.parts
+    ]
+    return tuple(str(kind) for kind in max((p.types for p in parts), key=len))
+
+
 class CastOption(NamedTuple):
     """One of the things a cast chooses between: ``id`` is what
     ``PlayerIntent.activity_id`` takes, the id of an activity or of an effect."""
@@ -795,6 +815,7 @@ __all__ = [
     "count_scales_with_cast_level",
     "counted_activity",
     "creatures_affected",
+    "damage_choices",
     "derive_pact_slots",
     "derive_spell_slots",
     "effective_caster_level",

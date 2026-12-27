@@ -49,7 +49,9 @@ FEATURE_USE_COUNTER_PREFIX = "feature_use:"
 
 # Prefix under which item charge pools are namespaced inside the same
 # ``custom_counters`` sidecar (``item_use:<item-slug>`` → ``{"spent": n}``),
-# mirroring ``FEATURE_USE_COUNTER_PREFIX`` for ``Item.uses`` charge tracking.
+# mirroring ``FEATURE_USE_COUNTER_PREFIX`` for ``Item.uses`` charge tracking. What an
+# item does with uses of its own is counted beside it, under
+# ``item_use:<item-slug>:<activity id>``.
 ITEM_USE_COUNTER_PREFIX = "item_use:"
 
 # Prefix under which a spell cast without a spell slot is tallied in the same
@@ -351,7 +353,8 @@ def recover_item_uses(
     """Apply a recharge period to ``item_use:<slug>`` charge pools.
 
     Same contract as ``recover_feature_uses``; ``recovery`` maps item slug
-    → its ``Item.uses.recovery`` rules. Dice formulas ("1d6 + 1", the dominant
+    → its ``Item.uses.recovery`` rules, and ``<item-slug>:<activity id>`` → that
+    activity's ``uses.recovery``. Dice formulas ("1d6 + 1", the dominant
     wand recharge) roll through ``rng``; without an rng they preserve the
     counter unchanged.
     """

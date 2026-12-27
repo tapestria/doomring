@@ -85,7 +85,7 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     """
     dc = _resolve_dc(activity, ctx)
     skill, ability = _resolve_skill_ability(activity)
-    actor = ctx.targets[0] if ctx.targets else ctx.caster
+    actor = ctx.targets[0] if ctx.targets and not ctx.caster_checks else ctx.caster
 
     modifier = _check_modifier(ctx, actor, skill=skill, ability=ability)
     roll = _roll_d20(ctx, actor, modifier)
@@ -113,6 +113,10 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     # bound creature). A check carries no save outcome, so the on-save gate is
     # inert (``save_succeeded=None`` applies unconditionally).
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
+    if ctx.caster_checks:
+        if not succeeded or not ctx.targets:
+            return
+        actor = ctx.targets[0]
     apply_activity_effects(activity, ctx, actor, save_succeeded=None, cast_level=cast_level)
 
 

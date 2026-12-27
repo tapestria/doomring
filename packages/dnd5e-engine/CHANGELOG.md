@@ -23,6 +23,8 @@ less in the fights of `scripts/fight_check.py`.
   it more than once.
 - `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
   Reactions.
+- `PlayerIntent.spell_option_id`: which of `spellcasting.cast_options` the spell of a used item does.
+  `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
 
 ### Changed
 
@@ -76,6 +78,25 @@ less in the fights of `scripts/fight_check.py`.
   False Life of Fiendish Vigor take the highest number of every die.
 - Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
 - Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
+- A swing with a magic weapon makes one attack. The Dwarven Thrower, the Mace of Smiting and the Rod of
+  Lordly Might rolled every attack in their data, and powers that cost a charge or a daily use (Staff of
+  Withering, Staff of Thunder and Lightning, Rod of Lordly Might), or that belong to an action of their own
+  (the Earthquake of the Thunderous Greatclub), went with each hit for free. The Mace of Disruption forces
+  its save only on a Fiend or an Undead.
+- A `use_item` reaches as far as the item does and needs sight, and an area in it is aimed within range:
+  Acid, Alchemist's Fire, Holy Water, a Net and the spells of wands reached any distance, through walls. A
+  potion is given to a creature within 5 feet.
+- What an item does to its user alone lands on the user, whoever is named and also when nobody is: a Periapt
+  of Health and a Ring of Regeneration healed nobody and were used up. False Life and other healing with
+  range Self needs no target either.
+- A Potion of Growth or of Diminution asks its drinker for no save, and the Potion of Diminution reduces.
+  Whoever casts a harmless spell on itself alone makes no save against it.
+- A power of an item that has uses of its own, such as "once until the next dawn", keeps count of them,
+  under `item_use:<item>:<activity id>`.
+- Manacles and a Chain: whoever uses them makes the check, not the creature to be bound, and only a creature
+  that is Grappled, Incapacitated or Restrained can be bound.
+- Chromatic Orb, Dragon's Breath and Sorcerous Burst deal the `damage_type` asked for. It was ignored, and
+  the first type of the data dealt.
 
 ## [0.14.0]
 

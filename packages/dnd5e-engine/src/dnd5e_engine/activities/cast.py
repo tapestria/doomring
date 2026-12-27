@@ -62,7 +62,7 @@ def resolve_cast(activity: CastActivity, ctx: ActivityResolutionContext) -> None
     if delegated is None:
         return
     spell, child_ctx = delegated
-    for child_activity in cast_activities(spell):
+    for child_activity in cast_activities(spell, ctx.spell_option_id):
         resolve_activity(child_activity, child_ctx)
 
 
@@ -132,6 +132,7 @@ def delegate_cast(
         # ``CastActivity`` consumes it; the referenced spell's own activities
         # cast at ``cast_level`` computed above, not the raw override again.
         cast_level_override=None,
+        spell_option_id=None,
         parent_chain=(*ctx.parent_chain, uuid),
     )
     return spell, child_ctx

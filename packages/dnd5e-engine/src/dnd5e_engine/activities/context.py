@@ -108,6 +108,13 @@ class ActivityResolutionContext:
     # verbatim (bounds-checked) instead of the activity/spell level. None for
     # every non-item cast.
     cast_level_override: int | None = None
+    # Which of ``spellcasting.cast_options`` the spell an item casts does; ``None``
+    # does the first.
+    spell_option_id: str | None = None
+    # The check is the caster's own, made against the target, and what it brings about
+    # comes only of a success (SRD 5.2 Manacles: "bind an unwilling ... creature ... if
+    # you succeed on a DC 13 Dexterity (Sleight of Hand) check").
+    caster_checks: bool = False
     # Player-supplied damage-type choice per activity id, for parts that offer a
     # CHOICE of damage type (``DamagePartBlock.types`` with >1 entry — e.g.
     # Chromatic Orb's [acid, cold, fire, ...]). Keyed by activity id; the chosen

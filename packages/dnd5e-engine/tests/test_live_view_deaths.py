@@ -166,7 +166,7 @@ def test_hellish_rebuke_answers_the_opportunity_attacker_that_damaged_it() -> No
 def test_a_legendary_action_kill_names_the_legendary_creature() -> None:
     """After the hero's turn, the first ally's turn has begun; the dragon's
     legendary action kills the second ally."""
-    with rng_factory(_D20Shows20):
+    with rng_factory(_D20Shows):
         handle, live = start(
             [pc(initiative=25, hp_current=60, hp_max=60)],
             seed=4,
