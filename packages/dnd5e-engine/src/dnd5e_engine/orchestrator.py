@@ -3281,7 +3281,7 @@ def _monster_act_refused(
             live,
             actor,
             targets,
-            _build_hydration_payload(live, caster=actor),
+            _build_hydration_payload(live),
             is_opportunity_attack=is_opportunity_attack,
             **_scratch_context_args(),
         ),
@@ -3509,7 +3509,7 @@ def _measure_uses(
     that uses them. What the engine can't evaluate is left out and reported once a
     fight (``_refuse_act``)."""
     if not from_here.payload:
-        from_here.payload.update(_build_hydration_payload(live, caster=actor))
+        from_here.payload.update(_build_hydration_payload(live))
     payload = from_here.payload
     in_close_combat = _hostile_adjacent_to_attacker(live, actor)
 
@@ -4054,7 +4054,7 @@ def _resolve_monster_cast(
         if spell.slug == "magic-missile"
         else set()
     )
-    payload = _build_hydration_payload(live, caster=current)
+    payload = _build_hydration_payload(live)
     _apply_magic_missile_shield_carveout(payload, shielded)
     pre_event_count = len(live.event_log)
     _emit_spell_cast(live, current.entity_id, spell, _monster_cast_level(activity, spell))
@@ -4247,7 +4247,7 @@ def _resolve_monster_attack_activities(
             live,
             actor,
             targets,
-            _build_hydration_payload(live, caster=actor),
+            _build_hydration_payload(live),
             rng=live.rng,
             event_emitter=_resolution_emitter(live, actor),
             is_opportunity_attack=is_opportunity_attack,
@@ -5978,9 +5978,7 @@ def _drop_concentration(
         # ``ConcentrationDropped.effect_name`` carries the effect *id*
         # (``effect:<slug>``) — the single representation the rest of the
         # lifecycle uses: ``concentration_chain`` / ``conditions_by_effect`` key
-        # on ``effect.id`` and ``_build_hydration_payload`` projects
-        # ``existing_concentration[caster]["effect_name"] = concentration_effect_id``
-        # (the id). Resolving the human-readable ``ActiveEffect.name`` here only
+        # on ``effect.id``. Resolving the human-readable ``ActiveEffect.name`` here only
         # when the effect was still in ``active_effects`` produced two divergent
         # representations from one emit site; the id is canonical. The display
         # name rides ``ConcentrationDropped.name``.
@@ -6023,9 +6021,6 @@ def _drop_concentration(
         for area in live.lasting_areas
         if area.owner_id != caster_id or area.ground is None or area.turns_left is not None
     ]
-    # Clear ``Combatant.concentration_effect_id`` so subsequent hydration
-    # payloads project an empty ``existing_concentration`` for this
-    # caster.
     for idx, c in enumerate(live.initiative):
         if c.entity_id == caster_id and c.concentration_effect_id is not None:
             live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
@@ -8502,29 +8497,6 @@ def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> 
 
 
 # ── Sidecar hydration (per-evaluation projection of session state) ──────────
-#
-# The per-effect handlers read sidecar surfaces off the hydration
-# payload — passive damage modifiers, save /
-# check modifiers, existing temp-HP, counter pools, narrative text sink,
-# spell book, available slots, active concentration, IEffect graph. The
-# orchestrator projects from ``_LiveCombat`` (the in-memory combat state)
-# and hands the payload to the active-effect projection immediately
-# before invoking the evaluator. ``set_sidecar_state`` resets ``_text_sink``
-# each call, so the per-evaluation narrative bag is fresh.
-#
-# Follow-ups (not in scope here):
-#   * passive damage / save / check modifiers projection requires reading
-#     active effect modifiers, which is async (a host's effect store). Today we
-#     project empty dicts; handlers tolerate the absent state by returning
-#     defaults (0 modifier, no resistances, no advantage/disadvantage).
-#   * spell_book / available_slots / existing_concentration are not yet
-#     carried on _LiveCombat. Project empty; spell-cast handler treats
-#     empty as ``CastFailed(no_slot)`` — the safe behavior.
-#   * counter pools (custom counters + spell-slot pool) likewise not yet
-#     on session state. Empty pools mean ``UseCounter`` warns rather than
-#     decrements.
-#   * ieffect_graph is hydrated empty; the per-evaluation ``triggering_ieffect``
-#     payload still flows through ``ctx.variables``.
 
 
 # Foundry-native attack-CATEGORY to-hit bonus change keys. An attack roll is melee
@@ -9038,48 +9010,6 @@ def _project_target_modifiers(
     return per_target_entry, check_entry
 
 
-def _project_caster_pools(
-    live: _LiveCombat, caster: Combatant
-) -> tuple[dict[Any, dict[str, Any]], dict[str, dict[str, int]], dict[str, Any]]:
-    """Project the active caster's spell book, available slots, and counter
-    pool. Pure — reads ``live`` and ``caster``, mutates nothing.
-
-    Returns ``(spell_book, available_slots, counter_state)``.
-    """
-    spell_book: dict[Any, dict[str, Any]] = {}
-    available_slots: dict[str, dict[str, int]] = {}
-    counter_state: dict[str, Any] = {"custom_counters": {}, "spell_slots": {}}
-    # Slots — handler keys by str(level); CharacterSpec carries int keys.
-    slots = live.spell_slots_by_entity.get(caster.entity_id, {})
-    if slots:
-        slot_str_keyed = {str(level): int(count) for level, count in slots.items()}
-        available_slots[caster.entity_id] = slot_str_keyed
-        counter_state["spell_slots"] = dict(slot_str_keyed)
-    # Spell book — resolve slugs through the bundled lib corpus. Unknown
-    # slugs are silently dropped (the lib is the source of truth for what
-    # can be cast). This maps to typed ``Spell`` instances; the
-    # live ``cast``-delegation seam (``_build_cast_spell_book``) keys spells
-    # by Foundry uuid off the resolved intent's own activities instead, so
-    # this projection is not that seam's source — it is kept as a per-caster
-    # known-spells view (narration/UI), separate from delegation.
-    spells_known = live.spells_known_by_entity.get(caster.entity_id, [])
-    if spells_known:
-        lib_loader = get_lib_loader()
-        caster_book: dict[str, Any] = {}
-        for slug in spells_known:
-            spell = lib_loader.get_spell(slug)
-            if spell is not None:
-                caster_book[slug] = spell
-        if caster_book:
-            spell_book[caster.entity_id] = caster_book
-    # Custom counters — per-caster bag flowed into the single-caster
-    # counter_state dict (the handler reads the global accessor).
-    counters = live.custom_counters_by_entity.get(caster.entity_id, {})
-    if counters:
-        counter_state["custom_counters"] = {k: dict(v) for k, v in counters.items()}
-    return spell_book, available_slots, counter_state
-
-
 #: Species traits: "You have Advantage on saving throws you make to avoid or end
 #: the Poisoned [Frightened, Charmed] condition."
 _ADVANTAGE_TO_AVOID: Final = {
@@ -9099,44 +9029,17 @@ def _avoided_with_advantage(live: _LiveCombat, c: Combatant) -> list[str]:
     return [condition for trait, condition in _ADVANTAGE_TO_AVOID.items() if trait in granted]
 
 
-def _build_hydration_payload(live: _LiveCombat, caster: Combatant | None = None) -> dict[str, Any]:
-    """Project the hydration-payload kwargs from live combat state.
+def _build_hydration_payload(live: _LiveCombat) -> dict[str, Any]:
+    """What ``build_activity_context`` needs to know of every creature in the combat, each
+    map keyed by ``entity_id``: ``passive_damage_modifiers``, ``save_modifiers``,
+    ``check_modifiers``, ``d20_test_penalty`` and what is left of Legendary Resistance.
 
-    Two projection scopes:
-
-    * **Per-combatant** (keyed by ``entity_id``): ``existing_temp_hp``,
-      ``passive_damage_modifiers``, ``save_modifiers``, ``check_modifiers``,
-      ``existing_concentration``. Derived from canonical
-      ``Combatant`` fields (``temp_hp``,
-      ``conditions``, ``concentration_effect_id``) plus the SRD-condition
-      projection in ``conditions``.
-
-    * **Per-caster** (single dict for the current evaluator turn): the
-      ``_counter_state`` accessor is a single dict the handler reads as
-      "the active caster's pool", so we project from ``caster``'s
-      ``spell_slots`` and ``custom_counters`` only. ``spell_book`` and
-      ``available_slots`` are also per-caster maps (``{caster_id: {...}}``)
-      but the spell handler only ever reads the active caster's row, so
-      we narrow projection to ``caster`` to avoid loading the SRD asset
-      corpus for every combatant.
-
-    Active-effect modifier projection (Bless +1d4, Bane −1d4, +1 weapon,
-    etc.) is folded in from each combatant's
-    ``active_effects`` row by reading the effects'
-    Foundry-shaped ``changes`` directly (the typed change-fold). The
-    int/dice ``add`` changes surface on the per-target ``save_modifiers`` /
-    ``passive_damage_modifiers`` entries under ``passive_save_bonus`` /
-    ``passive_to_hit_bonus`` / ``passive_ac_bonus`` / ``passive_damage_bonus``
-    keys. Condition-derived save adv/dis come from the SRD-condition
-    projection (``project_passive_save_modifiers`` →
-    ``passive_save_adv`` / ``passive_save_dis``).
-
-    ``caster=None`` (e.g. the start-of-combat hydration test path)
-    projects per-combatant surfaces only; per-caster pools resolve to
-    the canonical empty shape.
+    Their conditions come first, then what their active effects change (Bless +1d4, a +1
+    weapon), read from each effect's Foundry-shaped ``changes``. The int and dice ``add``
+    changes surface under ``passive_save_bonus`` / ``passive_to_hit_bonus`` /
+    ``passive_ac_bonus`` / ``passive_damage_bonus``, a condition's Advantage and
+    Disadvantage on saves under ``passive_save_adv`` / ``passive_save_dis``.
     """
-    existing_temp_hp: dict[str, int] = {c.entity_id: int(c.temp_hp) for c in live.initiative}
-
     # ── Per-target passive modifiers (from SRD conditions) ──────────────────
     passive_damage_modifiers: dict[str, dict[str, Any]] = {}
     save_modifiers: dict[str, dict[str, Any]] = {}
@@ -9171,32 +9074,6 @@ def _build_hydration_payload(live: _LiveCombat, caster: Combatant | None = None)
         if penalty != 0:
             d20_penalty[c.entity_id] = penalty
 
-    # ── Per-combatant concentration map ─────────────────────────────────────
-    # SRD §Concentration — surface ``{effect_name, effect_id}`` per the
-    # spell-handler contract (it reads ``effect_name``). The orchestrator
-    # does not yet carry effect-name metadata on Combatant; we mirror
-    # ``effect_id`` as the name so the single-conc check fires (matching
-    # the stub-fixture behavior in ``test_orchestrator_hydration``).
-    existing_concentration: dict[str, dict[str, Any]] = {}
-    for c in live.initiative:
-        if c.concentration_effect_id:
-            existing_concentration[c.entity_id] = {
-                "effect_id": c.concentration_effect_id,
-                "effect_name": c.concentration_effect_id,
-            }
-
-    # ── Per-caster spell book + slots + counter pool ───────────────────────
-    if caster is not None:
-        spell_book, available_slots, counter_state = _project_caster_pools(live, caster)
-    else:
-        spell_book = {}
-        available_slots = {}
-        counter_state = {"custom_counters": {}, "spell_slots": {}}
-
-    # IEffect parent/child graph: empty initially; the per-evaluation
-    # ``triggering_ieffect`` flows through ``ctx.variables`` for now.
-    ieffect_graph: dict[str, Any] = {}
-
     # C18 §Monster action economy — Legendary Resistance. Fresh
     # COPIES per resolution: ``activities/save_primitive.roll_save`` mutates
     # both dicts in place on a conversion, and ``_sync_legendary_resistance``
@@ -9213,12 +9090,6 @@ def _build_hydration_payload(live: _LiveCombat, caster: Combatant | None = None)
         "save_modifiers": save_modifiers,
         "check_modifiers": check_modifiers,
         "d20_test_penalty": d20_penalty,
-        "existing_temp_hp": existing_temp_hp,
-        "counter_state": counter_state,
-        "spell_book": spell_book,
-        "available_slots": available_slots,
-        "existing_concentration": existing_concentration,
-        "ieffect_graph": ieffect_graph,
         "legendary_resistance_armed": legendary_resistance_armed,
         "legendary_resistances_remaining_by_entity": legendary_resistances_remaining_by_entity,
     }
@@ -10764,7 +10635,7 @@ def _hurt_again(
     spell = get_lib_loader().get_spell(spec["spell_id"])
     if caster is None or spell is None:  # pragma: no cover - both held as the spell began
         return
-    payload = _build_hydration_payload(live, caster=caster)
+    payload = _build_hydration_payload(live)
     ctx = build_activity_context(
         caster,
         [target],
@@ -11228,13 +11099,8 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
                 identity = (eff.target_id, eff.id, eff.origin)
                 if identity not in chain:
                     chain.append(identity)
-                # also write the caster's
-                # Combatant.concentration_effect_id so _build_hydration_payload
-                # can derive existing_concentration. Without this, a seeded
-                # concentration effect (Bless carried over from a prior
-                # combat, future cross-combat persistence) looks like
-                # the caster isn't concentrating and the next cast won't
-                # drop the old one.
+                # The caster's own field too, or a host doesn't see that they
+                # concentrate on it.
                 for idx, c in enumerate(live.initiative):
                     if c.entity_id != caster_id:
                         continue
@@ -13695,7 +13561,7 @@ def _resolve_construct_attack(
     target_list = [target]
     ability = _construct_spellcasting_ability(owner, construct.spell_id)
     attack_bonus, modifier = spell_attack_magnitudes(owner, ability)
-    payload = _build_hydration_payload(live, caster=owner)
+    payload = _build_hydration_payload(live)
     pre_event_count = len(live.event_log)
     target_cell = live.actor_zone.get(target.entity_id)
     distance = live.topology.distance_ft(construct.cell, target_cell) if target_cell else None
@@ -14129,7 +13995,7 @@ def _resolve_area_harm(
 ) -> None:
     if not targets:
         return
-    payload = _build_hydration_payload(live, caster=owner)
+    payload = _build_hydration_payload(live)
     pre_event_count = len(live.event_log)
     ctx = build_activity_context(
         owner,
@@ -17492,7 +17358,7 @@ def _own_feature_context(
 ) -> ActivityResolutionContext:
     """A context for what ``owner``'s feature does to ``target`` off its turn."""
     feature = get_lib_loader().get_feature(feature_id)
-    payload = _build_hydration_payload(live, caster=owner)
+    payload = _build_hydration_payload(live)
     return build_activity_context(
         owner,
         [target],
@@ -17604,7 +17470,7 @@ def _resolve_readied_spell_cast(
     _emit_spell_cast(live, reactor.entity_id, spell, slot_level)
 
     spellcasting_ability = _spellcasting_ability_for(reactor, spell.slug)
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
     actx = build_activity_context(
         reactor,
         [reactor],
@@ -17831,7 +17697,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     _emit_spell_cast(live, reactor.entity_id, counterspell, cs_level)
 
     reactor_spellcasting_ability = _spellcasting_ability_for(reactor, counterspell.slug)
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
     actx = build_activity_context(
         reactor,
         [current],
@@ -18520,7 +18386,7 @@ async def _resolve_player_intent(
     # The orchestrator already owns the per-entity passive sidecars; project
     # them once and hand the two dicts ``build_activity_context`` needs in
     # (it stays pure — no orchestrator import, no double-compute).
-    payload = _build_hydration_payload(live, caster=current)
+    payload = _build_hydration_payload(live)
 
     # SRD Shield — *"...and you take no damage from Magic Missile."* Inject
     # the transient, spell-slug-scoped force carve-out into THIS payload only
@@ -19040,7 +18906,7 @@ def _opportunity_attack_weapon(
     ]
     if len(attacks) < 2:
         return attacks[0] if attacks else None
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
 
     def expected(attack: _OpportunityAttack) -> float:
         weapon = cast(Weapon, _enchanted_weapon(live, reactor, attack.weapon))
@@ -19190,7 +19056,7 @@ def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Co
             mover,
             attack,
             weapon,
-            _build_hydration_payload(live, caster=reactor),
+            _build_hydration_payload(live),
             **_scratch_context_args(),
         ),
         attack.activities,
@@ -19227,7 +19093,7 @@ def _resolve_opportunity_attack(live: _LiveCombat, reactor: Combatant, mover: Co
     _drain_targeted_reactions(
         live, trigger="hit_by_attack", triggering_actor_id=reactor.entity_id, targets=targets
     )
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
     pre_event_count = len(live.event_log)
     actx = _weapon_opportunity_attack_context(
         live,
