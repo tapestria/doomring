@@ -151,7 +151,9 @@ _BY_ITSELF = {
         "It counts by itself, when damage would bring the hero to 0 Hit Points",
     ),
     "potent-cantrip": "It counts by itself with every cantrip",
-    "agonizing-blast": "It counts by itself with Eldritch Blast",
+    **dict.fromkeys(
+        ("agonizing-blast", "repelling-blast"), "It counts by itself with Eldritch Blast"
+    ),
     "empowered-evocation": "It counts by itself, in one damage roll of each Wizard Evocation spell",
     "elemental-affinity": "It counts by itself, in one damage roll of each spell that deals the "
     "chosen damage type, and its Resistance does too",

@@ -161,9 +161,10 @@ class PlayerIntent(BaseModel):
     # damage), and its enemies when it helps; ``()`` spares nobody, so the
     # actor opts itself in. Also whom an Evoker's Sculpt Spells protects from an
     # Evocation spell's area: at most 1 plus the spell's level, creatures it can
-    # see, never itself. Refused with ``target_invalid`` before anything is
-    # spent when an id is not in the combat, or when an attack, cast, item use
-    # or feature use resolves neither. Other intents ignore it.
+    # see, never itself. And whom a Repelling Blast hits and doesn't push. Refused
+    # with ``target_invalid`` before anything is spent when an id is not in the
+    # combat, or when an attack, cast, item use or feature use resolves neither. Other
+    # intents ignore it.
     excluded_target_ids: tuple[str, ...] | None = None
     # SRD 5.2 Saving Throws: "If you don't want to resist the effect, you can
     # choose to fail the save without rolling." The creatures that choose so for

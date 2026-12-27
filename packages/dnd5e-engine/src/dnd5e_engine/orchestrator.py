@@ -233,6 +233,7 @@ from dnd5e_engine.combat.event_folding import (
     _sync_legendary_resistance,
 )
 from dnd5e_engine.combat.feature_damage import (
+    CANTRIP_OF_THE_INVOCATIONS,
     affinity,
     spell_damage_bonus,
     spell_damage_bonus_once,
@@ -845,16 +846,48 @@ def _fold_mastery_procs(
             live.slow_marks.setdefault(target_id, set()).add(attacker_id)
             _clamp_movement_budget(live, target_id)
         elif mastery_slug == "push":
-            # SRD 5.2 Push: "if it is Large or smaller".
-            target = _find_combatant(live, target_id)
-            if (
-                attacker_cell is not None
-                and target is not None
-                and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
-            ):
-                push_combatant(live, target_id, attacker_cell, 10)
+            _push_large_or_smaller(live, target_id, attacker_cell)
         elif mastery_slug == "cleave":
             _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
+
+
+def _push_large_or_smaller(live: _LiveCombat, target_id: str, attacker_cell: str | None) -> None:
+    """SRD 5.2 Push and Repelling Blast: "you can push the creature up to 10 feet straight
+    away", "if it is Large or smaller"."""
+    target = _find_combatant(live, target_id)
+    if (
+        attacker_cell is not None
+        and target is not None
+        and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
+    ):
+        push_combatant(live, target_id, attacker_cell, 10)
+
+
+def _repels(live: _LiveCombat, caster: Combatant, intent: PlayerIntent) -> bool:
+    return (
+        intent.intent_type == "cast_spell"
+        and intent.spell_id == CANTRIP_OF_THE_INVOCATIONS
+        and "repelling-blast" in _features_in_force(live, caster)
+    )
+
+
+def _repel(
+    live: _LiveCombat, caster: Combatant, intent: PlayerIntent, pre_event_count: int
+) -> None:
+    """SRD 5.2 Repelling Blast: "When you hit a Large or smaller creature with that cantrip,
+    you can push the creature". Every beam that hit does, once all are rolled, but for whom
+    ``excluded_target_ids`` names."""
+    if not _repels(live, caster, intent):
+        return
+    held_back = intent.excluded_target_ids or ()
+    for event in live.event_log[pre_event_count:]:
+        if (
+            isinstance(event, AttackRolled)
+            and event.attacker_id == caster.entity_id
+            and event.is_hit
+            and event.target_id not in held_back
+        ):
+            _push_large_or_smaller(live, event.target_id, live.actor_zone.get(caster.entity_id))
 
 
 def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance_ft: int) -> None:
@@ -3554,7 +3587,7 @@ def _area_target_failure(
     - A named cell that isn't on the map, or is blocked.
     - ``excluded_target_ids`` naming a creature not in the combat, or sent with
       an intent that resolves no area of your choice and none that the actor can
-      sculpt (``_sculpts_around``).
+      sculpt (``_sculpts_around``), and is no Repelling Blast.
     - A counted area naming more creatures than it affects, one creature
       twice, a creature not in the combat, or one outside the area around a
       named cell.
@@ -3584,9 +3617,16 @@ def _area_target_failure(
         or (
             intent.excluded_target_ids is not None
             and (
-                plan is None
-                or not set(intent.excluded_target_ids) <= in_combat
-                or not (is_choice(plan.activity) or _sculpts_around(live, current, intent, plan))
+                not set(intent.excluded_target_ids) <= in_combat
+                or not (
+                    _repels(live, current, intent)
+                    or (
+                        plan is not None
+                        and (
+                            is_choice(plan.activity) or _sculpts_around(live, current, intent, plan)
+                        )
+                    )
+                )
             )
         )
         or (
@@ -11123,6 +11163,7 @@ async def _resolve_player_intent(
         # save/damage resolution so the push never perturbs the seeded roll
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
+        _repel(live, current, intent, pre_event_count)
         _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
         _after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 

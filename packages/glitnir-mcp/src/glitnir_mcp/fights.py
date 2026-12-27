@@ -393,7 +393,9 @@ _WAYS = {
         "`use_feature` with `option` and `targets`"
     ),
     "repelling-blast": (
-        "the push of Repelling Blast isn't played, so tell it without moving anybody on the map"
+        "Repelling Blast counts by itself with Eldritch Blast: every beam that hits a Large or "
+        "smaller creature pushes it 10 ft straight away. `spare` names whom the player doesn't "
+        "want to push. If they chose another cantrip for it, that one pushes nobody"
     ),
     "alert": (
         "Alert is counted in the Initiative roll. The swap of Initiative with a willing ally isn't "

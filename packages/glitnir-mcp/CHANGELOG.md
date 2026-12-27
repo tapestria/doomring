@@ -13,6 +13,8 @@ A fight that is open during the update is closed once, because it can't be playe
 
 - A fight stops and asks about Uncanny Dodge and Superior Hunter's Defense, as it does about Shield. The
   start of a fight no longer says how to work them out with rulings.
+- Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
+  whom the player doesn't want to push.
 
 ## [0.18.0]
 

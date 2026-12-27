@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"damaged_by_attack"` and halves the whole attack, rounded down and before Resistance. Superior Hunter's
   Defense comes with `"damaged"` and gives Resistance to one type until the current turn ends.
 - An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
+- Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
+  straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
 
 ### Changed
 

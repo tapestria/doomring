@@ -33,11 +33,14 @@ _STRIKES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
 }
 
 
+# Which cantrip an invocation goes with isn't kept, so it is the one nearly everybody takes.
+CANTRIP_OF_THE_INVOCATIONS: Final = "eldritch-blast"
+
+
 def spell_damage_bonus(live: _LiveCombat, caster: Combatant, spell: Spell | None) -> int:
     """What ``caster`` adds to every damage roll of ``spell``. SRD 5.2 Agonizing Blast:
     "Choose one of your known Warlock cantrips that deals damage. You can add your Charisma
-    modifier to that spell's damage rolls". Which one was chosen isn't kept, so it is the one
-    nearly everybody takes, Eldritch Blast."""
+    modifier to that spell's damage rolls"."""
     if spell is None or spell.level != 0:
         return 0
     features = _features_in_force(live, caster)
@@ -46,7 +49,7 @@ def spell_damage_bonus(live: _LiveCombat, caster: Combatant, spell: Spell | None
         for feature, class_slug in _POTENT_SPELLCASTING.items()
         if feature in features and class_slug in spell.classes
     )
-    if spell.slug == "eldritch-blast" and "agonizing-blast" in features:
+    if spell.slug == CANTRIP_OF_THE_INVOCATIONS and "agonizing-blast" in features:
         bonus += max(0, ability_modifier_of(caster, "cha"))
     return bonus
 
@@ -93,4 +96,10 @@ def strike(
     return None
 
 
-__all__ = ["affinity", "spell_damage_bonus", "spell_damage_bonus_once", "strike"]
+__all__ = [
+    "CANTRIP_OF_THE_INVOCATIONS",
+    "affinity",
+    "spell_damage_bonus",
+    "spell_damage_bonus_once",
+    "strike",
+]

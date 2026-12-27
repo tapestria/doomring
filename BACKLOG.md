@@ -55,6 +55,12 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   immunity to conditions.
   Haste's additional action has no change at all.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
+- **Repelling Blast pushes once all beams are rolled, and the whole 10 feet (2026-12-27).**
+  SRD 5.2: "When you hit a Large or smaller creature with that cantrip, you can push the
+  creature up to 10 feet". A creature beside the caster still gives the second beam its
+  Disadvantage, nobody chooses 5 feet, and a readied Eldritch Blast pushes nobody. It goes
+  with Eldritch Blast alone, as the cantrip that was chosen isn't kept.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_repel`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
   reads two item-change keys (`system.magicalBonus`, `system.properties`);
@@ -940,7 +946,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_feature_resources`)
 - **Enchantments other than Magic Weapon (2026-12-03).** Martial Arts' Master
   weapons, Spell Mastery's and Signature Spells' choices,
-  and the picks Eldritch Spear and Repelling Blast (a chosen cantrip) and Pact
+  and the pick Eldritch Spear (a chosen cantrip) and Pact
   of the Blade (a bonded pact weapon, and its attack with that weapon) change
   a weapon or a spell the engine does not change mid-combat; they are
   refused.
@@ -2193,8 +2199,6 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 - **Each reply draws the whole map again**, also when nobody moved: 42% of the text of a played evening
   (2026-12-27). The list of who stands where would do then, but the assistant may have lost sight of
   the last map (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_standing`).
-- **Repelling Blast's push isn't played.** The start of a fight says so
-  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_ways`).
 - **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
   a Bonus Action. Only its Sleight of Hand check is played
   (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).

@@ -875,7 +875,8 @@ once it is made anew.
 - Ready actions, and Reactions other than [those that a fight asks about](#reactions): Feather Fall,
   Retaliation, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
   would only waste its slot is refused.
-- The push of Repelling Blast, which the start of the fight says.
+- Agonizing Blast and Repelling Blast with another cantrip than Eldritch Blast. The start of a fight says
+  that it counts with that one, and how to push nobody.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
   it](#what-a-hit-does-besides-damage). The start of a fight quotes the traits that act by themselves,
   such as the Ghast's Stench.
