@@ -20,11 +20,11 @@ from contextlib import contextmanager
 from typing import Any
 
 from dnd5e_engine import orchestrator
+from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.orchestrator import (
     _REGISTRY,
     _build_hydration_payload,
     _emit,
-    _LiveCombat,
     _reset_registry_for_tests,
 )
 from dnd5e_engine.types.combat import Combatant

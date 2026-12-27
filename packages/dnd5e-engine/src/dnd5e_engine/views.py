@@ -20,7 +20,7 @@ from dnd5e_engine.outcome import CombatOutcome, DeathRecord
 from dnd5e_engine.types.combat import Combatant
 
 if TYPE_CHECKING:
-    from dnd5e_engine.orchestrator import _LiveCombat
+    from dnd5e_engine.combat.live_state import _LiveCombat
 
 
 @dataclass(frozen=True)

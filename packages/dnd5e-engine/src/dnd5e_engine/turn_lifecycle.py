@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 from dnd5e_engine.events import TurnPhaseName
 
 if TYPE_CHECKING:  # pragma: no cover - typing-only, avoids an import cycle
-    from dnd5e_engine.orchestrator import _LiveCombat
+    from dnd5e_engine.combat.live_state import _LiveCombat
 
 __all__ = [
     "TurnHook",
