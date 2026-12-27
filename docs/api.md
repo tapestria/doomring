@@ -35,6 +35,7 @@ For what the engine actually resolves behind these signatures, see the
         - adjudicate
         - resolved_feature_activities
         - can_use_mastery
+        - brutal_strike_choice
         - unread_changes
         - ReactionOffer
         - REACTION_FEATURES

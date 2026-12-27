@@ -293,26 +293,6 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     pytest.fail("Moe never hit the rat")
 
 
-@pytest.mark.parametrize(
-    ("levels", "subclass", "feature"),
-    [
-        ({"barbarian": 9}, "berserker", "brutal strike"),
-    ],
-)
-async def test_a_feature_without_a_place_here_says_so(
-    player: Player, levels: dict[str, int], subclass: str, feature: str
-) -> None:
-    """No make_ruling gives Advantage or another action, so none is recommended."""
-    await player.begin(
-        PALADIN | {"class_levels": levels, "subclass": subclass, "equipment": [], "choices": []}
-    )
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
-    await turn_of(player, "Ana")
-    text = await player.denied("fight_action", action="use_feature", feature=feature)
-    assert "These fights don't play" in text and "make_ruling" not in text
-    assert "Reckless Attack they do play" in text
-
-
 async def test_a_paladin_has_their_own_channel_divinity(player: Player) -> None:
     await player.begin(PALADIN)
     await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")

@@ -181,6 +181,15 @@ from dnd5e_engine.combat.area_aiming import (
     _sculpts_around,
     _spell_is_self_or_targetless,
 )
+from dnd5e_engine.combat.brutal_strike import (
+    FORCEFUL_BLOW,
+    HAMSTRUNG,
+    STAGGERED,
+    brutal_strike_choice,
+    brutal_strike_dice,
+    brutal_strike_refusal,
+    left_by,
+)
 from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
@@ -9057,6 +9066,57 @@ def _bless_healer(live: _LiveCombat, current: Combatant, slot: int, since: int) 
         _emit(live, HealingApplied(target_id=current.entity_id, amount=_LIFE_HEALING + slot))
 
 
+def _brutal_blows(
+    live: _LiveCombat, attacker_id: str, intent: PlayerIntent, actx: ActivityResolutionContext
+) -> None:
+    """The effects of a Brutal Strike (``combat.brutal_strike``) on the creature it hit."""
+    if "brutal_roll" in actx.spent_once:
+        _update_combatant(live, attacker_id, brutal_strike_used_this_turn=True)
+    target = _find_combatant(live, intent.target_id or "")
+    if "brutal_hit" not in actx.spent_once or target is None:
+        return
+    for blow in intent.brutal_strike:
+        left = left_by(blow, attacker_id, target.entity_id)
+        if blow == FORCEFUL_BLOW:
+            push_combatant(live, target.entity_id, live.actor_zone[attacker_id], 15)
+        elif left is not None and target.entity_id not in live.dead_ids:
+            # "A target can be affected by only one Hamstring Blow at a time - the most recent
+            # one", and the barbarian's own earlier blow of another kind goes on no further.
+            for older in list(live.active_effects.get(target.entity_id, [])):
+                if older.id == left.id and (older.id == HAMSTRUNG or older.origin == left.origin):
+                    _expire_effect(live, older, "remove_ieffect")
+            _emit(live, EffectApplied(effect=left))
+    if FORCEFUL_BLOW in intent.brutal_strike and intent.target_zone_id is not None:
+        _follow_the_blow(live, attacker_id, target.entity_id, intent.target_zone_id)
+
+
+def _follow_the_blow(live: _LiveCombat, mover_id: str, target_id: str, destination: str) -> None:
+    """SRD 5.2 Forceful Blow: "You can then move up to half your Speed straight toward the
+    target without provoking Opportunity Attacks." To ``destination``, or not at all."""
+    mover = _find_combatant(live, mover_id)
+    here, there = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
+    if mover is None or here is None or there is None or _cell_feared(live, mover) == there:
+        return
+    barred, slow = _spaces_in_the_way(live, mover_id)
+    half = _effective_speed(mover, live) // 2
+    path = live.topology.shortest_path(here, destination, avoid=barred, slow=slow)
+    away = [live.topology.distance_ft(cell, there) or 0 for cell in path]
+    if (
+        destination in _occupied_cells(live, exclude=(mover_id,))
+        or any(later >= earlier for earlier, later in itertools.pairwise(away))
+        or (_path_total_distance(live.topology, path, slow=slow) or 0) > half
+    ):
+        return
+    _update_combatant(live, mover_id, movement_remaining=half, disengaging_this_turn=True)
+    _walk_path(live, mover_id, path)
+    _update_combatant(
+        live,
+        mover_id,
+        movement_remaining=mover.movement_remaining,
+        disengaging_this_turn=mover.disengaging_this_turn,
+    )
+
+
 def _drain_life(live: _LiveCombat, current: Combatant, intent: PlayerIntent, since: int) -> None:
     """SRD 5.2 Vampiric Touch: "you regain Hit Points equal to half the amount of
     Necrotic damage dealt." """
@@ -10535,6 +10595,21 @@ def _rider_failure(
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
 
 
+def _brutal_strike_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> CombatEvent | None:
+    if intent.intent_type != "attack" or not intent.brutal_strike:
+        return None
+    reckless = current.reckless or rider == _RECKLESS_ATTACK
+    reason = brutal_strike_refusal(live, current, intent, reckless=reckless)
+    weapon = get_lib_loader().get_weapon(intent.weapon_id or "")
+    if reason is None and weapon is not None and weapon.weapon_category.endswith("_ranged"):
+        reason = "no_strength_attack"
+    if reason is None:
+        return None
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
+
+
 def _quickened_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
@@ -10731,6 +10806,7 @@ async def _resolve_player_intent(
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
         lambda: _rider_failure(live, current, intent, rider),
+        lambda: _brutal_strike_failure(live, current, intent, rider),
         lambda: _after_quickening_failure(current, intent),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
         lambda: _item_out_of_range_failure(live, actor_id, intent),
@@ -11120,6 +11196,7 @@ async def _resolve_player_intent(
             spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
             affinity=affinity(live, current, cast_spell),
             strike=strike(live, current, intent, fetched_weapon),
+            brutal_dice=brutal_strike_dice(current, intent),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
             heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
@@ -11184,6 +11261,7 @@ async def _resolve_player_intent(
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
         _repel(live, current, intent, pre_event_count)
+        _brutal_blows(live, actor_id, intent, actx)
         _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
         _after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 
@@ -11302,7 +11380,7 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer"), under a monk's Addle or holding back
+    can't attack the charmer"), under a monk's Addle or a Staggering Blow, or holding back
     (``hold_opportunity_attacks``). Nobody takes it against an
     Undead that their own side turned (``_spares_turned``). The step provokes when
     ``from_cell`` is within that attack's reach, with line of sight and short of
@@ -11339,7 +11417,7 @@ def _opportunity_attackers(
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
             continue
-        if _live_effect(live, reactor_id, _ADDLED_EFFECT_ID) is not None:
+        if any(_live_effect(live, reactor_id, e) for e in (_ADDLED_EFFECT_ID, STAGGERED)):
             continue
         if _spares_turned(live, reactor_id, mover_id):
             continue
@@ -12463,6 +12541,7 @@ __all__ = [
     "UnknownHandleError",
     "adjudicate",
     "advance_monster_turn",
+    "brutal_strike_choice",
     "can_use_mastery",
     "drain_pending_events",
     "end_combat",

@@ -295,10 +295,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (2026-10-03, C24).** The trigger knows only Disengage, sight, Charmed and
   Incapacitated. Unmodelled: the Agile trait (Deer, Rat: "doesn't provoke an
   Opportunity Attack when it moves out of an enemy's reach"); "can't make
-  Opportunity Attacks" riders other than a monk's Addle (Shocking Grasp,
-  Improved Brutal Strike's Staggering Blow, Mace of Terror); moves "without
-  provoking Opportunity Attacks" (Tactical Shift, Cunning Strike's Withdraw,
-  Brutal Strike's Forceful Blow, Remarkable Athlete); Disadvantage on
+  Opportunity Attacks" riders other than a monk's Addle and a barbarian's
+  Staggering Blow (Shocking Grasp, Mace of Terror); moves "without
+  provoking Opportunity Attacks" but the one after a Forceful Blow (Tactical
+  Shift, Cunning Strike's Withdraw, Remarkable Athlete); Disadvantage on
   opportunity attacks against a creature (Hunter's Escape the Horde, Boots of
   Speed). Flyby and Nimble Escape are recorded under "Typed traits are
   hydrated".
@@ -843,20 +843,12 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Shortswords the bonus reaches both, the Light extra attack's included.
   Telling them apart needs an intent that names one copy.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_conjuration_carrier`)
-- **Brutal Strike isn't tied to a Reckless Attack hit (2026-09-25; predates
-  C20).** SRD 5.2 Brutal Strike (Barbarian 9): "If you use Reckless Attack,
-  you can forgo any Advantage on one Strength-based attack roll of your choice
-  on your turn. The chosen attack roll mustn't have Disadvantage. If the
-  chosen attack roll hits, the target takes an extra 1d10 damage of the same
-  type dealt by the weapon or Unarmed Strike, and you can cause one Brutal
-  Strike effect of your choice." The corpus carries it as a
-  `special`-activation damage activity, and Reckless Attack, which the engine
-  applies, has no link to it, so nothing forgoes the Advantage or adds the
-  damage: `use_feature brutal-strike` is
-  refused (`unsupported_activity`) before anything is spent (amended
-  2026-12-03).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`,
-  `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/brutal-strike.json`)
+- **A Staggering Blow doesn't touch a Death Saving Throw (2026-12-27).** SRD 5.2
+  Improved Brutal Strike: "The target has Disadvantage on the next saving throw
+  it makes". The engine gives it on the next save with an ability and on the next
+  Concentration save. A creature at 0 Hit Points rolls its Death Saving Throw
+  without it.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/brutal_strike.py`)
 - **Bardic Inspiration applies to weapon attack rolls only (2026-09-24, C20
   scope cut).** SRD 5.2: "Once within the next hour when the creature fails a
   D20 Test, the creature can roll the Bardic Inspiration die and add the number
@@ -892,8 +884,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Features that ride a hit, a spell or another activity (2026-12-03).**
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
-  Hunter's Prey, Superior Hunter's Prey, Brutal Strike and
-  Improved Brutal Strike, Quivering
+  Hunter's Prey, Superior Hunter's Prey, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
   Overchannel, Improved Blessed Strikes' Temporary Hit Points, Dark One's Blessing, Land's

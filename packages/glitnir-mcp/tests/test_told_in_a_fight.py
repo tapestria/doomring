@@ -164,6 +164,7 @@ async def test_sneak_attack_agrees_with_the_mode_told_for_the_roll(
 async def test_a_feature_that_is_no_action_gives_its_text(player: Player) -> None:
     await player.begin(KIT)
     await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
+    await turn_of(player, "Kit")
     text = await player.denied("fight_action", action="use_feature", feature="evasion")
     assert "Evasion is no action" in text
     assert "Dexterity saving throw" in text

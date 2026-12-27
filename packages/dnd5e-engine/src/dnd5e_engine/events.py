@@ -531,6 +531,8 @@ class DamageApplied(BaseModel):
     # SRD 5.2 Frenzy: whether its dice are among this damage's, added by itself
     # like Sneak Attack's.
     frenzy: bool = False
+    # SRD 5.2 Brutal Strike: whether its dice are among this damage's.
+    brutal_strike: bool = False
     # What of the target's own changed ``amount``, in the order it was applied: a save's
     # damage halved or avoided by Evasion, halved by Resistance, doubled by Vulnerability,
     # nothing left by Immunity.
@@ -865,6 +867,12 @@ class AttackFailed(BaseModel):
         # SRD 5.2 Reckless Attack is decided "When you make your first attack
         # roll on your turn".
         "not_first_attack",
+        # SRD 5.2 Brutal Strike: "If you use Reckless Attack", "on one Strength-based attack
+        # roll of your choice on your turn", and "one Brutal Strike effect" before Barbarian 17.
+        "not_reckless",
+        "no_strength_attack",
+        "used_this_turn",
+        "one_effect",
         # The attack named a feature the attacker does not have.
         "feature_not_granted",
         # SRD 5.2 Bardic Inspiration — the attack asked to redeem a die

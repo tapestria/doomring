@@ -93,6 +93,7 @@ def apply_damage(
     rolls: Mapping[str, RolledDice] | None = None,
     sneak_attack_type: str | None = None,
     frenzy_type: str | None = None,
+    brutal_type: str | None = None,
     attack: AttackKind | None = None,
     evaded: bool = False,
     potent_cantrip: bool = False,
@@ -130,7 +131,8 @@ def apply_damage(
 
     ``sneak_attack_type`` — the damage type Sneak Attack's dice were added to,
     ``None`` when none were (``DamageApplied.sneak_attack``). ``frenzy_type``
-    is the same for Frenzy's (``DamageApplied.frenzy``).
+    and ``brutal_type`` are the same for Frenzy's (``DamageApplied.frenzy``) and Brutal
+    Strike's (``DamageApplied.brutal_strike``).
 
     ``attack`` is the kind of the attack roll that hit, ``None`` for any other damage:
     a Reaction may answer it (``ctx.damage_reaction``) before anything of the target's
@@ -200,6 +202,7 @@ def apply_damage(
                 roll=roll.as_damage_roll() if roll is not None else None,
                 sneak_attack=srd_type == sneak_attack_type,
                 frenzy=srd_type == frenzy_type,
+                brutal_strike=srd_type == brutal_type,
                 adjustments=[
                     *(("evasion",) if evaded else ()),
                     *_adjustments(srd_type, resistances, immunities, vulnerabilities),

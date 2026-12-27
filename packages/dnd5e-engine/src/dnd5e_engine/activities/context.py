@@ -737,6 +737,9 @@ class ActivityResolutionContext:
     affinity: tuple[str, int] | None = None
     # The dice and the damage type that the first hit adds (Divine Strike, Primal Strike).
     strike: tuple[str, str] | None = None
+    # The dice a Brutal Strike adds, when the attacker chose this attack for it. The resolver
+    # marks ``"brutal_roll"`` in ``spent_once`` when the roll was one, ``"brutal_hit"`` when it hit.
+    brutal_dice: str | None = None
     # What each creature this resolution restores Hit Points to regains on top. SRD
     # 5.2 Disciple of Life: "The additional Hit Points equal 2 plus the spell slot's
     # level." The orchestrator sets it for a spell cast with a slot, and only then.

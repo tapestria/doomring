@@ -128,6 +128,8 @@ def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
 def _mode(e: Any) -> list[str]:
     """What gave a roll Advantage or Disadvantage, as a list of one or none."""
     causes = ", ".join(getattr(e, "causes", ()))
+    if e.advantage == "normal" and causes == "Brutal Strike":
+        return ["Brutal Strike: Advantage given up"]
     if e.advantage == "normal":
         # Named although neither counts: each cancelled the other out.
         return [f"Advantage and Disadvantage cancel out: {causes}"] if causes else []
@@ -222,12 +224,15 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     notes = [kind.capitalize() for kind in getattr(e, "adjustments", ())]
     notes += ["overkill"] if e.is_overkill else []
     notes += ["now Bloodied"] if getattr(e, "bloodied", False) else []
-    sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
-    frenzy = ", Frenzy included" if getattr(e, "frenzy", False) else ""
+    extra = "".join(
+        f", {_title(feature, names)} included"
+        for feature in ("sneak_attack", "frenzy", "brutal_strike")
+        if getattr(e, feature, False)
+    )
     # What deals damage on a miss, which the line before tells, and without any act.
     source = {"mastery:graze": " from Graze", "burning": " from burning"}.get(e.source_id, "")
     source = " from Potent Cantrip" if getattr(e, "potent_cantrip", False) else source
-    return f"{who} takes {e.amount} {e.damage_type} damage{source}{sneak}{frenzy}{_aside(notes)}."
+    return f"{who} takes {e.amount} {e.damage_type} damage{source}{extra}{_aside(notes)}."
 
 
 @_register("adjudicated")

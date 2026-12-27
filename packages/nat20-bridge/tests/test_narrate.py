@@ -565,6 +565,8 @@ def test_a_hit_with_sneak_attack_says_so() -> None:
         "Goblin 1 takes 14 piercing damage, Sneak Attack included.",
         "Goblin 1 takes 14 piercing damage.",
     ]
+    both = hit.model_copy(update={"frenzy": True, "brutal_strike": True})
+    assert "damage, Frenzy included, Brutal Strike included." in narrate([both], NAMES)
 
 
 def test_a_dash_is_told_once() -> None:

@@ -15,6 +15,9 @@ A fight that is open during the update is closed once, because it can't be playe
   start of a fight no longer says how to work them out with rulings.
 - Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
   whom the player doesn't want to push.
+- Brutal Strike and Improved Brutal Strike: `attack` with "brutal strike" as `feature` and Forceful Blow,
+  Hamstring Blow, Staggering Blow or Sundering Blow as `option`. A fight with a Barbarian of level 9 begins
+  by saying so.
 
 ### Changed
 

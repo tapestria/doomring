@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
 - `start_combat(hide_takes_action=True)`: the Hide action spends the Action, as the SRD has it. Without it
   Hide stays free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
+- `PlayerIntent.brutal_strike` makes an `attack` a Brutal Strike (Barbarian 9), with Reckless Attack in the
+  same intent or in force already: no Advantage, 1d10 more damage on a hit (2d10 at level 17,
+  `DamageApplied.brutal_strike`), and the effects it names: `forceful-blow`, with `target_zone_id` for the
+  way after it, `hamstring-blow`, and from level 13 `staggering-blow` and `sundering-blow`. `AttackFailed`
+  has the new reasons `not_reckless`, `no_strength_attack`, `used_this_turn` and `one_effect`.
 
 ### Fixed
 

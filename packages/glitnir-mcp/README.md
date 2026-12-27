@@ -205,6 +205,7 @@ their own way:
 | Patient Defense, Step of the Wind | `use_feature`. Free, or with `option` "Focus Point" for the stronger form |
 | Steady Aim | `use_feature`, before moving. Advantage on the next attack roll, and no movement this turn |
 | Reckless Attack | `attack` with it as `feature`, for the first attack of the turn |
+| Brutal Strike | `attack` with it as `feature` and its effect as `option`: with the first attack, which is then a Reckless Attack too, or a later one of that turn. From level 17 `option` can name two effects. `cell` is where to follow a Forceful Blow |
 | Frenzy | By itself, after a Reckless Attack while raging |
 | Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
@@ -847,7 +848,6 @@ once it is made anew.
 
 ## What isn't covered
 
-- Brutal Strike and Improved Brutal Strike. A fight refuses them before anything is spent.
 - Parts of the class features a fight does play: Step of the Wind takes no other creature along and
   doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; Open Hand Technique's Push
   goes the whole 15 feet, or as far as there is room; a Sacred Weapon sheds no light, can't be ended

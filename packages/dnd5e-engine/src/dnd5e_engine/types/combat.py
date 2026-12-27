@@ -292,6 +292,8 @@ class Combatant(BaseModel):
     # SRD 5.2 Frenzy: Reckless Attack was used while raging, and the first
     # target hit with a Strength-based attack this turn is still to come.
     frenzy_ready: bool = False
+    # SRD 5.2 Brutal Strike: "one Strength-based attack roll of your choice on your turn".
+    brutal_strike_used_this_turn: bool = False
     # SRD 5.2 Quickened Spell: "You can't modify a spell in this way if you've
     # already cast a level 1+ spell on the current turn, nor can you cast a
     # level 1+ spell on this turn after modifying a spell in this way." Both are
@@ -311,6 +313,9 @@ class Combatant(BaseModel):
     # SRD 5.2 Guiding Bolt: "the next attack roll made against it before the end of your next
     # turn has Advantage." Whether it bears that effect, which the roll ends.
     lit_by_guiding_bolt: bool = False
+    # SRD 5.2 Sundering Blow: "the next attack roll made by another creature against the
+    # target gains a +5 bonus to the roll". The barbarians whose blow it bears.
+    sundered_by: tuple[str, ...] = ()
     # SRD 5.2 Opportunity Attacks: "You can make" one. Whether the player has said not to,
     # which keeps the Reaction for something else (``hold_opportunity_attacks``).
     holds_opportunity_attacks: bool = False

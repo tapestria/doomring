@@ -69,6 +69,9 @@ type ReactionChoice = Callable[[ReactionOffer], bool | str]
 # creature gains one of your Bardic Inspiration dice."
 GrantedDie = Literal["feature_grant:bardic-inspiration"]
 
+# SRD 5.2 Brutal Strike and Improved Brutal Strike: "Brutal Strike effect of your choice".
+BrutalStrikeEffect = Literal["forceful-blow", "hamstring-blow", "staggering-blow", "sundering-blow"]
+
 
 class PlayerIntent(BaseModel):
     """A PC's submitted intent for the current turn.
@@ -238,6 +241,22 @@ class PlayerIntent(BaseModel):
     # caster or from an item, whose caster chooses (``spellcasting.damage_choices``:
     # Chromatic Orb). Ignored by other intents.
     damage_type: DamageType | None = None
+    # SRD 5.2 Brutal Strike: "you can forgo any Advantage on one Strength-based attack roll
+    # of your choice on your turn", with Reckless Attack in force or in ``feature_id`` of the
+    # same ``attack``. The effects the attacker causes on a hit, two different ones with the
+    # level 17 Improved Brutal Strike; naming one makes the attack a Brutal Strike. A roll that
+    # turns out to have Disadvantage, or not to use Strength, is an ordinary one, and the
+    # Brutal Strike is still to come. On a hit with Forceful Blow, ``target_zone_id`` is where
+    # the attacker then moves "up to half your Speed straight toward the target without
+    # provoking Opportunity Attacks"; it stays where it is when that isn't such a place.
+    brutal_strike: tuple[BrutalStrikeEffect, ...] = ()
+
+    @field_validator("brutal_strike")
+    @classmethod
+    def _blows_differ(cls, value: tuple[BrutalStrikeEffect, ...]) -> tuple[BrutalStrikeEffect, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("brutal_strike must name different effects")
+        return value
 
     @field_validator("direction")
     @classmethod

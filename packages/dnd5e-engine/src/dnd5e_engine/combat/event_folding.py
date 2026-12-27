@@ -41,6 +41,7 @@ from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.activities.save import deal_failed_save_damage, spell_save_dc
 from dnd5e_engine.areas import area_template, template_placed
+from dnd5e_engine.combat.brutal_strike import STAGGERED, SUNDERED
 from dnd5e_engine.combat.effect_projection import (
     _avoided_with_advantage,
     _build_hydration_payload,
@@ -1087,9 +1088,9 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     _publish(live, event)
     _show_who_acted(live, event, dealer_id)
 
-    if isinstance(event, AttackRolled):
+    if isinstance(event, (AttackRolled, SaveRolled, ConcentrationCheck)):
         for effect in list(live.active_effects.get(event.target_id, [])):
-            if opens_to_attack(effect):
+            if _ends_with(event, effect):
                 _expire_effect(live, effect, "expended")
         return
 
@@ -1138,12 +1139,12 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
 
     if isinstance(event, EffectApplied):
         _emit_apply_effect_applied(live, event)
-        _note_guiding_bolt(live, event.effect.target_id)
+        _note_what_a_roll_ends(live, event.effect.target_id)
         return
 
     if isinstance(event, EffectExpired):
         _emit_apply_effect_expired(live, event)
-        _note_guiding_bolt(live, event.target_id)
+        _note_what_a_roll_ends(live, event.target_id)
         _restore_withheld_movement(live, event.target_id)
         return
 
@@ -1185,12 +1186,30 @@ def _show_who_acted(live: _LiveCombat, event: CombatEvent, dealer_id: str | None
             _end_hold(live, identity, spec, reason="expended")
 
 
-def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
-    """Copy onto the creature whether it bears Guiding Bolt's effect."""
+def _ends_with(event: AttackRolled | SaveRolled | ConcentrationCheck, effect: ActiveEffect) -> bool:
+    """Whether ``effect`` was for the next roll of that kind alone, on or by its target."""
+    if not isinstance(event, AttackRolled):
+        return effect.id == STAGGERED
+    others = effect.id == SUNDERED and _origin_entity(effect.origin) != event.attacker_id
+    return others or opens_to_attack(effect)
+
+
+def _note_what_a_roll_ends(live: _LiveCombat, target_id: str) -> None:
+    """Copy onto the creature what it bears that helps the next attack roll against it:
+    Guiding Bolt's effect, and Sundering Blow's."""
     target = _find_combatant(live, target_id)
-    lit = any(map(opens_to_attack, live.active_effects.get(target_id, [])))
-    if target is not None and target.lit_by_guiding_bolt is not lit:
-        _update_combatant(live, target_id, lit_by_guiding_bolt=lit)
+    borne = live.active_effects.get(target_id, [])
+    lit = any(map(opens_to_attack, borne))
+    sundered_by = tuple(
+        source
+        for effect in borne
+        if effect.id == SUNDERED and (source := _origin_entity(effect.origin)) is not None
+    )
+    if target is not None and (target.lit_by_guiding_bolt, target.sundered_by) != (
+        lit,
+        sundered_by,
+    ):
+        _update_combatant(live, target_id, lit_by_guiding_bolt=lit, sundered_by=sundered_by)
 
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
@@ -1204,6 +1223,7 @@ _LASTS_THIS_TURN: Final[Mapping[str, Any]] = {
     "steady_aim": False,
     "speed_held": False,
     "frenzy_ready": False,
+    "brutal_strike_used_this_turn": False,
     "strike_spent_this_turn": False,
     "stunning_strike_used_this_turn": False,
     "open_hand_on": None,
