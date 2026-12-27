@@ -22,7 +22,7 @@ from dnd5e_engine.events import (
 )
 from dnd5e_engine.spellcasting import on_hit_extra_damage
 from dnd5e_engine.types.effects import ActiveEffect
-from dnd5e_engine.views import GroundView
+from dnd5e_engine.views import BURNING, GroundView
 
 from glitnir_mcp import srd
 from glitnir_mcp.actions import ONE_OF_ITS_AREA, OPEN_HAND, spell_cast_by
@@ -324,6 +324,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
     return (
         not effect.changes
         and spell != "death-ward"
+        and effect.name.lower() != BURNING
         and not _hits_harder(spell)
         and not opens_to_attack(effect)
         and not takes_invisibility_away(effect)

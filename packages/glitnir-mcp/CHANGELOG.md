@@ -90,6 +90,10 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose cha
   the reply says so.
 - The Potion of Giant Strength that doesn't say whose strength it gives names the six kinds in a fight, and is
   not used up.
+- Throwing a Net, Alchemist's Fire, Acid, Holy Water or Oil takes the place of one attack, before or after the
+  others. Attacking with one as `weapon` says to use use_item.
+- Who is set on fire by an Alchemist's Fire burns: 1d4 Fire damage as each of its turns starts, shown on its
+  line, until escape_grapple puts the flames out. Nothing of it is left to rulings.
 
 ## [0.17.0]
 

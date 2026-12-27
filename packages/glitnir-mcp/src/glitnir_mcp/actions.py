@@ -556,6 +556,11 @@ def weapons_of(equipment: tuple[str, ...]) -> list[str]:
     return [slug for slug in dict.fromkeys(equipment) if srd.library().get_weapon(slug)]
 
 
+# SRD 5.2 Net and the others: "When you take the Attack action, you can replace one of your
+# attacks with throwing a Net."
+THROWN = ("acid", "alchemists-fire", "holy-water", "net", "oil")
+
+
 def _carried_weapon(weapon: str | None, scene: Scene) -> str:
     carried = weapons_of(scene.equipment)
     if weapon is None:
@@ -563,6 +568,12 @@ def _carried_weapon(weapon: str | None, scene: Scene) -> str:
             return _with_dice(carried[0])
     elif (slug := srd.find("items", weapon)) in (*carried, UNARMED):
         return _with_dice(slug)
+    elif slug in scene.equipment:
+        how = " It takes the place of one attack of the Attack action." if slug in THROWN else ""
+        raise GameError(
+            f"{srd.name_of('items', slug)} is no weapon: use_item uses it, with it as `item`."
+            f"{how} Nothing was spent."
+        )
     raise GameError(
         f"{scene.actor.name} can attack with: {_listed(map(srd.marked, [*carried, UNARMED]))}. "
         "Name one as `weapon`."
@@ -1310,6 +1321,7 @@ _FIELDS = {
 __all__ = [
     "NOT_PLAYED",
     "ONE_OF_ITS_AREA",
+    "THROWN",
     "UNARMED",
     "Action",
     "Request",

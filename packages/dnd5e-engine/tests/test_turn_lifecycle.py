@@ -317,6 +317,7 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
             "engine:reaction-effect-expiry",
             "engine:turn-start-expiry",
             "engine:heroism",
+            "engine:burning",
             "engine:ground",
         ],
         "turn_end": [

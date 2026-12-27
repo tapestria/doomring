@@ -63,7 +63,7 @@ from dnd5e_engine.spellcasting import (
 )
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
-from dnd5e_engine.views import EmanationView, GroundView, WayOut
+from dnd5e_engine.views import BURNING, EmanationView, GroundView, WayOut
 from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
@@ -74,6 +74,7 @@ from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
     NOT_PLAYED,
     OPEN_HAND,
+    THROWN,
     TURN_UNDEAD,
     UNARMED,
     Request,
@@ -775,7 +776,7 @@ def _why_not_now(reason: str, intent: PlayerIntent, scene: Scene) -> str:
     if reason == "no_qualifying_hit" and intent.feature_id == OPEN_HAND:
         reason = "no_flurry_hit"
     way = _own_way_out(scene.view, scene.actor.entity_id)
-    if reason == "speed_zero" and way is not None:
+    if reason == "speed_zero" and way is not None and way.spell_id != BURNING:
         return f"{_held_by(way)}: use escape_grapple first."
     return _WHY_NOT_NOW.get(reason, "")
 
@@ -834,7 +835,7 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         how = NOT_PLAYED.format("this").partition(". ")[2]
         return how + _BEYOND_A_RULING.get(intent.feature_id or "", "")
     if reason == "no_action_economy":
-        return "What it takes was used this turn already."
+        return _what_was_used(intent, scene)
     if reason == "no_spellcasting" and me in scene.view.transformations:
         return "Nobody casts spells in the form of a Beast."
     if reason == "no_spellcasting" and "rage" in scene.features:
@@ -850,6 +851,15 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
             "Challenge Rating, and from which level it may fly."
         )
     return ""
+
+
+def _what_was_used(intent: PlayerIntent, scene: Scene) -> str:
+    if intent.item_id in THROWN and scene.actor.attacks_remaining:
+        return (
+            "One attack of the Attack action can be replaced so, and that was done. "
+            "Another attack is left."
+        )
+    return "What it takes was used this turn already."
 
 
 def _what_its_target_needs(intent: PlayerIntent, scene: Scene, *, far: bool) -> str:
@@ -1997,6 +2007,8 @@ def _own_way_out(view: LiveCombatView, entity_id: str) -> WayOut | None:
 
 
 def _held_by(way: WayOut) -> str:
+    if way.spell_id == BURNING:
+        return "Burning, 1d4 Fire damage as each turn starts"
     return f"Held by {srd.name_of('spells', way.spell_id)}" if way.spell_id else "Grappled"
 
 
@@ -2019,6 +2031,8 @@ def _ways_out(battle: Battle) -> list[str]:
 
 
 def _roll_against(way: WayOut) -> str:
+    if way.spell_id == BURNING:
+        return "rolling on the ground, which leaves them Prone and puts it out"
     ability = full_ability(way.ability or "").title()
     skill = f" ({SKILL_DISPLAY_NAMES[way.skill]}) check" if way.skill else " saving throw"
     return f"{'an' if ability[0] in 'AI' else 'a'} {ability}{skill} against DC {way.dc}"
@@ -2070,6 +2084,9 @@ def _left_on(battle: Battle, creature: Combatant) -> list[str]:
     told = {
         "a spell's light shows it (Invisible gives it nothing)": unseen
         and battle.outlined(creature.entity_id),
+        "burning": any(
+            way.spell_id == BURNING for way in view.ways_out_by_entity.get(creature.entity_id, ())
+        ),
         "raging": creature.entity_id in view.raging_ids,
         "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,

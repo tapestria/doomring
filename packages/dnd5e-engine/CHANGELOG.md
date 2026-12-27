@@ -35,6 +35,9 @@ rules can roll other dice than before with the same seed.
   damage of a cantrip that missed or was saved against, and `SaveRolled.target_cover` the cover whose bonus is
   in a Dexterity save. `DamageApplied.adjustments` can name `evasion`. `DeathSaveRolled` has `advantage` and
   `causes`.
+- Burning, as an Alchemist's Fire sets it: 1d4 Fire damage as each turn of the creature starts
+  (`DamageApplied.source_id` is `burning`), and the way out `BURNING` for the `escape_grapple` intent, which
+  leaves whoever takes it Prone.
 
 ### Changed
 
@@ -151,6 +154,8 @@ rules can roll other dice than before with the same seed.
 - A later save against an area on the ground, such as Web's, measures cover from the area as the cast does. It
   counted what stood between the creature and the caster.
 - Beacon of Hope gives its Advantage on Death Saving Throws.
+- Throwing Acid, Alchemist's Fire, Holy Water, a Net or Oil replaces one attack of the Attack action, once per
+  Attack action each. It took the whole action, and was refused after a first attack.
 
 ## [0.14.0]
 

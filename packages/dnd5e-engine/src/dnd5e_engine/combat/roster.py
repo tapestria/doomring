@@ -375,6 +375,16 @@ def _endings_of(
                 yield identity, spec
 
 
+#: What ``WayOut.spell_id`` and ``DamageApplied.source_id`` name the flames of an
+#: Alchemist's Fire, and the name of its effect in the data.
+BURNING: Final = "burning"
+
+
+def _flames_on(live: _LiveCombat, entity_id: str) -> list[ActiveEffect]:
+    """The effects by which ``entity_id`` is burning."""
+    return [e for e in live.active_effects.get(entity_id, []) if e.name.lower() == BURNING]
+
+
 @dataclass(frozen=True)
 class WayOut:
     """An action that frees a creature from what holds it, by the rules of a grapple
@@ -382,10 +392,12 @@ class WayOut:
     to make a Strength (Athletics) check against your spell save DC. On a success, it
     frees itself".
 
-    ``spell_id`` is ``None`` for a grapple. With a ``skill``, the action is an ability
-    check against ``dc``; with an ``ability`` alone, the creature repeats its saving throw
-    against ``dc`` (Irresistible Dance); with neither, the action ends the hold without a
-    roll (somebody shakes a creature awake from Sleep). ``by_itself``: the held creature
+    ``spell_id`` is ``None`` for a grapple, and ``BURNING`` for the flames on a
+    creature: SRD 5.2 Burning, "As an action, you can extinguish fire on yourself by
+    giving yourself the Prone condition and rolling on the ground". With a ``skill``,
+    the action is an ability check against ``dc``; with an ``ability`` alone, the
+    creature repeats its saving throw against ``dc`` (Irresistible Dance); with neither,
+    the action ends the hold without a roll (somebody shakes a creature awake from Sleep). ``by_itself``: the held creature
     takes it with ``escape_grapple``. ``by_others``: somebody on its side within 5 feet
     takes it with ``help``."""
 
@@ -456,6 +468,10 @@ def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
         else:
             continue
         holds.append(_Hold(way, (identity, spec)))
+    if held.entity_id not in live.dead_ids and _flames_on(live, held.entity_id):
+        holds.append(
+            _Hold(WayOut(BURNING, None, None, None, by_itself=True, by_others=False), None)
+        )
     return holds
 
 
@@ -691,7 +707,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         state.pop(entity_id, None)
     live.hidden_entities.discard(entity_id)
     live.rage_bonus_extensions.discard(entity_id)
-    live.exhalations.discard(entity_id)
+    live.attacks_replaced.pop(entity_id, None)
     by_identity: tuple[dict[tuple[str, str, str], Any], ...] = (
         live.conditions_by_effect,
         live.repeat_save_on_turn_end,

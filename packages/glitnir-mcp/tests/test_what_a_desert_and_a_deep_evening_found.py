@@ -173,3 +173,71 @@ async def test_a_potion_of_resistance_outside_a_fight_asks_against_what(player: 
 async def test_a_ring_of_resistance_has_its_table(player: Player) -> None:
     text = await player.call("get_srd_entry", name="ring of resistance")
     assert "1d10: 1 acid (pearl), 2 cold (tourmaline)" in text
+
+
+# ── what is thrown in place of an attack ─────────────────────────────────────
+
+TOR = BROM | {
+    "name": "Tor",
+    "class_levels": {"fighter": 5},
+    "equipment": ["longsword", "net", *["alchemist's fire"] * 2],
+}
+
+
+async def test_a_net_takes_the_place_of_one_attack(player: Player, dice: Dice) -> None:
+    dice(2)
+    await player.begin(TOR)
+    await fight(player, "ogre", feet=5)
+    await turn_of(player, "Tor")
+    text = await no_act(player, "attack", weapon="net", targets=["Ogre 1"])
+    assert "Net is no weapon: use_item uses it" in text and "place of one attack" in text
+    text = await act(player, "attack", weapon="longsword", targets=["Ogre 1"])
+    text = await act(player, "use_item", item="net", targets=["Ogre 1"])
+    assert "Ogre 1 rolls a dex save" in text
+
+
+async def test_a_flask_leaves_the_other_attack(player: Player, dice: Dice) -> None:
+    dice(2)
+    await player.begin(TOR)
+    await fight(player, "ogre", feet=5)
+    await turn_of(player, "Tor")
+    flask = {"item": "alchemist's fire", "targets": ["Ogre 1"]}
+    assert "with 1 more attack in the Attack action" in await act(player, "use_item", **flask)
+    text = await no_act(player, "use_item", **flask)
+    assert "One attack of the Attack action can be replaced so" in text
+    text = await act(player, "attack", weapon="longsword", targets=["Ogre 1"])
+    assert "Tor attacks Ogre 1" in text
+
+
+async def _set_on_fire(player: Player, dice: Dice, whom: str) -> str:
+    for seed in range(1, 20):
+        dice(seed)
+        await player.begin(TOR, MIRA)
+        await fight(player, "ogre", feet=20)
+        await turn_of(player, "Tor")
+        text = await act(player, "use_item", item="alchemist's fire", targets=[whom])
+        if f"Burning takes effect on {whom}." in text:
+            return text
+    raise AssertionError("nobody caught fire")
+
+
+async def test_an_ogre_on_fire_burns_as_its_turn_starts(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Burning: "takes 1d4 Fire damage at the start of each of its turns"."""
+    text = await _set_on_fire(player, dice, "Ogre 1")
+    assert "The rules engine doesn't work out" not in text
+    assert re.search(r"- Ogre 1: [^\n]*, burning", text)
+    for _ in range(4):
+        if "Ogre 1's turn begins." in text:
+            break
+        text = await act(player, "end_turn")
+    assert re.search(r"Ogre 1's turn begins\.\nOgre 1 takes [1-4] fire damage from burning", text)
+
+
+async def test_a_hero_on_fire_is_told_how_to_put_it_out(player: Player, dice: Dice) -> None:
+    await _set_on_fire(player, dice, "Mira")
+    text = await turn_of(player, "Mira")
+    assert "Burning, 1d4 Fire damage as each turn starts: escape_grapple takes the action" in text
+    text = await act(player, "escape_grapple")
+    assert "Mira drops to the ground and rolls to put out the flames." in text
+    assert "Mira is now prone" in text
+    assert "burning" not in await player.play("get_campaign")

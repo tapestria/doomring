@@ -297,6 +297,7 @@ from dnd5e_engine.combat.monster_planning import (
 from dnd5e_engine.combat.roster import (
     _SACRED_WEAPON_EFFECT_ID,
     _SACRED_WEAPON_FLAG,
+    BURNING,
     _attacks_per_action,
     _attuned_to,
     _clamp_movement_budget,
@@ -313,6 +314,7 @@ from dnd5e_engine.combat.roster import (
     _features_in_force,
     _fell,
     _find_combatant,
+    _flames_on,
     _granted_feature_slugs,
     _has_persistent_rage,
     _Hold,
@@ -1288,7 +1290,9 @@ def _apply_monster_flee_stance(
     )
     if fleeing:
         start = live.actor_zone.get(current.entity_id)
-        tried = _escape_hold(live, current)
+        hold = _own_way_out(live, current)
+        # Flames hold nobody back.
+        tried = hold is not None and hold.way.spell_id != BURNING and _escape_hold(live, current)
         _execute_flee_retreat(live, _find_combatant(live, current.entity_id) or current, enemies)
         current = next(c for c in live.initiative if c.entity_id == current.entity_id)
         at_bay = (
@@ -2683,6 +2687,12 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
     while its source is in sight, roll the check at Disadvantage
     (``_condition_check_sources``)."""
     way, spell = hold
+    if way.spell_id == BURNING:
+        if "prone" not in _condition_names(actor):
+            _emit_condition_applied(live, actor, "prone")
+        for flames in _flames_on(live, actor.entity_id):
+            _expire_effect(live, flames, "freed")
+        return
     if spell is not None and way.ability is not None and way.skill is None:
         _repeat_save(live, *spell)
         return
@@ -3395,6 +3405,15 @@ def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
         return
 
 
+def _hook_burning(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Burning: "A burning creature or object takes 1d4 Fire
+    damage at the start of each of its turns"."""
+    creature = _find_combatant(live, actor_id or "")
+    if creature is None or actor_id in live.dead_ids or not _flames_on(live, creature.entity_id):
+        return
+    _deal_plain_damage(live, creature, roll_expr("1d4", live.rng), "fire", source_id=BURNING)
+
+
 _SUPREME_HEALING: Final = "supreme-healing"
 _CHANNEL_DIVINITY_CLERIC: Final = "channel-divinity-cleric"
 
@@ -3934,6 +3953,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
         "turn_start", _hook_expire_at_turn_start, key="engine:turn-start-expiry"
     )
     live.lifecycle.register("turn_start", _hook_heroism, key="engine:heroism")
+    live.lifecycle.register("turn_start", _hook_burning, key="engine:burning")
     live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
 
 
@@ -4941,9 +4961,9 @@ def _bonus_unarmed_strike_open(
     active — "while you are unarmed or wielding only Monk weapons and you
     aren't wearing armor or wielding a Shield". The attack itself shows what
     the Monk wields: ``weapon``, which must be a Monk weapon (the Unarmed
-    Strike is filed as one), or nothing for a feature that replaced the attack
-    (Breath Weapon). An attack naming neither a known weapon nor such a
-    feature, a stat-block action included, opens nothing."""
+    Strike is filed as one), or nothing for what replaced the attack (Breath
+    Weapon, a flask of Acid). An attack naming no known weapon, a stat-block
+    action included, opens nothing."""
     actor = _find_combatant(live, actor_id)
     return (
         actor is not None
@@ -4951,7 +4971,7 @@ def _bonus_unarmed_strike_open(
         and actor.bonus_action_available
         and not conditions_block_actions(_condition_names(actor))
         and _martial_arts_active(actor)
-        and (intent.intent_type == "use_feature" or is_monk_weapon(weapon))
+        and (intent.intent_type != "attack" or is_monk_weapon(weapon))
     )
 
 
@@ -7731,7 +7751,7 @@ def _cast_target_invalid_failure(
 # has a casting time of an action or use a feature or magic item that requires
 # a Magic action to be activated." The corpus does not mark which features or
 # items need it, so every Action-costed cast, item use and feature use counts,
-# except a feature activity that replaces an attack (``_economy_intent_type``).
+# except what replaces an attack (``_economy_intent_type``).
 # Of the resolved feature activities only Divine Spark costs an Action, and it
 # is "a Magic action".
 _MAGIC_ACTION_INTENTS: Final[frozenset[IntentType]] = frozenset(
@@ -7746,25 +7766,40 @@ _DAMAGE_RESISTANCE_TRAIT: Final = "dr:"
 # replace one of your attacks with an exhalation". The exhalation is one swing
 # of the Attack action: it starts that action if none is under way, and an
 # Extra Attack swing remains after it. One per Attack action
-# (``_second_exhalation_failure``); Action Surge's extra action is another
-# Attack action, which may hold one more.
+# (``_second_replacement_failure``); Action Surge's extra action is another
+# Attack action, which may hold one more. SRD 5.2 Acid, Alchemist's Fire, Holy
+# Water, Net and Oil say the same of throwing one.
 _ATTACK_REPLACING_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
     {("breath-weapon", "dxCRYmNSSGp6L2yh"), ("breath-weapon", "iyK44COq6gbdbkc2")}
 )
+_ATTACK_REPLACING_ITEMS: Final[Mapping[str, str]] = {
+    "acid": "PnWlLChqr5JsfCJC",
+    "alchemists-fire": "NVclbplLi9uFhKQE",
+    "holy-water": "ArV3jMOIvfj5c5y9",
+    "net": "3u15g2fvhp6MyN5O",
+    "oil": "FoeoumkYcnAsGCRo",
+}
 
 
 _UNARMED_OPTIONS: Final[frozenset[IntentType]] = frozenset({"grapple", "shove"})
 
 
+def _replaces_an_attack(intent: PlayerIntent) -> str | None:
+    """The feature or the item whose use replaces one attack of the Attack action
+    (``_ATTACK_REPLACING_ACTIVITIES``, ``_ATTACK_REPLACING_ITEMS``), else ``None``."""
+    if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
+        return intent.feature_id
+    slug = (intent.intent_type == "use_item" and intent.item_id) or ""
+    item = get_lib_loader().get_item(slug) if slug in _ATTACK_REPLACING_ITEMS else None
+    used = _item_activities(item, intent.activity_id) if item is not None else []
+    return slug if [a.id for a in used] == [_ATTACK_REPLACING_ITEMS.get(slug)] else None
+
+
 def _economy_intent_type(intent: PlayerIntent) -> IntentType:
-    """The intent kind the action economy charges: ``attack`` for a feature
-    activity that replaces one attack of the Attack action
-    (``_ATTACK_REPLACING_ACTIVITIES``) and for the two options of an Unarmed Strike
-    besides damage, the intent's own kind otherwise."""
-    if (
-        intent.intent_type in _UNARMED_OPTIONS
-        or (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES
-    ):
+    """The intent kind the action economy charges: ``attack`` for what replaces one
+    attack of the Attack action (``_replaces_an_attack``) and for the two options of
+    an Unarmed Strike besides damage, the intent's own kind otherwise."""
+    if intent.intent_type in _UNARMED_OPTIONS or _replaces_an_attack(intent) is not None:
         return "attack"
     return intent.intent_type
 
@@ -7862,7 +7897,7 @@ def _action_economy_gate_failure(
     extra_action = _extra_action_funds(current, intent_type)
     if intent_type == "attack":
         if current.attacks_remaining <= 0 and not extra_action:
-            if intent.intent_type == "use_feature":
+            if _replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
@@ -7883,7 +7918,7 @@ def _action_economy_gate_failure(
         # (``attack_action_engaged`` True) skip this: the Action was
         # already paid for, or soft-consumed, by the first swing.
         if not current.attack_action_engaged and not current.action_available and not extra_action:
-            if intent.intent_type == "use_feature":
+            if _replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
@@ -7902,18 +7937,17 @@ def _action_economy_gate_failure(
     return None
 
 
-def _second_exhalation_failure(
+def _second_replacement_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
-    """``CastFailed(reason="no_action_economy")`` for a Breath Weapon
-    exhalation in an Attack action that already holds one: SRD 5.2, "you can
-    replace one of your attacks with an exhalation". An exhalation that starts
+    """``CastFailed(reason="no_action_economy")`` for a Breath Weapon exhalation, or
+    a second flask of the same kind, in an Attack action that already holds one: SRD
+    5.2, "you can replace one of your attacks with an exhalation". One that starts
     a new Attack action (none under way, or its attacks spent and an Action
     Surge extra action left) passes. ``None`` otherwise."""
-    if (intent.feature_id, intent.activity_id) not in _ATTACK_REPLACING_ACTIVITIES:
-        return None
+    replacing = _replaces_an_attack(intent)
     same_action = current.attack_action_engaged and current.attacks_remaining > 0
-    if same_action and current.entity_id in live.exhalations:
+    if same_action and replacing in live.attacks_replaced.get(current.entity_id, ()):
         return CastFailed(actor_id=current.entity_id, spell_id="", reason="no_action_economy")
     return None
 
@@ -7931,8 +7965,8 @@ def _consume_attack_budget(live: _LiveCombat, actor_id: str) -> Combatant:
     turn)."""
     c = _current_actor(live)
     if not c.attack_action_engaged or c.attacks_remaining <= 0:
-        # A new Attack action: it holds no exhalation yet.
-        live.exhalations.discard(actor_id)
+        # A new Attack action: nothing has replaced an attack of it yet.
+        live.attacks_replaced.pop(actor_id, None)
     if not c.attack_action_engaged:
         update: dict[str, Any] = {
             **_action_payment(c, "attack"),
@@ -8568,16 +8602,16 @@ def _consume_intent_budget(
 ) -> Combatant:
     """Spend what pays for ``intent`` and return the refreshed current actor
     (``current`` is a stale snapshot). A non-attack intent spends its classified
-    Action / Bonus Action / Reaction; an attack, or a feature activity that
-    replaces one (``_economy_intent_type``), spends what ``funding`` names:
+    Action / Bonus Action / Reaction; an attack, or what replaces one
+    (``_economy_intent_type``), spends what ``funding`` names:
     the Attack action's soft-consume, the Light extra attack's Bonus Action
     (none with Nick), one owed Flurry strike, or the Bonus Action."""
     if _economy_intent_type(intent) != "attack":
         return _consume_action_budget(live, actor_id, cost, intent.intent_type)
     if funding == "action":
         refreshed = _consume_attack_budget(live, actor_id)
-        if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
-            live.exhalations.add(actor_id)
+        if (replacing := _replaces_an_attack(intent)) is not None:
+            live.attacks_replaced.setdefault(actor_id, set()).add(replacing)
         return refreshed
     if funding == "light_offhand":
         return _consume_offhand_attack_budget(live, actor_id, weapon)
@@ -10609,7 +10643,7 @@ async def _resolve_player_intent(
         lambda: _feature_activity_failure(live, current, intent),
         lambda: _feature_out_of_range_failure(live, actor_id, intent, feature_invocation),
         lambda: _feature_damage_type_failure(current, intent, feature_invocation),
-        lambda: _second_exhalation_failure(live, current, intent),
+        lambda: _second_replacement_failure(live, current, intent),
         lambda: _unknown_content_failure(current, intent),
         lambda: _spell_choice_failure(current, intent),
         lambda: _no_attack_failure(current, intent),
@@ -11959,7 +11993,13 @@ def adjudicate(handle: CombatHandle, adjudication: Adjudication) -> None:
         _check_adjudicated_condition(live, target, adjudication.kind, adjudication.condition)
     _emit(live, Adjudicated(target_id=target.entity_id, reason=adjudication.reason))
     if adjudication.kind == "damage" and adjudication.damage_type is not None:
-        _deal_adjudicated_damage(live, target, adjudication.amount, adjudication.damage_type)
+        _deal_plain_damage(
+            live,
+            target,
+            adjudication.amount,
+            adjudication.damage_type,
+            source_id="adjudication",
+        )
     elif adjudication.kind == "healing":
         _emit(live, HealingApplied(target_id=target.entity_id, amount=adjudication.amount))
     elif adjudication.kind == "condition" and adjudication.condition is not None:
@@ -12013,9 +12053,10 @@ def _check_adjudicated_condition(
         raise IntentRejectedError("target_invalid", f"{target.name} {why}")
 
 
-def _deal_adjudicated_damage(
-    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType
+def _deal_plain_damage(
+    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
 ) -> None:
+    """Damage that no attack, spell or activity deals."""
     payload = _build_hydration_payload(live)
     apply_damage(
         target,
@@ -12030,7 +12071,7 @@ def _deal_adjudicated_damage(
             save_modifiers=payload["save_modifiers"],
             undead_fortitude_holds=live.undead_fortitude_holds,
         ),
-        source_id="adjudication",
+        source_id=source_id,
     )
 
 

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect
+from dnd5e_engine import ActiveEffect, get_live
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -23,7 +23,7 @@ from dnd5e_engine.orchestrator import _item_reach_ft
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
 from dnd5e_engine.spellcasting import cast_options, damage_choices, resistance_choices
-from tests.c21_support import act, combatant, events, foe, pc, start
+from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
 LOADER = get_lib_loader()
@@ -258,6 +258,109 @@ def test_a_net_that_catches_restrains() -> None:
         assert ("restrained" in live.active_conditions.get(FOE, {})) is not save.succeeded
         caught += not save.succeeded
     assert caught
+
+
+THROWN = [
+    slug for slug, item in ITEMS.items() if "can replace one of your attacks" in item.description
+]
+
+
+def test_what_is_thrown_in_place_of_an_attack() -> None:
+    assert THROWN == ["acid", "alchemists-fire", "holy-water", "net", "oil"]
+
+
+@pytest.mark.parametrize("slug", THROWN)
+@pytest.mark.parametrize("first", ["throw", "swing"])
+def test_throwing_a_flask_replaces_one_attack(slug: str, first: str) -> None:
+    """SRD 5.2 Acid: "When you take the Attack action, you can replace one of your attacks with
+    throwing a vial of Acid". A Fighter of level 5 has another attack, before or after it."""
+    fighter = pc(class_slug="fighter", character_level=5, equipment=("longsword", slug, slug))
+    handle, live = start(
+        [fighter], seed=2, encounter=[foe(creature_type="undead", hp_current=500, hp_max=500)]
+    )
+    thrown = next(a for a in ITEMS[slug].activities if a.kind == "save")
+    throw = {"intent_type": "use_item", "item_id": slug, "activity_id": thrown.id}
+    swing = {"intent_type": "attack", "weapon_id": "longsword"}
+    for ask in (throw, swing) if first == "throw" else (swing, throw):
+        assert live.current_actor_id == HERO
+        act(handle, HERO, **ask, target_id=FOE)
+    assert (len(events(live, AttackRolled)), len(events(live, SaveRolled))) == (1, 1)
+    assert combatant(live, HERO).attacks_remaining == 0
+
+
+def test_only_one_attack_is_replaced_by_the_same_thing() -> None:
+    fighter = pc(class_slug="fighter", character_level=11, equipment=("acid", "acid", "net"))
+    handle, live = start([fighter], seed=2, encounter=[foe(hp_current=500, hp_max=500)])
+    acid = {"intent_type": "use_item", "item_id": "acid", "target_id": FOE}
+    act(handle, HERO, **acid)
+    before = live.custom_counters_by_entity.get(HERO)
+    act(handle, HERO, **acid)
+    assert _refusals(live) == ["no_action_economy"]
+    assert live.custom_counters_by_entity.get(HERO) == before
+    act(handle, HERO, intent_type="use_item", item_id="net", target_id=FOE)
+    assert len(events(live, SaveRolled)) == 2
+    assert combatant(live, HERO).attacks_remaining == 1
+
+
+def _on_fire(handle: Any, live: Any) -> bool:
+    act(handle, HERO, intent_type="use_item", item_id="alchemists-fire", target_id=FOE)
+    return any(e.effect.name == "Burning" for e in events(live, EffectApplied))
+
+
+def _burnt(live: Any) -> list[DamageApplied]:
+    return [e for e in events(live, DamageApplied) if e.source_id == "burning"]
+
+
+def test_who_burns_takes_fire_damage_as_each_turn_starts() -> None:
+    """SRD 5.2 Burning: "takes 1d4 Fire damage at the start of each of its turns"."""
+    burning = 0
+    for seed in range(8):
+        handle, live = start([pc(equipment=("alchemists-fire",))], seed=seed)
+        lit = _on_fire(handle, live)
+        monster_turn(handle)
+        act(handle, HERO, intent_type="pass")
+        assert [e.target_id for e in _burnt(live)] == ([FOE, FOE] if lit else [])
+        assert all(e.damage_type == "fire" and 1 <= e.amount <= 4 for e in _burnt(live))
+        burning += lit
+    assert 0 < burning < 8
+
+
+def test_flames_can_be_put_out_and_respect_immunity() -> None:
+    """SRD 5.2 Burning: "As an action, you can extinguish fire on yourself by giving yourself
+    the Prone condition and rolling on the ground"."""
+    ally = pc("char:ally", initiative=10, zone_id=cell_id(0, 1), equipment=())
+    lit = 0
+    for seed in range(8):
+        handle, live = start([pc(equipment=("alchemists-fire",)), ally], seed=seed)
+        act(handle, HERO, intent_type="use_item", item_id="alchemists-fire", target_id="char:ally")
+        if not events(live, EffectApplied):
+            continue
+        lit += 1
+        [way] = get_live(handle).ways_out_by_entity["char:ally"]
+        assert (way.spell_id, way.by_itself, way.ability) == ("burning", True, None)
+        act(handle, "char:ally", intent_type="escape_grapple")
+        assert "prone" in live.active_conditions["char:ally"]
+        assert "char:ally" not in get_live(handle).ways_out_by_entity
+        monster_turn(handle)
+        act(handle, HERO, intent_type="pass")
+        assert len(_burnt(live)) == 1
+    assert lit
+
+
+def test_flames_that_kill_leave_the_turn_to_the_next() -> None:
+    fell = 0
+    for seed in range(12):
+        weak = foe(hp_current=4, hp_max=4)
+        other = foe(entity_id="mon:other", name="Other", initiative=0, zone_id=cell_id(3, 3))
+        handle, live = start(
+            [pc(equipment=("alchemists-fire",))], seed=seed, encounter=[weak, other]
+        )
+        _on_fire(handle, live)
+        if FOE in live.dead_ids and _burnt(live):
+            fell += 1
+            monster_turn(handle)
+            assert live.current_actor_id == "mon:other"
+    assert fell
 
 
 def test_a_spell_deals_the_damage_its_caster_chose() -> None:

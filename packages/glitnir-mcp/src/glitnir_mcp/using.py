@@ -68,8 +68,9 @@ _NOT_THROWN = {
 
 
 WHICH_GIANT = (
-    "comes in six kinds, hill, frost, stone, fire, cloud and storm, and this one doesn't say which. "
-    "Change it for one of them with change_inventory, such as Potion of Giant Strength (Hill)."
+    "comes in six kinds, hill, frost, stone, fire, cloud and storm, and this one doesn't say "
+    "which. Change it for one of them with change_inventory, such as Potion of Giant Strength "
+    "(Hill)."
 )
 
 

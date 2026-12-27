@@ -278,9 +278,10 @@ class _LiveCombat:
     # are read from ``event_log``.
     rage_bonus_extensions: set[str] = field(default_factory=set)
     # SRD 5.2 Breath Weapon: "you can replace one of your attacks with an
-    # exhalation". The creatures whose Attack action under way already holds
-    # an exhalation; cleared when a new Attack action starts.
-    exhalations: set[str] = field(default_factory=set)
+    # exhalation"; Acid: "with throwing a vial of Acid". What has replaced one, by
+    # creature, in its Attack action under way: the feature or the item. A new
+    # Attack action starts without any.
+    attacks_replaced: dict[str, set[str]] = field(default_factory=dict)
     # SRD 5.2 §Weapon Mastery — Sap: *"If you hit a creature
     # with this weapon, that creature has Disadvantage on its next attack
     # roll before the start of your next turn."* Keyed SAPPED-entity

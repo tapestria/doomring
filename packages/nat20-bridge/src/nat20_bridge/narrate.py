@@ -110,6 +110,8 @@ _INTENTS = {
 @_register("intent_submitted")
 def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
     who = _who(e.actor_id, names)
+    if e.intent_type == "escape_grapple" and e.spell_id == "burning":
+        return f"{who} drops to the ground and rolls to put out the flames."
     if e.intent_type == "escape_grapple" and e.spell_id:
         return f"{who} tries to get free of {_title(e.spell_id, names)}."
     if e.intent_type == "help" and e.target_id:
@@ -217,8 +219,8 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     notes += ["now Bloodied"] if getattr(e, "bloodied", False) else []
     sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
     frenzy = ", Frenzy included" if getattr(e, "frenzy", False) else ""
-    # What deals damage on a miss, which the line before tells.
-    source = " from Graze" if e.source_id == "mastery:graze" else ""
+    # What deals damage on a miss, which the line before tells, and without any act.
+    source = {"mastery:graze": " from Graze", "burning": " from burning"}.get(e.source_id, "")
     source = " from Potent Cantrip" if getattr(e, "potent_cantrip", False) else source
     return f"{who} takes {e.amount} {e.damage_type} damage{source}{sneak}{frenzy}{_aside(notes)}."
 

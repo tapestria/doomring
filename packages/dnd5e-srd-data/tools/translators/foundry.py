@@ -869,7 +869,8 @@ def _passive_effects(doc: dict[str, Any]) -> list[PassiveEffect]:
         out.append(
             PassiveEffect(
                 id=str(entry.get("_id") or ""),
-                name=str(entry.get("name") or ""),
+                # Upstream's Alchemist's Fire has the effect "Burning.".
+                name=str(entry.get("name") or "").rstrip("."),
                 description="" if not_in_the_srd(description) else description,
                 changes=changes,
                 statuses=statuses,

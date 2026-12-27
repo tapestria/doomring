@@ -1365,9 +1365,10 @@ zone + apply logic:
 - **No ongoing-damage producer.** (2026-08-26, narrowed 2026-09-03 C18) F3a
   gave it a place to land — `turn_lifecycle.py` runs `round_start` /
   `turn_start` / `turn_end` hooks off the single `_end_turn_and_advance` path —
-  but the only registered hooks are the pre-existing duration tick and
-  reaction-effect expiry, plus F3b's timed-effect expiry. Start-of-turn damage
-  (Acid Arrow) still has no producer. (Regeneration and
+  but start-of-turn damage has a producer only for Burning, by an Alchemist's Fire
+  (2026-12-27, `_hook_burning`); that of a spell (Acid Arrow) has none. Creatures set on
+  fire by a stat block's text (Fire Elemental, Magmin) don't burn, and nobody else can
+  douse them. (Regeneration and
   recharge rolls closed C18 — they run at the head of a driven monster turn,
   `_run_monster_turn_start`, rather than as a registered `turn_start` hook;
   see `docs/migration/v0.5-to-v0.6.md`.)

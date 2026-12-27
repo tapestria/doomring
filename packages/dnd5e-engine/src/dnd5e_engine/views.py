@@ -17,6 +17,7 @@ from typing import Literal
 from dnd5e_engine.activities.conjuration import TransformSource
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
+    BURNING,
     WayOut,
     _rage_effect,
     _sacred_weapons,
@@ -408,6 +409,7 @@ class LiveCombatView:
 
 
 __all__ = [
+    "BURNING",
     "AreaPreview",
     "BonusAttack",
     "BonusAttackKind",
