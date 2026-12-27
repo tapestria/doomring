@@ -122,7 +122,8 @@ def delegate_cast(
         spellcasting_ability=activity.spell.ability or ctx.spellcasting_ability,
         slot_level=cast_level,
         base_spell_level=spell.level,
-        concentration=spell.concentration,
+        # What the item spares its user: "no Concentration required".
+        concentration=spell.concentration and "concentration" not in activity.spell.properties,
         source_passive_effects=spell.passive_effects,
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
         save_dc_override=challenge.save if challenge.override else save_dc,

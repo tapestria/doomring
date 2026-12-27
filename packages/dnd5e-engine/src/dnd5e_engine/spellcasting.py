@@ -39,6 +39,7 @@ from dnd5e_srd_data.schema.common import SaveActivity, UtilityActivity
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import Activity, DamagePartBlock
+    from dnd5e_srd_data.schema.item import Item
     from dnd5e_srd_data.schema.spell import Spell
 
 SpellcastingProgression = Literal["full", "half", "third", "pact", "none", "artificer"]
@@ -430,6 +431,18 @@ def damage_choices(spell: Spell) -> tuple[str, ...]:
         for part in activity.damage.parts
     ]
     return tuple(str(kind) for kind in max((p.types for p in parts), key=len))
+
+
+def resistance_choices(item: Item) -> dict[str, str]:
+    """The effects of an item that gives Resistance to one damage type of several, by the
+    type; empty for any other. SRD 5.2 Potion of Resistance: "you have Resistance to one type
+    of damage for 1 hour. The GM chooses the type"."""
+    found: dict[str, str] = {}
+    applied = {ref.id for activity in item.activities for ref in getattr(activity, "effects", ())}
+    for effect in item.passive_effects:
+        if effect.id in applied and [c.key for c in effect.changes] == ["system.traits.dr.value"]:
+            found[effect.changes[0].value] = effect.id
+    return found if len(found) > 1 else {}
 
 
 class CastOption(NamedTuple):

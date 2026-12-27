@@ -121,6 +121,13 @@ less in the fights of `scripts/fight_check.py`.
 - An attack that has Advantage by its own text has it: a Shark on a creature that is hurt, a Bugbear on a
   creature it has Grappled, and a Doppelganger in the first round.
 - A monster no longer counts damage that its target is immune to when it chooses what to do.
+- A Potion of Resistance gives the one damage type that is named (`damage_type`), and nothing is drunk
+  without it. It gave Resistance to all ten types.
+- A Potion of Growth only enlarges, and the potions and crystal balls whose text says so need no
+  Concentration for their spell.
+- An item that is used up and has no rule data of its own, such as a Spell Scroll, goes when it is used.
+- Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on anyone but an
+  Elemental, before anything is spent.
 
 ## [0.14.0]
 

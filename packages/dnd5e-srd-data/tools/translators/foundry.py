@@ -1054,6 +1054,13 @@ _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
     ("wand-of-web", "P7PnWcum8exAm2EG"): _SPENDS_ONE,
     ("cape-of-the-mountebank", "qsuojT0nn8ZkAY19"): _SPENDS_ONE,
     ("potion-of-longevity", "niBBHKpYLYlPmSar"): _SPENDS_ONE,
+    # "for 1d4 hours (no Concentration required)". The other potions of the kind have it.
+    ("potion-of-diminution", "d1jV8IcMQtx6uhSU"): {
+        "spell": {"properties": ["vocal", "somatic", "material", "concentration"]}
+    },
+    # "For the same duration, you are under the effect of the Bless spell". Upstream has the
+    # effect and doesn't apply it.
+    ("potion-of-heroism", "gdyQxFAXH5PM9qy5"): {"effects": [{"id": "dHNT1jBXfvYuNH16"}]},
 }
 
 

@@ -1200,6 +1200,9 @@ class _Tools:
             int | None, Field(description="Cast with a higher slot than needed.", ge=1, le=9)
         ] = None,
         item: Annotated[_NAME | None, Field(description="Or the carried item to use.")] = None,
+        option: Annotated[
+            _NAME | None, Field(description="Which of an item's powers, where it has several.")
+        ] = None,
     ) -> str:
         """Cast a spell or use an item outside a fight: a heal, a potion, Detect Magic, a scroll.
         Takes the spell slot, the charge or the used-up item off the sheet and returns the rules
@@ -1215,6 +1218,8 @@ class _Tools:
         if (spell is None) == (item is None):
             raise GameError("Give either a spell or an item.")
         if spell is not None:
+            if option is not None:
+                raise GameError("`option` is for an item. The reply gives the spell's whole text.")
             text = casting.cast(row.campaign, character, spell, slot_level)
         else:
             user = row.campaign.someone(character)
@@ -1225,7 +1230,7 @@ class _Tools:
                     "change_hp. With `spell` they cast what their stat block has."
                 )
             roster.check_can_act(user)
-            text = roster.use_item(user, item or "")
+            text = roster.use_item(user, item or "", option)
         self._store.save(row)
         return text
 

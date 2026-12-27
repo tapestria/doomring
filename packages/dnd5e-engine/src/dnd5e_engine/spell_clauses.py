@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from dnd5e_engine.lib_loader import get_lib_loader
+from dnd5e_engine.rules.conditions import Condition, is_condition_active
 
 if TYPE_CHECKING:
     from dnd5e_engine.types.combat import Combatant
@@ -22,14 +23,23 @@ ONLY_ON: Final[Mapping[str, tuple[str, ...]]] = {
     "charm-person": ("humanoid",),
     "dominate-beast": ("beast",),
     "dominate-person": ("humanoid",),
+    "dust-of-dryness": ("elemental",),
     "hold-person": ("humanoid",),
     "holy-water": ("fiend", "undead"),
     "potion-of-animal-friendship": ("beast",),
+    # One power of several, by its Foundry activity id: Elemental Compulsion.
+    "ring-of-elemental-command:Un5AmzSdpsELbHQT": ("elemental",),
 }
 
 #: The spells for the willing alone that an unwilling creature would come to harm by. SRD 5.2
 #: Sequester: "an object or a willing creature", which then is Unconscious.
 NOT_ON_THE_UNWILLING: Final = frozenset({"animal-shapes", "gaseous-form", "sequester"})
+
+#: The items that bind a creature, as (item, Foundry activity id), and only one that
+#: ``can_be_bound``.
+ITEMS_THAT_BIND: Final = frozenset(
+    {("manacles", "LPW3NsIFCn3pYMjY"), ("chain", "nkqvEiPdXCyiJ9ub")},
+)
 
 #: What becomes of a save: it succeeds or fails with no die, or is rolled with Advantage or
 #: Disadvantage.
@@ -75,6 +85,14 @@ def creature_type_of(creature: Combatant) -> str:
     return species.creature_type.value if species is not None else "humanoid"
 
 
+def can_be_bound(creature: Combatant) -> bool:
+    """SRD 5.2 Manacles and Chain: an unwilling creature "that has the Grappled,
+    Incapacitated, or Restrained condition"."""
+    names = [entry.condition for entry in creature.conditions]
+    held = (Condition.GRAPPLED, Condition.INCAPACITATED, Condition.RESTRAINED)
+    return any(is_condition_active(condition, names) for condition in held)
+
+
 def can_affect(slug: str, creature: Combatant) -> bool:
     """Whether the spell or item can do anything to ``creature`` (``ONLY_ON``). It can to a
     monster or an NPC whose type nobody gave."""
@@ -103,10 +121,12 @@ def save_clause(slug: str, creature: Combatant, *, fought: bool) -> tuple[SaveOu
 
 
 __all__ = [
+    "ITEMS_THAT_BIND",
     "NOT_ON_THE_UNWILLING",
     "ONLY_ON",
     "SaveOutcome",
     "can_affect",
+    "can_be_bound",
     "creature_type_of",
     "save_clause",
 ]

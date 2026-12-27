@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   condition: their effects had no condition, or were missing. Sequester affects only a willing creature.
 - A Wand of Polymorph, a Wand of Web, a Cape of the Mountebank and a Potion of Longevity spend a use when
   they are used. They had their uses counted and none spent.
+- A Potion of Heroism gives the Bless spell besides its Temporary Hit Points, and a Potion of Diminution
+  needs no Concentration.
 
 ## [0.14.0]
 

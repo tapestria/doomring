@@ -28,6 +28,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing.
 - A Legendary Action comes right after the turn it follows. The next creature's turn had begun before it,
   with all that its start brings.
+- Every way to use an item in a fight does something, says what is left to tell, or is refused in plain
+  words with nothing spent. Refused now: swinging a weapon with `use_item` (`attack` does that), a Reaction
+  or something of a minute or longer on one's own turn, a poison that belongs on a blade, a Net on anyone
+  Huge, Manacles on somebody nothing holds, and armor or a ring that works by being worn.
+- An item with several powers asks which one, as `option`, in a fight and in `cast_or_use`, and spends
+  what that one costs. The uses of a single power, such as the one of a Cape of the Mountebank, are counted
+  and come back when its text says.
+- The player names the damage type of a Chromatic Orb, a Dragon's Breath and a Potion of Resistance: the
+  server asks for it instead of choosing one, or all ten.
+- A weapon whose power goes with a hit, such as the Dagger of Venom, says after the hit that the power is
+  there and how to play it.
+- Whoever drinks a potion or lifts themself with their own boots no longer rolls a saving throw against the
+  spell in it. A potion that is a poison still asks for the save.
+- Attunement asks for the class that an item names (a Wand of Web wants a Spellcaster), and an item that
+  needs attunement does nothing for somebody who has none, also outside a fight.
+- Nobody casts spells in armor worn without training, in a fight or outside one.
+- Magic armor whose entry leaves open which armor it is, such as Adamantine Armor, is no longer worn as if
+  it had Armor Class 10. The refusal says how to make one with `create_item`, as it does for weapons.
+- A homebrew item that casts a spell takes what the spell takes: a Bonus Action for Misty Step, a Reaction
+  for Shield.
 
 ## [0.17.0]
 

@@ -324,7 +324,7 @@ async def test_a_spell_of_another_school_is_named_before_what_the_caster_lacks(
 async def test_a_monsters_act_has_its_name_from_the_stat_block(
     player: Player, dice: Dice, homebrew: bool
 ) -> None:
-    dice(1)
+    dice(2)
     await player.begin(BROM)
     foe = "Pirate Captain"
     if homebrew:
@@ -533,7 +533,8 @@ async def _hold_brom(player: Player, dice: Dice, spell: str, condition: str) -> 
         await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
         await turn_of(player, "Mira")
         text = await cast(player, spell, "Brom")
-        if f"Brom is now {condition}." in text and f"Mira is now {condition}." not in text:
+        held = f"Brom is now {condition}." in text and f"Mira is now {condition}." not in text
+        if held and "Mira loses concentration" not in text:
             return
         await player.play("end_fight")
         await player.play("take_rest", kind="long")
@@ -694,7 +695,7 @@ async def test_nothing_is_left_to_apply_to_the_dead(player: Player, dice: Dice) 
 
 
 async def test_a_curse_is_told_again_when_the_hero_falls(player: Player, dice: Dice) -> None:
-    dice(4)
+    dice(17)
     await player.begin(BROM, MIRA)
     texts = [
         await player.play("start_fight", monsters=["werewolf"], distance_ft=5, map="open-field")

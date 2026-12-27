@@ -72,7 +72,7 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import adventures, grants, lasting, npcs, picks, srd
+from glitnir_mcp import adventures, grants, lasting, npcs, picks, srd, using
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
@@ -112,6 +112,7 @@ from glitnir_mcp.prose import joined, plain
 from glitnir_mcp.roster import (
     WAKES,
     ac_on_top,
+    barred_by_armor,
     castable,
     derive,
     discard_used_up,
@@ -577,6 +578,7 @@ async def _take(
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
+        _power_of_the_hit(command.intent, scene, battle),
         _unapplied(command.intent, command.actor, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
@@ -1114,6 +1116,17 @@ def _mastered(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
     return f"{str(weapon.mastery).title()}: {scene.names[hit]} {mark.format(who=who)}."
 
 
+def _power_of_the_hit(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """The power that a weapon has for a hit, where the engine leaves it to the table."""
+    if intent.intent_type != "attack" or intent.weapon_id is None:
+        return ""
+    me = scene.actor.entity_id
+    own = takewhile(lambda event: event.type != "turn_ended", battle.events)
+    hits = [e for e in own if isinstance(e, AttackRolled) and e.attacker_id == me and e.is_hit]
+    weapon = srd.lookup("items", intent.weapon_id)
+    return using.after_a_hit(weapon) if hits and weapon is not None else ""
+
+
 def _scene(campaign: Campaign, battle: Battle) -> Scene:
     actor = battle.current()
     owner = next((c for c in campaign.characters if c.id == actor.entity_id), None)
@@ -1130,6 +1143,18 @@ def _scene(campaign: Campaign, battle: Battle) -> Scene:
         on_oneself=frozenset(grants.on_oneself(sheet) if sheet else ()),
         features=tuple(sheet.features) if sheet else (),
         movement=movement_by_cell(battle.handle, actor.entity_id),
+        barred=barred_by_armor(owner) if owner else "",
+        huge=_huge(campaign, battle),
+    )
+
+
+def _huge(campaign: Campaign, battle: Battle) -> frozenset[str]:
+    blocks = {m.entity_id: m.monster_template_slug for m in _running(campaign).foes}
+    blocks |= {i: stat_block_of(battle.view, i) or blocks.get(i) for i in battle.names}
+    return frozenset(
+        i
+        for i, slug in blocks.items()
+        if slug and str(srd.lookup("monsters", slug).creature_size) in ("huge", "gargantuan")
     )
 
 

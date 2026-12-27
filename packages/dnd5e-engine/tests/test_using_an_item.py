@@ -22,7 +22,7 @@ from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.orchestrator import _item_reach_ft
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.spellcasting import cast_options, damage_choices
+from dnd5e_engine.spellcasting import cast_options, damage_choices, resistance_choices
 from tests.c21_support import act, combatant, events, foe, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -161,25 +161,55 @@ def test_a_potion_changes_whoever_drinks_it_without_a_save(potion: str, effect: 
         act(handle, HERO, **drink, target_id=HERO)
         assert [e.effect.name for e in events(live, EffectApplied)] == [effect]
         assert not [e for e in events(live, SaveRolled) if e.succeeded]
+        # "(no Concentration required)"
+        assert combatant(live, HERO).concentration_effect_id is None
 
 
 def test_the_item_casts_the_version_of_its_spell_that_is_asked_for() -> None:
-    offered = cast_options(LOADER.get_spell("enlarge-reduce"))
-    for option in offered:
-        handle, live = start([_bearer("potion-of-growth")], seed=1)
-        act(
-            handle,
-            HERO,
-            intent_type="use_item",
-            item_id="potion-of-growth",
-            target_id=HERO,
-            spell_option_id=option.id,
-        )
+    [cast] = [
+        a.id
+        for a in ITEMS["hat-of-many-spells"].activities
+        if a.kind == "cast" and LOADER.get_spell_by_uuid(a.spell.uuid).slug == "enlarge-reduce"
+    ]
+    use = {
+        "intent_type": "use_item",
+        "item_id": "hat-of-many-spells",
+        "activity_id": cast,
+        "target_id": HERO,
+        "willing_target_ids": (HERO,),
+    }
+    for option in cast_options(LOADER.get_spell("enlarge-reduce")):
+        handle, live = start([_bearer("hat-of-many-spells")], seed=1)
+        act(handle, HERO, **use, spell_option_id=option.id)
         assert [e.effect.name for e in events(live, EffectApplied)] == [option.name]
-    handle, live = start([_bearer("potion-of-growth")], seed=1)
-    drink = {"intent_type": "use_item", "item_id": "potion-of-growth", "target_id": HERO}
-    act(handle, HERO, **drink, spell_option_id="none of them")
+    handle, live = start([_bearer("hat-of-many-spells")], seed=1)
+    act(handle, HERO, **use, spell_option_id="none of them")
     assert _refusals(live) == ["unsupported_activity"]
+
+
+def test_a_potion_of_resistance_gives_the_one_type_that_is_named() -> None:
+    """SRD 5.2: "you have Resistance to one type of damage for 1 hour. The GM chooses the
+    type"."""
+    drink = {"intent_type": "use_item", "item_id": "potion-of-resistance", "target_id": HERO}
+    offered = resistance_choices(ITEMS["potion-of-resistance"])
+    assert len(offered) == 10
+    for kind in offered:
+        handle, live = start([_bearer("potion-of-resistance")], seed=1)
+        act(handle, HERO, **drink, damage_type=kind)
+        [event] = events(live, EffectApplied)
+        assert [change.value for change in event.effect.changes] == [kind]
+    for wrong in (None, "slashing"):
+        handle, live = start([_bearer("potion-of-resistance")], seed=1)
+        act(handle, HERO, **drink, damage_type=wrong)
+        assert _refusals(live) == ["invalid_damage_type"]
+
+
+def test_a_potion_of_heroism_blesses() -> None:
+    """SRD 5.2: "you are under the effect of the Bless spell"."""
+    handle, live = start([_bearer("potion-of-heroism")], seed=1)
+    act(handle, HERO, intent_type="use_item", item_id="potion-of-heroism", target_id=HERO)
+    assert [e.amount for e in events(live, TempHpApplied)] == [10]
+    assert [e.effect.name for e in events(live, EffectApplied)] == ["Blessed"]
 
 
 def test_a_spell_with_range_self_needs_no_target() -> None:
@@ -250,3 +280,16 @@ def test_a_spell_deals_the_damage_its_caster_chose() -> None:
         handle, live = start([pc(**caster, spell_slots={level: 1})], seed=5)
         act(handle, HERO, **cast, damage_type="radiant")
         assert _refusals(live) == ["invalid_damage_type"]
+
+
+def test_what_is_used_up_goes_even_without_rule_data() -> None:
+    """SRD 5.2 Spell Scroll: "the scroll crumbles to dust"."""
+    gone = 0
+    for slug, item in ITEMS.items():
+        if item.activities or not (item.uses and item.uses.auto_destroy):
+            continue
+        handle, live = start([_bearer(slug)], seed=1)
+        act(handle, HERO, intent_type="use_item", item_id=slug)
+        assert live.custom_counters_by_entity[HERO][f"item_use:{slug}"] == {"spent": 1}, slug
+        gone += 1
+    assert gone >= 3

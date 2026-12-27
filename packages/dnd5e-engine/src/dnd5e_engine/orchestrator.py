@@ -439,7 +439,12 @@ from dnd5e_engine.specs import (
     GridScene,
     PartyMemberSpec,
 )
-from dnd5e_engine.spell_clauses import NOT_ON_THE_UNWILLING, can_affect
+from dnd5e_engine.spell_clauses import (
+    ITEMS_THAT_BIND,
+    NOT_ON_THE_UNWILLING,
+    can_affect,
+    can_be_bound,
+)
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     attack_count,
@@ -452,6 +457,7 @@ from dnd5e_engine.spellcasting import (
     lasting_emanation,
     lasting_ground,
     only_on_its_caster,
+    resistance_choices,
     spell_component_metadata,
 )
 from dnd5e_engine.turn_lifecycle import (
@@ -5225,10 +5231,11 @@ def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
 def _item_charge_cost(item: Any, activity_id: str | None) -> int:
     """Cost of ONE invocation: the selected activity's cost, else the first
     consuming activity's (Foundry activities are alternative invocations,
-    never a batch)."""
+    never a batch). What is used up when it is used (``uses.auto_destroy``: a Spell
+    Scroll) and has no activity goes with its one use."""
     activity = _item_charge_activity(item, activity_id)
     if activity is None:
-        return 0
+        return int(not item.activities and item.uses is not None and item.uses.auto_destroy)
     return _activity_item_use_cost(item.slug, activity)
 
 
@@ -8615,7 +8622,10 @@ def _spell_from_item(intent: PlayerIntent) -> Spell | None:
 
 # What an item's text leaves of a spell's options, by name. SRD 5.2 Potion of
 # Diminution: "you gain the 'reduce' effect of the Enlarge/Reduce spell".
-_ITEM_SPELL_OPTIONS: Final = {"potion-of-diminution": "Reduced"}
+_ITEM_SPELL_OPTIONS: Final = {
+    "potion-of-diminution": "Reduced",
+    "potion-of-growth": "Enlarged",
+}
 
 
 def _spell_option_of(intent: PlayerIntent) -> str | None:
@@ -8631,22 +8641,42 @@ def _spell_option_of(intent: PlayerIntent) -> str | None:
 
 def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
     """The refusal for a cast, by the caster or from an item, that chooses what the spell
-    doesn't offer: ``invalid_damage_type`` (``damage_choices``), ``unsupported_activity``
-    (``cast_options``). One of the ``pre_resolution_gates``: nothing is spent."""
+    doesn't offer: ``invalid_damage_type`` (``damage_choices``, and an item without its
+    ``resistance_choices``), ``unsupported_activity`` (``cast_options``). One of the
+    ``pre_resolution_gates``: nothing is spent."""
+    refused = CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="invalid_damage_type"
+    )
+    resistances = _resistances_offered(intent)
+    if resistances and intent.damage_type not in resistances:
+        return refused
     spell = _spell_cast_by(intent) or _spell_from_item(intent)
     if spell is None:
         return None
     offered = damage_choices(spell)
-    reason: CastFailedReason
     if offered and intent.damage_type is not None and intent.damage_type not in offered:
-        reason = "invalid_damage_type"
-    elif intent.spell_option_id is not None and intent.spell_option_id not in {
+        return refused
+    if intent.spell_option_id is not None and intent.spell_option_id not in {
         option.id for option in cast_options(spell)
     }:
-        reason = "unsupported_activity"
-    else:
-        return None
-    return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id or "", reason=reason)
+        return refused.model_copy(update={"reason": "unsupported_activity"})
+    return None
+
+
+def _with_the_resistance_chosen(activity: Any, intent: PlayerIntent) -> Any:
+    """The activity without the Resistances that weren't asked for."""
+    resistances = _resistances_offered(intent)
+    others = {effect for kind, effect in resistances.items() if kind != intent.damage_type}
+    if not others:
+        return activity
+    kept = [ref for ref in activity.effects if ref.id not in others]
+    return activity.model_copy(update={"effects": kept})
+
+
+def _resistances_offered(intent: PlayerIntent) -> dict[str, str]:
+    """``resistance_choices`` of the item a ``use_item`` names."""
+    item = get_lib_loader().get_item(intent.item_id or "")
+    return resistance_choices(item) if intent.intent_type == "use_item" and item else {}
 
 
 def _chosen_spell_damage(intent: PlayerIntent) -> dict[str, str]:
@@ -9121,7 +9151,10 @@ def _resolve_intent_activities(
         if fetched_item is not None:
             source_passive_effects = list(fetched_item.passive_effects)
             effect_source = EffectSource(kind="item", id=fetched_item.slug, name=fetched_item.name)
-            activities = _item_activities(fetched_item, intent.activity_id)
+            activities = [
+                _with_the_resistance_chosen(activity, intent)
+                for activity in _item_activities(fetched_item, intent.activity_id)
+            ]
             item_spell_modifier = _item_spell_modifier(caster)
             # SRD 5.2 Spells Cast from Items: a spell the item casts uses the
             # user's spellcasting ability. A monster's or an NPC's item use
@@ -9571,25 +9604,18 @@ def _resolve_targets(
     return [target for target in targets if can_affect(_whose_text(intent), target)]
 
 
-# The items that bind a creature, as (item, Foundry activity id), and whom. SRD 5.2
-# Manacles and Chain: "that has the Grappled, Incapacitated, or Restrained condition".
-_BINDS: Final = frozenset(
-    {("manacles", "LPW3NsIFCn3pYMjY"), ("chain", "nkqvEiPdXCyiJ9ub")},
-)
-_CAN_BE_BOUND: Final = (Condition.GRAPPLED, Condition.INCAPACITATED, Condition.RESTRAINED)
-
-
 def _binding_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="target_invalid")`` for Manacles or a Chain on nobody, or on a
     creature that nothing holds yet. One of the ``pre_resolution_gates``."""
-    if intent.intent_type != "use_item" or (intent.item_id, intent.activity_id) not in _BINDS:
+    if (
+        intent.intent_type != "use_item"
+        or (intent.item_id, intent.activity_id) not in ITEMS_THAT_BIND
+    ):
         return None
     target = _find_combatant(live, intent.target_id) if intent.target_id else None
-    if target is not None and any(
-        is_condition_active(condition, _condition_names(target)) for condition in _CAN_BE_BOUND
-    ):
+    if target is not None and can_be_bound(target):
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason="target_invalid")
 
@@ -9608,7 +9634,11 @@ def _wrong_creature_failure(
     willing (SRD 5.2 Sequester). One of the ``pre_resolution_gates``."""
     if intent.intent_type not in ("cast_spell", "use_item"):
         return None
-    texts = (_whose_text(intent), intent.item_id or "")
+    texts = (
+        _whose_text(intent),
+        intent.item_id or "",
+        f"{intent.item_id}:{intent.activity_id}",
+    )
     named = [c for c in live.initiative if c.entity_id in _named_ids(intent)]
     for creature in named:
         unwilling = NOT_ON_THE_UNWILLING.intersection(texts) and _is_enemy(
@@ -10908,7 +10938,7 @@ async def _resolve_player_intent(
             hit_reaction=_shield_reaction(live, current),
             willing_ids=_willing_ids(intent, current, activities),
             spell_option_id=_spell_option_of(intent),
-            caster_checks=(intent.item_id, intent.activity_id) in _BINDS,
+            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
             healing_bonus=(
                 _LIFE_HEALING + slot_spent
                 if slot_spent and _DISCIPLE_OF_LIFE in _granted_feature_slugs(current)

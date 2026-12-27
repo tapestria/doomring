@@ -21,7 +21,7 @@ from dnd5e_engine.rules.character import (
 from nat20_bridge.encounter import sanitize_name
 from nat20_bridge.models import ABILITY_ALIASES, AbilityScoresModel, BuildRequest, slugify
 
-from glitnir_mcp import carrying, casting, gear, lasting, picks, rulings, srd
+from glitnir_mcp import carrying, casting, gear, inventory, lasting, picks, rulings, srd, using
 from glitnir_mcp.abilities import placed_for, primary_abilities
 from glitnir_mcp.campaign import MAX_LIVING, Campaign, Character, Npc, ScoreMethod, free_id, meant
 from glitnir_mcp.errors import GameError
@@ -30,7 +30,7 @@ from glitnir_mcp.levels import MAX_LEVEL, carry_over, casting_clash, multiclass_
 from glitnir_mcp.owed import no_room
 from glitnir_mcp.prose import coins
 from glitnir_mcp.rooms import spelled_out
-from glitnir_mcp.roster import counted, derive, settled, sheet_of, why
+from glitnir_mcp.roster import cannot_attune, counted, derive, settled, sheet_of, why
 
 MAX_CHARACTERS = 20
 
@@ -245,6 +245,9 @@ def add(
     if written and "wizard" not in (build.classes or {}):
         raise GameError("Only a Wizard has a spellbook. Leave it out.")
     _check_scores(build.ability_scores)
+    for slug in build.equipment:
+        inventory.check_wearable(slug)
+    attuned = build.attuned_items
     build, owned = _with_belongings(build, place, gold)
     build = _with_hit_points(build, old, hit_points, rng)
     given = carrying.Held(build.selected_choices, tuple(own_picks), tuple(known), tuple(written))
@@ -275,6 +278,8 @@ def add(
             taken_off=[] if old is None or spells_given else old.taken_off,
         )
     )
+    if why_not := next(filter(None, (cannot_attune(character, slug) for slug in attuned)), ""):
+        raise GameError(why_not)
     if before is not None:
         # What was allowed before went with the old version.
         campaign.rulings = [note for note in campaign.rulings if note.allows != before.id]
@@ -354,10 +359,7 @@ def _from_before(
 def _charges(owner: Character, kept: Sequence[str]) -> dict[str, dict[str, int]]:
     """The charges spent of the items ``kept``: they are the item's own."""
     return {
-        key: dict(count)
-        for key, count in owner.counters.items()
-        if key.startswith(ITEM_USE_COUNTER_PREFIX)
-        and key.removeprefix(ITEM_USE_COUNTER_PREFIX) in kept
+        key: dict(count) for key, count in owner.counters.items() if using.item_counted(key) in kept
     }
 
 
