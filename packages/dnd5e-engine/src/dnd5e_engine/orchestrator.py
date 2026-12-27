@@ -1705,7 +1705,7 @@ def _eligible_legendary_actor(live: _LiveCombat, actor_id: str | None) -> Combat
     result is empty.
     """
     if live.last_ended_turn is None:
-        raise IntentRejectedError("no_legendary_action", "no turn has ended yet")
+        raise IntentRejectedError("no_legendary_action", "no turn has just ended")
     ended_round, ended_actor_id = live.last_ended_turn
 
     def qualifies(monster: Combatant) -> bool:
@@ -1858,6 +1858,9 @@ def _resolve_monster_attack_activities(
         ]
         if (not up and cover_origin is None) or _fell(live, actor) or taken == len(parts):
             break
+        # So does the attacker: what held it can end with the hit that breaks the
+        # Concentration on it.
+        actor = _find_combatant(live, actor.entity_id) or actor
         actx = context([target for target in now if target is not None and target.is_alive])
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
@@ -3445,13 +3448,15 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
         return
     # PC is at 0 HP — roll one death save.
     features = _features_in_force(live, actor)
+    helped = _save_entry(live, actor)
     result = roll_death_save(
         actor,
         live.rng,
         defies_death=_SURVIVOR in features,
         lucky=HALFLING_LUCK in features,
         bonus=_aura_of_protection(live, actor),
-        bonus_dice=_save_entry(live, actor).get("passive_save_bonus"),
+        bonus_dice=helped.get("passive_save_bonus"),
+        helped_by=helped.get("death_save_adv", ()),
     )
     for ev in result.events:
         _emit(live, ev)
@@ -5910,6 +5915,7 @@ def _begin_turn(live: _LiveCombat, *, new_round: bool) -> None:
         )
         run_round_start(live)
     actor_id = _current_actor(live).entity_id
+    live.turn_of_the_dead = actor_id in live.dead_ids
     _emit(live, TurnStarted(actor_id=actor_id))
     _emit(
         live,
@@ -5988,6 +5994,10 @@ def _close_turn(live: _LiveCombat, actor_id: str) -> None:
     )
     run_turn_end(live, actor_id)
     _emit(live, TurnEnded(actor_id=actor_id))
+    if live.turn_of_the_dead:
+        # No "another creature's turn" for a Legendary Action to follow.
+        live.last_ended_turn = None
+        return
     # C18 §Monster action economy — record the window a legendary action may
     # be taken in, BEFORE the caller's round/turn-index bump moves
     # ``live.round_number`` past the round this turn just ended in.

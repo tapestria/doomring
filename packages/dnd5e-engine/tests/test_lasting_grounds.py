@@ -21,6 +21,7 @@ from dnd5e_engine import (
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
+    AttackRolled,
     ConcentrationDropped,
     ConditionApplied,
     ConditionRemoved,
@@ -165,6 +166,38 @@ def test_web_waits_for_a_turn_to_start_in_it() -> None:
     assert (ground.owner_id, ground.spell_id, ground.difficult) == (WIZ, "web", True)
     assert len(ground.cells) == 16
     assert ground.inside_ids == {BROM, FOE}
+
+
+def test_the_casters_place_gives_nobody_in_the_webs_cover() -> None:
+    """SRD 5.2 Cover: "if a target is behind an area of effect's point of origin, measure
+    cover from that point". The foe stands between the wizard and Brom, outside the webs."""
+    _, live, _ = _cast("web", walker=(12, 5), foe_at=(8, 5), face=10)
+    [save] = events(live, SaveRolled)
+    assert (save.target_id, save.modifier, save.target_cover) == (BROM, 0, "none")
+
+
+def test_an_attack_that_breaks_the_webs_frees_the_attacker_for_its_next() -> None:
+    """SRD 5.2 Restrained: "your attack rolls have Disadvantage"; the Concentration on the
+    webs ends with the first of the owlbear's two attacks."""
+    owlbear = foe(monster_template_slug="owlbear", zone_id=cell_id(3, 5), ac=10)
+    dice = Dice()
+    dice.face = 14
+    with rng_factory(lambda _: dice):
+        handle, live = start(
+            [_wizard("web", constitution=1)],
+            seed=1,
+            encounter=[owlbear],
+            grid_scene=GridScene(width=40, height=11),
+        )
+    _again(handle, "web", (5, 5))
+    _pass(handle, WIZ)
+    assert "restrained" in _conditions(live, FOE)
+    monster_turn(handle)
+    first, second = [e for e in events(live, AttackRolled) if e.attacker_id == FOE]
+    assert first.is_hit
+    assert events(live, ConcentrationDropped)
+    assert (first.advantage, first.causes) == ("disadvantage", ["attacker Restrained"])
+    assert (second.advantage, second.causes) == ("normal", [])
 
 
 def test_web_catches_who_walks_in_once_a_turn() -> None:

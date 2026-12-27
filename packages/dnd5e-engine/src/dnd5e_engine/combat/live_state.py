@@ -330,6 +330,9 @@ class _LiveCombat:
     # ``_eligible_legendary_actor``'s "immediately after ANOTHER creature's
     # turn" gate. ``None`` before any turn has ended.
     last_ended_turn: tuple[int, str] | None = None
+    # Whether the turn that runs is that of a creature that was dead as it began: the
+    # initiative order keeps its place, but nobody has a turn there.
+    turn_of_the_dead: bool = False
     # The current actor that left the initiative order while an intent or a
     # legendary action was resolving (C21). The turn passes on only once that
     # resolution completes (``_hand_off_departed_turn``), so every event it

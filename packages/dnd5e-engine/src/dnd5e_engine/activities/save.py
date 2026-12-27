@@ -123,6 +123,7 @@ def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None
                 modifier=roll.modifier,
                 sources=list(roll.sources),
                 causes=list(roll.causes),
+                target_cover=roll.cover,
                 dice=list(roll.dice),
                 source_entity_id=ctx.caster.entity_id,
                 source_id=ctx.save_source_id,
@@ -283,7 +284,8 @@ def _apply_save_damage(
     roll it came from.
     """
     on_save = activity.damage.on_save
-    if ctx.potent_cantrip and on_save == "none":
+    potent = ctx.potent_cantrip and on_save == "none"
+    if potent:
         on_save = "half"
     evades = on_save == "half" and _evades(activity, ctx, target)
     by_type: dict[str, int] = defaultdict(int)
@@ -297,7 +299,15 @@ def _apply_save_damage(
         rolls[damage_type] += rolled
 
     # cast attribution is a C17+ seam — source_id left None here.
-    apply_damage(target, dict(by_type), ctx, magical=ctx.base_spell_level is not None, rolls=rolls)
+    apply_damage(
+        target,
+        dict(by_type),
+        ctx,
+        magical=ctx.base_spell_level is not None,
+        rolls=rolls,
+        evaded=evades,
+        potent_cantrip=potent and succeeded,
+    )
 
 
 def _evades(activity: SaveActivity, ctx: ActivityResolutionContext, target: Combatant) -> bool:

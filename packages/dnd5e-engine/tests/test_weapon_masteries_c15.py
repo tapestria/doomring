@@ -787,6 +787,7 @@ def test_c_cleave_chains_one_extra_attack_into_an_adjacent_second_target() -> No
     swings = [e for e in events_of(live, AttackRolled) if e.attacker_id == "char:hero"]
     assert [s.target_id for s in swings] == ["mon:a", "mon:b"]
     assert all(s.is_hit for s in swings)
+    assert [s.cleave for s in swings] == [False, True]
     # Full to-hit on the chain: same modifier as the main swing.
     assert swings[1].modifier == swings[0].modifier
     damage = {e.target_id: e for e in events_of(live, DamageApplied)}

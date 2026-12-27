@@ -77,6 +77,12 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose cha
   condition, and the page of the fight shows it.
 - Magic whose effect the rules have only as words, such as a Cloak of Displacement, a Mantle of Spell
   Resistance or a Ring of Warmth, says so when a hero gets it, and a fight starts with its text.
+- Monsters choose better: a Mummy beside a hero strikes instead of glaring at somebody far away, and a Giant
+  Spider or an Ettercap spins no web at a hero who is Restrained.
+- The dead have no turn in the story, and no Legendary Action follows it.
+- The story says why a number is what it is: Evasion, Halfling Luck, Half Cover in a Dexterity save, the second
+  attack of Cleave, and the damage of Potent Cantrip after a miss.
+- Beacon of Hope's Advantage counts in death saves.
 
 ## [0.17.0]
 

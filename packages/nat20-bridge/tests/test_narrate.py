@@ -120,6 +120,50 @@ def test_a_roll_tells_what_gave_it_advantage_or_disadvantage() -> None:
     ]
 
 
+def test_a_save_tells_the_cover_that_is_in_it_and_a_roll_the_luck() -> None:
+    save = SaveRolled(
+        target_id="char:elara",
+        ability="dex",
+        dc=14,
+        roll_total=15,
+        succeeded=True,
+        natural=13,
+        dice=[13],
+        target_cover="half",
+    )
+    lucky = save.model_copy(update={"dice": [1, 13], "target_cover": "none"})
+    twice = save.model_copy(update={"advantage": "advantage", "dice": [13, 1, 5]})
+    assert narrate([save, lucky, twice], NAMES).splitlines() == [
+        "Elara rolls a dex save: 15 vs DC 14, succeeds (half cover, +2 to the save).",
+        "Elara rolls a dex save: 15 vs DC 14, succeeds (Luck rerolled a 1).",
+        "Elara rolls a dex save: 15 vs DC 14, succeeds "
+        "(Advantage; Luck rerolled a 1; half cover, +2 to the save).",
+    ]
+
+
+def test_an_extra_attack_and_damage_on_a_miss_say_where_they_come_from() -> None:
+    miss = AttackRolled(
+        attacker_id="char:elara",
+        target_id="mon:gob-1",
+        roll_total=9,
+        advantage="normal",
+        is_crit=False,
+        is_hit=False,
+        cleave=True,
+    )
+    half = DamageApplied(
+        target_id="mon:gob-1",
+        amount=4,
+        damage_type="fire",
+        is_overkill=False,
+        potent_cantrip=True,
+    )
+    assert narrate([miss, half], NAMES).splitlines() == [
+        "Elara attacks Goblin 1 with Cleave: rolls 9, misses.",
+        "Goblin 1 takes 4 fire damage from Potent Cantrip.",
+    ]
+
+
 def test_damage_tells_what_of_the_target_changed_it() -> None:
     hit = DamageApplied(
         target_id="mon:gob-1",
@@ -129,9 +173,11 @@ def test_damage_tells_what_of_the_target_changed_it() -> None:
         adjustments=["resistance", "vulnerability"],
     )
     none = hit.model_copy(update={"amount": 0, "is_overkill": False, "adjustments": ["immunity"]})
-    assert narrate([hit, none], NAMES).splitlines() == [
+    evaded = none.model_copy(update={"adjustments": ["evasion"]})
+    assert narrate([hit, none, evaded], NAMES).splitlines() == [
         "Goblin 1 takes 4 fire damage (Resistance; Vulnerability; overkill).",
         "Goblin 1 takes 0 fire damage (Immunity).",
+        "Goblin 1 takes 0 fire damage (Evasion).",
     ]
 
 

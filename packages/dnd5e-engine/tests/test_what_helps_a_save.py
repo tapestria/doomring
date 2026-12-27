@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.schema.common import PassiveEffect
 
-from dnd5e_engine import ActiveEffect
+from dnd5e_engine import ActiveEffect, unread_changes
+from dnd5e_engine.activities.effects import passive_effect_to_active_effect
 from dnd5e_engine.events import ConcentrationCheck, DeathSaveRolled, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.orchestrator import _LiveCombat
@@ -86,6 +87,45 @@ def test_a_feature_gives_advantage_on_the_save_a_spell_forces(feature: str, abil
     assert save.advantage == "advantage"
     assert save.causes == [feature.replace("-", " ").title()]
     assert _forced(FORCES[ability])[0].advantage == "normal"
+
+
+def test_a_save_says_what_cover_is_in_it() -> None:
+    """SRD 5.2 Half Cover: "+2 bonus to AC and Dexterity saving throws"."""
+    between = pc(FRIEND, initiative=5, zone_id=cell_id(2, 0))
+    party = [
+        pc(MAGE, class_slug="wizard", character_level=5, spells_known=["befuddlement"]),
+        pc(HERO, initiative=10, zone_id=cell_id(4, 0)),
+        between,
+    ]
+    covers = {}
+    for weapon, ability in (("acid", "dex"), ("sacred-flame", "dex")):
+        handle, live = start(party, seed=1, encounter=[foe(zone_id=cell_id(9, 9))])
+        intent = (
+            {"intent_type": "cast_spell", "spell_id": weapon}
+            if weapon == "sacred-flame"
+            else {"intent_type": "use_item", "item_id": weapon}
+        )
+        act(handle, MAGE, target_id=HERO, **intent)
+        [save] = events(live, SaveRolled)
+        assert save.ability == ability
+        covers[weapon] = (save.target_cover, save.modifier)
+    # "The target gains no benefit from Half Cover ... for this save."
+    assert covers == {"acid": ("half", 2), "sacred-flame": ("none", 0)}
+
+
+def test_beacon_of_hope_helps_death_saves() -> None:
+    """SRD 5.2 Beacon of Hope: "each target has Advantage on Wisdom saving throws and Death
+    Saving Throws"."""
+    [hopeful] = LOADER.get_spell("beacon-of-hope").passive_effects  # type: ignore[union-attr]
+    helped = passive_effect_to_active_effect(hopeful, target_id=HERO, caster_id=FRIEND)
+    assert unread_changes(helped) == ()
+    for held, mode in (([helped], "advantage"), ([], "normal")):
+        party = [pc(FRIEND), pc(HERO, initiative=10, hp_current=0)]
+        handle, live = start(party, seed=1, active_effects=held)
+        act(handle, FRIEND, intent_type="pass")
+        [save] = events(live, DeathSaveRolled)
+        assert (save.advantage, len(save.dice)) == (mode, 1 + len(held))
+        assert save.causes == ["Hopeful"] * len(held)
 
 
 def _paladin(level: int, away: int, **fields: Any) -> Any:

@@ -1359,13 +1359,16 @@ def _story(campaign: Campaign, battle: Battle) -> str:
 
 def _worth_telling(battle: Battle, events: Iterable[CombatEvent]) -> Iterator[CombatEvent]:
     """The ``events`` without what no player asks about: which conditions and effects leave the
-    dead, and 0 damage where a save says that all of it was avoided."""
+    dead, that their place in the order comes up, and 0 damage where a save says that all of
+    it was avoided."""
     dead = battle.view.dead_ids - {e.target_id for e in battle.events if isinstance(e, Death)}
     saved = ""
     for event in events:
         match event:
             case Death():
                 dead.add(event.target_id)
+            case TurnStarted() if event.actor_id in dead:
+                continue
             case EffectApplied() if event.effect.target_id in dead:
                 continue
             case ConditionApplied() | ConditionRemoved() | EffectExpired() if (

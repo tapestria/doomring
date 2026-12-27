@@ -578,6 +578,8 @@ class _MonsterPlan:
     rather_ft: int | None = None
     #: Whether it does the target any harm (``Act.gains``).
     gains: bool = True
+    #: Whether attacks of its Multiattack don't reach the target (``Act.leaves_out``).
+    leaves_out: bool = False
 
 
 #: When a monster would act on a target: from where it stands; this turn, after a walk
@@ -680,7 +682,9 @@ def _plan_monster_act(
     rather_ft = None
     if when in ("here", "this_turn") and current.behavior_profile != "RANGED":
         rather_ft = _rather_ft(live, current, target, options, act)
-    return _MonsterPlan(_parts_of(act), act.reach_ft, rather_ft, gains=act.gains)
+    return _MonsterPlan(
+        _parts_of(act), act.reach_ft, rather_ft, gains=act.gains, leaves_out=act.leaves_out
+    )
 
 
 def _best_option(options: _Options, usable: Callable[[Use], bool]) -> Act | None:
@@ -714,28 +718,38 @@ def _choose_monster_act(
 
     1. of the enemies it can harm this turn, the one with the fewest Hit Points. An
        enemy it can harm now comes before a weaker one it can't: who stands in the only
-       door, holds it in a Grapple or is simply nearer is fought;
+       door, holds it in a Grapple or is simply nearer is fought. So does one that all of
+       its Multiattack reaches before a weaker one that only a part does (SRD 5.2 Mummy:
+       "two Rotting Fist attacks and uses Dreadful Glare", which reaches 60 feet);
     2. else the one with the fewest Hit Points that it can walk to in time;
     3. else the one whom only other enemies' spaces keep it from.
+
+    What would do nothing new to anybody (``Act.gains``) comes after all of them: a
+    spider rather walks to a hero in its webs than spins another.
 
     ``enemies`` is the one creature a host named, or its whole pool
     (``_select_monster_targets``)."""
     foes = sorted(enemies, key=lambda c: c.hp_current)
     from_here = _FromHere()
     options: dict[str, _Options] = {}
+    useless = None
     for when in whens:
-        useless = None
+        second_best = None
         for foe in foes:
             if foe.entity_id not in options:
                 options[foe.entity_id] = _options_against(live, current, foe, from_here)
             plan = _plan_monster_act(live, current, foe, options[foe.entity_id], when)
-            if plan is not None and plan.gains:
+            if plan is None:
+                continue
+            if plan.gains and not plan.leaves_out:
                 return foe, plan
-            if plan is not None and useless is None:
-                useless = foe, plan
-        if useless is not None:
-            return useless
-    return (foes[0] if foes else None), None
+            if plan.gains:
+                second_best = second_best or (foe, plan)
+            else:
+                useless = useless or (foe, plan)
+        if second_best is not None:
+            return second_best
+    return useless or (foes[0] if foes else None, None)
 
 
 def _parts_of(act: Act) -> list[_MonsterPart]:
@@ -954,8 +968,8 @@ def _action_effects(
     close_combat: bool,
 ) -> dict[str, float]:
     """What ``action`` does to ``targets`` beyond its damage (``MonsterAction.
-    outcome``), in turns, by condition: to those that lack it and can have it. Its
-    text, which the host applies, counts for whom it hasn't been handed over yet."""
+    outcome``), in turns, by condition: to those that lack it and can have it. So does
+    its text, which the host applies, and for whom it hasn't been handed over yet."""
     outcome = action.outcome
     if outcome is None:
         return {}
@@ -988,8 +1002,12 @@ def _action_effects(
             and (event.actor_id, event.action_slug) == (actor.entity_id, action.slug)
             for target_id in event.target_ids
         }
-        named = condition_turns(_conditions_at_stake(action)) or OTHER_EFFECT_TURNS
-        gain = named * sum(target.entity_id not in had for target in subjects)
+        named = [str(c) for c in _conditions_at_stake(action) if c in CONDITION_TURNS]
+        gain = sum(
+            condition_turns(_lacking(target, named)) if named else OTHER_EFFECT_TURNS
+            for target in subjects
+            if target.entity_id not in had
+        )
         if gain:
             effects[action.slug] = hits * gain
     return effects

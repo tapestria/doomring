@@ -2801,7 +2801,8 @@ def _resolve_area_harm(
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
         spell_book={},
         damage_type_choices=area.damage_type_choices,
-        **_monster_context_kwargs(live, owner, targets, payload),
+        # As at the cast: cover counts from where the area is, wherever its caster went.
+        **_monster_context_kwargs(live, owner, targets, payload, origin_cell=area.origin),
     )
     if area.save_dc is not None:
         ctx = replace(ctx, save_dc_override=area.save_dc)

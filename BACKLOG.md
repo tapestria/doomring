@@ -52,7 +52,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `unread_changes` lists them for a host: Advantage or Disadvantage on ability
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
   without Trace), a Fly, Climb or Swim Speed, senses,
-  immunity to conditions, Advantage on Death Saving Throws (Beacon of Hope).
+  immunity to conditions.
   Haste's additional action has no change at all.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild

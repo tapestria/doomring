@@ -182,6 +182,7 @@ UNSAID = {
         ("dragons-breath", "flame-blade", "produce-flame", "vampiric-touch"),
         "using it again on later turns",
     ),
+    "beacon-of-hope": "that any healing gives whoever it helps the most Hit Points it can",
     "aura-of-life": "that it holds for its caster and allies and never for a foe, that nobody's "
     "Hit Point maximum can be reduced in it, and that an ally with 0 Hit Points who starts a turn "
     "in it regains 1",

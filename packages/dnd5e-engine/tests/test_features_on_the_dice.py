@@ -282,6 +282,8 @@ def test_evasion(owner: str, level: int) -> None:
             hits = [e for e in events(live, DamageApplied) if e.target_id == HERO]
             whole = sum(sum(die.faces) for die in hits[0].roll.dice) if hits else 0  # type: ignore[union-attr]
             share = 0 if not hits else round(4 * hits[0].amount / whole)
+            evaded = [spell == "fireball" and level >= 7 and not statuses] * len(hits)
+            assert ["evasion" in hit.adjustments for hit in hits] == evaded
             found.add((save.succeeded, share))
         return found
 

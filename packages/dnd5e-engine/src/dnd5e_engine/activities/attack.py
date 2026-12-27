@@ -484,6 +484,7 @@ def _resolve_cleave_chain(
             is_opportunity_attack=ctx.is_opportunity_attack,
             target_cover=ctx.target_cover.get(cid, "none"),
             weapon_id=weapon.slug if weapon is not None else None,
+            cleave=True,
             natural=roll.kept,
             modifier=attack_bonus,
             sources=list(roll.sources),
@@ -1390,6 +1391,7 @@ def _apply_on_hit_damage(
         sneak_attack_type=sneak_attack_type,
         frenzy_type=frenzy_type,
         attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
+        potent_cantrip=half_on_miss,
     )
 
 

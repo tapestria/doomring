@@ -31,6 +31,10 @@ rules can roll other dice than before with the same seed.
   another way (`save_clause`).
 - `start_combat(plays_legendary_actions=True)`: each legendary creature takes its action by itself as
   another creature's turn ends, before the next turn begins.
+- `AttackRolled.cleave` marks the extra attack of the Cleave mastery, `DamageApplied.potent_cantrip` the half
+  damage of a cantrip that missed or was saved against, and `SaveRolled.target_cover` the cover whose bonus is
+  in a Dexterity save. `DamageApplied.adjustments` can name `evasion`. `DeathSaveRolled` has `advantage` and
+  `causes`.
 
 ### Changed
 
@@ -136,6 +140,17 @@ rules can roll other dice than before with the same seed.
   Affinity in `PartyMemberSpec.chosen_traits`, as `affinity:fire`.
 - Relentless Endurance and Relentless Rage keep their bearer up when damage would bring it to 0 Hit Points,
   and spend their use. The new event `HeldOn` tells it.
+- A monster prefers whom its whole Multiattack reaches to a weaker creature that only a part of it does. A
+  Mummy beside a hero used its Dreadful Glare on somebody far away and made no Rotting Fist attack.
+- A monster counts a condition that only the text of its act gives by whom it is new to: a Giant Spider or an
+  Ettercap no longer webs a creature that is Restrained already. An act that does nothing new comes last, after
+  a walk to the enemy.
+- The next attack of a Multiattack finds its attacker as the last one left it. One that broke the Concentration
+  on a Web went on with Disadvantage.
+- No Legendary Action follows the place of a dead creature in the Initiative order.
+- A later save against an area on the ground, such as Web's, measures cover from the area as the cast does. It
+  counted what stood between the creature and the caster.
+- Beacon of Hope gives its Advantage on Death Saving Throws.
 
 ## [0.14.0]
 

@@ -139,7 +139,7 @@ async def test_a_smite_goes_with_the_hit_before_a_cleave(
         text = await player.play(
             "fight_action", action="attack", weapon="greataxe", targets=["Ogre 1"]
         )
-        if re.findall(r"Ana attacks (Ogre \d): .*?(hits|misses)", text) == wanted:
+        if re.findall(r"Ana attacks (Ogre \d)(?: with Cleave)?: .*?(hits|misses)", text) == wanted:
             text = await cast(player, "divine-smite", "Ogre 1")
             assert re.search(r"Ogre 1 takes \d+ radiant damage", text)
             return

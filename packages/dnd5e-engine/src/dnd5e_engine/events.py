@@ -343,6 +343,8 @@ class AttackRolled(BaseModel):
     weapon_id: str | None = None
     # Whether that weapon left the hand: a Thrown one, beyond its reach.
     thrown: bool = False
+    # Whether it is the extra attack of the Cleave mastery, on a second creature.
+    cleave: bool = False
     # F2 — optional D20 Test provenance (``activities.d20.D20Result``).
     # Additive: unset by pre-F2 callers (e.g. the opportunity-attack path);
     # populated by ``activities/attack.py::resolve_attack`` since F2b.
@@ -420,6 +422,8 @@ class SaveRolled(BaseModel):
     sources: list[AdvantageSource] = Field(default_factory=list)
     # As ``AttackRolled.causes``: "Dodge", "Magic Resistance".
     causes: list[str] = Field(default_factory=list)
+    # The cover whose bonus (``cover_bonus``) is in ``modifier``: a Dexterity save's alone.
+    target_cover: Literal["none", "half", "three_quarters", "total"] = "none"
     source_entity_id: str | None = None
     source_id: str | None = None
     cause: SaveCause | None = None
@@ -492,7 +496,7 @@ class DamageRoll(BaseModel):
 
 
 # What the target has against a damage type, or for it.
-DamageAdjustment = Literal["vulnerability", "resistance", "immunity"]
+DamageAdjustment = Literal["vulnerability", "resistance", "immunity", "evasion"]
 
 
 class DamageApplied(BaseModel):
@@ -527,9 +531,13 @@ class DamageApplied(BaseModel):
     # SRD 5.2 Frenzy: whether its dice are among this damage's, added by itself
     # like Sneak Attack's.
     frenzy: bool = False
-    # What of the target's own changed ``amount``, in the order it was applied: halved
-    # by Resistance, doubled by Vulnerability, nothing left by Immunity.
+    # What of the target's own changed ``amount``, in the order it was applied: a save's
+    # damage halved or avoided by Evasion, halved by Resistance, doubled by Vulnerability,
+    # nothing left by Immunity.
     adjustments: list[DamageAdjustment] = Field(default_factory=list)
+    # SRD 5.2 Potent Cantrip: whether this is the half that a cantrip deals although its
+    # attack missed or its save succeeded.
+    potent_cantrip: bool = False
     # SRD 5.2 Bloodied: "A creature is Bloodied while it has half its Hit Points or
     # fewer remaining." Whether this damage made it so, and left it standing.
     bloodied: bool = False
@@ -700,6 +708,9 @@ class DeathSaveRolled(BaseModel):
     natural: int | None = None
     dice: list[int] = Field(default_factory=list)
     modifier: int | None = None
+    # And what gave it Advantage: "Survivor", an effect such as Beacon of Hope's.
+    advantage: AdvantageMode = "normal"
+    causes: list[str] = Field(default_factory=list)
 
 
 class KnockedOut(BaseModel):

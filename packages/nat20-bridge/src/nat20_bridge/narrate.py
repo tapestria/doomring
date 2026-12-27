@@ -130,19 +130,31 @@ def _mode(e: Any) -> list[str]:
     return [f"{mode}: {causes}" if causes else mode]
 
 
+def _luck(e: Any) -> list[str]:
+    """That the halfling's Luck rerolled a die, as a list of one or none: it is the only
+    thing that draws one more d20 than the roll asks for."""
+    asked = 1 if getattr(e, "advantage", "normal") == "normal" else 2
+    return ["Luck rerolled a 1"] if len(getattr(e, "dice", ())) > asked else []
+
+
 def _aside(notes: Sequence[str]) -> str:
     return f" ({'; '.join(notes)})" if notes else ""
 
 
 # SRD 5.2 Cover, for an attack that it may have made a miss.
 _COVER = {"half": "half cover, +2 to AC", "three_quarters": "three-quarters cover, +5 to AC"}
+# And for a Dexterity save, whose total it is in.
+_COVER_ON_A_SAVE = {
+    "half": "half cover, +2 to the save",
+    "three_quarters": "three-quarters cover, +5 to the save",
+}
 
 
 @_register("attack_rolled")
 def _fmt_attack_rolled(e: Any, names: dict[str, str]) -> str:
     attacker = _who(e.attacker_id, names)
     target = _who(e.target_id, names)
-    notes = _mode(e)
+    notes = _mode(e) + _luck(e)
     if e.is_crit:
         outcome = "CRITS"
     elif e.is_hit:
@@ -156,7 +168,8 @@ def _fmt_attack_rolled(e: Any, names: dict[str, str]) -> str:
         weapon = f" ({_label(e.weapon_id)})" if e.weapon_id else ""
         what = f"{attacker}'s Opportunity Attack on {target}{weapon}"
         return f"{what}: rolls {e.roll_total}, {outcome}."
-    return f"{attacker} attacks {target}: rolls {e.roll_total}, {outcome}."
+    how = " with Cleave" if getattr(e, "cleave", False) else ""
+    return f"{attacker} attacks {target}{how}: rolls {e.roll_total}, {outcome}."
 
 
 @_register("save_rolled")
@@ -171,14 +184,17 @@ def _fmt_save_rolled(e: Any, names: dict[str, str]) -> str:
     # SRD 5.2: "On a success, the zombie drops to 1 Hit Point instead."
     stands = e.succeeded and e.source_id == "trait:undead-fortitude"
     outcome += " and drops to 1 HP instead of 0" if stands else ""
-    return f"{who} rolls a {e.ability} save: {roll}, {outcome}{_aside(_mode(e))}."
+    cover = _COVER_ON_A_SAVE.get(getattr(e, "target_cover", "none"))
+    notes = _mode(e) + _luck(e) + ([cover] if cover else [])
+    return f"{who} rolls a {e.ability} save: {roll}, {outcome}{_aside(notes)}."
 
 
 @_register("concentration_check")
 def _fmt_concentration_check(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
     outcome = "succeeds" if e.succeeded else "fails"
-    return f"{who} rolls a concentration save: {e.roll_total} vs DC {e.dc}, {outcome}."
+    roll = f"{e.roll_total} vs DC {e.dc}"
+    return f"{who} rolls a concentration save: {roll}, {outcome}{_aside(_luck(e))}."
 
 
 @_register("check_rolled")
@@ -190,7 +206,7 @@ def _fmt_check_rolled(e: Any, names: dict[str, str]) -> str:
     else:
         against = f" vs DC {e.dc}" if e.dc is not None else ""
         outcome = f"rolls {e.roll_total}{against}, {'succeeds' if e.succeeded else 'fails'}"
-    return f"{who} makes a {e.ability}{skill} check: {outcome}{_aside(_mode(e))}."
+    return f"{who} makes a {e.ability}{skill} check: {outcome}{_aside(_mode(e) + _luck(e))}."
 
 
 @_register("damage_applied")
@@ -202,8 +218,9 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
     frenzy = ", Frenzy included" if getattr(e, "frenzy", False) else ""
     # What deals damage on a miss, which the line before tells.
-    graze = " from Graze" if e.source_id == "mastery:graze" else ""
-    return f"{who} takes {e.amount} {e.damage_type} damage{graze}{sneak}{frenzy}{_aside(notes)}."
+    source = " from Graze" if e.source_id == "mastery:graze" else ""
+    source = " from Potent Cantrip" if getattr(e, "potent_cantrip", False) else source
+    return f"{who} takes {e.amount} {e.damage_type} damage{source}{sneak}{frenzy}{_aside(notes)}."
 
 
 @_register("adjudicated")
@@ -393,7 +410,9 @@ def _fmt_death_save_rolled(e: Any, names: dict[str, str]) -> str:
     tally = (
         f"{made} success{'es' if made != 1 else ''}, {failed} failure{'s' if failed != 1 else ''}"
     )
-    return f"{who} rolls a death save: {e.roll_total} ({_label(e.outcome)}; {tally})."
+    mode = _mode(e) if getattr(e, "advantage", None) else []
+    notes = _aside([_label(e.outcome), tally, *mode, *_luck(e)])
+    return f"{who} rolls a death save: {e.roll_total}{notes}."
 
 
 @_register("stabilized")

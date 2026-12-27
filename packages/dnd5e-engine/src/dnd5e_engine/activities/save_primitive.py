@@ -46,7 +46,7 @@ from dnd5e_engine.activities.d20 import (
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
 from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
-from dnd5e_engine.spatial import cover_bonus
+from dnd5e_engine.spatial import CoverDegree, cover_bonus
 
 if TYPE_CHECKING:
     from dnd5e_engine.types.combat import Combatant
@@ -98,6 +98,8 @@ class SaveRoll:
     dice: tuple[int, ...] = ()
     # What gave the Advantage or Disadvantage, by name (``D20Result.causes``).
     causes: tuple[str, ...] = ()
+    # The cover whose bonus ``modifier`` holds.
+    cover: CoverDegree = "none"
 
 
 def roll_save(
@@ -162,8 +164,10 @@ def roll_save(
     modifier = _target_save_modifier(ctx, target, ability)
     # SRD 5.2 Exhaustion — flat ``-2 x level`` on every D20 Test.
     modifier += ctx.d20_test_penalty.get(target.entity_id, 0)
+    cover: CoverDegree = "none"
     if ability == "dex" and not ignore_cover:
-        modifier += cover_bonus(ctx.target_cover.get(target.entity_id, "none"))
+        cover = ctx.target_cover.get(target.entity_id, "none")
+        modifier += cover_bonus(cover)
     # Draw ORDER matters for determinism: the d20 first, the Bless/Bane bonus
     # dice after (folding those dice into the primitive's flat modifier would
     # mean rolling them BEFORE the d20 and would shift the seeded stream).
@@ -181,6 +185,7 @@ def roll_save(
             sources=roll.sources,
             dice=roll.dice,
             causes=roll.causes,
+            cover=cover,
         ),
     )
 
@@ -212,17 +217,7 @@ def _convert_if_legendary_resistance_armed(
     ctx.legendary_resistance_armed[entity_id] = armed - 1
     new_remaining = remaining - 1
     ctx.legendary_resistances_remaining_by_entity[entity_id] = new_remaining
-    return SaveRoll(
-        total=roll.total,
-        succeeded=True,
-        natural=roll.natural,
-        modifier=roll.modifier,
-        mode=roll.mode,
-        sources=roll.sources,
-        legendary_resistance_remaining=new_remaining,
-        dice=roll.dice,
-        causes=roll.causes,
-    )
+    return replace(roll, succeeded=True, legendary_resistance_remaining=new_remaining)
 
 
 def _is_auto_fail(ctx: ActivityResolutionContext, target: Combatant, ability: str) -> bool:

@@ -258,6 +258,9 @@ _FOUNDRY_SAVE_MODE_KEYS: dict[str, str] = {
     f"system.abilities.{ability}.save.roll.mode": ability.upper() for ability in ABILITY_CODES
 }
 
+# The same on Death Saving Throws (SRD 5.2 Beacon of Hope), which no ability has.
+_FOUNDRY_DEATH_SAVE_MODE_KEY = "system.attributes.death.roll.mode"
+
 # The two ways a spell sets an Armor Class outright instead of adding to it
 # (``_set_ac_gain``): Mage Armor's formula and Barkskin's floor.
 _FOUNDRY_AC_FORMULA_KEY = "system.attributes.ac.calc"
@@ -275,6 +278,7 @@ _ADDED_KEYS = (
     | _FOUNDRY_AC_BONUS_KEYS
     | {
         _FOUNDRY_SPELL_DC_BONUS_KEY,
+        _FOUNDRY_DEATH_SAVE_MODE_KEY,
         "attack.roll.bonus",
         "damage.bonus",
         "save.bonus",
@@ -468,6 +472,10 @@ def _fold_active_effect_changes(
                 ability = _FOUNDRY_SAVE_MODE_KEYS[change.key]
                 per_target_entry.setdefault(side, []).append(ability)
                 _name_save_mode(per_target_entry, ability, active_effect.name)
+                continue
+            if change.key == _FOUNDRY_DEATH_SAVE_MODE_KEY:
+                if (_flat_change_value(change.value) or 0) > 0:
+                    per_target_entry.setdefault("death_save_adv", []).append(active_effect.name)
                 continue
             # F1d — the three D20-test buckets land on INT sidecars, so they are
             # folded before the signed-dice-string coercion below.

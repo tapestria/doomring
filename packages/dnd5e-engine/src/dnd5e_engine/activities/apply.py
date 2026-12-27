@@ -94,6 +94,8 @@ def apply_damage(
     sneak_attack_type: str | None = None,
     frenzy_type: str | None = None,
     attack: AttackKind | None = None,
+    evaded: bool = False,
+    potent_cantrip: bool = False,
 ) -> int:
     """Apply a per-damage-type rolled amount to ``target`` and emit one
     ``DamageApplied`` per valid type.
@@ -133,6 +135,9 @@ def apply_damage(
     ``attack`` is the kind of the attack roll that hit, ``None`` for any other damage:
     a Reaction may answer it (``ctx.damage_reaction``) before anything of the target's
     applies, as SRD 5.2 Order of Application has penalties first.
+
+    ``evaded`` and ``potent_cantrip`` say what is in ``rolled_by_type`` already: less for
+    the target's Evasion, and half for a cantrip that missed or was saved against.
 
     Returns the TOTAL final (post-modifier) amount actually dealt across every
     valid type — Vex: "hit a creature ... and deal damage to the
@@ -191,7 +196,11 @@ def apply_damage(
                 roll=roll.as_damage_roll() if roll is not None else None,
                 sneak_attack=srd_type == sneak_attack_type,
                 frenzy=srd_type == frenzy_type,
-                adjustments=_adjustments(srd_type, resistances, immunities, vulnerabilities),
+                adjustments=[
+                    *(("evasion",) if evaded else ()),
+                    *_adjustments(srd_type, resistances, immunities, vulnerabilities),
+                ],
+                potent_cantrip=potent_cantrip,
             )
         )
     if held_on:

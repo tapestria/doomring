@@ -20,6 +20,7 @@ are the event-producing wrapper around it.
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,14 +164,14 @@ class DeathSaveResult:
 
 
 def _roll_d20(
-    rng: random.Random, modifier: int = 0, *, defies_death: bool = False, lucky: bool = False
+    rng: random.Random, modifier: int, *, helped_by: Sequence[str], lucky: bool
 ) -> D20Result:
     """The death save's D20 Test through the shared primitive (F2c).
 
     ``modifier`` is the SRD 5.2 Exhaustion penalty and what is added to any saving
     throw (a death save is one, hence a D20 Test); a flat modifier never adds a draw.
     """
-    sources = AdvantageSources(advantage=("trait",)) if defies_death else AdvantageSources()
+    sources = AdvantageSources(advantage=("effect",) if helped_by else (), causes=tuple(helped_by))
     return roll_d20_test(rng, modifier, sources, lucky=lucky)
 
 
@@ -182,6 +183,7 @@ def roll_death_save(
     lucky: bool = False,
     bonus: int = 0,
     bonus_dice: str | None = None,
+    helped_by: Sequence[str] = (),
 ) -> DeathSaveResult:
     """Roll a single death save for ``combatant`` and return the resulting
     events + updated combatant state.
@@ -190,6 +192,8 @@ def roll_death_save(
     Throws. Moreover, when you roll 18-20 on a Death Saving Throw, you gain the
     benefit of rolling a 20 on it." ``lucky`` is Halfling Luck. ``bonus`` and
     ``bonus_dice`` are what counts on any saving throw: an Aura of Protection, Bless.
+    ``helped_by`` names the effects that give Advantage (SRD 5.2 Beacon of Hope: "each
+    target has Advantage on Wisdom saving throws and Death Saving Throws").
 
     Caller-owned preconditions:
     - ``combatant`` is a Character at 0 HP and not yet stable / not yet dead.
@@ -208,7 +212,8 @@ def roll_death_save(
     # What is added changes the TOTAL; the nat-1 / nat-20 special
     # outcomes still read the KEPT die (SRD 5.2 Exhaustion + §Dying).
     modifier = d20_test_penalty(combatant.conditions) + bonus
-    roll = _roll_d20(rng, modifier, defies_death=defies_death, lucky=lucky)
+    helpers = [*(("Survivor",) if defies_death else ()), *helped_by]
+    roll = _roll_d20(rng, modifier, helped_by=helpers, lucky=lucky)
     total = roll.total + (roll_expr(bonus_dice, rng) if bonus_dice else 0)
     natural = roll.kept
     as_a_20 = natural >= (18 if defies_death else 20)
@@ -242,6 +247,8 @@ def roll_death_save(
             natural=natural,
             modifier=total - natural,
             dice=list(roll.dice),
+            advantage=roll.mode,
+            causes=list(roll.causes),
         )
     )
 
