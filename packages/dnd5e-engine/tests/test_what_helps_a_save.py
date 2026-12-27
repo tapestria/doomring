@@ -10,10 +10,11 @@ import pytest
 from dnd5e_srd_data.schema.common import PassiveEffect
 
 from dnd5e_engine import ActiveEffect
-from dnd5e_engine.events import ConcentrationCheck, SaveRolled
+from dnd5e_engine.events import ConcentrationCheck, DeathSaveRolled, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.types.effects import ActiveEffectChange
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 HERO, MAGE, FRIEND = "char:hero", "char:mage", "char:friend"
@@ -172,3 +173,43 @@ def test_what_helps_a_save_helps_to_keep_concentration() -> None:
     assert check.advantage == "normal"
     warlock = {"classes": {"cleric": 4, "warlock": 1}, "chosen_features": ("eldritch-mind",)}
     assert _concentration(**warlock).advantage == "advantage"
+
+
+def _death_saves(friend: Any = None, *effects: ActiveEffect) -> list[DeathSaveRolled]:
+    """The first death save of a hero at 0 Hit Points, 10 feet from a friend, by seed."""
+    found = []
+    for seed in range(12):
+        hero = pc(HERO, hp_current=0, zone_id=cell_id(0, 5))
+        party = [hero, *([friend] if friend else [])]
+        encounter = [foe(zone_id=cell_id(9, 9))]
+        _, live = start(party, seed=seed, encounter=encounter, active_effects=list(effects))
+        found.append(events(live, DeathSaveRolled)[0])
+    return found
+
+
+@pytest.mark.parametrize(
+    ("friend", "spell", "least", "most"),
+    [(None, None, 0, 0), (True, None, 4, 4), (None, "1d4", 1, 4), (None, "-1d4", -4, -1)],
+)
+def test_what_helps_a_save_helps_a_death_save(
+    friend: bool | None, spell: str | None, least: int, most: int
+) -> None:
+    """SRD 5.2 Death Saving Throws: "you must make a special saving throw", so an Aura of
+    Protection, Bless and Bane count on it."""
+    effects = []
+    if spell:
+        change = ActiveEffectChange(key="system.bonuses.abilities.save", mode="add", value=spell)
+        effects = [
+            ActiveEffect(
+                id="b", name="B", origin=f"cast:b:{FRIEND}", target_id=HERO, changes=[change]
+            )
+        ]
+    saves = _death_saves(_paladin(6, 2) if friend else None, *effects)
+    for save in saves:
+        assert save.natural is not None
+        assert least <= save.roll_total - save.natural <= most
+        assert save.modifier == save.roll_total - save.natural
+        if save.natural not in (1, 20):
+            assert (save.outcome == "success") == (save.roll_total >= 10)
+    lifted = [s for s in saves if s.natural and (s.natural >= 10) != (s.roll_total >= 10)]
+    assert bool(lifted) == bool(friend or spell)

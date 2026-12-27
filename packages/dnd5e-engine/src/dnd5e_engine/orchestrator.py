@@ -182,9 +182,11 @@ from dnd5e_engine.combat.area_aiming import (
     _spell_is_self_or_targetless,
 )
 from dnd5e_engine.combat.effect_projection import (
+    _aura_of_protection,
     _build_hydration_payload,
     _fold_active_effect_changes,  # noqa: F401
     _project_target_modifiers,  # noqa: F401
+    _save_entry,
     _settled_saves,
     unread_changes,
 )
@@ -3440,6 +3442,8 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
         live.rng,
         defies_death=_SURVIVOR in features,
         lucky=HALFLING_LUCK in features,
+        bonus=_aura_of_protection(live, actor),
+        bonus_dice=_save_entry(live, actor).get("passive_save_bonus"),
     )
     for ev in result.events:
         _emit(live, ev)

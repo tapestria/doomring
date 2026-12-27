@@ -695,8 +695,8 @@ class DeathSaveRolled(BaseModel):
     running_failures: int
     # The D20 Test breakdown, as on ``SaveRolled``: ``natural`` is the kept d20
     # face and ``modifier`` the sum of everything added to it (the Exhaustion
-    # penalty), so ``roll_total == natural + modifier``. ``dice`` is the one d20
-    # drawn.
+    # penalty, an Aura of Protection, Bless's d4), so
+    # ``roll_total == natural + modifier``. ``dice`` holds the d20s drawn.
     natural: int | None = None
     dice: list[int] = Field(default_factory=list)
     modifier: int | None = None
