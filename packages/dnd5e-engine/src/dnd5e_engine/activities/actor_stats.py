@@ -79,3 +79,6 @@ def skill_ability(skill: str) -> Ability | None:
     if name is None:
         return None
     return _CODE_BY_NAME.get(name)
+
+
+__all__ = ["skill_ability"]

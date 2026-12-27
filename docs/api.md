@@ -1,10 +1,11 @@
 # API reference
 
-Rendered from source docstrings, covering the public API surface
-(`dnd5e_engine.__all__`). Every symbol below is exported from the top-level
-`dnd5e_engine` package, and that list is pinned by
-`tests/test_public_api_surface.py` — nothing here can change without the test
-changing with it.
+Rendered from source docstrings, covering the public API surface. What a fight needs
+is exported from the top-level `dnd5e_engine` package (`dnd5e_engine.__all__`). The
+rest is imported from the module it is shown under, and each of those modules lists
+its public names in its own `__all__`. A name that no `__all__` lists can change in
+any release. `tests/test_public_api_surface.py` pins the top-level names and the
+public modules.
 
 For what the engine actually resolves behind these signatures, see the
 [capability matrix](capabilities.md).
@@ -115,6 +116,54 @@ drive the engine from a different corpus.
       members_order: source
       members:
         - BuildRefusedError
+        - AbilityName
+        - ABILITY_NAME_BY_CODE
+        - AbilityScoreMethod
+        - validate_ability_score_method
+        - ability_score_improvement
+        - HpMode
+        - hit_die_size
+        - fixed_hit_points
+        - AcCalcMode
+        - armor_class
+        - armor_speed_penalty
+        - mastery_categories
+        - weapon_mastery_count
+        - names_weapon
+        - subclass_gate_level
+
+::: dnd5e_engine.rules.uses
+    options:
+      members_order: source
+
+::: dnd5e_engine.activities.scale
+    options:
+      members_order: source
+      members:
+        - build_scale_values
+
+::: dnd5e_engine.activities.passive_stats
+    options:
+      members_order: source
+      members:
+        - interpret_passive_stats
+        - DerivedPassiveStats
+
+::: dnd5e_engine.types.senses
+    options:
+      members_order: source
+
+::: dnd5e_engine.activities.actor_stats
+    options:
+      members_order: source
+      members:
+        - skill_ability
+
+::: dnd5e_engine.activities.attack
+    options:
+      members_order: source
+      members:
+        - is_monk_weapon
 
 ## Spellcasting
 
@@ -140,6 +189,47 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - RitualCast
         - SPELL_SLOT_TABLE
         - PACT_SLOT_TABLE
+        - attack_count
+        - counted_activity
+        - creatures_affected
+        - follows_a_hit
+        - on_hit_extra_damage
+        - only_on_its_caster
+        - lasting_emanation
+        - lasting_ground
+        - LEAPS_FT
+
+### Areas
+
+::: dnd5e_engine.areas
+    options:
+      members_order: source
+      members:
+        - AreaTemplate
+        - area_activity
+        - area_template
+        - area_cells
+        - creature_count
+
+### Summons, shapes and teleports
+
+::: dnd5e_engine.activities.conjuration
+    options:
+      members_order: source
+      members:
+        - CONSTRUCTS
+        - SUMMONS
+        - wild_shape_tier
+
+::: dnd5e_engine.activities.teleport
+    options:
+      members_order: source
+      members:
+        - TELEPORT_SPELLS
+        - TELEPORT_FEATURES
+        - Teleport
+
+## Building a party member
 
 ::: dnd5e_engine.build_party
     options:
@@ -185,6 +275,14 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - ActiveEffectChange
         - ActiveEffectDuration
         - EffectSource
+
+::: dnd5e_engine.activities.effects
+    options:
+      members_order: source
+      members:
+        - HP_MAX_KEY
+        - opens_to_attack
+        - passive_effect_to_active_effect
 
 ## Dice
 

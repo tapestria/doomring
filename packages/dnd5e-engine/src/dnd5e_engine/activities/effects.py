@@ -387,3 +387,6 @@ def apply_activity_effects(
                 )
             else:
                 _LOGGER.info("effect_status_unmapped status=%s", status)
+
+
+__all__ = ["HP_MAX_KEY", "opens_to_attack", "passive_effect_to_active_effect"]

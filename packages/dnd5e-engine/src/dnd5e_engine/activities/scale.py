@@ -181,3 +181,6 @@ def build_scale_values(
         if feature_doc is not None:
             _walk_owner_scales(feature_slug, feature_doc, feature_level, out)
     return out
+
+
+__all__ = ["build_scale_values"]

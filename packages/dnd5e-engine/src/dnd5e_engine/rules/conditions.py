@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-if TYPE_CHECKING:
-    from dnd5e_engine.types.conditions import ActiveCondition, ConditionScope
+from dnd5e_engine.types.conditions import ActiveCondition, ConditionScope
 
 
 class Condition(StrEnum):
@@ -184,10 +183,6 @@ def get_condition_effects(condition: Condition) -> list[str]:
 
 def active_condition_names(conditions: list[ActiveCondition]) -> list[str]:
     """Extract string condition names from list[ActiveCondition] for legacy helper compatibility."""
-    from dnd5e_engine.types.conditions import (
-        ActiveCondition as _ActiveCondition,  # noqa: F401 (runtime import)
-    )
-
     return [c.condition for c in conditions]
 
 
@@ -211,8 +206,6 @@ def apply_condition_with_implies(
     effect (FX-05). Set on the root condition only; implied conditions inherit
     source_entity_id="implied:{condition}" with no effect link.
     """
-    from dnd5e_engine.types.conditions import ActiveCondition
-
     existing_names = {c.condition for c in current_conditions}
     result = list(current_conditions)
 

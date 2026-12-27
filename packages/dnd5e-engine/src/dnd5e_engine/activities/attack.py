@@ -1573,3 +1573,6 @@ def _roll_base_weapon_damage(
             first_type = part.damage_type
         by_type[part.damage_type] += rolled
     return first_type
+
+
+__all__ = ["is_monk_weapon"]
