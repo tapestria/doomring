@@ -925,6 +925,13 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: "_apply_action_outcome(" in _combat_src(),
         "`ActionOutcomeText`",
     ),
+    "| Using an item |": (
+        lambda: (
+            "def _wrong_creature_failure(" in _combat_src()
+            and "def _item_use_counter_key(" in _combat_src()
+        ),
+        "⚠️ Partial",
+    ),
     "Deflect Attacks, Deflect Energy": (
         lambda: {"deflect-attacks", "deflect-energy"} <= REACTION_FEATURES,
         "✅",

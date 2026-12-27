@@ -153,13 +153,18 @@ the monster's own turn. The scale and its reasons are in
 `activities/monster_choice.py`. At the start
 of a living monster's own turn the engine rolls
 Recharge for each spent recharge action, applies Regeneration and refills its
-legendary-action pool. Legendary actions are host-driven:
+legendary-action pool. For a legendary action, call
 `advance_monster_turn(handle, legendary=True)` after another creature's turn
-ends. Legendary Resistance is armed ahead of a save with
+ends, or start with `start_combat(plays_legendary_actions=True)`: each legendary
+creature then takes one by itself as another creature's turn ends, before the next
+begins. Legendary Resistance is armed ahead of a save with
 `resolve_legendary_resistance`. The capability matrix lists the traits the
 engine consumes.
 
 ## What a hit does besides damage
+
+Where an attack's text gives other damage or Advantage in some case, it counts: a Goblin's extra 1d4
+with Advantage, the smaller bite of a Bloodied swarm, a Goat's charge, a Shark on a creature that is hurt.
 
 `MonsterAction.outcome` is what the dataset reads out of an action's own text, and the engine applies
 its `conditions` on each hit and failed save with the limits they carry: a largest size, an
@@ -182,8 +187,8 @@ where it stands in for the damage (`hp_at_most`), the damage isn't dealt. The [c
   data. A Speed that is for one form only, such as the Werewolf's 40 feet, is text in
   `Monster.form_speeds`, and the fight uses `movement`. A lycanthrope's curse comes out as
   `ActionOutcomeText`.
-- Some `special_abilities` (Flyby, Nimble Escape) and the ability-check half of
-  Sunlight Sensitivity.
+- Most `special_abilities` beyond those in the capability matrix (Flyby, Nimble Escape, a golem's
+  absorption, Death Burst), and the ability-check half of Sunlight Sensitivity.
 - Commanding a stat block's save actions (a Breath Weapon).
 - Walking to the place from where an area would catch most.
 - What only heals, protects or moves: the engine never chooses it.

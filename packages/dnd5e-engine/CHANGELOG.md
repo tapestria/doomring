@@ -13,8 +13,7 @@ between the three rise to `>=0.15.0`: upgrade them together.
 
 A walk through every spell, item, class feature and stat block of the data found rules that fights left out
 or got wrong. What "Fixed" lists plays by the text of SRD 5.2 now, so a fight that meets one of those
-rules can roll other dice than before with the same seed. Fights take less processor time: about 15 percent
-less in the fights of `scripts/fight_check.py`.
+rules can roll other dice than before with the same seed.
 
 ### Added
 
@@ -23,12 +22,11 @@ less in the fights of `scripts/fight_check.py`.
   parts that `docs/api.md` lists.
 - `dnd5e_engine.types.senses` holds `CombatantSenses` and `CombatantMovementModes`. Importing them from
   `dnd5e_engine.activities.passive_stats` gives the same classes.
-- `rules.effects.once_per_spell`: of the effects on a creature, those that count when a spell was cast on
-  it more than once.
 - `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
   Reactions.
 - `PlayerIntent.spell_option_id`: which of `spellcasting.cast_options` the spell of a used item does.
   `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
+  `spellcasting.resistance_choices`: those of a Potion of Resistance.
 - `spell_clauses`: whom a spell or item can affect (`ONLY_ON`, `can_affect`) and whose save against it goes
   another way (`save_clause`).
 - `start_combat(plays_legendary_actions=True)`: each legendary creature takes its action by itself as
@@ -45,10 +43,10 @@ less in the fights of `scripts/fight_check.py`.
 - `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
   six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
   `existing_concentration` and `ieffect_graph`.
-- `orchestrator` does in one place what it did in several for the same thing, and eight parts of it are
-  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. The split
+- `orchestrator` does in one place what it did in several for the same thing, and nine parts of it are
+  modules of the new private package `dnd5e_engine.combat`: 12,300 lines are left of 20,200. The split
   itself changes no event or roll. The parts keep logging as `dnd5e_engine.orchestrator`.
-- What `dnd5e_engine.orchestrator.__all__` lists is still imported from there. About 270 names that it never
+- What `dnd5e_engine.orchestrator.__all__` lists is still imported from there. About 280 names that it never
   listed are gone from `orchestrator`: what moved to `dnd5e_engine.combat` or was merged away, and what
   `orchestrator` had only imported for itself, such as `WayOut`, which is in `dnd5e_engine.views`.
 - The classes `PlayerIntent`, `CombatHandle`, `ReactionOffer` and `IntentRejectedError` are defined in
@@ -63,8 +61,8 @@ less in the fights of `scripts/fight_check.py`.
 ### Removed
 
 - Internal helpers that nothing called: `activities.scale.resolve_scale_value` (use `build_scale_values`),
-  `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity`, and the `in_crit`
-  variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
+  `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity` (use `once_per_spell`),
+  and the `in_crit` variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
   activity still reads `in_crit`.
 
 ### Fixed
@@ -94,17 +92,20 @@ less in the fights of `scripts/fight_check.py`.
 - What an item does to its user alone lands on the user, whoever is named and also when nobody is: a Periapt
   of Health and a Ring of Regeneration healed nobody and were used up. False Life and other healing with
   range Self needs no target either.
-- A Potion of Growth or of Diminution asks its drinker for no save, and the Potion of Diminution reduces.
-  Whoever casts a harmless spell on itself alone makes no save against it.
+- A Potion of Growth or of Diminution asks its drinker for no save. The first only enlarges, the second
+  only reduces.
+- Whoever casts a harmless spell on itself alone makes no save against it.
 - A power of an item that has uses of its own, such as "once until the next dawn", keeps count of them,
   under `item_use:<item>:<activity id>`.
 - Manacles and a Chain: whoever uses them makes the check, not the creature to be bound, and only a creature
   that is Grappled, Incapacitated or Restrained can be bound.
-- Chromatic Orb, Dragon's Breath and Sorcerous Burst deal the `damage_type` asked for. It was ignored, and
-  the first type of the data dealt.
-- A spell for creatures of one type (Hold Person, Dominate Beast, Animal Friendship and others) and Holy
-  Water are refused on any other creature, before anything is spent, and monsters no longer cast them at
-  such a creature. Animal Shapes, Gaseous Form and Sequester are refused on an enemy, who is not willing.
+- Chromatic Orb and Dragon's Breath deal the `damage_type` asked for. It was ignored, and the first type of
+  the data dealt.
+- A spell for creatures of one type (Hold Person, Dominate Beast, Animal Friendship and others), Holy
+  Water, Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on any
+  other creature, before anything is spent, and monsters no longer cast such a spell at one. An area
+  leaves such creatures out (Calm Emotions). Animal Shapes, Gaseous Form and Sequester are refused on an
+  enemy, who is not willing.
 - Saves that the text of a spell settles or changes: Sleep never works on an elf or a creature immune to
   Exhaustion, nor Flesh to Stone on a Construct or Enthrall on whoever is fought; a Plant fails against
   Blight; a Construct has Disadvantage against Shatter; whoever is fought has Advantage against the charms
@@ -127,11 +128,8 @@ less in the fights of `scripts/fight_check.py`.
 - A monster no longer counts damage that its target is immune to when it chooses what to do.
 - A Potion of Resistance gives the one damage type that is named (`damage_type`), and nothing is drunk
   without it. It gave Resistance to all ten types.
-- A Potion of Growth only enlarges, and the potions and crystal balls whose text says so need no
-  Concentration for their spell.
+- The potions and crystal balls whose text says so need no Concentration for their spell.
 - An item that is used up and has no rule data of its own, such as a Spell Scroll, goes when it is used.
-- Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on anyone but an
-  Elemental, before anything is spent.
 - The damage that a class feature adds by itself is in the hit: `agonizing-blast` with Eldritch Blast,
   Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal Strike.
   `PlayerIntent.damage_type` on an attack chooses the type of a strike. A host names the type of Elemental

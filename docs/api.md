@@ -188,6 +188,8 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - count_scales_with_cast_level
         - cast_options
         - CastOption
+        - damage_choices
+        - resistance_choices
         - later_activities
         - resolve_ritual_cast
         - RitualCast
@@ -304,6 +306,9 @@ goes another way. For a host that wants to know before it submits an intent.
       members:
         - HP_MAX_KEY
         - opens_to_attack
+        - hides_until_it_acts
+        - shows_up
+        - takes_invisibility_away
         - passive_effect_to_active_effect
 
 ## Dice
@@ -330,5 +335,6 @@ goes another way. For a host that wants to know before it submits an intent.
         - EffectApplied
         - EffectExpired
         - ConcentrationDropped
+        - HeldOn
         - AdvantageSource
         - IntentType

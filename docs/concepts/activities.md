@@ -17,12 +17,15 @@ reference: `"attack"` consumes `weapon_id`, `"cast_spell"` consumes
 loader and walks its activities through the per-kind resolvers, emitting the
 resulting `CombatEvent` stream.
 
-An `"attack"` walks only the weapon's attacks and the riders its hit triggers
+An `"attack"` makes one attack with the weapon and walks the riders its hit triggers
 (activities with no activation of their own, such as a Mace of Disruption's
 save). An activity the wielder activates (a Trident of Fish Command's
 Dominate Beast, a Mace of Terror's Wave of Terror) fires only through
 `"use_item"`, which resolves one activity: the one `activity_id` names, else
-the one that spends the item's charges (all of them when none does). A
+the one that spends the item's charges (all of them when none does). It reaches
+as far as the item does and needs sight of a target. When the item casts a
+spell, `spell_option_id` names one of the spell's `cast_options`, and
+`damage_type` the type where the user chooses it. A
 `"use_item"` whose activities all activate as a Bonus Action (a Potion of
 Healing) costs the Bonus Action and keeps the turn.
 

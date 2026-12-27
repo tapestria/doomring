@@ -203,6 +203,8 @@ their own way:
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
 | Stunning Strike | `use_feature` on the creature just hit |
 | Open Hand Technique | `use_feature` with `option` Addle, Push or Topple, on the creature that a strike of Flurry of Blows just hit |
+| Divine Strike, Primal Strike | By itself, once a turn. `damage_type` with the attack chooses what it deals |
+| Relentless Endurance, Relentless Rage | By itself, when a fall to 0 Hit Points comes and a use is left |
 | Turn Undead | `use_feature`. Every Undead foe within 30 ft, or those in `targets`, or all but those in `spare`. Sear Undead's damage comes with it |
 
 The replies say what each gave and what it left to spend, and after a hit that Stunning Strike or Open
@@ -666,6 +668,9 @@ they are built from the same parts:
   Resistance, for as long as it is carried.
 - An item can heal, or cast an SRD spell, once or a number of times each day.
 
+An item with several powers asks which one: `option` names it, in a fight and in `cast_or_use`. The server
+counts the uses of each.
+
 Anything else in an item's description is story, and the assistant applies it. Which campaigns can
 use an item, and how to change or remove one: see [Homebrew](#homebrew).
 
@@ -843,8 +848,8 @@ once it is made anew.
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
 - Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
 - The action that Hide takes. Only a Rogue's Cunning Action pays for it, with the Bonus Action.
-- How big a creature is that someone grapples, shoves or pushes with a weapon's Push, and the free hand
-  that a Grapple needs. The SRD's limit is one size larger than the attacker, and Large for Push.
+- How big a creature is that someone grapples or shoves, and the free hand that a Grapple needs. The SRD's
+  limit is one size larger than the attacker.
 - How far Etherealness and Pass without Trace reach, and at what level Etherealness takes others along.
   Holy Aura is played for one creature.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
