@@ -1820,6 +1820,9 @@ def _resolve_monster_attack_activities(
         resolve_activity(activity, source, weapon=None)
         if action is not None:
             _apply_action_outcome(live, actor, action, source, since)
+        # What helps or hinders "the next attack roll" is spent on this one, before
+        # the next attack of a Multiattack.
+        _consume_attack_roll_grants(live, actor, target_list, since)
         # The next attack of a Multiattack finds the target as this one left it:
         # Prone, Restrained, or no longer up.
         now = [_find_combatant(live, target.entity_id) for target in target_list]
@@ -1833,14 +1836,6 @@ def _resolve_monster_attack_activities(
         if (not up and cover_origin is None) or _fell(live, actor) or taken == len(parts):
             break
         actx = context([target for target in now if target is not None and target.is_alive])
-    # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap:
-    # one-use pops, shared with the C18 monster-cast
-    # attack-roll branch via ``_consume_attack_roll_grants``. A monster
-    # attack never produces a Vex/Sap proc itself (no ``Weapon``), so
-    # the fold below is a no-op here in practice — wired for symmetry /
-    # future monster weapons.
-    _consume_attack_roll_grants(live, actor, target_list, pre_event_count)
-    _fold_mastery_procs(live, actor.entity_id, actx)
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
     # moment IT makes an attack roll (no monster gambit currently

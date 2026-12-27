@@ -75,6 +75,7 @@ less in the fights of `scripts/fight_check.py`.
 - Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing and the
   False Life of Fiendish Vigor take the highest number of every die.
 - Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
+- Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
 
 ## [0.14.0]
 
