@@ -31,6 +31,8 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
 - `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
   six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
   `existing_concentration` and `ieffect_graph`.
+- `orchestrator` is about 540 lines shorter: what it did in several places for the same thing, it does in one.
+  No public name, event or roll changes.
 
 ### Removed
 
