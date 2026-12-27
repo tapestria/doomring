@@ -119,6 +119,7 @@ def roll_save(
       save short-circuits to a failed ``SaveRoll`` with NO d20 draw, so the
       deterministic rng stream is not perturbed (matches ``conditions.py``).
     * ``ctx.willing_ids`` — a creature that chose to fail does so with no draw.
+    * ``ctx.settled_saves`` — the text of the spell settles it with no draw.
     * ``ctx.passive_save_adv[id]`` / ``ctx.passive_save_dis[id]`` — advantage /
       disadvantage on the d20, fed to the shared ``roll_d20_test`` primitive
       (F2c); an ability present in both cancels to normal (SRD 5.2 §Advantage
@@ -150,6 +151,10 @@ def roll_save(
     )
     if target.entity_id in ctx.willing_ids:
         return unrolled
+    if target.entity_id in ctx.settled_saves:
+        succeeds, cause = ctx.settled_saves[target.entity_id]
+        settled = replace(unrolled, succeeded=succeeds, causes=(cause,))
+        return _convert_if_legendary_resistance_armed(ctx, target, settled)
     if _is_auto_fail(ctx, target, ability):
         held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
         why = tuple(sorted(condition.capitalize() for condition in held))

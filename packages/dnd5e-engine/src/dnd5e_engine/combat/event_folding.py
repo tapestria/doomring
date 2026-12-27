@@ -32,6 +32,7 @@ from dnd5e_engine.activities.d20 import (
 from dnd5e_engine.activities.dice import roll_expr, rolled_damage_part
 from dnd5e_engine.activities.effects import (
     effect_id_from_name,
+    hides_until_it_acts,
     is_condition_immune,
     opens_to_attack,
 )
@@ -46,6 +47,7 @@ from dnd5e_engine.combat.effect_projection import (
     _marked_by,
     _on_hit_extra_damage,
     _save_entry,
+    _shown_up_by,
 )
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat, _OpenHit, _Volley
@@ -136,6 +138,7 @@ from dnd5e_engine.events import (
     ReactionTriggered,
     SaveCause,
     SaveRolled,
+    SpellCast,
     Stabilized,
     TempHpApplied,
     TurnStarted,
@@ -263,6 +266,7 @@ def _attacker_context_kwargs(
     return {
         "on_hit_extra_damage": _on_hit_extra_damage(live, current),
         "hunted_ids": _marked_by(live, current.entity_id, _HUNTERS_MARK),
+        "shown_up_by": _shown_up_by(live, current, target_list),
         "passive_damage_modifiers": payload["passive_damage_modifiers"],
         "save_modifiers": payload["save_modifiers"],
         "check_modifiers": payload["check_modifiers"],
@@ -1053,6 +1057,8 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     A ``CastFailed`` gets the refused item or feature the same way
     (``_named_refusal``).
     """
+    if isinstance(event, Death) and _warded_from(live, event):
+        return
     if isinstance(event, AttackRolled):
         _spend_attack_roll_marks(live, event)
     if isinstance(event, EffectExpired):
@@ -1069,6 +1075,7 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
             }
         )
     _publish(live, event)
+    _show_who_acted(live, event, dealer_id)
 
     if isinstance(event, AttackRolled):
         for effect in list(live.active_effects.get(event.target_id, [])):
@@ -1133,9 +1140,37 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     if isinstance(event, Death):
         if event.target_id in live.dead_ids:
             return
-        # A ``Death`` reaches this fold only from a failed death save, rolled
-        # by the dying creature on its own turn: nobody dealt it.
-        _record_death(live, event, killer_id=None)
+        # A ``Death`` reaches this fold from a failed death save, rolled by the dying
+        # creature on its own turn, which nobody dealt, and from a spell that kills at once.
+        _record_death(live, event, killer_id=dealer_id)
+        live.tracked_hp[event.target_id] = 0
+        _update_combatant(live, event.target_id, hp_current=0)
+
+
+def _warded_from(live: _LiveCombat, death: Death) -> bool:
+    """Whether a Death Ward negates a death without damage, which uses the ward up. SRD 5.2:
+    "that effect is instead negated against the target, and the spell ends."""
+    ward = _death_ward_on(live, death.target_id) if death.reason == "instant_kill" else None
+    if ward is not None:
+        _expire_effect(live, ward, "expended")
+    return ward is not None
+
+
+def _show_who_acted(live: _LiveCombat, event: CombatEvent, dealer_id: str | None) -> None:
+    """End the invisibility that lasts until its bearer acts
+    (``activities.effects.hides_until_it_acts``)."""
+    match event:
+        case AttackRolled():
+            creature_id: str | None = event.attacker_id
+        case SpellCast():
+            creature_id = event.actor_id
+        case DamageApplied(amount=amount) if amount > 0:
+            creature_id = dealer_id
+        case _:
+            return
+    for effect in list(live.active_effects.get(creature_id or "", [])):
+        if hides_until_it_acts(effect):
+            _expire_effect(live, effect, "expended")
 
 
 def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:

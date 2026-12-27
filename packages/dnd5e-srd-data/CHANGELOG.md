@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What a successful save leaves of the damage follows the stat block for the Pseudodragon's Sting,
   the Gelatinous Cube's Engulf, the Solar's Slaying Bow, the Scorching Sands of the Brass Dragons
   and the Giggling Magic of the Copper Dragons.
+- Color Spray and Divine Word give the Blinded and Deafened conditions, and Ray of Sickness the Poisoned
+  condition: their effects had no condition, or were missing. Sequester affects only a willing creature.
 
 ## [0.14.0]
 

@@ -766,6 +766,8 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     # currently marked by your Hunter's Mark." No roll uses that up.
     if target.entity_id in ctx.hunted_ids and ctx.has_feature(ctx.caster, _PRECISE_HUNTER):
         now.append("Precise Hunter")
+    if target.entity_id in ctx.shown_up_by:
+        now.append(ctx.shown_up_by[target.entity_id])
     ctx.spent_once.update(opened)
     return now
 

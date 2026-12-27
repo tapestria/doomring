@@ -2613,6 +2613,8 @@ _AFFECTS_CORRECTIONS: dict[tuple[str, str], dict[str, bool | str]] = {
     # "Each creature of your choice within 30 feet of you must succeed on a DC
     # 15 Wisdom saving throw"
     ("mace-of-terror", "owojSA2KZWmv61Nj"): {"choice": True},
+    # "you magically sequester an object or a willing creature"
+    ("sequester", "mDRkoRyY7Fj5Wwvu"): {"type": "willing"},
 }
 
 
@@ -2759,6 +2761,42 @@ def _apply_web_correction(spell: Spell) -> Spell:
     return spell.model_copy(update={"activities": [save], "passive_effects": [caught]})
 
 
+#: The conditions that upstream leaves to the name of an effect, by ``(spell slug, effect
+#: _id)``. SRD 5.2 Color Spray: "have the Blinded condition". Divine Word, its table: "The
+#: target has the Blinded and Deafened conditions for 10 minutes". A correction only fills
+#: an effect without statuses. The pins live in ``tests/test_spell_condition_corrections.py``.
+_STATUS_CORRECTIONS: dict[tuple[str, str], list[str]] = {
+    ("color-spray", "DKl58EVNaSX976co"): ["blinded"],
+    ("divine-word", "8O8KymREuOZFi45g"): ["blinded", "deafened"],
+    ("divine-word", "qZvAfjU2H6Fg6y6M"): ["deafened"],
+}
+
+
+def _apply_condition_corrections(spell: Spell) -> Spell:
+    """Give the effects of ``_STATUS_CORRECTIONS`` their conditions, and Ray of Sickness the
+    effect upstream lacks: "On a hit, the target ... has the Poisoned condition until the end
+    of your next turn"."""
+    effects = [
+        effect.model_copy(update={"statuses": statuses})
+        if not effect.statuses
+        and (statuses := _STATUS_CORRECTIONS.get((spell.slug, effect.id))) is not None
+        else effect
+        for effect in spell.passive_effects
+    ]
+    if spell.slug != "ray-of-sickness" or effects:
+        return spell.model_copy(update={"passive_effects": effects})
+    poisoned = PassiveEffect(
+        id="rayPoisoned00000",
+        name="Poisoned",
+        statuses=["poisoned"],
+        duration={"rounds": 1},
+        transfer=False,
+    )
+    [attack] = spell.activities
+    attack = attack.model_copy(update={"effects": [AppliedEffectRef(id=poisoned.id)]})
+    return spell.model_copy(update={"activities": [attack], "passive_effects": [poisoned]})
+
+
 def translate_spell_yaml(
     yaml_path: Path,
     *,
@@ -2809,7 +2847,7 @@ def translate_spell_yaml(
         review=ReviewState(),
         foundry_uuid=_spell_foundry_uuid(yaml_path, doc),
     )
-    return _with_ending(_apply_web_correction(spell))
+    return _with_ending(_apply_condition_corrections(_apply_web_correction(spell)))
 
 
 # --- advancement (shared by class/subclass/race) ---

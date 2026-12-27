@@ -25,6 +25,8 @@ less in the fights of `scripts/fight_check.py`.
   Reactions.
 - `PlayerIntent.spell_option_id`: which of `spellcasting.cast_options` the spell of a used item does.
   `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
+- `spell_clauses`: whom a spell or item can affect (`ONLY_ON`, `can_affect`) and whose save against it goes
+  another way (`save_clause`).
 
 ### Changed
 
@@ -97,6 +99,20 @@ less in the fights of `scripts/fight_check.py`.
   that is Grappled, Incapacitated or Restrained can be bound.
 - Chromatic Orb, Dragon's Breath and Sorcerous Burst deal the `damage_type` asked for. It was ignored, and
   the first type of the data dealt.
+- A spell for creatures of one type (Hold Person, Dominate Beast, Animal Friendship and others) and Holy
+  Water are refused on any other creature, before anything is spent, and monsters no longer cast them at
+  such a creature. Animal Shapes, Gaseous Form and Sequester are refused on an enemy, who is not willing.
+- Saves that the text of a spell settles or changes: Sleep never works on an elf or a creature immune to
+  Exhaustion, nor Flesh to Stone on a Construct or Enthrall on whoever is fought; a Plant fails against
+  Blight; a Construct has Disadvantage against Shatter; whoever is fought has Advantage against the charms
+  and dominations.
+- Power Word Kill kills a creature of 100 Hit Points or fewer, and deals its damage only above that. Power
+  Word Stun and Divine Word give what the Hit Points of the target call for, and no longer everything at
+  once. Death Ward negates such a death.
+- Invisibility, Mislead, the Potion of Invisibility and Dust of Disappearance end once the invisible
+  creature attacks, deals damage or casts a spell.
+- Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage.
+- Heroism gives its Temporary Hit Points at the start of each turn of the creature, and none with the cast.
 
 ## [0.14.0]
 

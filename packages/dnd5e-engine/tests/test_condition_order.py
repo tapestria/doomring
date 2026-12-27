@@ -24,7 +24,7 @@ handle, live = start(
         pc("char:b", initiative=15, attack_bonus=5, equipment=["longsword"]),
     ],
     seed=2,
-    encounter=[foe(hp_current=15, hp_max=15)],
+    encounter=[foe(hp_current=25, hp_max=25)],
 )
 act(
     handle, "char:cleric", intent_type="cast_spell", spell_id="divine-word", slot_level=7,

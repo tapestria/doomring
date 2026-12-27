@@ -64,7 +64,17 @@
         "units": "inst",
         "value": null
       },
-      "effects": [],
+      "effects": [
+        {
+          "id": "rayPoisoned00000",
+          "level": {
+            "max": null,
+            "min": null
+          },
+          "on_save": null,
+          "riders": null
+        }
+      ],
       "flags": {},
       "id": "dnd5eactivity000",
       "img": "",
@@ -143,7 +153,22 @@
     "value": ""
   },
   "name": "Ray of Sickness",
-  "passive_effects": [],
+  "passive_effects": [
+    {
+      "changes": [],
+      "description": "",
+      "disabled": false,
+      "duration": {
+        "rounds": 1
+      },
+      "id": "rayPoisoned00000",
+      "name": "Poisoned",
+      "statuses": [
+        "poisoned"
+      ],
+      "transfer": false
+    }
+  ],
   "preparation": {
     "mode": "prepared",
     "prepared": false

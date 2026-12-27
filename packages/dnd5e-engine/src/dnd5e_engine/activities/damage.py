@@ -35,18 +35,36 @@ vuln/resist/immune + the ``DamageApplied`` emission run through ``apply.py``.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, rolled_formula
+from dnd5e_engine.events import Death
 from dnd5e_engine.spellcasting import count_scales_with_cast_level
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import DamageActivity
 
     from .context import ActivityResolutionContext
+
+
+#: SRD 5.2 Power Word Kill: "If the target has 100 Hit Points or fewer, it dies.
+#: Otherwise, it takes 12d12 Psychic damage."
+_DIES_AT: Final = {"power-word-kill": 100}
+
+
+def _without_those_who_die(ctx: ActivityResolutionContext) -> ActivityResolutionContext:
+    """``ctx`` with the targets that are left once those the spell kills at once are dead."""
+    spell = ctx.effect_source.id if ctx.effect_source is not None else ""
+    if spell not in _DIES_AT:
+        return ctx
+    dying = [t for t in ctx.targets if t.hp_current <= _DIES_AT[spell]]
+    for target in dying:
+        ctx.event_emitter(Death(target_id=target.entity_id, reason="instant_kill"))
+    return replace(ctx, targets=[t for t in ctx.targets if t not in dying])
 
 
 def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> None:
@@ -64,6 +82,9 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
     ``ConditionApplied``); a damage activity has no save, so riders apply
     unconditionally per target (``save_succeeded=None``).
     """
+    ctx = _without_those_who_die(ctx)
+    if not ctx.targets:
+        return
     critical = activity.damage.critical
     is_crit = bool(critical.allow) and bool(ctx.variables.get("in_crit"))
 

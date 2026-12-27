@@ -16,7 +16,11 @@ from dnd5e_engine.activities.actor_stats import (
     skill_ability,
 )
 from dnd5e_engine.activities.conjuration import ENCHANTED_WEAPON_FLAG
-from dnd5e_engine.activities.effects import HP_MAX_KEY, passive_effect_to_active_effect
+from dnd5e_engine.activities.effects import (
+    HP_MAX_KEY,
+    passive_effect_to_active_effect,
+    shows_up,
+)
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
@@ -30,8 +34,10 @@ from dnd5e_engine.combat.roster import (
 )
 from dnd5e_engine.combat.targeting import (
     _allied_ids,
+    _combatant_can_see,
     _condition_check_sources,
     _fear_source_in_sight,
+    _is_enemy,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import (
@@ -44,6 +50,7 @@ from dnd5e_engine.rules.conditions import (
 )
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.effects import once_per_spell
+from dnd5e_engine.spell_clauses import save_clause
 from dnd5e_engine.spellcasting import on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
@@ -91,6 +98,48 @@ def _marked_by(live: _LiveCombat, caster_id: str, spell_slug: str) -> frozenset[
         and effect.source.id == spell_slug
         and effect.origin.split(":", 2)[2:] == [caster_id]
     )
+
+
+def _shown_up_by(
+    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
+) -> dict[str, str]:
+    """Per creature among ``targets`` whom a spell makes easy to hit for ``attacker``, the
+    spell's name (``activities.effects.shows_up``)."""
+    spells = {
+        target.entity_id: next(filter(None, map(shows_up, effects)), "")
+        for target in targets
+        if (effects := live.active_effects.get(target.entity_id))
+        and _combatant_can_see(live, attacker, target)
+    }
+    return {target_id: spell for target_id, spell in spells.items() if spell}
+
+
+def _settled_saves(
+    live: _LiveCombat,
+    caster: Combatant,
+    slug: str,
+    targets: Sequence[Combatant],
+    save_modifiers: dict[str, dict[str, Any]],
+) -> dict[str, tuple[bool, str]]:
+    """What the text of the spell or item ``slug`` says of its targets' saves
+    (``spell_clauses.save_clause``): the saves it settles, with Advantage and Disadvantage
+    written into ``save_modifiers``."""
+    settled: dict[str, tuple[bool, str]] = {}
+    for target in targets:
+        fought = _is_enemy(live, caster.entity_id, target.entity_id)
+        clause = save_clause(slug, target, fought=fought)
+        if clause is None:
+            continue
+        outcome, why = clause
+        if outcome in ("succeeds", "fails"):
+            settled[target.entity_id] = (outcome == "succeeds", why)
+            continue
+        entry = save_modifiers[target.entity_id]
+        for ability in entry["saves"]:
+            code = ability.upper()
+            entry["passive_save_adv" if outcome == "advantage" else "passive_save_dis"].append(code)
+            _name_save_mode(entry, code, why)
+    return settled
 
 
 # Features whose lasting effect is extra damage on a hit, by the class that has them. SRD

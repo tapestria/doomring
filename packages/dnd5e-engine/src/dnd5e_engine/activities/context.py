@@ -115,6 +115,11 @@ class ActivityResolutionContext:
     # comes only of a success (SRD 5.2 Manacles: "bind an unwilling ... creature ... if
     # you succeed on a DC 13 Dexterity (Sleight of Hand) check").
     caster_checks: bool = False
+    # Saves that go one way without a die, as the text of the spell or item says of such a
+    # creature, and why (``spell_clauses.save_clause``).
+    settled_saves: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    # What gives every attack roll against a creature Advantage, by the creature.
+    shown_up_by: dict[str, str] = field(default_factory=dict)
     # Player-supplied damage-type choice per activity id, for parts that offer a
     # CHOICE of damage type (``DamagePartBlock.types`` with >1 entry — e.g.
     # Chromatic Orb's [acid, cold, fire, ...]). Keyed by activity id; the chosen

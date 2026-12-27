@@ -184,6 +184,7 @@ from dnd5e_engine.combat.effect_projection import (
     _build_hydration_payload,
     _fold_active_effect_changes,  # noqa: F401
     _project_target_modifiers,  # noqa: F401
+    _settled_saves,
     unread_changes,
 )
 from dnd5e_engine.combat.event_folding import (
@@ -437,6 +438,7 @@ from dnd5e_engine.specs import (
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.spell_clauses import NOT_ON_THE_UNWILLING, can_affect
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     attack_count,
@@ -3293,6 +3295,20 @@ def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
         _expire_effect(live, effect, "duration")
 
 
+def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Heroism: "gains Temporary Hit Points equal to your
+    spellcasting ability modifier at the start of each of its turns"."""
+    for effect in live.active_effects.get(actor_id or "", []):
+        if effect.source is None or effect.source.id != "heroism":
+            continue
+        caster = _find_combatant(live, _origin_entity(effect.origin) or "")
+        ability = _spellcasting_ability_for(caster, "heroism") if caster is not None else None
+        amount = ability_modifier_of(caster, cast(Ability, ability)) if caster and ability else 0
+        if amount > 0:
+            _emit(live, TempHpApplied(target_id=effect.target_id, amount=amount))
+        return
+
+
 _SUPREME_HEALING: Final = "supreme-healing"
 
 
@@ -3819,6 +3835,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     live.lifecycle.register(
         "turn_start", _hook_expire_at_turn_start, key="engine:turn-start-expiry"
     )
+    live.lifecycle.register("turn_start", _hook_heroism, key="engine:heroism")
     live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
 
 
@@ -9464,7 +9481,8 @@ def _resolve_targets(
             and not any(a.kind in ("attack", "damage", "save") for a in cast.activities)
         ):
             targets = [current]
-    return targets
+    # SRD 5.2 Calm Emotions: "Each Humanoid in a 20-foot-radius Sphere".
+    return [target for target in targets if can_affect(_whose_text(intent), target)]
 
 
 # The items that bind a creature, as (item, Foundry activity id), and whom. SRD 5.2
@@ -9488,6 +9506,33 @@ def _binding_failure(
     ):
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason="target_invalid")
+
+
+def _whose_text(intent: PlayerIntent) -> str:
+    """The slug of the spell or item whose text says whom ``intent`` can affect."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    return spell.slug if spell is not None else intent.item_id or ""
+
+
+def _wrong_creature_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="target_invalid")`` for a creature that the spell or item can do
+    nothing to (``spell_clauses.ONLY_ON``), and for an enemy where the spell affects only the
+    willing (SRD 5.2 Sequester). One of the ``pre_resolution_gates``."""
+    if intent.intent_type not in ("cast_spell", "use_item"):
+        return None
+    texts = (_whose_text(intent), intent.item_id or "")
+    named = [c for c in live.initiative if c.entity_id in _named_ids(intent)]
+    for creature in named:
+        unwilling = NOT_ON_THE_UNWILLING.intersection(texts) and _is_enemy(
+            live, current.entity_id, creature.entity_id
+        )
+        if unwilling or not all(can_affect(slug, creature) for slug in texts):
+            return CastFailed(
+                actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="target_invalid"
+            )
+    return None
 
 
 def _willing_ids(
@@ -10407,6 +10452,7 @@ async def _resolve_player_intent(
         lambda: _cast_target_invalid_failure(live, current, actor_id, intent),
         lambda: _stabilizing_failure(live, actor_id, intent),
         lambda: _binding_failure(live, current, intent),
+        lambda: _wrong_creature_failure(live, current, intent),
         lambda: _area_target_failure(live, current, actor_id, intent, feature_invocation),
         lambda: _action_surge_failure(current, intent),
         lambda: _feature_target_failure(live, actor_id, intent, feature_invocation),
@@ -10660,6 +10706,7 @@ async def _resolve_player_intent(
             fetched_weapon, _primary_distance_ft
         )
         casting = _spell_and_level(intent, activities, cast_spell)
+        source = cast_spell or _spell_from_item(intent)
         actx = build_activity_context(
             current,
             targets,
@@ -10671,6 +10718,13 @@ async def _resolve_player_intent(
             concentration=cast_spell.concentration if cast_spell is not None else False,
             source_passive_effects=resolved.source_passive_effects,
             effect_source=resolved.effect_source,
+            settled_saves=_settled_saves(
+                live,
+                current,
+                source.slug if source is not None else intent.item_id or "",
+                targets,
+                payload["save_modifiers"],
+            ),
             activity_source_id=intent.weapon_id or intent.stat_block_action_id,
             # ``spell_book`` is the Foundry-uuid → Spell map a ``CastActivity``
             # delegates through (scroll/wand casting a referenced spell) — the

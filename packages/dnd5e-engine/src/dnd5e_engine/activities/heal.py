@@ -43,6 +43,12 @@ def has_healing(healing: DamagePartBlock) -> bool:
     return has_dice or bool(healing.bonus) or has_custom
 
 
+def _grants_each_turn(ctx: ActivityResolutionContext) -> bool:
+    """SRD 5.2 Heroism: "gains Temporary Hit Points equal to your spellcasting ability
+    modifier at the start of each of its turns", so none come with the cast."""
+    return ctx.effect_source is not None and ctx.effect_source.id == "heroism"
+
+
 def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None:
     """Roll ``activity.healing`` once per target and emit a healing event.
 
@@ -101,7 +107,9 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
             apply_activity_effects(
                 activity, ctx, target, save_succeeded=None, cast_level=cast_level
             )
-        if is_temp_hp:
+        if is_temp_hp and _grants_each_turn(ctx):
+            pass
+        elif is_temp_hp:
             ctx.event_emitter(TempHpApplied(target_id=target.entity_id, amount=amount))
         else:
             amount += ctx.healing_bonus

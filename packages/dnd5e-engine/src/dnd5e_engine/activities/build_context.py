@@ -295,6 +295,8 @@ def build_activity_context(
     summon_roll_data: SummonRollData | None = None,
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] | None = None,
     hunted_ids: frozenset[str] = frozenset(),
+    shown_up_by: dict[str, str] | None = None,
+    settled_saves: dict[str, tuple[bool, str]] | None = None,
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
     ``ActivityResolutionContext`` the new resolver consumes.
@@ -665,6 +667,8 @@ def build_activity_context(
         summon_roll_data=summon_roll_data,
         on_hit_extra_damage=on_hit_extra_damage or {},
         hunted_ids=hunted_ids,
+        shown_up_by=shown_up_by or {},
+        settled_saves=settled_saves or {},
         spell_book=spell_book,
         scale_values=scale_values or {},
         class_levels=class_levels or {},

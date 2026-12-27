@@ -61,7 +61,7 @@
           "choice": false,
           "count": "1",
           "special": "",
-          "type": "creatureOrObject"
+          "type": "willing"
         },
         "override": false,
         "prompt": true,
