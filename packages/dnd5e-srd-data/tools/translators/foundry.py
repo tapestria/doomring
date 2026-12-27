@@ -1008,11 +1008,59 @@ def translate_weapon_yaml(
         mastery=mastery,
         base_weapon=_BASE_ITEM_SLUGS.get(base_item, base_item) or None,
         uses=_item_uses(system),
-        activities=_apply_affects_corrections(slug_str, _translate_activities(system)),
+        activities=_apply_item_corrections(
+            slug_str, _apply_affects_corrections(slug_str, _translate_activities(system))
+        ),
         passive_effects=_passive_effects(doc),
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+
+
+#: What upstream's items have other than the SRD 5.2 text, by item and activity: the
+#: activity's fields to set, nested as they are in the canonical JSON.
+_ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
+    # "The target must succeed on a Dexterity saving throw ... or have the Restrained
+    # condition". Upstream names an effect the item doesn't have.
+    ("net", "3u15g2fvhp6MyN5O"): {"effects": [{"id": "67ofG0FVqrrkAHKa", "on_save": False}]},
+    # "or take 2d8 Radiant damage": nothing on a success.
+    ("holy-water", "ArV3jMOIvfj5c5y9"): {"damage": {"on_save": "none"}},
+    # "the level 3 version of the Animal Friendship spell (save DC 13)".
+    ("potion-of-animal-friendship", "0Ecazu341cv88FXR"): {
+        "spell": {"challenge": {"save": 13, "override": True}}
+    },
+    # A knot and a pair of Manacles use nothing up. Upstream counts what is in use.
+    ("rope", "Y0LvyxjfVHNbp4CG"): {"consumption": {"targets": []}},
+    ("manacles", "LPW3NsIFCn3pYMjY"): {"consumption": {"targets": []}},
+    # "When you hit with a ranged attack using this weapon, it deals an extra 1d8 Force
+    # damage": not in melee.
+    ("dwarven-thrower", "bd1kKOncfoLha8CT"): {"damage": {"parts": []}},
+}
+
+
+def _merged(value: Any, fields: Any) -> Any:
+    if not isinstance(value, dict) or not isinstance(fields, dict):
+        return fields
+    return value | {name: _merged(value.get(name), new) for name, new in fields.items()}
+
+
+def _apply_item_corrections[A: Activity](slug: str, activities: list[A]) -> list[A]:
+    """Set the fields ``_ITEM_CORRECTIONS`` maps."""
+    return [
+        type(act).model_validate(_merged(act.model_dump(mode="json"), fields))
+        if (fields := _ITEM_CORRECTIONS.get((slug, act.id)))
+        else act
+        for act in activities
+    ]
+
+
+#: Armor of which upstream leaves out what it is. SRD 5.2 Dwarven Plate and Plate Armor of
+#: Etherealness: "Armor (Half Plate Armor or Plate Armor)", of which this data has the Plate.
+_PLATE = {"armor_category": ArmorCategory.HEAVY, "base_ac": 18, "dex_bonus_max": 0}
+_ARMOR_CORRECTIONS: dict[str, dict[str, Any]] = {
+    "dwarven-plate": _PLATE,
+    "plate-armor-of-etherealness": _PLATE | {"strength_min": 15},
+}
 
 
 def translate_armor_yaml(
@@ -1034,8 +1082,9 @@ def translate_armor_yaml(
     if isinstance(armor_props, dict):
         armor_props = [k for k, v in armor_props.items() if v]
     armor_magical = "mgc" in armor_props
-    return Armor(
-        slug=_slug(doc, yaml_path),
+    slug = _slug(doc, yaml_path)
+    armor_entry = Armor(
+        slug=slug,
         name=doc["name"],
         description=_description(doc),
         weight=_weight(system),
@@ -1062,6 +1111,7 @@ def translate_armor_yaml(
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+    return armor_entry.model_copy(update=_ARMOR_CORRECTIONS.get(slug, {}))
 
 
 _SIZE_MAP = {
@@ -1765,6 +1815,8 @@ class _ActionCorrection:
     save_dc: Mapping[str, str] = field(default_factory=dict)
     base_dice: tuple[int, int] | None = None
     base_type: str | None = None
+    #: What a success leaves of a save's damage.
+    on_save: str | None = None
 
 
 # SRD 5.2 corrections for monster actions whose pinned Foundry data
@@ -1907,6 +1959,15 @@ _MONSTER_ACTION_CORRECTIONS: dict[tuple[str, str], _ActionCorrection] = {
     ("plesiosaurus", "bite"): _ActionCorrection(attack_range_ft=10),
     ("spirit-naga", "bite"): _ActionCorrection(attack_range_ft=10),
     ("tyrannosaurus-rex", "tail"): _ActionCorrection(attack_range_ft=15),
+    # No "Success:" line, so a success leaves no damage; and the Gelatinous Cube's
+    # "Success: Half damage".
+    ("adult-brass-dragon", "scorching-sands"): _ActionCorrection(on_save="none"),
+    ("adult-copper-dragon", "giggling-magic"): _ActionCorrection(on_save="none"),
+    ("ancient-brass-dragon", "scorching-sands"): _ActionCorrection(on_save="none"),
+    ("ancient-copper-dragon", "giggling-magic"): _ActionCorrection(on_save="none"),
+    ("gelatinous-cube", "engulf"): _ActionCorrection(on_save="half"),
+    ("pseudodragon", "sting"): _ActionCorrection(on_save="none"),
+    ("solar", "slaying-bow"): _ActionCorrection(on_save="none"),
 }
 
 
@@ -1965,6 +2026,9 @@ def _apply_monster_action_corrections(
                 ]
                 damage = act.damage.model_copy(update={"parts": parts})
                 act = act.model_copy(update={"damage": damage})
+            if fix.on_save and isinstance(act, SaveActivity) and act.damage.parts:
+                harm = act.damage.model_copy(update={"on_save": fix.on_save})
+                act = act.model_copy(update={"damage": harm})
             if fix.attack_ability and isinstance(act, AttackActivity):
                 attack = act.attack.model_copy(update={"ability": fix.attack_ability})
                 act = act.model_copy(update={"attack": attack})
@@ -2329,7 +2393,9 @@ def translate_generic_item_yaml(
         rarity=rarity,
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
-        activities=_apply_cast_template_corrections(slug, _translate_activities(system)),
+        activities=_apply_item_corrections(
+            slug, _apply_cast_template_corrections(slug, _translate_activities(system))
+        ),
         passive_effects=_passive_effects(doc),
         requires_attunement=requires_attunement,
         attunement_constraint=attunement_constraint,

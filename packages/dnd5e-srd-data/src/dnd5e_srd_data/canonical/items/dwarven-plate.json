@@ -187,12 +187,12 @@
       }
     }
   ],
-  "armor_category": "light",
+  "armor_category": "heavy",
   "attunement_constraint": null,
   "base_ac": 18,
   "cost_gp": 40000.0,
   "description": "Armor (Half Plate Armor or Plate Armor), Very Rare\n\nWhile wearing this armor, you gain a +2 bonus to Armor Class. In addition, if an effect moves you against your will along the ground, you can take a Reaction to reduce the distance you are moved by up to 10 feet.",
-  "dex_bonus_max": null,
+  "dex_bonus_max": 0,
   "item_kind": "armor",
   "magical": true,
   "magical_bonus": 2,

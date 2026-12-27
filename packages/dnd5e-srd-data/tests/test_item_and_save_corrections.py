@@ -1,0 +1,88 @@
+"""Where upstream's data says other than the SRD 5.2 text: what an item's use does
+(``_ITEM_CORRECTIONS``), what an armor is (``_ARMOR_CORRECTIONS``), and what a successful
+save leaves of a monster's damage. Two of the tests walk the whole data, so that the next one
+of the kind can't hide."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+
+from dnd5e_srd_data import BundledAssetLoader
+from tools.translators.foundry import (
+    _ARMOR_CORRECTIONS,
+    _ITEM_CORRECTIONS,
+    _apply_item_corrections,
+)
+
+LOADER = BundledAssetLoader()
+
+
+def _holds(value: Any, fields: Any) -> bool:
+    if isinstance(fields, dict):
+        return all(_holds(value[name], want) for name, want in fields.items())
+    if isinstance(fields, list):
+        return len(value) == len(fields) and all(map(_holds, value, fields))
+    return bool(value == fields)
+
+
+@pytest.mark.parametrize("which", _ITEM_CORRECTIONS, ids=lambda which: which[0])
+def test_the_data_and_the_translator_hold_each_item_correction(which: tuple[str, str]) -> None:
+    slug, activity_id = which
+    item = LOADER.get_item(slug)
+    assert item is not None
+    [activity] = [a for a in item.activities if a.id == activity_id]
+    fields = _ITEM_CORRECTIONS[which]
+    assert _holds(activity.model_dump(mode="json"), fields)
+    # On data that lacks it, the translator puts it in; on this data it changes nothing.
+    assert _apply_item_corrections(slug, [activity]) == [activity]
+    [bare] = _apply_item_corrections(slug, [activity.model_copy(update=_emptied(activity))])
+    assert _holds(bare.model_dump(mode="json"), fields)
+
+
+def _emptied(activity: Any) -> dict[str, Any]:
+    return {"effects": []} if hasattr(activity, "effects") else {}
+
+
+@pytest.mark.parametrize("slug", _ARMOR_CORRECTIONS)
+def test_an_armor_is_what_its_text_names(slug: str) -> None:
+    armor = LOADER.get_item(slug)
+    assert armor is not None
+    for name, value in _ARMOR_CORRECTIONS[slug].items():
+        assert getattr(armor, name) == value
+
+
+@pytest.mark.parametrize("category", ["items", "spells", "features"])
+def test_every_effect_an_activity_names_is_its_owners(category: str) -> None:
+    get = getattr(LOADER, f"get_{category.removesuffix('s')}")
+    named = 0
+    for slug in LOADER.list_slugs(category):
+        entry = get(slug)
+        own = {effect.id for effect in entry.passive_effects}
+        for activity in entry.activities:
+            refs = {ref.id for ref in getattr(activity, "effects", [])}
+            assert refs <= own, (slug, activity.name)
+            named += len(refs)
+    assert named > 50
+
+
+def test_a_successful_save_leaves_what_the_stat_block_says() -> None:
+    read = 0
+    for slug in LOADER.list_slugs("monsters"):
+        monster = LOADER.get_monster(slug)
+        assert monster is not None
+        for action in [*monster.actions, *monster.legendary_actions]:
+            # The text that shows this very field can't contradict it.
+            if "@damage.onSave" in action.description:
+                continue
+            says_half = re.search(r"half damage|half as much", action.description, re.IGNORECASE)
+            for activity in action.activities:
+                if activity.kind == "save" and activity.damage.parts:
+                    assert (activity.damage.on_save == "half") == bool(says_half), (
+                        slug,
+                        action.slug,
+                    )
+                    read += 1
+    assert read > 20

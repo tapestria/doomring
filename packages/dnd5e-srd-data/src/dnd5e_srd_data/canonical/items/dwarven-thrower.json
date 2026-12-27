@@ -34,25 +34,7 @@
           "bonus": ""
         },
         "include_base": true,
-        "parts": [
-          {
-            "bonus": "",
-            "custom": {
-              "enabled": false,
-              "formula": ""
-            },
-            "denomination": 8,
-            "number": 1,
-            "scaling": {
-              "formula": "",
-              "mode": "",
-              "number": 1
-            },
-            "types": [
-              "force"
-            ]
-          }
-        ]
+        "parts": []
       },
       "description": {
         "chat_flavor": ""
