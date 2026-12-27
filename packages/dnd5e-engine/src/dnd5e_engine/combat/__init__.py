@@ -3,5 +3,6 @@ only from the ones before it:
 
 1. ``intents``
 2. ``live_state``
+3. ``roster``
 
 None of this is public: hosts import from ``dnd5e_engine``."""

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from dnd5e_engine.activities.conjuration import TransformSource
+from dnd5e_engine.combat.roster import _rage_effect, _sacred_weapons, _turned_by
 from dnd5e_engine.events import Ability, AreaShape
 from dnd5e_engine.outcome import CombatOutcome, DeathRecord
 from dnd5e_engine.types.combat import Combatant
@@ -287,9 +288,6 @@ class LiveCombatView:
             _condition_sources,
             _emanation_view,
             _ground_view,
-            _rage_effect,
-            _sacred_weapons,
-            _turned_by,
             _ways_out,
         )
 
