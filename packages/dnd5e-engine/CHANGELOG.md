@@ -261,6 +261,11 @@ one spell slot. `PlayerIntent` has no new field.
   can't read is refused before anything is spent, as a creature's own attack already is: `AttackFailed`
   with `"no_attack"`, `CastFailed` with `"unsupported_activity"`. Before, it raised a `ValueError` after
   the Action or the slot was spent.
+- Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
+  two names at level 1 got one dart each and the third was lost.
+- Eldritch Blast deals 1d10 for each beam at every level. Before, each beam also grew like the other
+  cantrips: two beams of 2d10 at level 5, four of 4d10 at level 17.
+- Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
 - `EmanationView.affected_ids` leaves out the dead.
 - A stat block's skills count the Proficiency Bonus twice where the printed bonus does: a Priest's
   Medicine is +7, and was +5. Its checks in a fight, such as Hide and escaping a grapple, change

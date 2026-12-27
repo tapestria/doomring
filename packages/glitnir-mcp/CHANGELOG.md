@@ -161,6 +161,10 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.14.0, whose cha
   Smite's dice are the exception.
 - A Paladin of level 11 or higher deals the 1d8 Radiant damage of Radiant Strikes with each hit of a
   Melee weapon or an Unarmed Strike. Nothing dealt it before.
+- Eldritch Blast deals 1d10 for each beam. From level 5 each beam dealt two dice or more, on top of the
+  beams it gained.
+- Magic Missile throws all its darts when it names fewer creatures than it has darts.
+- Help, Sap and Vex count for one attack of a monster's Multiattack, not for all of them.
 - "step-of-the-wind" and "patient-defense", written with hyphens, are the free ways. They spent a
   Focus Point unasked.
 - What a story tells of the dead: no conditions that end on them, no turn of theirs, and nobody dead
