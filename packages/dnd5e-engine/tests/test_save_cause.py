@@ -18,6 +18,7 @@ from dnd5e_engine.events import DamageApplied, EffectApplied, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
 from dnd5e_engine.orchestrator import (
     _LiveCombat,
+    _opportunity_attack_of,
     _resolve_monster_parts,
     _resolve_opportunity_attack,
     advance_monster_turn,
@@ -144,7 +145,10 @@ def test_a_legendary_actions_save_names_the_action() -> None:
 def test_an_opportunity_attacks_rider_names_the_action() -> None:
     """The Cockatrice's Petrifying Bite, made as a Reaction."""
     _, live = start([pc(ac=1)], seed=1, encounter=[foe(monster_template_slug="cockatrice")])
-    _resolve_opportunity_attack(live, combatant(live, FOE), combatant(live, HERO))
+    bird, hero = combatant(live, FOE), combatant(live, HERO)
+    attack = _opportunity_attack_of(live, bird, hero)
+    assert attack is not None
+    _resolve_opportunity_attack(live, bird, hero, attack)
     assert {c[1:] for c in _causes(live)} == {("activity", "petrifying-bite", FOE)}
 
 

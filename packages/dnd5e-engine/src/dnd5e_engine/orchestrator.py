@@ -2640,10 +2640,9 @@ def _charmed_target_violation(
         return None
     if intent.intent_type == "attack":
         return charmer
-    if intent.intent_type == "cast_spell" and intent.spell_id:
-        spell = get_lib_loader().get_spell(intent.spell_id)
-        if spell is not None and _spell_is_harmful(spell):
-            return charmer
+    spell = _spell_cast_by(intent)
+    if spell is not None and _spell_is_harmful(spell):
+        return charmer
     return None
 
 
@@ -13876,10 +13875,8 @@ def _summon_command_failure(
     """
     if current.entity_id not in live.summons:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
+    if (refused := _no_spells(current, intent)) is not None:
+        return refused
     if intent.intent_type in ("grapple", "shove") or (
         intent.intent_type == "attack" and not intent.stat_block_action_id
     ):
@@ -14495,6 +14492,18 @@ def _stat_block_target_out_of_range(
     return not _in_range_with_los(live.topology, attacker_zone, target_zone, range_ft)
 
 
+def _no_spells(current: Combatant, intent: PlayerIntent) -> CastFailed | None:
+    """``CastFailed(reason="no_spellcasting")`` for a cast or a readied spell of a
+    creature that can't cast any, ``None`` for any other intent."""
+    if intent.intent_type != "cast_spell" and not (
+        intent.intent_type == "ready" and intent.spell_id
+    ):
+        return None
+    return CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
+    )
+
+
 def _raging_cast_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
@@ -14503,11 +14512,7 @@ def _raging_cast_failure(
     maintain Concentration, and you can't cast spells." ``None`` otherwise."""
     if _rage_effect(live, current.entity_id) is None:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
-    return None
+    return _no_spells(current, intent)
 
 
 def _shape_shifted_failure(
@@ -14525,10 +14530,8 @@ def _shape_shifted_failure(
     target's gear melds into the new form"."""
     if current.entity_id not in live.transforms:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
+    if (refused := _no_spells(current, intent)) is not None:
+        return refused
     if intent.intent_type == "attack" and intent.weapon_id:
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="action_unavailable"
@@ -14559,11 +14562,7 @@ def _classify_action_cost(
     ``casting_time.unit``; a feature invocation reads its resolved cost; an
     item use reads its activities' ``activation.type``; all other intents
     are Actions."""
-    cast_spell_for_timing = (
-        get_lib_loader().get_spell(intent.spell_id)
-        if intent.intent_type == "cast_spell" and intent.spell_id
-        else None
-    )
+    cast_spell_for_timing = _spell_cast_by(intent)
     casting_unit = (
         cast_spell_for_timing.casting_time.unit if cast_spell_for_timing is not None else None
     )
@@ -14687,8 +14686,8 @@ def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
 def _lacks_its_hit(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """Whether this is a spell that goes with a hit and its target was not just hit so
     by its caster."""
-    spell = get_lib_loader().get_spell(intent.spell_id) if intent.spell_id else None
-    if intent.intent_type != "cast_spell" or spell is None or follows_a_hit(spell) is None:
+    spell = _spell_cast_by(intent)
+    if spell is None or follows_a_hit(spell) is None:
         return False
     return not any(
         _named_ids(intent) == [hit.target_id] and _goes_with(spell, hit)
@@ -15727,6 +15726,19 @@ def _grant_action_surge(live: _LiveCombat, actor_id: str, intent: PlayerIntent) 
     )
 
 
+def _spell_cast_by(intent: PlayerIntent) -> Spell | None:
+    """The spell a ``cast_spell`` intent names; ``None`` for any other intent and
+    for an id nothing has."""
+    if intent.intent_type != "cast_spell":
+        return None
+    return get_lib_loader().get_spell(intent.spell_id or "")
+
+
+def _asked_level(asked: PlayerIntent | _PendingReaction, spell: Spell) -> int:
+    """The level to cast ``spell`` at: the one asked for, else its own."""
+    return asked.slot_level if asked.slot_level is not None else spell.level
+
+
 def _slot_available(live: _LiveCombat, entity_id: str, slot_level: int) -> bool:
     """SRD §Spell Slots — does ``entity_id`` hold an unexpended slot at ``slot_level``
     in EITHER pool (Spellcasting feature or Pact Magic)? SRD §Multiclassing lets
@@ -15794,7 +15806,7 @@ def _spend_countered_slotless_cast(
     pays for (``_pay_for_cast`` spends that before a slot) still spends it."""
     spell = get_lib_loader().get_spell(intent.spell_id or "")
     if spell is not None and spell.level > 0:
-        slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+        slot_level = _asked_level(intent, spell)
         if _slotless_cast_available(live, caster, spell, slot_level):
             _pay_for_cast(live, caster, spell, slot_level)
 
@@ -15860,12 +15872,10 @@ def _uncastable_failure(
     readied Counterspell can be drawn by a cast that was never going to
     resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
     the turn is in the way."""
-    if intent.intent_type != "cast_spell" or not intent.spell_id:
-        return None
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    spell = _spell_cast_by(intent)
     if spell is None:
         return None
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     if intent.as_ritual:
         reason: CastFailedReason = "ritual_in_combat"
     elif (
@@ -15887,12 +15897,10 @@ def _spend_spell_slot(live: _LiveCombat, current: Combatant, intent: PlayerInten
     higher." The typed resolver walks the spell's own activities and never
     touches a slot, so this is the only place an on-turn cast is paid for.
     ``_uncastable_failure`` has refused one nothing can pay for."""
-    if intent.intent_type != "cast_spell" or not intent.spell_id:
-        return 0
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    spell = _spell_cast_by(intent)
     if spell is None or spell.level == 0:
         return 0
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     slotless = _slotless_cast_available(live, current, spell, slot_level)
     _pay_for_cast(live, current, spell, slot_level)
     return 0 if slotless else slot_level
@@ -15968,12 +15976,10 @@ def _emit_spell_cast_for_on_turn_intent(
     reaches this) and emit its component metadata. No-op for non-cast intents
     or an unknown ``spell_id`` (mirrors every other lib-loader miss in this
     module — silently skip rather than raise)."""
-    if not (intent.intent_type == "cast_spell" and intent.spell_id):
-        return
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    spell = _spell_cast_by(intent)
     if spell is None:
         return
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     _emit_spell_cast(live, actor_id, spell, slot_level)
 
 
@@ -16452,9 +16458,7 @@ def _spell_and_level(
     """The spell an intent casts and the level it is cast at
     (``_counted_cast``), or ``None``."""
     if intent.intent_type == "cast_spell" and cast_spell is not None:
-        return cast_spell, (
-            intent.slot_level if intent.slot_level is not None else cast_spell.level
-        )
+        return cast_spell, (_asked_level(intent, cast_spell))
     delegated = _delegated_cast(intent, activities)
     if delegated is None:
         return None
@@ -17082,7 +17086,7 @@ def _cast_as_reaction(
     slotless cast, else a slot) and report both; the context its activities
     resolve in against ``targets``."""
     _update_combatant(live, reactor.entity_id, reaction_available=False)
-    slot_level = popped.slot_level if popped.slot_level is not None else spell.level
+    slot_level = _asked_level(popped, spell)
     if spell.level > 0:
         _pay_for_cast(live, reactor, spell, slot_level)
     _emit(
@@ -17180,7 +17184,7 @@ def _readied_cast_eligible(
     spell = get_lib_loader().get_spell(pending.spell_id or "")
     if spell is None or spell.level == 0:
         return True
-    level = pending.slot_level if pending.slot_level is not None else spell.level
+    level = _asked_level(pending, spell)
     return _cast_payable(live, reactor, spell, level)
 
 
@@ -18362,14 +18366,15 @@ def _fire_opportunity_attacks_on_step(
         mover = _find_combatant(live, mover_id)
         if reactor is None or mover is None:
             continue
-        if _opportunity_attack_refused(live, reactor, mover):
+        attack = _opportunity_attack_of(live, reactor, mover)
+        if attack is None or _opportunity_attack_refused(live, reactor, mover, attack):
             continue
         _emit(
             live,
             IntentSubmitted(actor_id=reactor_id, intent_type="reaction", target_id=mover_id),
         )
         _update_combatant(live, reactor_id, reaction_available=False)
-        _resolve_opportunity_attack(live, reactor, mover)
+        _resolve_opportunity_attack(live, reactor, mover, attack)
         # An attack's forced movement (the Push mastery) carried the mover
         # off from_cell: the walk ends where it landed, and later reactors
         # no longer see it leave their reach.
@@ -18566,13 +18571,12 @@ def _weapon_opportunity_attack_context(
     )
 
 
-def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Combatant) -> bool:
-    """Whether the engine can't evaluate ``reactor``'s opportunity attack on
+def _opportunity_attack_refused(
+    live: _LiveCombat, reactor: Combatant, mover: Combatant, attack: _OpportunityAttack
+) -> bool:
+    """Whether the engine can't evaluate ``reactor``'s opportunity ``attack`` on
     ``mover``, reported if so (``_refuse_act``). Asked before the Reaction is
     spent."""
-    attack = _opportunity_attack_of(live, reactor, mover)
-    if attack is None:  # pragma: no cover - _opportunity_attackers skips it
-        return True
     slug = attack.source_id or attack.activities[0].id
     if attack.weapon is None:
         return _monster_act_refused(
@@ -18597,17 +18601,16 @@ def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Co
     return error is not None
 
 
-def _resolve_opportunity_attack(live: _LiveCombat, reactor: Combatant, mover: Combatant) -> None:
-    """Resolve ``reactor``'s opportunity attack (``_opportunity_attack_of``)
+def _resolve_opportunity_attack(
+    live: _LiveCombat, reactor: Combatant, mover: Combatant, attack: _OpportunityAttack
+) -> None:
+    """Resolve ``reactor``'s opportunity ``attack`` (``_opportunity_attack_of``)
     on ``mover`` through the activity context its own turn's attack uses —
     cover, Fighting Styles, Martial Arts, proficiency, enchantments, weapon
     mastery, Sneak Attack and the target's readied Shield — flagged
     ``is_opportunity_attack``. It is a Reaction, not the Attack action, so
     none of that action's own bookkeeping applies: no Cleave, no Light
     property extra attack, no Loading mark, no Bardic Inspiration die."""
-    attack = _opportunity_attack_of(live, reactor, mover)
-    if attack is None:  # pragma: no cover - _opportunity_attackers skips it
-        return
     if attack.weapon is None:
         _resolve_monster_attack_activities(
             live,
