@@ -426,6 +426,8 @@ def build_activity_context(
     # (a signed numeric/dice string); lift it into its own typed sidecar so
     # attack.py adds it to a melee weapon swing only.
     passive_melee_damage_bonus: dict[str, str] = {}
+    # The same for a melee weapon but no Unarmed Strike (Divine Favor).
+    passive_held_melee_damage_bonus: dict[str, str] = {}
     # Per-attacker WEAPON-ONLY damage bonus (a +N weapon / weapon-tagged
     # ``damage.bonus`` change). The orchestrator fold lands it on
     # ``passive_damage_modifiers[id]["passive_weapon_damage_bonus"]`` (a
@@ -468,6 +470,9 @@ def build_activity_context(
         melee_dmg: object = dmg_entry.get("passive_melee_damage_bonus")
         if isinstance(melee_dmg, str) and melee_dmg:
             passive_melee_damage_bonus[entity_id] = melee_dmg
+        held_dmg: object = dmg_entry.get("passive_held_melee_damage_bonus")
+        if isinstance(held_dmg, str) and held_dmg:
+            passive_held_melee_damage_bonus[entity_id] = held_dmg
         weapon_dmg: object = dmg_entry.get("passive_weapon_damage_bonus")
         if isinstance(weapon_dmg, str) and weapon_dmg:
             passive_weapon_damage_bonus[entity_id] = weapon_dmg
@@ -582,6 +587,7 @@ def build_activity_context(
         passive_melee_spell_attack_bonus=passive_melee_spell_attack_bonus,
         passive_ranged_spell_attack_bonus=passive_ranged_spell_attack_bonus,
         passive_melee_damage_bonus=passive_melee_damage_bonus,
+        passive_held_melee_damage_bonus=passive_held_melee_damage_bonus,
         passive_weapon_damage_bonus=passive_weapon_damage_bonus,
         passive_ranged_damage_bonus=passive_ranged_damage_bonus,
         passive_melee_spell_damage_bonus=passive_melee_spell_damage_bonus,

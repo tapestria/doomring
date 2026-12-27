@@ -158,6 +158,42 @@ def test_it_stops_with_the_spell() -> None:
     assert [part.damage_type for part in hero_hit] == ["slashing"]
 
 
+def test_cast_again_it_adds_nothing_and_goes_on_for_longer() -> None:
+    """SRD 5.2: "the effects of the same spell cast multiple times don't combine"."""
+    handle, live = _favored(hero={"ac": 30, "spell_slots": {1: 3}})
+    for casts in (2, 3):
+        act(handle, HERO, intent_type="pass")
+        monster_turn(handle)
+        act(
+            handle,
+            HERO,
+            intent_type="cast_spell",
+            spell_id="divine-favor",
+            target_id=HERO,
+            slot_level=1,
+        )
+        assert len(live.active_effects[HERO]) == casts
+    while len(events(live, EffectExpired)) < 3:
+        assert live.round_number <= 14
+        _attack(handle)
+        for hit in _hits(live):
+            if hit[0].target_id == FOE:
+                assert [_dice(part) for part in hit] == [[(1, 8)], [(1, 4)]]
+        act(handle, HERO, intent_type="pass")
+        monster_turn(handle)
+    assert live.round_number > 12
+
+
+@pytest.mark.parametrize(("level", "radiant"), [(5, []), (11, [[(1, 8)]])])
+def test_an_unarmed_strike_is_no_weapon(level: int, radiant: list[Any]) -> None:
+    """Divine Favor is for weapons. Radiant Strikes is for Unarmed Strikes too."""
+    handle, live = _favored(hero={"character_level": level})
+    _attack(handle, "unarmed-strike")
+    [[own, *extra]] = _hits(live)
+    assert own.damage_type == "bludgeoning"
+    assert [_dice(part) for part in extra] == radiant
+
+
 def test_a_bonus_without_a_type_still_joins_the_weapons_damage() -> None:
     handle, live = _favored(active_effects=[_effect(HERO, MELEE, "2")])
     _attack(handle)

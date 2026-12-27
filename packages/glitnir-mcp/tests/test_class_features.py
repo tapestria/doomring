@@ -258,6 +258,22 @@ async def test_divine_favor_and_radiant_strikes_deal_radiant_damage(
         await player.play("end_fight")
 
 
+async def test_divine_favor_cast_again_deals_no_more(player: Player, dice: Dice) -> None:
+    dice(2)
+    await begin(player, ANA | {"spells": ["divine-favor"], "class_levels": {"paladin": 5}}, feet=5)
+    for _ in range(3):
+        await turn_of(player, "Ana")
+        await player.play("fight_action", action="cast_spell", spell="divine-favor")
+        await player.play("fight_action", action="end_turn")
+    text = ""
+    while ", hits" not in text:
+        await turn_of(player, "Ana")
+        text = await player.play(
+            "fight_action", action="attack", weapon="longsword", targets=["Shrieker Fungus"]
+        )
+    assert re.search(r"takes [1-4] radiant damage", text), text
+
+
 ZIA: dict[str, Any] = {
     **MIRA,
     "name": "Zia",

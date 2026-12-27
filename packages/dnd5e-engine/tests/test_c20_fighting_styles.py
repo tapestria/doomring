@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
@@ -16,6 +17,7 @@ from dnd5e_engine.activities.dice import roll_damage_part
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 LOADER = BundledAssetLoader()
@@ -180,6 +182,56 @@ def test_gwf_needs_no_shield_in_the_other_hand(
     )
     act(handle, "char:hero", intent_type="attack", weapon_id="greatsword", target_id="mon:foe")
     assert [e.amount for e in events(live, DamageApplied)] == damage
+
+
+def _minimums(hero: dict[str, Any], *spells: tuple[str, str], **fight: Any) -> list[list[int]]:
+    """What the least face of each die group counts as, for each damage type of a hit with a
+    greatsword under ``spells`` (each with its target)."""
+    fields: dict[str, Any] = {
+        "strength": 16,
+        "attack_bonus": 20,
+        "equipment": ("greatsword",),
+        "fighting_style": "great-weapon-fighting",
+    }
+    fields |= {"spells_known": [spell for spell, _ in spells], "spell_slots": {1: 1, 2: 1}} | hero
+    handle, live = start([pc(**fields)], seed=1, **fight)
+    for spell, target in spells:
+        act(handle, "char:hero", intent_type="cast_spell", spell_id=spell, target_id=target)
+    act(handle, "char:hero", intent_type="attack", weapon_id="greatsword", target_id="mon:foe")
+    return [[g.minimum for g in e.roll.dice] for e in events(live, DamageApplied) if e.roll]
+
+
+@pytest.mark.parametrize(
+    ("hero", "spells", "minimums"),
+    [
+        ({"class_slug": "paladin", "character_level": 11}, [], [[3], [3]]),
+        (
+            {"class_slug": "paladin", "character_level": 11},
+            [("divine-favor", "char:hero")],
+            [[3], [3, 3]],
+        ),
+        ({"class_slug": "ranger", "character_level": 5}, [("hunters-mark", "mon:foe")], [[3], [3]]),
+    ],
+)
+def test_gwf_counts_for_the_extra_dice_of_the_attack(
+    hero: dict[str, Any], spells: list[tuple[str, str]], minimums: list[list[int]]
+) -> None:
+    """Great Weapon Fighting: "When you roll damage for an attack you make with a Melee weapon
+    that you are holding with two hands, you can treat any 1 or 2 on a damage die as a 3"."""
+    assert _minimums(hero, *spells) == minimums
+    assert _minimums(hero | {"fighting_style": None}, *spells) == [[1] * len(m) for m in minimums]
+
+
+def test_gwf_leaves_dice_that_take_damage_away() -> None:
+    """Ray of Enfeeblement: "it also subtracts 1d8 from all its damage rolls"."""
+    weakened = ActiveEffect(
+        id="effect:enervated",
+        name="Enervated",
+        origin="cast:enervated:mon:foe",
+        target_id="char:hero",
+        changes=[ActiveEffectChange(key="system.bonuses.mwak.damage", mode="add", value="- 1d8")],
+    )
+    assert _minimums({}, active_effects=[weakened]) == [[3, 1]]
 
 
 def test_gwf_ignores_a_two_handed_ranged_weapon() -> None:

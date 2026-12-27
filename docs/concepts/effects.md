@@ -153,6 +153,13 @@ Protection's 1. Death Ward is known by its
 `source` (`EffectSource(kind="spell", id="death-ward")`), as its effect has no
 changes.
 
+The same spell counts once. SRD 5.2: "the effects of the same spell cast multiple times
+don't combine". Two casts of *Bless* on one creature add a single 1d4, whoever cast them,
+and a second *Divine Favor* only makes it last longer. Each cast stays among the creature's
+effects and ends by itself. The engine tells by `source` and `id` that two effects are the
+same one, so give what you seed its `source`: without it an effect adds to the others.
+A Potion of Heroism gives *Bless*, as its text says, and counts as a cast of it.
+
 When combat ends, `end_combat` returns the final tuple on
 `EndCombatResult.final_active_effects` — but the engine itself discards them:
 effects do not persist across combats. Cross-combat persistence is a host

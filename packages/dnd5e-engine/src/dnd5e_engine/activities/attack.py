@@ -1237,7 +1237,9 @@ def _apply_on_hit_damage(
     # Rolled through ``ctx.rng`` so a dice-valued bonus lands in the same
     # seed stream (numeric bonuses are seed-inert).
     if first_type is not None:
-        for kind, bonus in _passive_damage(activity, ctx, weapon, is_crit=is_crit):
+        for kind, bonus in _passive_damage(
+            activity, ctx, weapon, is_crit=is_crit, die_floor=die_floor
+        ):
             by_type[kind or first_type] += bonus
 
     # SRD §Sneak Attack (Rogue) — once per turn, on a qualifying hit (Finesse
@@ -1265,7 +1267,9 @@ def _apply_on_hit_damage(
     ):
         sneak_dice = sneak_attack_dice(ctx)
         if sneak_dice:
-            by_type[first_type] += rolled_expr(sneak_dice, ctx.rng, crit=is_crit)
+            by_type[first_type] += rolled_expr(
+                sneak_dice, ctx.rng, crit=is_crit, die_floor=die_floor
+            )
             sneak_attack_type = first_type
             ctx.sneak_attack_spent[ctx.caster.entity_id] = True
 
@@ -1284,13 +1288,15 @@ def _apply_on_hit_damage(
         and "frenzy" not in ctx.spent_once
     ):
         dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
-        by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit)
+        by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
         frenzy_type = first_type
         ctx.spent_once.add("frenzy")
 
     on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
     for part in on_hit:
-        by_type[part.types[0]] += rolled_damage_part(part, ctx.rng, crit=is_crit)
+        by_type[part.types[0]] += rolled_damage_part(
+            part, ctx.rng, crit=is_crit, die_floor=die_floor
+        )
 
     # spell-delivered attack rolls are magical too (spells are magical effects)
     return apply_damage(
@@ -1317,6 +1323,7 @@ def _passive_damage(
     weapon: Weapon | None,
     *,
     is_crit: bool = False,
+    die_floor: int | None = None,
 ) -> list[tuple[str | None, RolledDice]]:
     """What the attacker's active effects add to a hit with this attack, each with its
     damage type. Extra damage with a type of its own (Divine Favor's 1d4 Radiant) is among
@@ -1325,7 +1332,7 @@ def _passive_damage(
     return [
         part
         for expr in _passive_damage_exprs(activity, ctx, weapon)
-        for part in rolled_by_type(expr, ctx.rng, crit=is_crit)
+        for part in rolled_by_type(expr, ctx.rng, crit=is_crit, die_floor=die_floor)
     ]
 
 
@@ -1336,7 +1343,8 @@ def _passive_damage_exprs(
     attack, as signed dice expressions in the order they are rolled:
 
     * SRD §Rage / Foundry ``system.bonuses.mwak.damage``: a melee weapon attack's
-      (Rage's +2), and ``rwak.damage``, its ranged analog;
+      (Rage's +2), but for Divine Favor's, which no Unarmed Strike has, and
+      ``rwak.damage``, its ranged analog;
     * ``system.bonuses.msak.damage`` / ``rsak.damage``: a melee / ranged SPELL
       attack's (Shocking Grasp / Fire Bolt), which has no weapon and is told by
       the activity's own classification;
@@ -1348,6 +1356,10 @@ def _passive_damage_exprs(
     """
     sidecars = [
         (_is_melee_weapon(weapon), ctx.passive_melee_damage_bonus),
+        (
+            weapon is not None and weapon.slug != _UNARMED_STRIKE and _is_melee_weapon(weapon),
+            ctx.passive_held_melee_damage_bonus,
+        ),
         (_is_ranged_weapon(weapon), ctx.passive_ranged_damage_bonus),
         (_is_melee_spell_attack(activity, weapon), ctx.passive_melee_spell_damage_bonus),
         (_is_ranged_spell_attack(activity, weapon), ctx.passive_ranged_spell_damage_bonus),

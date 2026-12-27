@@ -20,6 +20,7 @@ from dnd5e_engine.activities.effects import HP_MAX_KEY, passive_effect_to_active
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
+    _class_levels,
     _dodge_benefit_active,
     _flat_change_value,
     _from_spell,
@@ -34,6 +35,7 @@ from dnd5e_engine.rules.conditions import (
     project_passive_save_modifiers,
 )
 from dnd5e_engine.rules.dice import ability_modifier
+from dnd5e_engine.rules.effects import once_per_spell
 from dnd5e_engine.spellcasting import on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
@@ -62,17 +64,20 @@ def _on_hit_extra_damage(
     return extra
 
 
-# Features whose lasting effect is extra damage on a hit. SRD 5.2 Radiant Strikes: "When
-# you hit a target with an attack roll using a Melee weapon or an Unarmed Strike, the target
-# takes an extra 1d8 Radiant damage."
-_EXTRA_DAMAGE_FEATURES: Final = ("radiant-strikes",)
+# Features whose lasting effect is extra damage on a hit, by the class that has them. SRD
+# 5.2 Radiant Strikes: "When you hit a target with an attack roll using a Melee weapon or an
+# Unarmed Strike, the target takes an extra 1d8 Radiant damage."
+_EXTRA_DAMAGE_FEATURES: Final = {"paladin": "radiant-strikes"}
 
 
 def _extra_damage_features(c: Combatant) -> list[ActiveEffect]:
     """The effects of the ``_EXTRA_DAMAGE_FEATURES`` that ``c`` has. Nobody invokes them,
     so they are not among the combat's own active effects."""
+    of_class = [slug for name, slug in _EXTRA_DAMAGE_FEATURES.items() if name in _class_levels(c)]
+    if not of_class:
+        return []
     granted = _granted_feature_slugs(c)
-    features = [get_lib_loader().get_feature(s) for s in _EXTRA_DAMAGE_FEATURES if s in granted]
+    features = [get_lib_loader().get_feature(slug) for slug in of_class if slug in granted]
     return [
         passive_effect_to_active_effect(passive, target_id=c.entity_id, caster_id=c.entity_id)
         for feature in features
@@ -125,6 +130,11 @@ _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR = {
     "system.bonuses.msak.damage": "passive_melee_spell_damage_bonus",
     "system.bonuses.rsak.damage": "passive_ranged_spell_damage_bonus",
 }
+
+# Spells whose damage bonus is for weapons alone. SRD 5.2 Divine Favor: "your attacks with
+# weapons deal an extra 1d4 Radiant damage on a hit". The data has one key for melee
+# attacks, with a weapon or an Unarmed Strike.
+_WEAPONS_ALONE: Final = frozenset({"divine-favor"})
 
 # Foundry-native flat/dice bonus to the CASTER's own spell save DC (e.g. a Rod
 # of the Pact Keeper). Folds into the save-DC path (item 1's real
@@ -307,6 +317,14 @@ def _join_bonus(entry: dict[str, Any], field: str, signed: str) -> None:
     entry[field] = f"{existing} {signed}" if existing else signed.lstrip("+")
 
 
+def _damage_bonus_sidecar(key: str, effect: ActiveEffect) -> str:
+    """The sidecar for ``effect``'s bonus to damage under ``key``."""
+    source = effect.source
+    if key == "system.bonuses.mwak.damage" and source is not None and source.id in _WEAPONS_ALONE:
+        return "passive_held_melee_damage_bonus"
+    return _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
+
+
 def _fold_active_effect_changes(
     active: Sequence[ActiveEffect],
     per_target_dmg: dict[str, Any],
@@ -417,7 +435,7 @@ def _fold_active_effect_changes(
                 # Rage's ``system.bonuses.mwak.damage`` and its siblings, one
                 # sidecar each; attack.py gates each on the swing's own
                 # melee/ranged + weapon/spell shape.
-                field = _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
+                field = _damage_bonus_sidecar(key, active_effect)
             elif key == _FOUNDRY_SPELL_DC_BONUS_KEY:
                 # A flat/dice bonus to the CASTER's own spell save DC (e.g. a
                 # Rod of the Pact Keeper), on top of the spellcasting-ability
@@ -535,7 +553,10 @@ def _project_target_modifiers(
         list(_condition_check_sources(live, c).causes) if hindered_checks else []
     )
 
-    active = [*_extra_damage_features(c), *live.active_effects.get(c.entity_id, [])]
+    active = [
+        *_extra_damage_features(c),
+        *once_per_spell(live.active_effects.get(c.entity_id, [])),
+    ]
     if active:
         per_target_dmg = passive_damage_modifiers.get(c.entity_id, dict(damage_proj))
         dmg_dirty = _fold_active_effect_changes(

@@ -297,6 +297,7 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - roll_dice_str
         - filter_changes_by_bucket
         - apply_changes_to_check
+        - once_per_spell
 
 ## Events and intent types
 

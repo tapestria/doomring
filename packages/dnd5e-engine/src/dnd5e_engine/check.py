@@ -20,7 +20,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Literal
 
-from dnd5e_engine.rules.effects import apply_changes_to_check
+from dnd5e_engine.rules.effects import apply_changes_to_check, once_per_spell
 from dnd5e_engine.rules.skills import (
     SKILL_ABILITIES,
     ability_check,
@@ -249,11 +249,12 @@ def resolve_check(spec: CheckSpec) -> CheckResult:
     # land on the same check.
     modified_total = base.roll.total
     breakdown: list[str] = []
+    effects = once_per_spell(spec.active_effects)
     for bucket in buckets:
         modified_total, bucket_breakdown = apply_changes_to_check(
             base_total=modified_total,
             bucket=bucket,
-            effects=spec.active_effects,
+            effects=effects,
             rng=spec.rng,
         )
         breakdown.extend(bucket_breakdown)

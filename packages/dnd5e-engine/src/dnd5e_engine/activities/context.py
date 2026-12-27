@@ -178,6 +178,8 @@ class ActivityResolutionContext:
     # and consumed in ``attack.py:_apply_on_hit_damage`` gated to a melee weapon.
     # Absent attacker → +0. Empty default keeps the golden corpus identical.
     passive_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
+    # The same for a melee weapon but no Unarmed Strike (Divine Favor's 1d4 Radiant).
+    passive_held_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive WEAPON damage bonus, keyed entity_id -> a signed
     # numeric/dice STRING (a +N weapon / weapon-tagged buff's ``damage.bonus``
     # change; stacked sources pre-joined). SRD §Making an Attack / §Magic

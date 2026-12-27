@@ -8935,7 +8935,8 @@ def _unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = _resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
-    payload = _build_hydration_payload(live)
+    # Only an active effect can give a bonus that the engine can't read.
+    payload = _build_hydration_payload(live) if any(live.active_effects.values()) else {}
     error = _formula_error(
         lambda: build_activity_context(
             current,
@@ -8947,8 +8948,8 @@ def _unresolvable_formula_failure(
             concentration=False,
             source_passive_effects=resolved.source_passive_effects,
             spell_book=_build_cast_spell_book(resolved.activities),
-            passive_damage_modifiers=payload["passive_damage_modifiers"],
-            save_modifiers=payload["save_modifiers"],
+            passive_damage_modifiers=payload.get("passive_damage_modifiers", {}),
+            save_modifiers=payload.get("save_modifiers", {}),
             scale_values=_scale_values_of(current),
             class_levels=_class_levels(current),
             cast_level_override=_item_cast_level_override(intent),

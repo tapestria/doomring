@@ -33,7 +33,7 @@ from dnd5e_engine.rules.conditions import (
     project_speed,
 )
 from dnd5e_engine.rules.dice import ability_modifier
-from dnd5e_engine.rules.effects import filter_changes_by_bucket
+from dnd5e_engine.rules.effects import filter_changes_by_bucket, once_per_spell
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.rules.uses import UsesRollData, evaluate_uses_formula
 from dnd5e_engine.specs import PartyMemberSpec
@@ -145,7 +145,7 @@ def _speed_outside_areas(c: Combatant, live: _LiveCombat | None = None) -> int:
         return 0
     walk = c.base_speed
     if live is not None:
-        effects = live.active_effects.get(c.entity_id, ())
+        effects = once_per_spell(live.active_effects.get(c.entity_id, ()))
         walk = _spell_speed(walk + _walk_speed_bonus(effects), effects)
     speed = project_speed(walk, _condition_names(c), exhaustion_level_of(c.conditions))
     if live is not None and live.slow_marks.get(c.entity_id):

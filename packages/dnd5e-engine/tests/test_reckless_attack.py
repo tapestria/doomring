@@ -108,6 +108,16 @@ def test_frenzy_adds_the_rage_bonus_in_d6_to_the_first_hit_only() -> None:
     assert _dice(second) == [12]
 
 
+def test_great_weapon_fighting_counts_for_the_dice_of_frenzy() -> None:
+    handle, live = start([pc(**BARBARIAN_5, fighting_style="great-weapon-fighting")], seed=1)
+    _rage(handle)
+    _attack(handle, reckless=True)
+    [hit] = events(live, DamageApplied)
+    assert hit.frenzy
+    assert hit.roll is not None
+    assert [group.minimum for group in hit.roll.dice] == [3, 3]
+
+
 @pytest.mark.parametrize("raging", [True, False])
 def test_frenzy_needs_both_rage_and_reckless_attack(raging: bool) -> None:
     handle, live = start([pc(**BARBARIAN_5)], seed=1)

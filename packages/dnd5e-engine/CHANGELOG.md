@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 Fights with the bundled data play out exactly as before, event for event and die for die, but for those
-with Divine Favor or a Paladin's Radiant Strikes (see Fixed). They take less processor time: about 15
+with Divine Favor, a Paladin's Radiant Strikes, the same spell twice on one creature, or extra dice under
+Great Weapon Fighting (see Fixed). They take less processor time: about 15
 percent less in the fights of `scripts/fight_check.py`.
 
 ### Added
@@ -18,6 +19,8 @@ percent less in the fights of `scripts/fight_check.py`.
   parts that `docs/api.md` lists.
 - `dnd5e_engine.types.senses` holds `CombatantSenses` and `CombatantMovementModes`. Importing them from
   `dnd5e_engine.activities.passive_stats` gives the same classes.
+- `rules.effects.once_per_spell`: of the effects on a creature, those that count when a spell was cast on
+  it more than once.
 - `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
   Reactions.
 
@@ -44,7 +47,8 @@ percent less in the fights of `scripts/fight_check.py`.
 - `dnd5e_engine.orchestrator.__all__` lists `ReactionOffer`.
 - For content of a host's own: `ReactionTriggered.reaction_name` of a readied spell is the spell's slug, as
   in `SpellCast`, also where the intent named the spell by another id that the loader knows. The range of a
-  Counterspell given in miles counts as miles, no longer as feet.
+  Counterspell given in miles counts as miles, no longer as feet. One of 0 feet, or in any other unit,
+  such as `touch` with a number, has no limit: before, the bare number counted as feet.
 
 ### Fixed
 
@@ -52,7 +56,15 @@ percent less in the fights of `scripts/fight_check.py`.
   expression: AnnotatedNumber`. Extra damage that an effect writes with its type in brackets
   (`1d4[radiant]`) is a damage part of that type beside the weapon's: a `DamageApplied` of its own, to
   which Resistance, Immunity and Vulnerability to that type apply, and a Critical Hit doubles its
-  dice.
+  dice. An Unarmed Strike is no weapon and doesn't deal it.
+- The same spell cast twice on a creature no longer adds up, as SRD 5.2 says: two clerics' Bless is one
+  1d4, two casts of Haste double the Speed once, and a second Divine Favor only makes it last longer. Each
+  cast still ends by itself. The effects are told by their `source`: one that a host seeds without it adds
+  as before. `resolve_check` counts them the same way. A fight recorded with a spell twice on somebody
+  plays differently.
+- Great Weapon Fighting treats a 1 or 2 as a 3 on the extra damage dice of the attack too: Hunter's Mark,
+  Hex, Frenzy, Divine Favor and Radiant Strikes. Before, only the weapon's own dice counted. Divine Smite's
+  don't yet.
 - A Paladin's Radiant Strikes (level 11) adds its 1d8 Radiant damage to each hit with a Melee weapon or
   an Unarmed Strike. Before, nothing applied it: a host that adds it itself stops doing so. A fight
   recorded with such a paladin plays differently.
