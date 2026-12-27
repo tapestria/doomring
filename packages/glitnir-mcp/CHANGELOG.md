@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
   the line under a picture says that light and weather are only decoration too.
 
+### Fixed
+
+- Misty Step and the other teleports no longer lead into a chasm, the open sea or a street below the
+  rooftops, from where nobody could walk out and the fight had no end. The refusal says why and spends
+  nothing.
+
 ## [0.17.0]
 
 What is cast before a fight counts in it, from Mage Armor to Death Ward, and what a spell leaves on the

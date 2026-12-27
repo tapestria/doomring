@@ -65,6 +65,45 @@ async def test_a_teleport_that_cannot_be_costs_nothing(
     assert stands(text)["Mira"] == "5,7"
 
 
+@pytest.mark.parametrize(
+    ("name", "deep", "feet", "edge"),
+    [
+        ("gorge-bridge", "8,5", 20, "8,6"),
+        ("red-canyon", "12,4", 20, "13,5"),
+        ("deep-gate", "9,7", 20, "10,5"),
+        ("ship-deck", "1,1", 20, "3,2"),
+        ("rooftops", "2,5", 15, "4,3"),
+    ],
+)
+async def test_nobody_teleports_to_where_they_could_never_leave(
+    player: Player, dice: Dice, name: str, deep: str, feet: int, edge: str
+) -> None:
+    dice(3)
+    mira = {**MIRA, "class_levels": {"wizard": 7}, "spells": ["dimension-door", "misty-step"]}
+    await player.begin({**mira, "house_rule": "Mira learned from every class."}, BROM)
+    await player.play("start_fight", monsters=["shrieker fungus"], map=name)
+    while "Mira's turn" not in await player.play("get_campaign"):
+        await player.play("fight_action", action="end_turn")
+    for spell in ("misty-step", "dimension-door"):
+        said = await player.denied("fight_action", action="cast_spell", spell=spell, cell=deep)
+        assert f"{deep} is {feet} ft down, and no steps lead there" in said
+    assert SLOTS in await player.play("get_campaign")
+    # The bridge or the deck beside it is as good as any place, also for a friend.
+    text = await cast(player, "dimension-door", "Brom", cell=edge)
+    assert f"-> {edge}" in text and "Brom teleports" in text
+    assert "ft down" not in "".join(re.findall(r"^- .*", text, re.MULTILINE))
+
+
+async def test_a_thicket_that_nobody_walks_into_is_a_place_to_hide(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
+    await player.begin({**MIRA, "class_levels": {"wizard": 7}, "spells": ["dimension-door"]})
+    await player.play("start_fight", monsters=["shrieker fungus"], map="forest-road")
+    await player.denied("fight_action", action="move", cell="0,10")
+    assert "-> 0,10" in await cast(player, "dimension-door", cell="0,10")
+
+
 async def test_dimension_door_takes_a_friend_along(player: Player, dice: Dice) -> None:
     await begin(player, dice, "dimension-door")
     text = await cast(player, "dimension-door", "Brom", cell="1,1")

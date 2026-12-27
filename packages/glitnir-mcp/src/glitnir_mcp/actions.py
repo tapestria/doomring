@@ -996,6 +996,16 @@ def _check_teleport(
             f"{' and '.join(scene.names[other] for other in others)} can't come along: {what} "
             f"takes one living friend within 5 ft of {who}. Name one such in `targets`, or nobody."
         )
+    # In a chasm, open water or a street below the roofs the fight would have no end: nobody
+    # comes there or away on foot.
+    down = scene.ground.elevation_ft(here) - scene.ground.elevation_ft(cell)
+    if down > 0 and not any(
+        scene.ground.shortest_path(there, cell) for there in view.actor_zone.values()
+    ):
+        raise GameError(
+            f"{cell} is {down} ft down, and no steps lead there: {who} could never walk out again. "
+            "Name another `cell`."
+        )
 
 
 def _spell_or_own(

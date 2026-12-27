@@ -525,7 +525,8 @@ the campaign or the account is deleted.
 - **A teleport.** Misty Step, Dimension Door, the Goliath's Cloud's Jaunt and a Cape of the Mountebank
   move the character to the cell, if it is free, in range and, for all but Dimension Door, in sight.
   Nobody gets an Opportunity Attack. Dimension Door takes along a friend within 5 feet, named in
-  `targets`.
+  `targets`. A cell further down that no steps lead to, such as one in a chasm, is refused: nobody
+  could walk out of it again.
 
 `preview` says whom an area would catch, friends and the caster included, and spends nothing. It is
 refused when the cast itself would be. The reply to the real cast names everyone too.
