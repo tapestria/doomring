@@ -2,7 +2,8 @@
 
 Whoever runs the server puts them in a folder, ``NAME.webp`` or ``NAME.png``: the map from
 straight above, its squares and nothing else. The folder is read once, at start, so a file that
-is found to be wrong stops the server there, and no request ever reaches the disk. A picture holds
+is found to be wrong stops the server there, and no request ever reaches the disk. The same map in
+another look, such as under snow, is ``moods/NAME.LOOK.webp`` in that folder. A picture holds
 nothing of a campaign: anybody may fetch it, at an address that changes with the picture."""
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import get_args
+from typing import cast, get_args
 
 from dnd5e_engine import GridScene
 
-from glitnir_mcp.maps import MapName, battle_map
+from glitnir_mcp.maps import Look, MapName, battle_map
 
 _KINDS = {".png": "image/png", ".webp": "image/webp"}
 _MOST_BYTES = 4 * 1024 * 1024
@@ -41,20 +42,23 @@ class Picture:
 
 @dataclass(frozen=True)
 class Pictures:
-    of_maps: Mapping[MapName, Picture]
+    # By the map and its look, which is empty for the usual one.
+    of_maps: Mapping[tuple[MapName, str], Picture]
 
     @property
     def digest(self) -> str:
         """Of all of them, and of which map each is: a page drawn with others is another page."""
         return sha256(" ".join(p.file for p in self.of_maps.values()).encode()).hexdigest()[:16]
 
-    def find(self, map_name: str | None, scene: GridScene) -> Picture | None:
+    def find(self, map_name: str | None, look: str, scene: GridScene) -> Picture | None:
         """The picture of the ground a fight stands on: of a built-in map, as the library has it
-        now. A fight keeps its ground, which a later change to the library leaves as it was."""
-        for name, picture in self.of_maps.items():
-            if name == map_name and scene == battle_map(name, distance_ft=30).scene:
-                return picture
-        return None
+        now. A fight keeps its ground, which a later change to the library leaves as it was.
+        Without one in this ``look`` it is the usual one."""
+        name = cast(MapName, map_name)
+        found = self.of_maps.get((name, look)) or self.of_maps.get((name, ""))
+        if found is None or scene != battle_map(name, distance_ft=30).scene:
+            return None
+        return found
 
 
 NONE = Pictures({})
@@ -63,7 +67,31 @@ IN_USE: ContextVar[Pictures] = ContextVar("pictures", default=NONE)
 
 
 def load(folder: Path) -> Pictures:
-    """The pictures in ``folder``, each checked. Files of other kinds are left alone."""
+    """The pictures in ``folder`` and in its ``moods``, each checked. Files of other kinds are left
+    alone."""
+    maps: tuple[MapName, ...] = get_args(MapName)
+    looks: tuple[Look, ...] = get_args(Look)
+    found = _all_in(
+        folder,
+        {str(name): (name, "") for name in maps},
+        "not the name of a built-in map. Name each picture NAME.webp or NAME.png, NAME one of: "
+        f"{', '.join(maps)}.",
+    )
+    if not found:
+        raise PictureError(f"no NAME.webp or NAME.png in the folder {folder}")
+    if (moods := folder / "moods").is_dir():
+        found |= _all_in(
+            moods,
+            {f"{name}.{look}": (name, look) for name in maps for look in looks},
+            "not the name of a built-in map and a mood. Name each picture in moods NAME.MOOD.webp "
+            f"or NAME.MOOD.png, such as gorge-bridge.snow.webp, MOOD one of: {', '.join(looks)}.",
+        )
+    return Pictures(found)
+
+
+def _all_in(
+    folder: Path, named: Mapping[str, tuple[MapName, str]], refusal: str
+) -> dict[tuple[MapName, str], Picture]:
     try:
         files = sorted(
             file
@@ -72,21 +100,15 @@ def load(folder: Path) -> Pictures:
         )
     except OSError as error:
         raise PictureError(f"can't read the folder {folder}: {error.strerror}") from error
-    found: dict[MapName, Picture] = {}
-    names: tuple[MapName, ...] = get_args(MapName)
+    found: dict[tuple[MapName, str], Picture] = {}
     for file in files:
-        name = next((n for n in names if file.name in (f"{n}.png", f"{n}.webp")), None)
-        if name is None:
-            raise PictureError(
-                f"{file.name}: not the name of a built-in map. Name each picture NAME.webp or "
-                f"NAME.png, NAME one of: {', '.join(names)}."
-            )
-        if name in found:
-            raise PictureError(f"{name} has two pictures, a .png and a .webp. Leave one.")
-        found[name] = _read(file, name)
-    if not found:
-        raise PictureError(f"no NAME.webp or NAME.png in the folder {folder}")
-    return Pictures(found)
+        what = named.get(file.stem)
+        if what is None or file.suffix not in _KINDS:
+            raise PictureError(f"{file.name}: {refusal}")
+        if what in found:
+            raise PictureError(f"{file.stem} has two pictures, a .png and a .webp. Leave one.")
+        found[what] = _read(file, what[0])
+    return found
 
 
 def _read(file: Path, name: MapName) -> Picture:
@@ -116,7 +138,7 @@ def _read(file: Path, name: MapName) -> Picture:
             f"the same number of pixels, such as {64 * scene.width} x {64 * scene.height}."
         )
     digest = sha256(content).hexdigest()
-    return Picture(content, _KINDS[suffix], digest, f"{name}.{digest[:16]}{suffix}")
+    return Picture(content, _KINDS[suffix], digest, f"{file.stem}.{digest[:16]}{suffix}")
 
 
 def _png(content: bytes) -> tuple[int, int, bool] | None:

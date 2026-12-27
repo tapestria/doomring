@@ -80,9 +80,13 @@ class Host(Player):
         self.account = account
         self._http.headers["authorization"] = f"Bearer {self._service.token(account)}"
 
-    async def begin(self, *characters: dict[str, Any]) -> None:
+    def move_on(self) -> None:
+        """To an account that has no campaign yet."""
         self.accounts += 1
         self.use(f"user_host_{self.accounts}")
+
+    async def begin(self, *characters: dict[str, Any]) -> None:
+        self.move_on()
         await super().begin(*characters)
 
 

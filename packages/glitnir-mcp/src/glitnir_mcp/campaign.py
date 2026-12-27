@@ -156,6 +156,8 @@ class Fight(BaseModel):
     scene: GridScene
     # The built-in map it is, for its colors on the page of the fight.
     map_name: str | None = None
+    # How that map looks on the page in the adventure it began in, such as "snow".
+    look: str = ""
     # The code of a saved map, to look at it again. The fight doesn't need the map any more.
     map_code: str | None = None
     # What the characters' magic items add to their rolls.

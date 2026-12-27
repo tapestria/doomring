@@ -72,7 +72,7 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import grants, lasting, npcs, picks, srd
+from glitnir_mcp import adventures, grants, lasting, npcs, picks, srd
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
@@ -224,6 +224,7 @@ async def start(
         ],
         scene=field.scene,
         map_name=None if map_file is not None else map_name,
+        look="" if map_file is not None else adventures.look_of(campaign, map_name),
         map_code=map_code(map_file),
         effects=[
             *(effect for c in party for effect in roll_bonuses(c.id, c.build)),

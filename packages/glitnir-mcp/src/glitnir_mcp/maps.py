@@ -54,6 +54,8 @@ MapName = Literal[
     "deep-gate",
     "spider-temple",
 ]
+# How a place can look other than usual, on the page of a fight. No rule knows of it.
+Look = Literal["snow"]
 # What each place is and what matters in a fight there, for whoever chooses one.
 _ABOUT: dict[MapName, str] = {
     "open-field": "Flat and empty, no cover. distance_ft sets how far apart.",
@@ -691,6 +693,7 @@ def _thin(walls: list[WallSegment]) -> tuple[set[tuple[int, int]], set[tuple[int
 
 __all__ = [
     "BattleMap",
+    "Look",
     "MapName",
     "battle_map",
     "draw",

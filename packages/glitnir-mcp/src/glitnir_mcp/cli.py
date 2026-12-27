@@ -314,7 +314,7 @@ def main() -> None:
             grounds = load_pictures(args.pictures)
         except PictureError as error:
             sys.exit(f"--pictures: {error}")
-        _LOGGER.info("pictures for %d maps", len(grounds.of_maps))
+        _LOGGER.info("%d pictures of maps", len(grounds.of_maps))
     store = Store(args.data_dir / "campaigns.db")
     try:
         report = _upkeep(store, args)

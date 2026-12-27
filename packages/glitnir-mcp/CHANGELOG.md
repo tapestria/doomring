@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Four built-in maps, which makes 25: `buried-temple`, `red-canyon`, `deep-gate` and `spider-temple`.
   `start_fight` without a map names them with the others.
+- The bridge and the ruin of "No Light on Tarrow Pass" lie under snow on the page of a fight, where
+  the server has pictures of them in `DIR/moods` beside those of `--pictures DIR`: see
+  [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
+  the line under a picture says that light and weather are only decoration too.
 
 ## [0.17.0]
 

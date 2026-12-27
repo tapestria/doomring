@@ -428,6 +428,9 @@ behind it draws the map in color and follows the fight by itself, on a phone too
   squares stay bright.
 - Of a bigger map than 26 squares on a side, and of the open field, it shows the part around the
   creatures and spells it shows.
+- Where the server has a picture for it, a ready adventure can show its maps in another look: the
+  bridge and the ruin of "No Light on Tarrow Pass" lie under snow. It is only for the eye: no snow,
+  light or weather on a picture changes a rule, and the page says so.
 - A campaign keeps its link. After a fight the page says that it is over, and shows the next one when
   that starts.
 - In a narrow window the map keeps its squares large enough to see and scrolls sideways in its own
@@ -1047,6 +1050,11 @@ needs one.
 - Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below
   `/f/map/` that changes with its content, so browsers and servers on the way may keep it for good.
 - A map from `--maps-url` never gets one, also when its name is that of a built-in map.
+- `DIR/moods` can hold a map in another look, as `NAME.MOOD.webp` or `NAME.MOOD.png`. The only mood is
+  `snow`, and the ready adventures use `gorge-bridge.snow` and `hilltop-ruin.snow`. Both are
+  optional: without one, the page shows the map's usual picture. The rules for the files are the same,
+  and a wrong name in `moods` stops the start too. A server from before the moods leaves the folder
+  alone.
 
 ### Accounts
 

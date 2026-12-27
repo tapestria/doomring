@@ -64,6 +64,7 @@ def size(name: MapName, side: int = 2) -> tuple[int, int]:
 def folder(at: Path, files: dict[str, bytes]) -> Path:
     at.mkdir()
     for name, content in files.items():
+        (at / name).parent.mkdir(exist_ok=True)
         (at / name).write_bytes(content)
     return at
 
@@ -302,6 +303,7 @@ def test_the_command_serves_each_kind_of_picture(tmp_path: Path) -> None:
 
 
 _WHOLE = png(*size("tavern"))
+_WITH_MOOD = {"tavern.png": _WHOLE}
 # With the chunk after the header that makes a PNG an animated one.
 _ANIMATED = _WHOLE[:33] + _chunk(b"acTL", struct.pack(">II", 2, 0)) + _WHOLE[33:]
 
@@ -329,6 +331,17 @@ _ANIMATED = _WHOLE[:33] + _chunk(b"acTL", struct.pack(">II", 2, 0)) + _WHOLE[33:
             "tavern has two pictures",
         ),
         ({"tavern.jpg": b"a JPEG"}, "no NAME.webp or NAME.png in the folder"),
+        ({"moods/tavern.snow.png": _WHOLE}, "no NAME.webp or NAME.png in the folder"),
+        (
+            _WITH_MOOD | {"moods/tavern.png": _WHOLE},
+            "tavern.png: not the name of a built-in map and",
+        ),
+        (_WITH_MOOD | {"moods/tavern.fog.png": _WHOLE}, "NAME.MOOD.png, such as gorge-bridge.snow"),
+        (
+            _WITH_MOOD | {"moods/taven.snow.png": _WHOLE},
+            "taven.snow.png: not the name of a built-in",
+        ),
+        (_WITH_MOOD | {"moods/tavern.snow.png": png(33, 24)}, "tavern.snow.png: 33 x 24 pixels"),
         (None, "can't read the folder"),
     ],
 )

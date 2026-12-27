@@ -80,6 +80,8 @@ class Trace:
 class Shown:
     scene: GridScene
     map_name: str | None
+    # How that map looks in the story, or empty.
+    look: str
     round: int
     # Whose turn it is, and whose answer to a Reaction the fight waits for.
     turn: str
@@ -110,6 +112,7 @@ def shown(campaign: Campaign, battle: Battle) -> Shown:
     return Shown(
         scene=fight.scene,
         map_name=fight.map_name,
+        look=fight.look,
         round=view.round_number,
         turn=_turn(battle, seen),
         creatures=tuple(

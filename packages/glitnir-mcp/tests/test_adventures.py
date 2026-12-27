@@ -88,6 +88,7 @@ def test_a_story_can_be_written_on_from_where_it_starts(slug: str) -> None:
     assert len(story.scenes) <= 6
     maps = [_fight(scene.fights[1])["map"] for scene in story.scenes if scene.fights]
     assert len(set(maps)) == len(maps)
+    assert story.looks.keys() <= set(maps)
     named = {person.name for person in story.people}
     assert {name for scene in story.scenes for name in scene.people} == named
     assert all(len(scene.people) <= 4 for scene in story.scenes)

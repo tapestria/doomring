@@ -90,7 +90,8 @@ _NOT_FROM_HERE = "This didn't come from the map's own page, so nothing was chang
 # Under a map with a picture. The style sheet alone does the switching.
 _SWITCH = (
     '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
-    '<p class="switch quiet">Whatever has no mark is only decoration.</p>'
+    '<p class="switch quiet">Whatever has no mark is only decoration. '
+    "So are light and weather.</p>"
 )
 
 
@@ -457,7 +458,7 @@ def _fight(fight: Shown, album: _Album) -> str:
     part = (
         "The map is bigger: only the part around the fight is shown. " if is_a_part(fight) else ""
     )
-    found = pictures.IN_USE.get().find(fight.map_name, fight.scene)
+    found = pictures.IN_USE.get().find(fight.map_name, fight.look, fight.scene)
     entries = legend(fight, painted=found is not None)
     marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in entries)
     drawn = picture(fight, album, _address(found) if found else None)

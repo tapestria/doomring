@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from glitnir_mcp import npcs, srd
 from glitnir_mcp.campaign import Attitude, Campaign, Npc, Scene, Story
 from glitnir_mcp.errors import GameError
+from glitnir_mcp.maps import Look, MapName
 
 
 class _Written(BaseModel):
@@ -52,6 +53,8 @@ class Adventure(_Written):
     act: str
     # Why each ready hero is there, by name.
     ties: dict[str, str]
+    # Of the built-in maps that look other than usual in this story, how.
+    looks: dict[MapName, Look] = {}
     people: list[Person]
     scenes: list[WrittenScene]
 
@@ -224,6 +227,13 @@ def _npc(person: Person) -> Npc:
     )
 
 
+def look_of(campaign: Campaign, map_name: str) -> str:
+    """How a built-in map looks in the adventure that the campaign is in. Empty: as usual."""
+    story = every().get(campaign.story.ready) if campaign.story else None
+    looks = story.looks if story else {}
+    return next((look for name, look in looks.items() if name == map_name), "")
+
+
 # ── heroes ───────────────────────────────────────────────────────────────────
 
 
@@ -273,4 +283,15 @@ def hero(
     }
 
 
-__all__ = ["Adventure", "ask", "begin", "every", "hero", "instead", "is_title", "menu", "titled"]
+__all__ = [
+    "Adventure",
+    "ask",
+    "begin",
+    "every",
+    "hero",
+    "instead",
+    "is_title",
+    "look_of",
+    "menu",
+    "titled",
+]
