@@ -894,3 +894,17 @@ async def test_a_heros_own_resistance_is_told(player: Player, dice: Dice) -> Non
             assert found[0].endswith("(Resistance)")
             return
     pytest.fail("the Ogre never hit")
+
+
+async def test_invisibility_ends_with_its_concentration(player: Player, dice: Dice) -> None:
+    dice(1)
+    await player.begin(caster("invisibility", "fire bolt"))
+    await player.play("start_fight", monsters=["zombie"], distance_ft=60, map="open-field")
+    await turn_of(player, "Mira")
+    await cast(player, "invisibility", "Mira")
+    assert "concentrating on Invisibility" in await turn_of(player, "Mira")
+    text = await cast(player, "fire bolt", "zombie")
+    assert "Invisible on Mira ends" in text
+    text = await player.play("get_campaign")
+    assert "Mira: " in text
+    assert "concentrating" not in text

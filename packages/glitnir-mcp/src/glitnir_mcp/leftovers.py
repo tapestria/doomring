@@ -9,7 +9,7 @@ from typing import Any
 
 from dnd5e_engine import CombatEvent, PlayerIntent, later_activities, unread_changes
 from dnd5e_engine.activities.conjuration import CONSTRUCTS
-from dnd5e_engine.activities.effects import opens_to_attack, shows_up
+from dnd5e_engine.activities.effects import opens_to_attack, takes_invisibility_away
 from dnd5e_engine.activities.teleport import TELEPORT_SPELLS
 from dnd5e_engine.events import (
     ConditionApplied,
@@ -325,7 +325,7 @@ def _only_a_name(effect: ActiveEffect) -> bool:
         and spell != "death-ward"
         and not _hits_harder(spell)
         and not opens_to_attack(effect)
-        and not shows_up(effect)
+        and not takes_invisibility_away(effect)
         and not effect.flags.get("concentration_anchor")
         and not effect.flags.get("sacred_weapon")
         and not any(status in real for status in effect.statuses)

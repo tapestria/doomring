@@ -112,11 +112,14 @@ def opens_to_attack(effect: ActiveEffect) -> bool:
 #: SRD 5.2 Shining Smite: "attack rolls against it have Advantage"; Faerie Fire adds "if the
 #: attacker can see it".
 _SHOWS_UP: Final = {"faerie-fire": "Faerie Fire", "shining-smite": "Shining Smite"}
+#: The spells whose text says of their target that it "can't benefit from the Invisible
+#: condition".
+_NEVER_UNSEEN: Final = frozenset({*_SHOWS_UP, "starry-wisp"})
 #: The effects that hide their bearer until it acts. SRD 5.2 Invisibility: "The spell ends
 #: early immediately after the target makes an attack roll, deals damage, or casts a spell."
-#: The Potion, the Dust and Mislead say the same.
+#: The Potion and the Dust say the same, and so does Mislead, whose invisibility no cast lands.
 _HIDES_UNTIL_IT_ACTS: Final = frozenset(
-    {"dust-of-disappearance", "invisibility", "mislead", "potion-of-invisibility"}
+    {"dust-of-disappearance", "invisibility", "potion-of-invisibility"}
 )
 #: The Hit Points a creature has for an effect to land on it, by the effect's id in the
 #: dataset. SRD 5.2 Power Word Stun: "If the target has 150 Hit Points or fewer, it has the
@@ -131,15 +134,29 @@ _ONLY_WITH_HP: Final[Mapping[str, tuple[int, int]]] = {
 }
 
 
-def shows_up(effect: ActiveEffect) -> str:
-    """The spell of ``effect`` that gives attack rolls against its bearer Advantage, or ""."""
-    return _SHOWS_UP.get(effect.source.id, "") if effect.source is not None else ""
+def _spell_of(effect: ActiveEffect) -> str:
+    source = effect.source
+    return source.id if source is not None and source.kind == "spell" else ""
+
+
+def shows_up(effect: ActiveEffect, *, seen: bool = True) -> str:
+    """The spell of ``effect`` that gives attack rolls against its bearer Advantage, or "".
+    ``seen``: whether the attacker can see the bearer."""
+    spell = _spell_of(effect)
+    return _SHOWS_UP.get(spell, "") if seen or spell != "faerie-fire" else ""
+
+
+def takes_invisibility_away(effect: ActiveEffect) -> bool:
+    """Whether the bearer of ``effect`` has nothing from the Invisible condition."""
+    return _spell_of(effect) in _NEVER_UNSEEN
 
 
 def hides_until_it_acts(effect: ActiveEffect) -> bool:
-    """Whether ``effect`` is an invisibility that its bearer's own attack or spell ends."""
+    """Whether ``effect`` is an invisibility that its bearer's own attack or spell ends. The
+    Invisible Stalker's trait has the name of the spell, and nothing ends it."""
     return (
         effect.source is not None
+        and effect.source.kind != "feature"
         and effect.source.id in _HIDES_UNTIL_IT_ACTS
         and "invisible" in effect.statuses
     )
@@ -442,4 +459,5 @@ __all__ = [
     "opens_to_attack",
     "passive_effect_to_active_effect",
     "shows_up",
+    "takes_invisibility_away",
 ]

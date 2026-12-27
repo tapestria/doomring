@@ -20,6 +20,7 @@ from dnd5e_engine.activities.effects import (
     HP_MAX_KEY,
     passive_effect_to_active_effect,
     shows_up,
+    takes_invisibility_away,
 )
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
@@ -105,13 +106,13 @@ def _shown_up_by(
 ) -> dict[str, str]:
     """Per creature among ``targets`` whom a spell makes easy to hit for ``attacker``, the
     spell's name (``activities.effects.shows_up``)."""
-    spells = {
-        target.entity_id: next(filter(None, map(shows_up, effects)), "")
-        for target in targets
-        if (effects := live.active_effects.get(target.entity_id))
-        and _combatant_can_see(live, attacker, target)
-    }
-    return {target_id: spell for target_id, spell in spells.items() if spell}
+    found = {}
+    for target in targets:
+        if effects := live.active_effects.get(target.entity_id):
+            seen = _combatant_can_see(live, attacker, target)
+            if spells := [spell for effect in effects if (spell := shows_up(effect, seen=seen))]:
+                found[target.entity_id] = spells[0]
+    return found
 
 
 def _settled_saves(
@@ -314,6 +315,8 @@ def _is_read(change: ActiveEffectChange, effect: ActiveEffect) -> bool:
         return _from_spell(effect) and change.mode in ("add", "multiply", "downgrade")
     if key.startswith(("flags.advantage.", "flags.disadvantage.")):
         return change.mode == "override"
+    if key == "system.traits.ci.value" and change.value == "invisible":
+        return takes_invisibility_away(effect)
     return key in (_FOUNDRY_RESISTANCE_KEY, _FOUNDRY_AC_FLOOR_KEY) or (
         change.mode == "add" and key in _ADDED_KEYS
     )

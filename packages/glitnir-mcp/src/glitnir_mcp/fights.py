@@ -2063,7 +2063,10 @@ def _left_on(battle: Battle, creature: Combatant) -> list[str]:
     """What lasts on a creature and is no condition."""
     view, spell = battle.view, _concentrates_on(battle, creature)
     weapon = view.sacred_weapons.get(creature.entity_id)
+    unseen = "invisible" in view.active_conditions.get(creature.entity_id, set())
     told = {
+        "a spell's light shows it (Invisible gives it nothing)": unseen
+        and battle.outlined(creature.entity_id),
         "raging": creature.entity_id in view.raging_ids,
         "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,

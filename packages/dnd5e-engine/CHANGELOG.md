@@ -113,9 +113,12 @@ less in the fights of `scripts/fight_check.py`.
 - Power Word Kill kills a creature of 100 Hit Points or fewer, and deals its damage only above that. Power
   Word Stun and Divine Word give what the Hit Points of the target call for, and no longer everything at
   once. Death Ward negates such a death.
-- Invisibility, Mislead, the Potion of Invisibility and Dust of Disappearance end once the invisible
-  creature attacks, deals damage or casts a spell.
-- Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage.
+- Invisibility, the Potion of Invisibility and Dust of Disappearance end once the invisible
+  creature attacks, deals damage or casts a spell, and the Concentration on it ends with it. The trait of an
+  Invisible Stalker has no end.
+- Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage. Such a creature, or one
+  under Starry Wisp, gains nothing from the Invisible condition: neither Advantage on its attacks nor
+  Disadvantage on those against it, and it can be seen.
 - Heroism gives its Temporary Hit Points at the start of each turn of the creature, and none with the cast.
 - An attack whose stat block deals other damage in some case deals it: a Goblin's extra 1d4 and a Chimera's
   bite with Advantage, the smaller bite of a Bloodied swarm, a Blood Hawk's beak on a Bloodied target, a

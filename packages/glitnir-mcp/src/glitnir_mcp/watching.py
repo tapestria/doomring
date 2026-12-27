@@ -154,13 +154,16 @@ def _eyes(battle: Battle) -> list[Combatant]:
 
 def _sees(battle: Battle, eye: Combatant, other: Combatant) -> bool:
     view = battle.view
+    has = _conditions(view, other)
+    if battle.outlined(other.entity_id):
+        has = has - {"invisible"}
     return sees(
         battle.ground,
         eye,
         view.actor_zone[eye.entity_id],
         _conditions(view, eye),
         view.actor_zone[other.entity_id],
-        _conditions(view, other),
+        has,
     )
 
 

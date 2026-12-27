@@ -1174,7 +1174,9 @@ def _show_who_acted(live: _LiveCombat, event: CombatEvent, dealer_id: str | None
             return
     for effect in list(live.active_effects.get(creature_id or "", [])):
         if hides_until_it_acts(effect):
-            _expire_effect(live, effect, "expended")
+            identity = (effect.target_id, effect.id, effect.origin)
+            spec = {"caster_id": _origin_entity(effect.origin), "spell_id": "invisibility"}
+            _end_hold(live, identity, spec, reason="expended")
 
 
 def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:

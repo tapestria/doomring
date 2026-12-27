@@ -363,7 +363,8 @@ apply the Blinded condition.
 A composite predicate (`combat/targeting.py::_combatant_can_see`) layers Blinded
 (viewer) and Invisible (target) on top of `can_see`: only Blindsight in range
 sees through Blinded, and Blindsight or Truesight in range, with line of
-sight, sees an Invisible target — never darkvision. Every SRD
+sight, sees an Invisible target — never darkvision. A target under Faerie Fire,
+Shining Smite or Starry Wisp has nothing from being Invisible. Every SRD
 5.2 rule phrased as "if you can see" other than the raw attack-roll `unseen`
 row reads this composite: the Dodge action's attack-disadvantage half, Ranged
 Attacks in Close Combat, the Opportunity Attack trigger in both directions,

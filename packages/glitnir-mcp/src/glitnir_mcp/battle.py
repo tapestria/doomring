@@ -30,6 +30,7 @@ from dnd5e_engine import (
     advance_monster_turn,
     drain_pending_events,
     freeze_combat,
+    get_actor_active_effects,
     get_live,
     hold_opportunity_attacks,
     release_combat,
@@ -38,6 +39,7 @@ from dnd5e_engine import (
     submit_player_intent,
     thaw_combat,
 )
+from dnd5e_engine.activities.effects import takes_invisibility_away
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
     ActionOutcomeText,
@@ -161,6 +163,11 @@ class Battle:
         one of them summoned."""
         summon = view.summons.get(entity_id)
         return (summon.owner_id if summon else entity_id) in view.party_ids
+
+    def outlined(self, entity_id: str) -> bool:
+        """Whether a spell such as Faerie Fire is on this creature, so that being Invisible
+        gives it nothing."""
+        return any(map(takes_invisibility_away, get_actor_active_effects(self.handle, entity_id)))
 
     def decision(self) -> Decision | None:
         """How the fight ended, or ``None`` while it goes on."""

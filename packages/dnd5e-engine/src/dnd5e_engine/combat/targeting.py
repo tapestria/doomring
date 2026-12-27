@@ -10,6 +10,7 @@ from dnd5e_srd_data.schema.common import AttackActivity, SaveActivity
 from dnd5e_srd_data.schema.item import Weapon, WeaponProperty
 
 from dnd5e_engine.activities.d20 import AdvantageSources
+from dnd5e_engine.activities.effects import takes_invisibility_away
 from dnd5e_engine.areas import area_cells
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
@@ -800,8 +801,8 @@ def _combatant_can_see(live: _LiveCombat, viewer: Combatant, target: Combatant) 
        Blindsight reaches (``_blindsight_reaches_zone``; Truesight is sight).
     3. Invisible target (SRD 5.2 Invisible: "If a creature can somehow see
        you, you don't gain this benefit against that creature") ⇒ False
-       unless a special sense reaches. A creature hidden
-       via Hide carries the Invisible condition, so this covers it.
+       unless a special sense reaches or a spell outlines it (``_is_outlined``).
+       A creature hidden via Hide carries the Invisible condition, so this covers it.
     4. Otherwise the scene vision model: ``SpatialTopology.can_see`` with
        the viewer's own projected senses (line of sight, light, obscurement).
 
@@ -816,9 +817,11 @@ def _combatant_can_see(live: _LiveCombat, viewer: Combatant, target: Combatant) 
         Condition.BLINDED, _condition_names(viewer)
     ) and not _blindsight_reaches_zone(live, viewer, target_zone):
         return False
-    if is_condition_active(
-        Condition.INVISIBLE, _condition_names(target)
-    ) and not _special_sense_reaches(live, viewer, target):
+    if (
+        is_condition_active(Condition.INVISIBLE, _condition_names(target))
+        and not _is_outlined(live, target)
+        and not _special_sense_reaches(live, viewer, target)
+    ):
         return False
     return live.topology.can_see(viewer_zone, target_zone, viewer.senses)
 
@@ -883,6 +886,12 @@ def _cell_feared(live: _LiveCombat, mover: Combatant) -> str | None:
     return live.actor_zone.get(source_id)
 
 
+def _is_outlined(live: _LiveCombat, creature: Combatant) -> bool:
+    """SRD 5.2 Faerie Fire, Shining Smite and Starry Wisp: whoever they are on "can't benefit
+    from the Invisible condition"."""
+    return any(map(takes_invisibility_away, live.active_effects.get(creature.entity_id, ())))
+
+
 def _pierces_invisibility(live: _LiveCombat, viewer: Combatant, target: Combatant) -> bool:
     """Does ``viewer`` pierce ``target``'s Invisible condition
     (whether or not ``target`` actually carries it — the maps below are
@@ -899,8 +908,11 @@ def _pierces_invisibility(live: _LiveCombat, viewer: Combatant, target: Combatan
     pierces (it only re-grades light). Untracked positions ⇒ False (mirrors
     ``_special_sense_reaches``; an untracked pair never grants a piercing
     benefit, unlike the "everyone seen" convention used for the raw
-    visibility maps).
+    visibility maps). Anybody pierces the condition of a creature that a spell
+    outlines (``_is_outlined``).
     """
+    if _is_outlined(live, target):
+        return True
     target_zone = live.actor_zone.get(target.entity_id)
     if target_zone is None:
         return False
