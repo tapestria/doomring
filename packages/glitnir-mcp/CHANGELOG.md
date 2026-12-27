@@ -89,8 +89,12 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.14.0, whose cha
 
 ### Fixed
 
-- Divine Favor works: each hit with a weapon deals its 1d4 Radiant damage. Before, a hit under it ended
-  in an error of the server, and so did the same attack tried again.
+- Divine Favor works: each hit with a weapon deals its 1d4 Radiant damage, and an Unarmed Strike doesn't.
+  Before, a hit under it ended in an error of the server, and so did the same attack tried again.
+- In a fight the same spell twice on somebody counts once, as outside one: two clerics' Bless adds one d4,
+  and Divine Favor cast again only lasts longer.
+- Great Weapon Fighting treats a 1 or 2 as a 3 on extra damage dice too, such as Hunter's Mark's. Divine
+  Smite's dice are the exception.
 - A Paladin of level 11 or higher deals the 1d8 Radiant damage of Radiant Strikes with each hit of a
   Melee weapon or an Unarmed Strike. Nothing dealt it before.
 - "step-of-the-wind" and "patient-defense", written with hyphens, are the free ways. They spent a

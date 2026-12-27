@@ -205,6 +205,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 
 ## Core combat rules not modelled (2026-08-22)
 
+- **Great Weapon Fighting doesn't lift the dice of Divine Smite (2026-12-27).** SRD 5.2
+  counts them among the attack's damage. The engine plays the smite as a cast of its own
+  after the hit, which knows neither the weapon nor the grip.
 - **An opportunity attack never Cleaves, takes a versatile weapon in two hands,
   or redeems a Bardic Inspiration die (2026-10-03, C24).** SRD 5.2 Cleave
   follows any melee hit with the weapon and Bardic Inspiration any failed D20

@@ -110,7 +110,15 @@ one spell slot. `PlayerIntent` has no new field.
   expression: AnnotatedNumber`. Extra damage that an effect writes with its type in brackets
   (`1d4[radiant]`) is a damage part of that type beside the weapon's: a `DamageApplied` of its own, to
   which Resistance, Immunity and Vulnerability to that type apply, and a Critical Hit doubles its
-  dice.
+  dice. An Unarmed Strike is no weapon and doesn't deal it.
+- The same spell cast twice on a creature no longer adds up, as SRD 5.2 says: two clerics' Bless is one
+  1d4, two casts of Haste double the Speed once, and a second Divine Favor only makes it last longer. Each
+  cast still ends by itself. The effects are told by their `source`: one that a host seeds without it adds
+  as before. `resolve_check` counts them the same way. A fight recorded with a spell twice on somebody
+  plays differently.
+- Great Weapon Fighting treats a 1 or 2 as a 3 on the extra damage dice of the attack too: Hunter's Mark,
+  Hex, Frenzy, Divine Favor and Radiant Strikes. Before, only the weapon's own dice counted. Divine Smite's
+  don't yet.
 - A Paladin's Radiant Strikes (level 11) adds its 1d8 Radiant damage to each hit with a Melee weapon or
   an Unarmed Strike. Before, nothing applied it: a host that adds it itself stops doing so. A fight
   recorded with such a paladin plays differently.

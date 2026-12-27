@@ -288,7 +288,7 @@ from dnd5e_engine.rules.conditions import (
     project_speed,
 )
 from dnd5e_engine.rules.dice import ability_modifier, proficiency_bonus
-from dnd5e_engine.rules.effects import filter_changes_by_bucket
+from dnd5e_engine.rules.effects import filter_changes_by_bucket, once_per_spell
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.rules.uses import UsesRollData, evaluate_uses_formula
 from dnd5e_engine.spatial import CoverDegree, GridTopology, SpatialTopology, cell_id, parse_cell
@@ -5554,7 +5554,7 @@ def _speed_outside_areas(c: Combatant, live: _LiveCombat | None = None) -> int:
         return 0
     walk = c.base_speed
     if live is not None:
-        effects = live.active_effects.get(c.entity_id, ())
+        effects = once_per_spell(live.active_effects.get(c.entity_id, ()))
         walk = _spell_speed(walk + _walk_speed_bonus(effects), effects)
     speed = project_speed(walk, _condition_names(c), exhaustion_level_of(c.conditions))
     if live is not None and live.slow_marks.get(c.entity_id):
@@ -8174,17 +8174,20 @@ def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
             break
 
 
-# Features whose lasting effect is extra damage on a hit. SRD 5.2 Radiant Strikes: "When
-# you hit a target with an attack roll using a Melee weapon or an Unarmed Strike, the target
-# takes an extra 1d8 Radiant damage."
-_EXTRA_DAMAGE_FEATURES: Final = ("radiant-strikes",)
+# Features whose lasting effect is extra damage on a hit, by the class that has them. SRD
+# 5.2 Radiant Strikes: "When you hit a target with an attack roll using a Melee weapon or an
+# Unarmed Strike, the target takes an extra 1d8 Radiant damage."
+_EXTRA_DAMAGE_FEATURES: Final = {"paladin": "radiant-strikes"}
 
 
 def _extra_damage_features(c: Combatant) -> list[ActiveEffect]:
     """The effects of the ``_EXTRA_DAMAGE_FEATURES`` that ``c`` has. Nobody invokes them,
     so they are not among the combat's own active effects."""
+    of_class = [slug for name, slug in _EXTRA_DAMAGE_FEATURES.items() if name in _class_levels(c)]
+    if not of_class:
+        return []
     granted = _granted_feature_slugs(c)
-    features = [get_lib_loader().get_feature(s) for s in _EXTRA_DAMAGE_FEATURES if s in granted]
+    features = [get_lib_loader().get_feature(slug) for slug in of_class if slug in granted]
     return [
         passive_effect_to_active_effect(passive, target_id=c.entity_id, caster_id=c.entity_id)
         for feature in features
@@ -8585,6 +8588,11 @@ _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR = {
     "system.bonuses.rsak.damage": "passive_ranged_spell_damage_bonus",
 }
 
+# Spells whose damage bonus is for weapons alone. SRD 5.2 Divine Favor: "your attacks with
+# weapons deal an extra 1d4 Radiant damage on a hit". The data has one key for melee
+# attacks, with a weapon or an Unarmed Strike.
+_WEAPONS_ALONE: Final = frozenset({"divine-favor"})
+
 # Foundry-native flat/dice bonus to the CASTER's own spell save DC (e.g. a Rod
 # of the Pact Keeper). Folds into the save-DC path (item 1's real
 # spellcasting-ability formula) via ``build_context.py::_spell_dc_bonus``.
@@ -8783,6 +8791,14 @@ def _name_save_mode(entry: dict[str, Any], ability: str, cause: str) -> None:
         causes.append(cause)
 
 
+def _damage_bonus_sidecar(key: str, effect: ActiveEffect) -> str:
+    """The sidecar for ``effect``'s bonus to damage under ``key``."""
+    source = effect.source
+    if key == "system.bonuses.mwak.damage" and source is not None and source.id in _WEAPONS_ALONE:
+        return "passive_held_melee_damage_bonus"
+    return _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
+
+
 def _fold_active_effect_changes(
     active: Sequence[ActiveEffect],
     per_target_dmg: dict[str, Any],
@@ -8893,7 +8909,7 @@ def _fold_active_effect_changes(
                 # damage). Each normalizes into its OWN category-scoped
                 # damage-bonus sidecar; attack.py gates each on the swing's
                 # own melee/ranged + weapon/spell shape.
-                sidecar_field = _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
+                sidecar_field = _damage_bonus_sidecar(key, active_effect)
                 existing = per_target_dmg.get(sidecar_field)
                 per_target_dmg[sidecar_field] = (
                     f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
@@ -9050,7 +9066,10 @@ def _project_target_modifiers(
     check_entry["disadvantage"] = bool(check_proj.get("passive_check_dis"))
     check_entry["disadvantage_causes"] = list(_condition_check_sources(live, c).causes)
 
-    active = [*_extra_damage_features(c), *live.active_effects.get(c.entity_id, [])]
+    active = [
+        *_extra_damage_features(c),
+        *once_per_spell(live.active_effects.get(c.entity_id, [])),
+    ]
     if active:
         per_target_dmg = passive_damage_modifiers.get(c.entity_id, dict(damage_proj))
         dmg_dirty = _fold_active_effect_changes(
@@ -16856,7 +16875,8 @@ def _unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = _resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
-    payload = _build_hydration_payload(live)
+    # Only an active effect can give a bonus that the engine can't read.
+    payload = _build_hydration_payload(live) if any(live.active_effects.values()) else {}
     error = _formula_error(
         lambda: build_activity_context(
             current,
@@ -16868,8 +16888,8 @@ def _unresolvable_formula_failure(
             concentration=False,
             source_passive_effects=resolved.source_passive_effects,
             spell_book=_build_cast_spell_book(resolved.activities),
-            passive_damage_modifiers=payload["passive_damage_modifiers"],
-            save_modifiers=payload["save_modifiers"],
+            passive_damage_modifiers=payload.get("passive_damage_modifiers", {}),
+            save_modifiers=payload.get("save_modifiers", {}),
             scale_values=_scale_values_of(current),
             class_levels=_class_levels(current),
             cast_level_override=_item_cast_level_override(intent),

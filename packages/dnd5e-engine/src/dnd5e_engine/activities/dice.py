@@ -159,7 +159,9 @@ def roll_expr(expr: str, rng: random.Random, *, crit: bool = False) -> int:
     return rolled_expr(expr, rng, crit=crit).total
 
 
-def rolled_expr(expr: str, rng: random.Random, *, crit: bool = False) -> RolledDice:
+def rolled_expr(
+    expr: str, rng: random.Random, *, crit: bool = False, die_floor: int | None = None
+) -> RolledDice:
     """Parse ``expr`` and evaluate it against ``rng`` for deterministic dice.
 
     Each ``Dice`` node draws
@@ -171,24 +173,26 @@ def rolled_expr(expr: str, rng: random.Random, *, crit: bool = False) -> RolledD
     ``_double_dice`` idiom ``rolled_damage_part`` uses (each ``Dice.num`` doubles —
     ``3d6`` rolls as six sequential d6 draws; literal modifiers untouched), so a
     crit-doubled sidecar expression (the Sneak Attack rider) lands in the seeded
-    stream exactly like a crit-doubled damage part.
+    stream exactly like a crit-doubled damage part. ``die_floor`` is
+    ``rolled_damage_part``'s.
     """
     ast = _parse(expr)
     if crit:
         ast = _double_dice(ast)
-    return _eval_node(ast.roll, rng)
+    return _eval_node(ast.roll, rng, die_floor)
 
 
 def rolled_by_type(
-    expr: str, rng: random.Random, *, crit: bool = False
+    expr: str, rng: random.Random, *, crit: bool = False, die_floor: int | None = None
 ) -> list[tuple[str | None, RolledDice]]:
     """``rolled_expr`` for a bonus to damage, term by term, each with its damage type.
 
     The dataset writes extra damage of a type of its own with the type in brackets:
     Divine Favor's ``1d4[radiant]``. ``None`` is a term without one, which belongs to
     the damage it is added to. ``crit`` doubles the dice of the terms with a type, and
-    leaves the others as they are. Brackets that hold no damage type are a
-    ``ValueError``.
+    leaves the others as they are. ``die_floor`` is ``rolled_damage_part``'s, but for
+    a term that takes damage away (Ray of Enfeeblement's ``- 1d8``): its dice are no
+    damage dice. Brackets that hold no damage type are a ``ValueError``.
     """
     rolled: list[tuple[str | None, RolledDice]] = []
     for sign, term in _terms(_parse(expr).roll):
@@ -198,7 +202,8 @@ def rolled_by_type(
             if kind not in _DAMAGE_TYPES:
                 raise ValueError(f"No damage type in the brackets of {expr!r}")
             term = _double_dice(term.value) if crit else term.value
-        rolled.append((kind, _eval_node(term, rng).times(sign)))
+        floor = die_floor if sign > 0 else None
+        rolled.append((kind, _eval_node(term, rng, floor).times(sign)))
     return rolled
 
 
