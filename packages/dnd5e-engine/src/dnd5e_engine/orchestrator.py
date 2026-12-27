@@ -1619,18 +1619,7 @@ def _fold_mastery_procs(
             if attacker_cell is not None:
                 push_combatant(live, target_id, attacker_cell, 10)
         elif mastery_slug == "cleave":
-            _set_cleave_spent(live, attacker_id)
-
-
-def _set_cleave_spent(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Weapon Mastery — Cleave: "You can make this extra attack only
-    once per turn." Flip the actor's per-turn cap via the standard
-    initiative-list model_copy write (reset at the actor's own TurnStarted).
-    """
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"cleave_spent_this_turn": True})
-            break
+            _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
 
 
 def _cleave_candidate(
@@ -1955,7 +1944,7 @@ def _fear_source_in_sight(live: _LiveCombat, combatant: Combatant) -> bool:
     source_id = _condition_source_entity(live, combatant, "frightened")
     if source_id is None:
         return True
-    source = next((c for c in live.initiative if c.entity_id == source_id), None)
+    source = _find_combatant(live, source_id)
     if source is None:
         return True
     return _combatant_can_see(live, combatant, source)
@@ -1990,7 +1979,7 @@ def _cell_feared(live: _LiveCombat, mover: Combatant) -> str | None:
     source_id = _condition_source_entity(live, mover, "frightened")
     if source_id is None:
         return None
-    source = next((c for c in live.initiative if c.entity_id == source_id), None)
+    source = _find_combatant(live, source_id)
     if source is None or not source.is_alive:
         return None
     return live.actor_zone.get(source_id)
@@ -2569,11 +2558,8 @@ def _apply_monster_flee_stance(
             and any(_reaches(live, current, enemy, 5) for enemy in enemies)
         )
         fleeing = not at_bay
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == current.entity_id:
-            live.initiative[idx] = c.model_copy(update={"has_fled": fleeing})
-            return live.initiative[idx]
-    return current
+    _update_combatant(live, current.entity_id, has_fled=fleeing)
+    return _find_combatant(live, current.entity_id) or current
 
 
 def _pc_attack_out_of_range(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
@@ -4158,7 +4144,7 @@ def _eligible_legendary_actor(live: _LiveCombat, actor_id: str | None) -> Combat
         return (ended_round, ended_actor_id, monster.entity_id) not in live.legendary_windows_used
 
     if actor_id is not None:
-        candidate = next((c for c in live.initiative if c.entity_id == actor_id), None)
+        candidate = _find_combatant(live, actor_id)
         if candidate is None or not qualifies(candidate):
             raise IntentRejectedError(
                 "no_legendary_action",
@@ -5613,28 +5599,6 @@ def _walk_speed_bonus(effects: Sequence[ActiveEffect]) -> int:
     )
 
 
-def _set_dodging(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Actions in Combat — Dodge: flip ``actor_id``'s ``dodging``
-    flag live via the standard initiative-list model_copy write. Split out
-    of ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
-    complexity under the lint ceiling."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"dodging": True})
-            break
-
-
-def _set_hide_attempted(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Actions in Combat — Hide (F3): flip ``actor_id``'s
-    ``hide_attempted_this_turn`` flag live, mirroring ``_set_dodging``. Called
-    once a Hide intent has cleared the cover/obscurement gate — a second
-    attempt this turn is rejected before any dice are drawn."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"hide_attempted_this_turn": True})
-            break
-
-
 def _help_target_invalid(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: *"an enemy
     within 5 feet of you"*. True (reject) unless ``intent.target_id`` names a
@@ -5674,7 +5638,7 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
     ``no_action_economy`` raise ``_action_economy_gate_failure`` uses for
     intents without a typed failure event of their own. Split out of
     ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
-    complexity under the lint ceiling (mirrors ``_set_dodging``)."""
+    complexity under the lint ceiling."""
     if (
         intent.intent_type == "help"
         and _help_target_invalid(live, actor_id, intent)
@@ -5698,7 +5662,7 @@ def _reject_invalid_grapple_target(live: _LiveCombat, actor_id: str, intent: Pla
     has no dedicated ``...Failed`` event either, so — like Help — an invalid
     target raises directly rather than emitting one). Split out purely to
     keep ``submit_player_intent``'s cyclomatic complexity under the lint
-    ceiling (mirrors ``_reject_invalid_help_target`` / ``_set_dodging``).
+    ceiling (mirrors ``_reject_invalid_help_target``).
     """
     if intent.intent_type == "grapple" and (
         intent.target_id == actor_id or _help_target_invalid(live, actor_id, intent)
@@ -5764,15 +5728,14 @@ def _clamp_movement_budget(live: _LiveCombat, entity_id: str) -> None:
     only the turn-start reset, Dash and ``_restore_withheld_movement`` add
     movement). What Speed 0 takes from the current actor is withheld, not
     lost."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id != entity_id:
-            continue
-        cap = _movement_cap(live, c)
-        if c.movement_remaining > cap:
-            if cap == 0 and entity_id == live.current_actor_id:
-                live.movement_withheld = c.movement_remaining
-            live.initiative[idx] = c.model_copy(update={"movement_remaining": cap})
-        break
+    c = _find_combatant(live, entity_id)
+    if c is None:
+        return
+    cap = _movement_cap(live, c)
+    if c.movement_remaining > cap:
+        if cap == 0 and entity_id == live.current_actor_id:
+            live.movement_withheld = c.movement_remaining
+        _update_combatant(live, entity_id, movement_remaining=cap)
 
 
 def _restore_withheld_movement(live: _LiveCombat, entity_id: str) -> None:
@@ -5863,10 +5826,7 @@ def _fold_condition_onto_combatant(
             source_effect_id=source_effect_id,
         ),
     ]
-    for idx, slot in enumerate(live.initiative):
-        if slot.entity_id == entity_id:
-            live.initiative[idx] = slot.model_copy(update={"conditions": new})
-            break
+    _update_combatant(live, entity_id, conditions=new)
     _clamp_movement_budget(live, entity_id)
     _end_what_incapacitation_ends(live, entity_id, condition)
 
@@ -5940,10 +5900,7 @@ def _strip_condition_from_combatant(live: _LiveCombat, entity_id: str, condition
         or _is_own_unconscious_entry(live, entity_id, ac)
     ]
     if len(new) != len(c.conditions):
-        for idx, slot in enumerate(live.initiative):
-            if slot.entity_id == entity_id:
-                live.initiative[idx] = slot.model_copy(update={"conditions": new})
-                break
+        _update_combatant(live, entity_id, conditions=new)
     if any(ac.condition == condition for ac in new):
         live.active_conditions.setdefault(entity_id, set()).add(condition)
 
@@ -6021,10 +5978,7 @@ def _drop_concentration(
         for area in live.lasting_areas
         if area.owner_id != caster_id or area.ground is None or area.turns_left is not None
     ]
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster_id and c.concentration_effect_id is not None:
-            live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
-            break
+    _update_combatant(live, caster_id, concentration_effect_id=None)
 
 
 # SRD 5.2 armor categories a creature can wear; a Shield is tracked
@@ -6586,7 +6540,7 @@ def _dispatch_simple_turn_ending_intent(
     nonending_intent``'s shape) keeps that function's cyclomatic complexity
     under the lint ceiling."""
     if intent.intent_type == "dodge":
-        _set_dodging(live, actor_id)
+        _update_combatant(live, actor_id, dodging=True)
         _end_action(live, actor_id, intent)
         return True
     if intent.intent_type == "help":
@@ -6757,12 +6711,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         if budget_consumed == "bonus_action"
         else _action_payment(current, "dash")
     )
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(
-                update={**payment, "movement_remaining": new_movement}
-            )
-            break
+    _update_combatant(live, actor_id, **payment, movement_remaining=new_movement)
     live.dashes_this_turn += 1
     _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dash"))
     _emit(
@@ -6911,7 +6860,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # F3 — this attempt has cleared the cover gate and is now committed to
     # rolling; record it BEFORE the roll so a same-turn retry (success or
     # failure) is rejected regardless of this attempt's outcome.
-    _set_hide_attempted(live, actor_id)
+    _update_combatant(live, actor_id, hide_attempted_this_turn=True)
     if intent.use_bonus_action:
         _update_combatant(live, actor_id, bonus_action_available=False)
 
@@ -7074,10 +7023,7 @@ def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerInten
             "no_action_economy",
             f"actor_id={actor_id!r} has no Action remaining for Disengage",
         )
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={**payment, "disengaging_this_turn": True})
-            break
+    _update_combatant(live, actor_id, **payment, disengaging_this_turn=True)
     _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="disengage"))
 
 
@@ -7138,10 +7084,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
         return
 
     new_target_id = intent.target_id
-    new_target = next(
-        (c for c in live.initiative if c.entity_id == new_target_id),
-        None,
-    )
+    new_target = _find_combatant(live, new_target_id or "")
     if new_target_id is None or new_target is None or not new_target.is_alive:
         _emit(
             live,
@@ -7204,10 +7147,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
             return
 
     # Consume the bonus action.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster.entity_id:
-            live.initiative[idx] = c.model_copy(update={"bonus_action_available": False})
-            break
+    _update_combatant(live, caster.entity_id, bonus_action_available=False)
 
     _emit(
         live,
@@ -7506,13 +7446,26 @@ def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
     """Drop what lasted only until this attack roll."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.attacker_id and c.steady_aim:
-            live.initiative[idx] = c.model_copy(update={"steady_aim": False})
-        if c.entity_id == event.target_id and c.open_to_attack_by is not None:
-            live.initiative[idx] = live.initiative[idx].model_copy(
-                update={"open_to_attack_by": None}
-            )
+    _update_combatant(live, event.attacker_id, steady_aim=False)
+    _update_combatant(live, event.target_id, open_to_attack_by=None)
+
+
+#: What ends for everybody when the next turn starts, whoever's turn it was.
+_LASTS_THIS_TURN: Final[Mapping[str, Any]] = {
+    "steady_aim": False,
+    "speed_held": False,
+    "frenzy_ready": False,
+    "stunning_strike_used_this_turn": False,
+    "open_hand_on": None,
+    "cast_leveled_spell_this_turn": False,
+    "quickened_this_turn": False,
+    "spent_slot_this_turn": False,
+    # SRD 5.2 Sneak Attack and Savage Attacker: "Once per turn" — any creature's
+    # turn, not only the attacker's own: an opportunity attack on another
+    # creature's turn can use them again.
+    "sneak_attack_spent_this_turn": False,
+    "savage_attacker_spent_this_turn": False,
+}
 
 
 def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
@@ -7528,99 +7481,69 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
-        if c.steady_aim or c.speed_held or c.frenzy_ready:
-            live.initiative[idx] = c.model_copy(
-                update={"steady_aim": False, "speed_held": False, "frenzy_ready": False}
-            )
-        if c.stunning_strike_used_this_turn:
-            live.initiative[idx] = live.initiative[idx].model_copy(
-                update={"stunning_strike_used_this_turn": False}
-            )
-        if c.open_hand_on is not None:
-            live.initiative[idx] = live.initiative[idx].model_copy(update={"open_hand_on": None})
+        lapsed = dict(_LASTS_THIS_TURN)
         if event.actor_id in (c.speed_halved_by, c.open_to_attack_by):
-            live.initiative[idx] = live.initiative[idx].model_copy(
-                update={"speed_halved_by": None, "open_to_attack_by": None}
-            )
-        if c.cast_leveled_spell_this_turn or c.quickened_this_turn or c.spent_slot_this_turn:
-            live.initiative[idx] = live.initiative[idx].model_copy(
-                update={
-                    "cast_leveled_spell_this_turn": False,
-                    "quickened_this_turn": False,
-                    "spent_slot_this_turn": False,
-                }
-            )
+            lapsed |= {"speed_halved_by": None, "open_to_attack_by": None}
+        live.initiative[idx] = c.model_copy(update=lapsed)
     # SRD §Action Economy — refresh the actor's per-turn budgets on the
     # start of their own turn. The reaction line ("You regain your
     # reaction at the start of your turn") and the Action/Bonus Action
     # budgets all reset here; consumption sites in submit_player_intent
     # (and, for reactions, future off-turn intent paths) are the only
     # writers that flip these False.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.actor_id:
-            speed = _effective_speed(c, live)
-            if speed == 0:
-                # Nothing is spent yet: the whole Speed the creature has
-                # without its conditions waits for the Speed 0 to end.
-                live.movement_withheld = _effective_speed(
-                    c.model_copy(update={"conditions": []}), live
-                )
-            live.initiative[idx] = c.model_copy(
-                update={
-                    "action_available": True,
-                    "bonus_action_available": True,
-                    "reaction_available": True,
-                    # SRD §Movement — the budget refreshes to the actor's
-                    # EFFECTIVE Speed (Speed-0 conditions, Exhaustion) at the
-                    # start of their turn; this is the only reset.
-                    "movement_remaining": speed,
-                    # SRD §Disengage — "for the rest of the turn"; this is
-                    # the start of a NEW turn, so the suppression lapses.
-                    "disengaging_this_turn": False,
-                    # SRD §Extra Attack / §Two-Weapon Fighting — refresh the
-                    # per-Action attack budget and clear the TWF window at
-                    # the start of the actor's own turn.
-                    "attacks_remaining": _attacks_per_action(live, c),
-                    "attack_action_engaged": False,
-                    "light_weapon_swing_slug": None,
-                    "offhand_attack_spent": False,
-                    # SRD §Actions in Combat — Dodge: "until the start of
-                    # your next turn". The reset here, at the dodger's OWN
-                    # turn start, is the exact SRD expiry point.
-                    "dodging": False,
-                    "reckless": False,
-                    # SRD 5.2 §Actions in Combat — Hide (F3): one attempt per
-                    # turn; the gate resets alongside Dodge at the actor's own
-                    # TurnStarted.
-                    "hide_attempted_this_turn": False,
-                    # SRD 5.2 Loading — the one-fire-per-turn cap resets at
-                    # the actor's own TurnStarted, alongside the other
-                    # per-turn attack-economy fields.
-                    "loading_weapon_fired_this_turn": False,
-                    # SRD 5.2 §Weapon Mastery — Cleave: "only once per turn";
-                    # the cap resets at the actor's own TurnStarted.
-                    "cleave_spent_this_turn": False,
-                    # SRD 5.2 Flurry of Blows — strikes still owed lapse at
-                    # the actor's own turn start.
-                    "flurry_strikes_remaining": 0,
-                    # SRD 5.2 Action Surge — an unspent additional action and
-                    # the once-per-turn mark lapse at the actor's turn start.
-                    "extra_actions_remaining": 0,
-                    "action_surge_used_this_turn": False,
-                }
+    actor = _find_combatant(live, event.actor_id)
+    if actor is not None:
+        speed = _effective_speed(actor, live)
+        if speed == 0:
+            # Nothing is spent yet: the whole Speed the creature has
+            # without its conditions waits for the Speed 0 to end.
+            live.movement_withheld = _effective_speed(
+                actor.model_copy(update={"conditions": []}), live
             )
-            break
-    # SRD 5.2 Sneak Attack and Savage Attacker: "Once per turn" — any creature's
-    # turn, not only the attacker's own: an opportunity attack on another
-    # creature's turn can use them again.
-    for idx, c in enumerate(live.initiative):
-        if c.sneak_attack_spent_this_turn or c.savage_attacker_spent_this_turn:
-            live.initiative[idx] = c.model_copy(
-                update={
-                    "sneak_attack_spent_this_turn": False,
-                    "savage_attacker_spent_this_turn": False,
-                }
-            )
+        _update_combatant(
+            live,
+            event.actor_id,
+            action_available=True,
+            bonus_action_available=True,
+            reaction_available=True,
+            # SRD §Movement — the budget refreshes to the actor's
+            # EFFECTIVE Speed (Speed-0 conditions, Exhaustion) at the
+            # start of their turn; this is the only reset.
+            movement_remaining=speed,
+            # SRD §Disengage — "for the rest of the turn"; this is
+            # the start of a NEW turn, so the suppression lapses.
+            disengaging_this_turn=False,
+            # SRD §Extra Attack / §Two-Weapon Fighting — refresh the
+            # per-Action attack budget and clear the TWF window at
+            # the start of the actor's own turn.
+            attacks_remaining=_attacks_per_action(live, actor),
+            attack_action_engaged=False,
+            light_weapon_swing_slug=None,
+            offhand_attack_spent=False,
+            # SRD §Actions in Combat — Dodge: "until the start of
+            # your next turn". The reset here, at the dodger's OWN
+            # turn start, is the exact SRD expiry point.
+            dodging=False,
+            reckless=False,
+            # SRD 5.2 §Actions in Combat — Hide (F3): one attempt per
+            # turn; the gate resets alongside Dodge at the actor's own
+            # TurnStarted.
+            hide_attempted_this_turn=False,
+            # SRD 5.2 Loading — the one-fire-per-turn cap resets at
+            # the actor's own TurnStarted, alongside the other
+            # per-turn attack-economy fields.
+            loading_weapon_fired_this_turn=False,
+            # SRD 5.2 §Weapon Mastery — Cleave: "only once per turn";
+            # the cap resets at the actor's own TurnStarted.
+            cleave_spent_this_turn=False,
+            # SRD 5.2 Flurry of Blows — strikes still owed lapse at
+            # the actor's own turn start.
+            flurry_strikes_remaining=0,
+            # SRD 5.2 Action Surge — an unspent additional action and
+            # the once-per-turn mark lapse at the actor's turn start.
+            extra_actions_remaining=0,
+            action_surge_used_this_turn=False,
+        )
     # SRD 5.2 §Actions in Combat — Help: "This benefit expires at the start
     # of your next turn" — the HELPER's own next turn, not the helped-
     # against target's. Strip this actor's entity_id out of every grant
@@ -7776,10 +7699,7 @@ def _emit_apply_damage(
     # Self-damage is excluded so Hellish Rebuke's validation can't ping-pong.
     if dealer_id and dealer_id != event.target_id:
         update_payload["last_damaged_by"] = dealer_id
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            live.initiative[idx] = c.model_copy(update=update_payload)
-            break
+    _update_combatant(live, event.target_id, **update_payload)
     hit.damage += event.amount
     hit.damage_after_temp += remaining
     if event.hit_continues:
@@ -7962,10 +7882,7 @@ def _hold_own_unconscious(live: _LiveCombat, entity_id: str) -> None:
         scope="combat",
         applied_round=live.round_number,
     )
-    for idx, slot in enumerate(live.initiative):
-        if slot.entity_id == entity_id:
-            live.initiative[idx] = slot.model_copy(update={"conditions": [*slot.conditions, entry]})
-            break
+    _update_combatant(live, entity_id, conditions=[*c.conditions, entry])
     live.active_conditions.setdefault(entity_id, set()).add("unconscious")
 
 
@@ -8107,41 +8024,34 @@ def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
     # it regains any Hit Points" — any heal wakes it as a revive does.
     woken = event.amount > 0 and _end_knock_out(live, event.target_id)
     revived = (tracked == 0 and new_hp > 0) or woken
-    revived_ids: list[str] = []
-    live_effect_ids = {eff.id for eff in live.active_effects.get(event.target_id, [])}
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            heal_update: dict[str, Any] = {"hp_current": new_hp}
-            if revived:
-                heal_update["death_saves"] = {}
-                # Regaining Hit Points ends the dying or knocked-out
-                # Unconscious, not one a still-running effect imposes.
-                kept = [
-                    cond
-                    for cond in c.conditions
-                    if cond.condition != "unconscious" or cond.source_effect_id in live_effect_ids
-                ]
-                if any(cond.condition == "unconscious" for cond in kept):
-                    heal_update["conditions"] = kept
-                    live.initiative[idx] = c.model_copy(update=heal_update)
-                    break
-                # SRD 5.2 Unconscious: "When this condition ends, you remain Prone."
-                if not any(cond.condition == "prone" for cond in kept):
-                    kept.append(
-                        ActiveCondition(
-                            condition="prone",
-                            source_entity_id="implied:revive",
-                            scope="combat",
-                            applied_round=live.round_number,
-                        )
-                    )
-                heal_update["conditions"] = kept
-                revived_ids.append(c.entity_id)
-            live.initiative[idx] = c.model_copy(update=heal_update)
-            break
-    for entity_id in revived_ids:
-        _emit(live, ConditionRemoved(target_id=entity_id, condition="unconscious"))
-        _emit(live, ConditionApplied(target_id=entity_id, condition="prone"))
+    target = _find_combatant(live, event.target_id)
+    update: dict[str, Any] = {"hp_current": new_hp}
+    wakes = False
+    if revived and target is not None:
+        # Regaining Hit Points ends the dying or knocked-out Unconscious, not
+        # one a still-running effect imposes.
+        live_effect_ids = {eff.id for eff in live.active_effects.get(event.target_id, [])}
+        kept = [
+            cond
+            for cond in target.conditions
+            if cond.condition != "unconscious" or cond.source_effect_id in live_effect_ids
+        ]
+        wakes = not any(cond.condition == "unconscious" for cond in kept)
+        # SRD 5.2 Unconscious: "When this condition ends, you remain Prone."
+        if wakes and not any(cond.condition == "prone" for cond in kept):
+            kept.append(
+                ActiveCondition(
+                    condition="prone",
+                    source_entity_id="implied:revive",
+                    scope="combat",
+                    applied_round=live.round_number,
+                )
+            )
+        update |= {"death_saves": {}, "conditions": kept}
+    _update_combatant(live, event.target_id, **update)
+    if wakes:
+        _emit(live, ConditionRemoved(target_id=event.target_id, condition="unconscious"))
+        _emit(live, ConditionApplied(target_id=event.target_id, condition="prone"))
 
 
 def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
@@ -8154,10 +8064,7 @@ def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
     live.tracked_temp_hp[event.target_id] = new_temp
     # Sync the initiative slot's temp_hp so downstream readers
     # (hydration, passive projection) observe the post-grant state.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            live.initiative[idx] = c.model_copy(update={"temp_hp": new_temp})
-            break
+    _update_combatant(live, event.target_id, temp_hp=new_temp)
 
 
 def _hp_max_raise(effects: Sequence[ActiveEffect]) -> int:
@@ -8263,10 +8170,7 @@ def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
             if status not in already_named:
                 added.append(status)
         if dirty:
-            for idx, c in enumerate(live.initiative):
-                if c.entity_id == applied.target_id:
-                    live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-                    break
+            _update_combatant(live, applied.target_id, conditions=new_conditions)
         # C12 — a newly applied Speed-0 / Exhaustion condition immediately
         # caps whatever movement the target had left this turn.
         _clamp_movement_budget(live, applied.target_id)
@@ -8320,10 +8224,7 @@ def _emit_apply_effect_expired(live: _LiveCombat, event: EffectExpired) -> None:
                 or _is_own_unconscious_entry(live, event.target_id, ac)
             ]
             if len(new_conditions) != len(combatant.conditions):
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id == event.target_id:
-                        live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-                        break
+                _update_combatant(live, event.target_id, conditions=new_conditions)
             surviving_statuses = {ac.condition for ac in new_conditions}
         # Also clear the status from live.active_conditions — the coarse
         # per-entity name set a host mirrors into its own storage. Without
@@ -8394,10 +8295,8 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
 
 
 def _hp_max_for(live: _LiveCombat, entity_id: str) -> int:
-    for c in live.initiative:
-        if c.entity_id == entity_id:
-            return c.hp_max or c.hp_current
-    return 0
+    c = _find_combatant(live, entity_id)
+    return 0 if c is None else c.hp_max or c.hp_current
 
 
 def _makes_death_saves(creature: Combatant) -> bool:
@@ -8444,14 +8343,10 @@ def _out_of_the_fight(live: _LiveCombat) -> frozenset[str]:
 
 
 def _target_kind_for(live: _LiveCombat, entity_id: str) -> Literal["character", "npc", "monster"]:
-    for c in live.initiative:
-        if c.entity_id == entity_id:
-            if c.entity_type == "Character":
-                return "character"
-            if c.entity_type == "NPC":
-                return "npc"
-            return "monster"
-    return "monster"
+    c = _find_combatant(live, entity_id)
+    if c is not None and c.entity_type == "Character":
+        return "character"
+    return "npc" if c is not None and c.entity_type == "NPC" else "monster"
 
 
 def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> None:
@@ -9810,14 +9705,9 @@ def _record_effect_lifecycle_links(
             continue
     # After _drop_concentration, which clears it for the spell that made way.
     if new_conc_identities:
-        new_effect_id = new_conc_identities[-1][1]
-        for idx, c in enumerate(live.initiative):
-            if c.entity_id == caster.entity_id:
-                if c.concentration_effect_id != new_effect_id:
-                    live.initiative[idx] = c.model_copy(
-                        update={"concentration_effect_id": new_effect_id}
-                    )
-                break
+        _update_combatant(
+            live, caster.entity_id, concentration_effect_id=new_conc_identities[-1][1]
+        )
 
 
 def _record_ending(
@@ -11107,14 +10997,9 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
                     chain.append(identity)
                 # The caster's own field too, or a host doesn't see that they
                 # concentrate on it.
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id != caster_id:
-                        continue
-                    if c.concentration_effect_id is None:
-                        live.initiative[idx] = c.model_copy(
-                            update={"concentration_effect_id": eff.id}
-                        )
-                    break
+                holder = _find_combatant(live, caster_id)
+                if holder is not None and holder.concentration_effect_id is None:
+                    _update_combatant(live, caster_id, concentration_effect_id=eff.id)
 
         # SRD §Condition Immunity — the same gate the runtime
         # ``EffectApplied`` fold and ``activities/effects.py`` apply: a status
@@ -11154,28 +11039,20 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
         # initiative[*].conditions (set below) and are silently dropped when
         # a host rebuilds its own condition storage from active_conditions.
         live.active_conditions.setdefault(eff.target_id, set()).update(statuses)
-        for idx, c in enumerate(live.initiative):
-            if c.entity_id != eff.target_id:
-                continue
-            current_conditions = c.conditions
-            existing_keys = {(ac.condition, ac.source_effect_id) for ac in current_conditions}
-            new_conditions = list(current_conditions)
-            dirty = False
-            for status in statuses:
-                if (status, eff.id) in existing_keys:
-                    continue
-                new_conditions.append(
-                    ActiveCondition(
-                        condition=status,
-                        source_entity_id="implied:effect",
-                        scope="combat",
-                        source_effect_id=eff.id,
-                    )
-                )
-                dirty = True
-            if dirty:
-                live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-            break
+        if target_combatant is None:
+            continue
+        existing_keys = {(ac.condition, ac.source_effect_id) for ac in target_combatant.conditions}
+        added = [
+            ActiveCondition(
+                condition=status,
+                source_entity_id="implied:effect",
+                scope="combat",
+                source_effect_id=eff.id,
+            )
+            for status in statuses
+            if (status, eff.id) not in existing_keys
+        ]
+        _update_combatant(live, eff.target_id, conditions=[*target_combatant.conditions, *added])
 
 
 def _seeded_incapacitated_ids(active_effects: Sequence[ActiveEffect]) -> frozenset[str]:
@@ -14336,7 +14213,7 @@ def _run_uncommanded_summon_turn(live: _LiveCombat, current: Combatant) -> None:
     actor_id = current.entity_id
     if current.action_available and not conditions_block_actions(_condition_names(current)):
         _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dodge"))
-        _set_dodging(live, actor_id)
+        _update_combatant(live, actor_id, dodging=True)
     else:
         _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="pass"))
     _end_turn_and_advance(live, actor_id)
@@ -15176,16 +15053,13 @@ def _consume_action_budget(
     else an Action Surge extra action); a free ``special`` activation pays nothing."""
     if cost.is_free_action:
         return _current_actor(live)
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            if cost.is_bonus_action:
-                update: dict[str, Any] = {"bonus_action_available": False}
-            elif cost.is_reaction_cast:
-                update = {"reaction_available": False}
-            else:
-                update = _action_payment(c, intent_type)
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    if cost.is_bonus_action:
+        payment: dict[str, Any] = {"bonus_action_available": False}
+    elif cost.is_reaction_cast:
+        payment = {"reaction_available": False}
+    else:
+        payment = _action_payment(_current_actor(live), intent_type)
+    _update_combatant(live, actor_id, **payment)
     return _current_actor(live)
 
 
@@ -15320,29 +15194,27 @@ def _consume_attack_budget(live: _LiveCombat, actor_id: str) -> Combatant:
     Attack action on an extra action, with fresh swings. The first swing
     takes the Action's count as it stands (C21: a form adopted earlier this
     turn)."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            if not c.attack_action_engaged or c.attacks_remaining <= 0:
-                # A new Attack action: it holds no exhalation yet.
-                live.exhalations.discard(actor_id)
-            if not c.attack_action_engaged:
-                update: dict[str, Any] = {
-                    **_action_payment(c, "attack"),
-                    "attack_action_engaged": True,
-                    # The count is read as the Action is taken: a form adopted
-                    # earlier this turn (Wild Shape is a Bonus Action) swings
-                    # with the form's count.
-                    "attacks_remaining": _attacks_per_action(live, c) - 1,
-                }
-            elif c.attacks_remaining > 0:
-                update = {"attacks_remaining": c.attacks_remaining - 1}
-            else:
-                update = {
-                    **_action_payment(c, "attack"),
-                    "attacks_remaining": _attacks_per_action(live, c) - 1,
-                }
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    c = _current_actor(live)
+    if not c.attack_action_engaged or c.attacks_remaining <= 0:
+        # A new Attack action: it holds no exhalation yet.
+        live.exhalations.discard(actor_id)
+    if not c.attack_action_engaged:
+        update: dict[str, Any] = {
+            **_action_payment(c, "attack"),
+            "attack_action_engaged": True,
+            # The count is read as the Action is taken: a form adopted
+            # earlier this turn (Wild Shape is a Bonus Action) swings
+            # with the form's count.
+            "attacks_remaining": _attacks_per_action(live, c) - 1,
+        }
+    elif c.attacks_remaining > 0:
+        update = {"attacks_remaining": c.attacks_remaining - 1}
+    else:
+        update = {
+            **_action_payment(c, "attack"),
+            "attacks_remaining": _attacks_per_action(live, c) - 1,
+        }
+    _update_combatant(live, actor_id, **update)
     return _current_actor(live)
 
 
@@ -15434,10 +15306,7 @@ def _consume_offhand_attack_budget(
     update: dict[str, bool] = {"offhand_attack_spent": True}
     if not _is_nick_weapon(weapon):
         update["bonus_action_available"] = False
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    _update_combatant(live, actor_id, **update)
     return _current_actor(live)
 
 
@@ -16064,30 +15933,6 @@ def _grant_action_surge(live: _LiveCombat, actor_id: str, intent: PlayerIntent) 
         extra_actions_remaining=fighter.extra_actions_remaining + 1,
         action_surge_used_this_turn=True,
     )
-
-
-def _record_light_weapon_swing(live: _LiveCombat, actor_id: str, weapon_slug: str) -> Combatant:
-    """Record ``weapon_slug`` as this turn's main-hand Light-weapon swing so
-    ``_twf_window_open`` opens for a same-turn off-hand Bonus Action swing
-    (SRD 5.2 §Two-Weapon Fighting)."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"light_weapon_swing_slug": weapon_slug})
-            break
-    return _current_actor(live)
-
-
-def _record_loading_weapon_fired(live: _LiveCombat, actor_id: str) -> Combatant:
-    """Record that this turn's one permitted Loading-weapon shot has been
-    fired (SRD 5.2 Loading), closing the window for any further same-turn
-    attack attempt with a Loading weapon (checked pre-budget in
-    ``submit_player_intent``). Reset to False at the actor's own
-    TurnStarted."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"loading_weapon_fired_this_turn": True})
-            break
-    return _current_actor(live)
 
 
 def _slot_available(live: _LiveCombat, entity_id: str, slot_level: int) -> bool:
@@ -17453,10 +17298,7 @@ def _resolve_readied_spell_cast(
     if spell is None:
         return
 
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == reactor.entity_id:
-            live.initiative[idx] = c.model_copy(update={"reaction_available": False})
-            break
+    _update_combatant(live, reactor.entity_id, reaction_available=False)
 
     slot_level = popped.slot_level if popped.slot_level is not None else spell.level
     if spell.level > 0:
@@ -17684,10 +17526,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
 
     # Counterspell is paid for (a slot, or its slotless cast) whether or not
     # it succeeds — only the INTERRUPTED spell's slot is preserved, below.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == reactor.entity_id:
-            live.initiative[idx] = c.model_copy(update={"reaction_available": False})
-            break
+    _update_combatant(live, reactor.entity_id, reaction_available=False)
     cs_level = popped.slot_level if popped.slot_level is not None else counterspell.level
     if counterspell.level > 0:
         _pay_for_cast(live, reactor, counterspell, cs_level)
@@ -18236,9 +18075,9 @@ async def _resolve_player_intent(
     # within 5 feet of you". Gate BEFORE any budget is consumed — same
     # placement discipline as the ``pre_resolution_gates`` tuple above (spell
     # range / weapon reach / Charmed / cast target_invalid), so a rejected
-    # Help spends no Action and leaves the turn untouched. Split out (like
-    # ``_set_dodging``) purely to keep this dispatcher's cyclomatic
-    # complexity under the lint ceiling.
+    # Help spends no Action and leaves the turn untouched. Split out
+    # purely to keep this dispatcher's cyclomatic complexity under the lint
+    # ceiling.
     _reject_invalid_help_target(live, actor_id, intent)
 
     # SRD 5.2 Unarmed Strike — Grapple: same reach-gate placement discipline
@@ -18647,7 +18486,8 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LIGHT in fetched_weapon.properties
         ):
-            current = _record_light_weapon_swing(live, actor_id, fetched_weapon.slug)
+            _update_combatant(live, actor_id, light_weapon_swing_slug=fetched_weapon.slug)
+            current = _current_actor(live)
 
         # SRD 5.2 Loading — after ANY resolved swing (main-hand or off-hand)
         # with a Loading weapon, mark the actor's one-fire-per-turn cap so a
@@ -18660,7 +18500,8 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LOADING in fetched_weapon.properties
         ):
-            current = _record_loading_weapon_fired(live, actor_id)
+            _update_combatant(live, actor_id, loading_weapon_fired_this_turn=True)
+            current = _current_actor(live)
 
     _apply_teleport(live, current, intent, activities)
     if _stabilizes(intent) and intent.target_id is not None:
@@ -19479,15 +19320,12 @@ async def advance_monster_turn(
             if dashed_budget is not None:
                 dashed_this_turn = True
                 live.dashes_this_turn += 1
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id == current.entity_id:
-                        live.initiative[idx] = c.model_copy(
-                            update={
-                                "action_available": False,
-                                "movement_remaining": dashed_budget,
-                            }
-                        )
-                        break
+                _update_combatant(
+                    live,
+                    current.entity_id,
+                    action_available=False,
+                    movement_remaining=dashed_budget,
+                )
                 _emit(
                     live,
                     DashTaken(
