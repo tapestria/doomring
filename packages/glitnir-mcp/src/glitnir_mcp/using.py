@@ -67,6 +67,12 @@ _NOT_THROWN = {
 }
 
 
+WHICH_GIANT = (
+    "comes in six kinds, hill, frost, stone, fire, cloud and storm, and this one doesn't say which. "
+    "Change it for one of them with change_inventory, such as Potion of Giant Strength (Hill)."
+)
+
+
 class Way(NamedTuple):
     """One thing to do with an item: the activity of its entry, the spell it casts, and
     which of the options that spell offers."""
@@ -165,6 +171,8 @@ def check_on_a_turn(entry: Any, option: str | None) -> None:
 def _never_on_a_turn(entry: Any, name: str) -> str:
     if entry.slug == "poison-basic":
         return _COATS.format(name=name)
+    if entry.slug == "potion-of-giant-strength":
+        return f"{name} {WHICH_GIANT}"
     if found := _POISON.search(entry.description):
         return _NOT_THROWN[found[1]].format(name=name)
     if _READ_FOR_DAYS.match(entry.slug):

@@ -1030,6 +1030,10 @@ _SPENDS_ONE: dict[str, Any] = {
     }
 }
 
+#: SRD 5.2 Magic Item Categories, Potion: "Drinking a potion or administering it to another
+#: creature requires a Bonus Action." Upstream gives some of them the action.
+_DRUNK: dict[str, Any] = {"activation": {"type": "bonus"}}
+
 #: What upstream's items have other than the SRD 5.2 text, by item and activity: the
 #: activity's fields to set, nested as they are in the canonical JSON.
 _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
@@ -1053,7 +1057,15 @@ _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
     ("wand-of-polymorph", "dJ9lbA7B6ysE0Md8"): _SPENDS_ONE,
     ("wand-of-web", "P7PnWcum8exAm2EG"): _SPENDS_ONE,
     ("cape-of-the-mountebank", "qsuojT0nn8ZkAY19"): _SPENDS_ONE,
-    ("potion-of-longevity", "niBBHKpYLYlPmSar"): _SPENDS_ONE,
+    ("potion-of-longevity", "niBBHKpYLYlPmSar"): _SPENDS_ONE | _DRUNK,
+    ("hill-potion-of-giant-strength", "3NSf0HFWXUdbS5tf"): _DRUNK,
+    ("frost-potion-of-giant-strength", "CvzlLvzMhizuheKX"): _DRUNK,
+    ("stone-potion-of-giant-strength", "GQN1wIpV1dAr4YiX"): _DRUNK,
+    ("fire-potion-of-giant-strength", "ISezTtXY6UwOC6kD"): _DRUNK,
+    ("cloud-potion-of-giant-strength", "VyLyWbThTzim7Se5"): _DRUNK,
+    ("storm-potion-of-giant-strength", "gFZ2oyxKhAoeO9O6"): _DRUNK,
+    ("elixir-of-health", "KGZw6qZsVqtfC19a"): _DRUNK,
+    ("potion-of-resistance", "n52xzzYU7CI8sywr"): _DRUNK,
     # "for 1d4 hours (no Concentration required)". The other potions of the kind have it.
     ("potion-of-diminution", "d1jV8IcMQtx6uhSU"): {
         "spell": {"properties": ["vocal", "somatic", "material", "concentration"]}

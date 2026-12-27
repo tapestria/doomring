@@ -83,6 +83,13 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose cha
 - The story says why a number is what it is: Evasion, Halfling Luck, Half Cover in a Dexterity save, the second
   attack of Cleave, and the damage of Potent Cantrip after a miss.
 - Beacon of Hope's Advantage counts in death saves.
+- Drinking any potion takes the Bonus Action. Nine of them took the action, and `bonus_action` was refused.
+- A Potion of Resistance drunk outside a fight asks against which damage, as `option`, before it is used up,
+  and in a fight `option` names it too. Its table, 1d10 for the damage types, is in its text, and in those of
+  the Ring and the Armor of Resistance. What a potion gives outside a fight doesn't count in the next one, and
+  the reply says so.
+- The Potion of Giant Strength that doesn't say whose strength it gives names the six kinds in a fight, and is
+  not used up.
 
 ## [0.17.0]
 

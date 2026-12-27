@@ -28,6 +28,7 @@ from dnd5e_engine.rest import (
     ITEM_USE_COUNTER_PREFIX,
     SLOTLESS_CAST_COUNTER_PREFIX,
 )
+from dnd5e_engine.spellcasting import resistance_choices
 from nat20_bridge.models import BuildRequest
 from nat20_bridge.sheet import derive_sheet as build_member
 
@@ -505,17 +506,47 @@ def use_item(character: Character, item: str, option: str | None = None) -> str:
             "Attuning takes a Short Rest: take_rest, then change_inventory with `attuned_items`."
         )
     offered = using.ways(entry)
+    against, option = _resisted(entry, option)
     costs = any(using.cost(entry, w.activity) or using.own_uses(w.activity) for w in offered)
     way = using.way(entry, option) if option or len(offered) == 1 or costs else None
     left = _spend_uses(character, entry, copies, way.activity if way else None)
-    called = f" ({way.name})" if way is not None and len(offered) > 1 else ""
+    called = f" ({way.name})" if way is not None and len(offered) > 1 else against
     text = (
         f"{character.name} uses {srd.marked(slug)}{called}: {left}.\n{srd.text_of('items', slug)}"
     )
     if way is not None and way.spell is not None:
         text += f"\nIt casts {way.spell.name}: {srd.text_of('spells', way.spell.slug)}"
         text += _not_healed_yet(way.spell)
-    return text + _not_healed_yet(entry)
+    text += _not_healed_yet(entry)
+    return f"{text}\n{_NOT_IN_A_FIGHT}" if way is not None and _goes_on(way) else text
+
+
+_NOT_IN_A_FIGHT = (
+    "The sheet doesn't show how long this lasts, and a fight starts without it: keep track of it "
+    "yourself. To count in a fight, the item has to be used there."
+)
+
+
+def _goes_on(way: using.Way) -> bool:
+    """Whether what a use of the item gives lasts for a while."""
+    if way.spell is not None:
+        return bool(way.spell.duration.units != "inst")
+    return way.activity.kind in ("utility", "heal") and bool(way.activity.effects)
+
+
+def _resisted(entry: Any, option: str | None) -> tuple[str, str | None]:
+    """The damage type that ``option`` names for a Potion of Resistance, as the reply says it,
+    and the ``option`` left over. SRD 5.2: "The GM chooses the type or determines it randomly"."""
+    offered = resistance_choices(entry)
+    if not offered:
+        return "", option
+    named = [kind for kind in offered if kind in srd.key(option or "").split()]
+    if len(named) != 1:
+        raise GameError(
+            f"Say against which damage, as `option`: {', '.join(sorted(offered))}. The game "
+            "master chooses it, or rolls 1d10 for it. Nothing was spent."
+        )
+    return f" against {named[0]} damage", None
 
 
 def _spend_uses(character: Character, entry: Any, copies: int, activity: Any) -> str:

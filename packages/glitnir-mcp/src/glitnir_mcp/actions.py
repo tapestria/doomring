@@ -778,8 +778,13 @@ def _use_item(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[
         )
     entry = srd.lookup("items", slug)
     check_on_a_turn(entry, request.option)
-    used = way(entry, request.option)
     fields: dict[str, Any] = {"item_id": slug, "charges_to_spend": request.amount}
+    resisted = tuple(resistance_choices(entry))
+    named = key(request.option or "").removesuffix(" damage")
+    if named in resisted:
+        request = replace(request, option=None, damage_type=request.damage_type or named)
+        fields["damage_type"] = _damage_type(request.damage_type)
+    used = way(entry, request.option)
     if used is None:
         return fields | _aim("items", slug, request, scene, targets)
     check_way_on_a_turn(used, entry)
@@ -795,7 +800,7 @@ def _use_item(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[
         fields |= {"target_id": me}
     if used.spell is not None:
         _check_cast_from(used, request, scene, targets)
-    _ask_damage_type(tuple(resistance_choices(entry)), request)
+    _ask_damage_type(resisted, request)
     _check_types(slug, scene, targets, power=used.activity.id)
     _check_hold(used, slug, scene, targets)
     if used.spell is not None and (drinks or targets == (me,)):

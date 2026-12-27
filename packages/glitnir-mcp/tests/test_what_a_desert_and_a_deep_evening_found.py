@@ -6,6 +6,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
+
+from glitnir_mcp import srd
+from glitnir_mcp.items import kind_of
 from tests.conftest import BROM, MIRA, Player
 from tests.test_class_features import FINN, SHRIEKER, crush
 from tests.test_told_in_a_fight import Dice, turn_of
@@ -104,3 +108,68 @@ async def test_the_half_damage_of_a_missed_cantrip_is_told(player: Player, dice:
         if "misses" in text.partition("Animated Armor 1's turn")[0]:
             break
     assert re.search(r"Animated Armor 1 takes \d+ fire damage from Potent Cantrip", text)
+
+
+# ── potions ──────────────────────────────────────────────────────────────────
+
+POTIONS = [
+    slug
+    for slug in srd.library().list_slugs("items")
+    if kind_of(item := srd.lookup("items", slug)) == "potion"
+    and re.search(r"[Ww]hen you drink|swallow", item.description)
+]
+
+
+def test_the_potions_are_all_here() -> None:
+    assert len(POTIONS) > 25
+
+
+@pytest.mark.parametrize("potion", POTIONS)
+async def test_drinking_takes_the_bonus_action(player: Player, dice: Dice, potion: str) -> None:
+    """SRD 5.2: "Drinking a potion or administering it to another creature requires a Bonus
+    Action"."""
+    dice(1)
+    await player.begin(BROM | {"equipment": ["chain mail", potion]})
+    await fight(player, SHRIEKER, feet=60)
+    await turn_of(player, "Brom")
+    asked = {"item": potion, "bonus_action": True}
+    if potion == "potion-of-resistance":
+        asked["damage_type"] = "fire"
+    result = await player.client.call_tool(
+        "fight_action", {"campaign": player.code, "action": "use_item", **asked}
+    )
+    text = result.content[0].text
+    assert "takes the action" not in text
+    if not result.is_error:
+        assert "Round 1, Brom's turn: has action, 30 ft of movement" in text
+
+
+async def test_a_potion_of_giant_strength_says_whose(player: Player) -> None:
+    await player.begin(BROM | {"equipment": ["chain mail", "potion of giant strength"]})
+    await fight(player, SHRIEKER)
+    await turn_of(player, "Brom")
+    refused = await no_act(player, "use_item", item="potion of giant strength")
+    assert "comes in six kinds" in refused and "Nothing was spent" in refused
+
+
+async def test_a_potion_of_resistance_outside_a_fight_asks_against_what(player: Player) -> None:
+    """SRD 5.2 Potion of Resistance: "The GM chooses the type or determines it randomly"."""
+    await player.begin(BROM | {"equipment": ["chain mail", *["potion of resistance"] * 2]})
+    drink = {"character": "Brom", "item": "potion of resistance"}
+    for option in ({}, {"option": "cheese"}):
+        refused = await player.denied("cast_or_use", **drink, **option)
+        assert "Say against which damage, as `option`: acid, cold, fire," in refused
+        assert "Nothing was spent" in refused
+    text = await player.play("cast_or_use", **drink, option="fire")
+    assert "against fire damage: 1 left." in text
+    assert "1d10: 1 acid, 2 cold, 3 fire," in text and "10 thunder." in text
+    assert "a fight starts without it" in text and "the item has to be used there" in text
+    await fight(player, SHRIEKER)
+    await turn_of(player, "Brom")
+    text = await act(player, "use_item", item="potion of resistance", option="fire")
+    assert "Fire Resistance takes effect on Brom" in text
+
+
+async def test_a_ring_of_resistance_has_its_table(player: Player) -> None:
+    text = await player.call("get_srd_entry", name="ring of resistance")
+    assert "1d10: 1 acid (pearl), 2 cold (tourmaline)" in text

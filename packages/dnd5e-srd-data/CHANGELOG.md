@@ -27,6 +27,8 @@ Lockstep release with `dnd5e-engine` 0.15.0 and `nat20-bridge` 0.15.0.
   they are used. They had their uses counted and none spent.
 - A Potion of Heroism gives the Bless spell besides its Temporary Hit Points, and a Potion of Diminution
   needs no Concentration.
+- Every potion takes the Bonus Action, as the SRD's Magic Item Categories say. The six Potions of Giant
+  Strength, the Potions of Longevity and Resistance, and the Elixir of Health had the action.
 
 ## [0.14.0]
 

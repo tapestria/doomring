@@ -497,10 +497,32 @@ def _write_plain(entry: Any) -> list[str]:
 
 
 def _text(entry: Any) -> str:
-    return plain(
+    text = plain(
         entry.description,
         Speaker(name=entry.name, activities=getattr(entry, "activities", ())),
     )
+    return text + _resistances(entry) if "rolling on the following table" in text else text
+
+
+def _resistances(entry: Any) -> str:
+    """The table of a Potion, a Ring or an Armor of Resistance, of which the SRD text here has
+    only the name. SRD 5.2: 1d10 for the damage types in the order of the alphabet, and for the
+    ring the gemstone of each."""
+    effects = getattr(entry, "passive_effects", ())
+    kinds = {c.value for e in effects for c in e.changes if c.key == "system.traits.dr.value"}
+    if len(kinds) != 10:
+        return ""
+    gems = {
+        e.name.partition("(")[2].rstrip(")").lower(): c.value.partition("(")[2].rstrip(")")
+        for e in effects
+        for c in e.changes
+        if c.key == "name" and "(" in c.value
+    }
+    rows = [
+        f"{number} {kind}{f' ({gems[kind]})' if kind in gems else ''}"
+        for number, kind in enumerate(sorted(kinds), 1)
+    ]
+    return f"\n1d10: {', '.join(rows)}."
 
 
 def challenge(cr: float) -> str:
