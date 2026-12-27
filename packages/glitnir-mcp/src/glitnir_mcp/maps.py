@@ -49,6 +49,10 @@ MapName = Literal[
     "throne-room",
     "tower-stairs",
     "hilltop-ruin",
+    "buried-temple",
+    "red-canyon",
+    "deep-gate",
+    "spider-temple",
 ]
 # What each place is and what matters in a fight there, for whoever chooses one.
 _ABOUT: dict[MapName, str] = {
@@ -73,6 +77,10 @@ _ABOUT: dict[MapName, str] = {
     "throne-room": "Pillared hall, throne 10 ft up for the first monster named.",
     "tower-stairs": "Stairs round a tower's walls, up to a gallery 20 ft high.",
     "hilltop-ruin": "The party holds broken walls 10 ft up, three ways in.",
+    "buried-temple": "Under desert sand: an antechamber, then a hall of pillars and tombs.",
+    "red-canyon": "One 10 ft bridge over a deep desert gorge, rocks for cover.",
+    "deep-gate": "An underground city's gate: foes hold it behind one 10 ft bridge.",
+    "spider-temple": "Webbed temple on a causeway, with slow black water on both sides.",
 }
 
 # Beside a map with heights stands a second drawing: a digit counts steps of 5 ft up from
@@ -387,6 +395,69 @@ _DRAWN: dict[MapName, str] = {
         .#.........^^.......F...  ........................
         ....F..........F.....#..  ........................
         ..........F.......F.....  ........................
+    """,
+    # An antechamber, and a hall of pillars where statues and two tombs guard a heap of gold.
+    # Everybody goes through the same gap, 20 ft wide.
+    "buried-temple": """
+        ######################
+        #.....####.........F.#
+        #.PP..###.F.....##.=.#
+        #.P...##..#..#..##..F#
+        #.PP.........F.....F.#
+        #.PP....==..F...==F~~#
+        #.PP.......F....==.~~#
+        #.PP.........F.....F.#
+        #.P..~##..#..#..##...#
+        #.PP~~###.F.....##.=.#
+        #~~~~~####==....F....#
+        ######################
+    """,
+    # A gorge with a single bridge, two cells wide. The foes wait among the rocks beyond it.
+    "red-canyon": """
+        ###....####..~~~~F.#####  .............dddd.......
+        ##..=...##..~~~~..FFF###  ............dddd........
+        #........#..~~~~......##  ............dddd........
+        #..PP.......~~~~~.=.F..#  ............ddddd.......
+        ...PP..=....~~~~~.=.....  ............ddddd.......
+        ...PP.................F.  ........................
+        ...PP.................F.  ........................
+        ...PP..=...~~~~~..=.....  ...........ddddd........
+        #..PP......~~~~~..=.F..#  ...........ddddd........
+        #.........#.~~~~~..#..##  ............ddddd.......
+        ##..=....##.~~~~..FFF###  ............dddd........
+        ###....#####~~~~.F.#####  ............dddd........
+    """,
+    # A chasm, the one bridge over it, and a gate with barriers to shoot over behind it.
+    "deep-gate": """
+        #########~~~~~##########  .........ddddd..........
+        #...=###~~~~~~###..=...#  ........dddddd..........
+        #.....#.~~~~~~.##.....F#  ........dddddd..........
+        #..PP...~~~~~~..=.=.F..#  ........dddddd..........
+        #..PP...~~~~~~..=F.F...#  ........dddddd..........
+        ...PP...............FF.#  ........................
+        ...PP...............FF.#  ........................
+        #..PP...~~~~~~..=F.F...#  ........dddddd..........
+        #..PP...~~~~~~..=.=.F..#  ........dddddd..........
+        #.....#.~~~~~~.##.....F#  ........dddddd..........
+        #...=###~~~~~~###..=...#  ........dddddd..........
+        #########~~~~~##########  .........ddddd..........
+    """,
+    # A floor of tiles between two halves of a lake. Whoever wades goes slowly round the pillars,
+    # and webs hang beside the altar.
+    "spider-temple": """
+        ########################
+        #######.F.F..F.F.#######
+        ####....#~~..~~#....####
+        ###.~~~.F~~..~~F.~~~.###
+        ##.~~~~~#FF==FF#.~~~~.##
+        #.~~~~~~~.F..F..~~~~~~.#
+        #.~~~~~~........~~~~~~.#
+        ##.~~~~~#.=..=.#~~~~~.##
+        ###.~~~~.=....=.~~~~.###
+        ####.=~~#=....=#~~=.####
+        ######...PPPP....#######
+        ########.PPPP.##########
+        ########################
     """,
 }
 

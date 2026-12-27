@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Four built-in maps, which makes 25: `buried-temple`, `red-canyon`, `deep-gate` and `spider-temple`.
+  `start_fight` without a map names them with the others.
+
 ## [0.17.0]
 
 What is cast before a fight counts in it, from Mage Armor to Death Ward, and what a spell leaves on the

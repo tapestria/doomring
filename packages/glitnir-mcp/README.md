@@ -366,6 +366,10 @@ again. A name that no map has is refused with the same lines.
 | `throne-room` | Pillared hall, throne 10 ft up for the first monster named. |
 | `tower-stairs` | Stairs round a tower's walls, up to a gallery 20 ft high. |
 | `hilltop-ruin` | The party holds broken walls 10 ft up, three ways in. |
+| `buried-temple` | Under desert sand: an antechamber, then a hall of pillars and tombs. |
+| `red-canyon` | One 10 ft bridge over a deep desert gorge, rocks for cover. |
+| `deep-gate` | An underground city's gate: foes hold it behind one 10 ft bridge. |
+| `spider-temple` | Webbed temple on a causeway, with slow black water on both sides. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
 double movement. Monsters find their way round. Every reply in a fight draws the map, with a

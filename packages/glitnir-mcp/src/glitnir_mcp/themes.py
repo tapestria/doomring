@@ -77,6 +77,16 @@ _THEMES: dict[MapName, Theme] = {
     "hilltop-ruin": Theme(
         "#9dae6d", "#7a8c50", "#5c5852", "#83796a", "brush", solid_is="Wall or tree"
     ),
+    "buried-temple": Theme("#c9aa74", "#a98a55", "#5a4a34", "#a8823c"),
+    "red-canyon": Theme(
+        "#cf9a66", "#5b3a34", "#7a3f30", "#a3805a", "chasm",
+        laid=_WOOD, laid_at=((11, 5, 7, 2),), round=True,
+    ),
+    "deep-gate": Theme(
+        "#8d8a99", "#2c2935", "#3a3746", "#7a6a94", "chasm",
+        laid="#a3a0ad", laid_at=((8, 5, 6, 2),), laid_planks=False,
+    ),
+    "spider-temple": Theme("#928e9c", "#3f6f86", "#35313f", "#736a80", "water"),
 }  # fmt: skip
 
 
