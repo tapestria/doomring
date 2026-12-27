@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it had Armor Class 10. The refusal says how to make one with `create_item`, as it does for weapons.
 - A homebrew item that casts a spell takes what the spell takes: a Bonus Action for Misty Step, a Reaction
   for Shield.
+- A spell that a monster or an ally casts is followed by what the rules engine leaves out of it and by its
+  text, as a hero's always was: a Wall of Fire that burns on, a Command, a Slow.
+- More spells and items say what is left to the table once they take hold: Dominate Person, Charm Person,
+  Fear, Dissonant Whispers, Slow, Banishment, Harm, Irresistible Dance, Warding Bond, Fire Shield, a Net,
+  Iron Bands, Caltrops and others. A Chromatic Orb says when it leaps.
 
 ## [0.17.0]
 

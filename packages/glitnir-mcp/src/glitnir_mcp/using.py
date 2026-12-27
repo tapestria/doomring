@@ -149,9 +149,15 @@ def way(entry: Any, option: str | None) -> Way | None:
 def check_on_a_turn(entry: Any, option: str | None) -> None:
     """Refuse what would take the action of a turn and do nothing with it."""
     name = srd.shown(entry.name)
-    powers = _WITH_A_HIT.get(entry.slug, ())
-    if option and option.strip().casefold() in map(str.casefold, powers):
+    asked = (option or "").strip().casefold()
+    if asked in map(str.casefold, _WITH_A_HIT.get(entry.slug, ())):
         raise GameError(f"{after_a_hit(entry)} Nothing was spent.")
+    if asked in map(str.casefold, _COMES_OF_IT.get(entry.slug, ())):
+        raise GameError(
+            f"The rules engine doesn't play {option} ({name}): take what it uses up with "
+            "change_inventory once the fight is over, tell the rest from its text, and record "
+            "what it does to anybody with make_ruling. Nothing was spent."
+        )
     if why := _never_on_a_turn(entry, name):
         raise GameError(f"{why} Nothing was spent.")
 

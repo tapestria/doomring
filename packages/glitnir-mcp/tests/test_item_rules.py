@@ -83,6 +83,7 @@ async def test_the_player_names_what_the_item_leaves_open(player: Player, dice: 
         ("manacles", "ogre", "only a creature that is Grappled, Incapacitated or Restrained"),
         ("holy water", "ogre", "affects only a Fiend or Undead"),
         ("dust of dryness", "ogre", "affects only an Elemental"),
+        ("oil", "ogre", "The rules engine doesn't play Douse Space (Oil)"),
         ("longsword", "ogre", "is a weapon: use attack, with it as `weapon`"),
     ],
 )
@@ -90,7 +91,11 @@ async def test_an_item_is_refused_where_it_does_nothing(
     player: Player, item: str, foe: str, why: str
 ) -> None:
     await _begin(player, BROM | {"equipment": ["longsword", item]}, foe)
-    option = {"manacles": "Bind", "dust of dryness": "Sprinkle on Elemental"}.get(item)
+    option = {
+        "manacles": "Bind",
+        "dust of dryness": "Sprinkle on Elemental",
+        "oil": "Douse Space",
+    }.get(item)
     assert why in await _no_use(player, item, foe, option=option)
     assert "has action, bonus action" in await player.play("get_campaign")
 
