@@ -414,17 +414,30 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   activity, and Rod of Rulership's choice save carries no measured template;
   none of the three resolves an area, so `PlayerIntent.excluded_target_ids`
   sent with any of them is refused with `target_invalid`.
-- **Only Spirit Guardians is an Emanation that lasts (2026-12-26).** `_Emanation` keeps
-  one save, its damage and the halved Speed around a caster for as long as it
-  concentrates. Conjure Woodland Beings has the same kind of text and would need a line in
-  `_LASTING_EMANATIONS`, and what its bonus action gives. An area on the ground (Moonbeam,
-  Cloudkill) and what starts a creature's turn rather than ends it (Stinking Cloud) need an
-  origin and a moment of their own. A monster doesn't walk round one, whether that costs
-  its Speed or not, and a cast released by a readied Reaction emits no `AreaTargeted`. An
-  ally spares the Undead that its side has turned by then, but one turned later is caught
-  when the ally walks near it, and that damage ends the turning.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_raise_emanation`,
-  `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_emanation`)
+- **Some areas that last still end with the cast (2026-12-26).** `_LastingArea` plays two
+  Emanations (Spirit Guardians, Conjure Woodland Beings) and the ten grounds of
+  `_LASTING_GROUNDS`: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam,
+  Insect Plague, Black Tentacles and Cloudkill. A spell needs one line there when its area lies
+  still, has a shape of the grid and does the same to everyone. These need more:
+  - Stinking Cloud: its Poisoned lasts for the turn and takes the action and the Bonus Action.
+  - Incendiary Cloud: it drifts where its caster chooses, each turn.
+  - Wall of Fire, Wall of Thorns, Wind Wall, Blade Barrier and Prismatic Wall: a wall has no place
+    on the grid, and hurts on one side.
+  - Flaming Sphere, Guardian of Faith, Conjure Animals and Conjure Celestial: the caster moves it, or
+    it is used up by the damage it deals.
+  - Earthquake, Storm of Vengeance, Gust of Wind, Reverse Gravity and Plant Growth: each round, each
+    square or each creature has a rule of its own.
+  - Silence, Zone of Truth and Fog Cloud: their data has no save or damage that the engine places.
+- **What a lasting area leaves out (2026-12-26).** Nobody moves a Moonbeam with a Magic action.
+  None of them hides anything (Lightly and Heavily Obscured), Web doesn't burn and holds up nobody
+  above the ground, and Spike Growth warns of nothing. Conjure Woodland Beings gives no Disengage as a
+  Bonus Action. A cast released by a readied Reaction emits no `AreaTargeted` and leaves no ground.
+  The rounds of Grease and Ice Storm are counted at their caster's turns, so they stay when that
+  caster dies. A monster walks into an area without a thought and doesn't leave one on purpose; it
+  only takes the cheaper way. An ally spares the Undead that its side has turned by the time of the
+  cast, but one turned later is caught when the ally walks near it, and that damage ends the turning.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_lay_ground`,
+  `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_ground`)
 - **Sculpt Spells protects from a cast only (2026-12-24).** An Evoker who casts an
   Evocation spell from an item can't name the creatures to protect: the intent is
   refused with `target_invalid`. SRD 5.2 doesn't say whether "when you cast an
@@ -1464,9 +1477,7 @@ zone + apply logic:
   is their first use, still resolve it at the cast and never again, Stinking Cloud
   on a named creature only: it has no save for who stands in the cloud around a
   cell, and its Poisoned, "can't take an action or a Bonus Action", costs neither.
-  Web's save happens at the cast too, where SRD 5.2 has it when a creature
-  "enters the webs" or "starts its turn there"; and nothing in a fight burns
-  it. Silence at a cell deafens nobody. Needs a
+  Silence at a cell deafens nobody. Needs a
   per-activity timing signal and a turn-boundary producer (see "No
   ongoing-damage producer").
   (`packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::later_activities`)
@@ -2192,10 +2203,8 @@ pool entries.
 
 Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 
-- **Web's ground is not Difficult Terrain.** The reply says so and nobody's walk costs more
-  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_UNSAID`).
-- **What the game master decides comes too late.** Web's saves at the start of a turn and
-  the Advantage that Guiding Bolt gives fall in turns that the same reply has played
+- **What the game master decides comes too late.** The Advantage that Guiding Bolt gives, and what
+  Stinking Cloud does as a turn starts, fall in turns that the same reply has played
   (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
 - **A long spell cast before a fight doesn't count in it.** Mage Armor and Aid have to be cast again
   or judged by hand (`packages/glitnir-mcp/src/glitnir_mcp/roster.py::cast`).

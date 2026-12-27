@@ -43,7 +43,7 @@ KINDS = {
     *("combatant_joined", "knocked_out", "death_save_rolled", "polymorph", "spiritual-weapon"),
 }
 # Between them these have all of it. After a change to the rules others may be needed too.
-FIGHTS_FIRST = (4, 17, 16, 24, 8, 36, 48, 1, 45)
+FIGHTS_FIRST = (4, 17, 16, 24, 8, 36, 48, 1, 45, 78)
 
 
 def test_a_fight_frozen_after_every_act_plays_the_same() -> None:

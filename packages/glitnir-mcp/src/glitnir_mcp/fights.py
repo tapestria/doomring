@@ -57,10 +57,15 @@ from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
-from dnd5e_engine.spellcasting import LEAPS_FT, lasting_emanation, on_hit_extra_damage
+from dnd5e_engine.spellcasting import (
+    LEAPS_FT,
+    lasting_emanation,
+    lasting_ground,
+    on_hit_extra_damage,
+)
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
-from dnd5e_engine.views import EmanationView, WayOut
+from dnd5e_engine.views import EmanationView, GroundView, WayOut
 from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
@@ -509,7 +514,7 @@ async def _take(
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
-        _unapplied(command.intent, battle),
+        _unapplied(command.intent, command.actor, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
         _tactical_shift(command.intent, scene),
@@ -1193,7 +1198,7 @@ def _used(intent: PlayerIntent, scene: Scene) -> str:
     return f"{scene.names[scene.actor.entity_id]} uses {used}{mark}."
 
 
-def _unapplied(intent: PlayerIntent, battle: Battle) -> str:
+def _unapplied(intent: PlayerIntent, me: str, battle: Battle) -> str:
     """The text of a spell, item or feature the engine doesn't wholly apply, for
     the assistant to apply: one that changed nothing, one that left an effect
     with a name and nothing behind it or with changes no number reads, or a
@@ -1203,7 +1208,12 @@ def _unapplied(intent: PlayerIntent, battle: Battle) -> str:
     own = list(takewhile(lambda event: event.type != "turn_ended", battle.events))
     category, slug = _whose_text(intent)
     # The engine refuses a feature it doesn't resolve, so a silent one worked.
-    silent = intent.intent_type != "use_feature" and all(map(_changes_nothing, own))
+    lies_there = any(ground.owner_id == me for ground in battle.view.grounds)
+    silent = (
+        intent.intent_type != "use_feature"
+        and all(map(_changes_nothing, own))
+        and not (lies_there and any(event.type == "area_targeted" for event in own))
+    )
     if intent.spell_id in CONSTRUCTS:
         return f"On later turns it attacks with the Bonus Action: `attack` with `spell`: {slug!r}."
     if silent and any(a.kind == "heal" for a in srd.lookup(category, slug).activities):
@@ -1215,7 +1225,7 @@ def _unapplied(intent: PlayerIntent, battle: Battle) -> str:
     where = f" at {intent.target_zone_id}" if intent.target_zone_id else ""
     name = srd.name_of(category, slug)
     missing = [f"what it does{where}"] if silent else _missing(own, battle, name)
-    if unhurt := _failed_for_nothing(own, srd.lookup(category, slug)):
+    if unhurt := _failed_for_nothing(own, srd.lookup(category, slug), battle.view.grounds):
         who = ", ".join(battle.names[target] for target in unhurt)
         missing.append(f"what the failed save does to {who}")
     if category == "spells" and not silent:
@@ -1247,10 +1257,13 @@ _UNSAID = {
     "stinking-cloud": "the saves of the others in its area and of whoever starts a later turn "
     "there, and that a creature Poisoned by it can't take an action or a Bonus Action",
     "haste": "the extra action it gives each turn, and the lethargy when it ends",
-    **dict.fromkeys(
-        ("black-tentacles", "cloudkill", "insect-plague", "moonbeam"),
-        "its area on later turns: who is harmed there, or as it moves",
-    ),
+    **dict.fromkeys(("cloudkill", "sleet-storm"), "that its area is Heavily Obscured"),
+    "conjure-woodland-beings": "that its caster can take the Disengage action as a Bonus Action "
+    "on later turns",
+    "insect-plague": "that its area is Lightly Obscured",
+    "moonbeam": "moving the beam on a later turn (it stays where it is), and the true form of a "
+    "shape-shifter",
+    "spike-growth": "that the thorns look like natural ground to whoever didn't see the cast",
     **dict.fromkeys(
         ("conjure-animals", "flaming-sphere", "guardian-of-faith"),
         "what stays there: whom it harms on later turns, and where it moves",
@@ -1259,14 +1272,16 @@ _UNSAID = {
         ("dragons-breath", "flame-blade", "produce-flame", "vampiric-touch"),
         "using it again on later turns",
     ),
-    "web": "who gets caught on a later turn, that its webs are Difficult Terrain and Lightly "
-    "Obscured, and the fire",
+    "web": "that its webs are Lightly Obscured, and the fire that burns them away",
 }
 
 
-def _failed_for_nothing(own: list[CombatEvent], entry: Any) -> list[str]:
-    """Who failed a save of ``entry`` that its data gives no result for, such as Command's."""
-    if not any(
+def _failed_for_nothing(
+    own: list[CombatEvent], entry: Any, grounds: Iterable[GroundView]
+) -> list[str]:
+    """Who failed a save of ``entry`` that its data gives no result for, such as Command's.
+    What stays on the ground has its result from the engine (Grease)."""
+    if entry.slug in {ground.spell_id for ground in grounds} or not any(
         a.kind == "save" and not a.effects and not (a.damage and a.damage.parts)
         for a in entry.activities
     ):
@@ -1475,7 +1490,8 @@ def _dropped_once(events: Iterable[CombatEvent]) -> Iterator[CombatEvent]:
         if isinstance(event, SpellCast):
             dropped.clear()
         elif isinstance(event, ConcentrationDropped):
-            if (lost := (event.target_id, event.effect_name)) in dropped:
+            spell = event.source.id if event.source is not None else event.effect_name
+            if (lost := (event.target_id, spell)) in dropped:
                 continue
             dropped.add(lost)
         yield event
@@ -1866,6 +1882,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     homebrew = _homebrew(_running(campaign))
     present = [c for c in view.initiative if c.entity_id not in view.dead_ids]
     letters = letters_of(battle, present)
+    bad = {*grid.difficult_terrain_cells}.union(*(g.cells for g in view.grounds if g.difficult))
     drawing = draw(grid, {view.actor_zone[i]: letter for i, letter in letters.items()}, whole=whole)
     code = _running(campaign).map_code
     lines += [f"On the map{f' {code}' if code else ''} (column,row; one cell is 5 ft):", *drawing]
@@ -1873,7 +1890,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         mark = f" ({letters[creature.entity_id]})" if drawing else ""
         placed = _placed(battle, creature, here, mark)
         # Its letter hides the ground below it on the map.
-        rough = view.actor_zone[creature.entity_id] in grid.difficult_terrain_cells
+        rough = view.actor_zone[creature.entity_id] in bad
         lines.append(
             f"{placed}{', on rough ground' if rough else ''}"
             f"{', homebrew' if creature.entity_id in homebrew else ''}"
@@ -1884,6 +1901,7 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         for f in view.constructs.values()
     ]
     lines += [_around(battle, e) for e in view.emanations.values()]
+    lines += [_lying(battle, g) for g in view.grounds]
     if fallen := [battle.names[i] for i in sorted(view.dead_ids)]:
         lines.append(f"Dead: {', '.join(fallen)}.")
     out = view.dead_ids | view.knocked_out_ids
@@ -1911,6 +1929,30 @@ def _around(battle: Battle, emanation: EmanationView) -> str:
         f"- {spell} within {emanation.size_ft} ft of {owner} on every side: it moves along"
         f"{', and halves Speed there' if emanation.halves_speed else ''}. "
         f"In it now: {', '.join(inside) or 'nobody it affects'}."
+    )
+
+
+def _lying(battle: Battle, ground: GroundView) -> str:
+    """The line of the area that a spell keeps on the ground."""
+    names = battle.names
+    does = lasting_ground(srd.lookup("spells", ground.spell_id))
+    assert does is not None  # nosec B101  # the ground is of it
+    owner = names[ground.owner_id]
+    says = ["Difficult Terrain"] if does.difficult else []
+    if "step" in does.caught:
+        says.append("damage for every 5 ft gone in it")
+    if "enter" in does.caught:
+        when = "starts" if "start" in does.caught else "ends"
+        says.append(f"a save for whoever comes in or {when} a turn there")
+    if does.drifts_ft:
+        says.append(f"it drifts {does.drifts_ft} ft away as each turn of {owner} starts")
+    inside = [
+        names[c.entity_id] for c in battle.view.initiative if c.entity_id in ground.inside_ids
+    ]
+    return (
+        f"- {srd.name_of('spells', ground.spell_id)} of {owner}: the {ground.size_ft}-ft "
+        f"{ground.shape} from {ground.origin}, {', '.join(says)}. "
+        f"In it now: {', '.join(inside) or 'nobody'}."
     )
 
 

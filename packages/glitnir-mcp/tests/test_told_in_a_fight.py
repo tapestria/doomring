@@ -194,7 +194,7 @@ async def test_channel_divinity_goes_by_the_name_of_its_effects(player: Player) 
 # ── what a spell did, and to whom ────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("spell", ["command", "grease", "telekinesis"])
+@pytest.mark.parametrize("spell", ["command", "telekinesis"])
 async def test_a_failed_save_the_engine_does_nothing_with_is_told(
     player: Player, dice: Dice, spell: str
 ) -> None:
@@ -549,7 +549,7 @@ async def test_a_foe_held_by_a_spell_tries_to_get_free(player: Player, dice: Dic
         # Caught before it reached her.
         if "Brown Bear 1 is now restrained." in text and " attacks " not in text:
             assert "Brown Bear 1 tries to get free of Web." in text
-            assert "who gets caught on a later turn, that its webs are " in text
+            assert "doesn't work out that its webs are Lightly Obscured" in text
             assert "how a creature breaks free" not in text
             return
         await player.play("end_fight")

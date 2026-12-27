@@ -339,6 +339,13 @@ def _off_centre(origin: str, cell: str, direction: tuple[int, int] | None) -> in
     return abs(d_col * step_row - d_row * step_col)
 
 
+def template_placed(shape: AreaShape, size_ft: int, *, at_a_point: bool) -> AreaTemplate:
+    """The template of an area placed before, from what its ``AreaTargeted`` says."""
+    [grid_shape] = {grid for known, grid, *_ in _TEMPLATE_TYPES.values() if known == shape}
+    anchor: OriginAnchor = "target" if at_a_point else "actor"
+    return AreaTemplate(shape, grid_shape, size_ft, anchor, includes_origin=at_a_point)
+
+
 __all__ = [
     "AIM_DIRECTIONS",
     "AreaAim",
@@ -356,4 +363,5 @@ __all__ = [
     "is_choice",
     "is_harmful",
     "select_affected",
+    "template_placed",
 ]

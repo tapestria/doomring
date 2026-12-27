@@ -9,8 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from dnd5e_engine import GridScene, LiveCombatView, get_actor_active_effects
-from dnd5e_engine.areas import AreaTemplate, area_cells
+from dnd5e_engine import GridScene, LiveCombatView
 from dnd5e_engine.events import AreaTargeted
 from dnd5e_engine.types.combat import Combatant
 
@@ -22,9 +21,6 @@ from glitnir_mcp.maps import level
 from glitnir_mcp.sight import SENSELESS, sees, sees_cell, unseen
 
 _BIG = frozenset({"large", "huge", "gargantuan"})
-# The spells that stay on the ground they fill for as long as their caster concentrates.
-# The last one lies on the ground around its caster, and moves along.
-_FILLS_THE_GROUND = frozenset({"black-tentacles", "entangle", "web", "spirit-guardians"})
 
 
 @dataclass(frozen=True)
@@ -220,32 +216,21 @@ def _creature(battle: Battle, creature: Combatant, letter: str, face: faces.Face
 def _on_the_ground(
     battle: Battle, eyes: Sequence[Combatant], seen: Sequence[Combatant]
 ) -> list[Magic]:
-    """The ground that spells fill, for as long as their casters concentrate on them: whether
-    one holds anybody would tell of a creature that nobody sees."""
+    """The ground that spells fill while they last, on the map or around their casters."""
     view = battle.view
-    # The last one a caster filled some ground with: a new one ends it.
-    placed = {
-        event.actor_id: event
+    # Each keeps its look while others come and go.
+    placed = [
+        (event.actor_id, event.source_id)
         for event in (*battle.earlier, *battle.events)
-        if isinstance(event, AreaTargeted) and event.source_id in _FILLS_THE_GROUND
-    }
+        if isinstance(event, AreaTargeted)
+    ]
+    looks = {area: look for look, area in enumerate(dict.fromkeys(placed))}
     found = []
-    for look, (caster, event) in enumerate(placed.items()):
-        # What it did to whom it holds, or an effect on the caster while it holds nobody.
-        going_on = {
-            effect.source.id
-            for target, effect_id, _ in view.concentration_chain.get(caster, ())
-            for effect in get_actor_active_effects(battle.handle, target)
-            if effect.id == effect_id and effect.source is not None
-        }
-        if event.source_id not in going_on:
-            continue
-        if caster in view.emanations:
-            cells = frozenset(view.emanations[caster].cells)
-        else:
-            cube = AreaTemplate(event.shape, "cube", event.size_ft, "target", includes_origin=True)
-            cells = area_cells(battle.ground, cube, event.origin, None)
-        name, cells = _told(battle, eyes, seen, caster, event.source_id, cells)
+    areas = [(e.owner_id, e.spell_id, e.cells) for e in view.emanations.values()]
+    areas += [(g.owner_id, g.spell_id, g.cells) for g in view.grounds]
+    for caster, spell, covers in areas:
+        look = looks.get((caster, spell), len(looks))  # an item cast that one
+        name, cells = _told(battle, eyes, seen, caster, spell, frozenset(covers))
         found.append(Magic(name, cells, look))
     return [magic for magic in found if magic.cells]
 

@@ -176,8 +176,8 @@ async def test_a_wall_is_no_distance(player: Player) -> None:
 @pytest.mark.parametrize(
     ("spell", "still"),
     [
-        ("moonbeam", "its area on later turns"),
-        ("cloudkill", "its area on later turns"),
+        ("moonbeam", "moving the beam on a later turn (it stays where it is)"),
+        ("cloudkill", "that its area is Heavily Obscured"),
         ("flaming-sphere", "what stays there"),
         ("guardian-of-faith", "what stays there"),
         ("flame-blade", "using it again"),

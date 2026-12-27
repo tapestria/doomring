@@ -33,12 +33,13 @@ from collections import Counter
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent, preview_area
+from dnd5e_engine import PlayerIntent, get_live, preview_area
 from dnd5e_engine.areas import area_activity
 from dnd5e_engine.events import AreaTargeted, AttackRolled, CastFailed, DamageApplied, SaveRolled
 from dnd5e_engine.orchestrator import _area_plan, _item_charges_spent
 from dnd5e_engine.spatial import cell_id
 from tests.c20_support import act, combatant, events, foe, pc, start
+from tests.c21_support import monster_turn
 
 _HERO = "char:hero"
 
@@ -234,6 +235,13 @@ def _place(item_id: str, cols: tuple[int, ...], **intent) -> AreaTargeted:
         area.direction,
     )
     assert list(preview.affected_ids) == area.affected_ids
+    if item_id == "cloak-of-arachnida":  # whoever is in the webs saves as its turn starts
+        [ground] = get_live(handle).grounds
+        assert (ground.spell_id, ground.inside_ids) == ("web", set(area.affected_ids))
+        for _ in cols:
+            monster_turn(handle)
+        assert {e.target_id for e in events(live, SaveRolled)} >= set(area.affected_ids)
+        return area
     assert {e.target_id for e in events(live, SaveRolled)} == set(area.affected_ids)
     return area
 

@@ -275,8 +275,60 @@ _FIRST_USE_AT_CAST = frozenset(
 #: of the save it forces. SRD 5.2 Spirit Guardians: "whenever the Emanation enters a
 #: creature's space and whenever a creature enters the Emanation or ends its turn there,
 #: the creature must make a Wisdom saving throw ... A creature makes this save only once
-#: per turn". Another spell in these words needs its line here and no more.
-_LASTING_EMANATIONS: Final = {"spirit-guardians": "Emanation Save"}
+#: per turn". Conjure Woodland Beings has the same words, and in the data its cast makes that
+#: save. Another such spell needs its line here and no more.
+_LASTING_EMANATIONS: Final = {
+    "conjure-woodland-beings": "Cast",
+    "spirit-guardians": "Emanation Save",
+}
+
+#: When a creature is caught by the area of a spell that stays where it was put: as it is
+#: cast, on coming in, for every 5 feet it goes there, at the start of its turn, at the end.
+CaughtWhen = Literal["cast", "enter", "step", "start", "end"]
+
+
+class LastingGround(NamedTuple):
+    """What an area does that stays on the ground for as long as its spell lasts."""
+
+    caught: frozenset[CaughtWhen]
+    #: "Difficult Terrain", for everybody.
+    difficult: bool = False
+    #: "A creature makes this save only once per turn", whichever way it is caught.
+    once_a_turn: bool = False
+    #: "The first time a creature enters the webs on a turn": coming in again is free.
+    once_entering: bool = False
+    #: What a failed save does that the data has as text alone: "have the Prone condition",
+    #: "and lose Concentration".
+    knocks_prone: bool = False
+    breaks_concentration: bool = False
+    #: How far it moves away from its caster "at the start of each of your turns".
+    drifts_ft: int = 0
+    #: For a spell without concentration, how many more of its caster's turns it lasts.
+    turns: int | None = None
+
+
+_WHENEVER_THERE: Final = frozenset[CaughtWhen]({"cast", "enter", "end"})
+
+#: The spells whose area stays, each as its text in SRD 5.2 has it. BACKLOG.md names those
+#: that would need more than this.
+_LASTING_GROUNDS: Final = {
+    "black-tentacles": LastingGround(_WHENEVER_THERE, difficult=True, once_a_turn=True),
+    "cloudkill": LastingGround(_WHENEVER_THERE, once_a_turn=True, drifts_ft=10),
+    "entangle": LastingGround(frozenset({"cast"}), difficult=True),
+    "grease": LastingGround(_WHENEVER_THERE, difficult=True, knocks_prone=True, turns=10),
+    "ice-storm": LastingGround(frozenset({"cast"}), difficult=True, turns=1),
+    "insect-plague": LastingGround(_WHENEVER_THERE, difficult=True, once_a_turn=True),
+    "moonbeam": LastingGround(_WHENEVER_THERE, once_a_turn=True),
+    "sleet-storm": LastingGround(
+        frozenset({"enter", "start"}),
+        difficult=True,
+        once_entering=True,
+        knocks_prone=True,
+        breaks_concentration=True,
+    ),
+    "spike-growth": LastingGround(frozenset({"step"}), difficult=True),
+    "web": LastingGround(frozenset({"enter", "start"}), difficult=True, once_entering=True),
+}
 _WALK: Final = "system.attributes.movement.walk"
 _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})
 
@@ -285,8 +337,7 @@ _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})
 #: Incapacitated"; Heat Metal's Bonus Action "on each of your later turns";
 #: Call Lightning's fourth die "if you're outdoors in a storm"; Detect
 #: Thoughts' probe "on your next turn"; Meld into Stone's damage on expulsion;
-#: Shillelagh's and Freezing Sphere's other uses; Spike Growth's damage "when a
-#: creature moves into or within the area"; Aura of Life's Hit Point "when an
+#: Shillelagh's and Freezing Sphere's other uses; Aura of Life's Hit Point "when an
 #: ally with 0 Hit Points starts its turn in the aura"; Dimension Door's damage "if
 #: you, the other creature, or both would arrive in a space occupied by a creature".
 _LATER_ACTIVITIES: Final = {
@@ -299,7 +350,6 @@ _LATER_ACTIVITIES: Final = {
     "heat-metal": ("Reheat",),
     "meld-into-stone": ("damage",),
     "shillelagh": ("Spellcasting Attack",),
-    "spike-growth": ("damage",),
 }
 
 _SPARE_THE_DYING: Final = "spare-the-dying"
@@ -378,7 +428,22 @@ def lasting_emanation(spell: Spell) -> SaveActivity | None:
         return None
     [save] = [a for a in spell.activities if isinstance(a, SaveActivity) and a.name == name]
     [cast] = [a for a in spell.activities if a.consumption.spell_slot]
-    return save.model_copy(update={"target": cast.target, "effects": [], "applied_effects": []})
+    # "designate creatures to be unaffected by it", "you can force that creature".
+    affects = cast.target.affects.model_copy(update={"choice": True})
+    target = cast.target.model_copy(update={"affects": affects})
+    return save.model_copy(update={"target": target, "effects": [], "applied_effects": []})
+
+
+def lasting_ground(spell: Spell) -> LastingGround | None:
+    """What the area of ``spell`` goes on doing where it was put; ``None`` for a spell
+    that leaves none, or one that moves with its caster (``lasting_emanation``)."""
+    return _LASTING_GROUNDS.get(spell.slug)
+
+
+def ground_harm(spell: Spell) -> Activity:
+    """The save, or the damage, of whoever the area of ``lasting_ground`` catches."""
+    [harm] = [a for a in cast_activities(spell) if a.kind in ("damage", "save")]
+    return harm
 
 
 def emanation_halves_speed(spell: Spell) -> bool:
@@ -419,7 +484,7 @@ def later_activities(spell: Spell) -> tuple[Activity, ...]:
     (``on_hit_extra_damage``), Hunter's Mark's move (``move_mark``) and what a
     repeated save deals (``Spell.ending``: Weird) are not among them, being
     resolved."""
-    if spell.slug in _ON_HIT_DAMAGE_SPELLS:
+    if spell.slug in _ON_HIT_DAMAGE_SPELLS or spell.slug in _LASTING_EMANATIONS:
         return ()
     save = spell.ending.save if spell.ending is not None else None
     return tuple(
@@ -509,7 +574,7 @@ def _is_later(spell: Spell, activity: Activity) -> bool:
         activity.kind in _HARMFUL_KINDS
         and not activity.consumption.spell_slot
         and spell.slug not in _FIRST_USE_AT_CAST
-        and spell.slug not in _LASTING_EMANATIONS
+        and activity.name != _LASTING_EMANATIONS.get(spell.slug)
         and spell.slug not in _ON_HIT_DAMAGE_SPELLS
     )
 
@@ -705,6 +770,8 @@ __all__ = [
     "PACT_SLOT_TABLE",
     "SPELL_SLOT_TABLE",
     "CastOption",
+    "CaughtWhen",
+    "LastingGround",
     "RitualCast",
     "SpellcastingProgression",
     "attack_count",
@@ -718,7 +785,9 @@ __all__ = [
     "effective_caster_level",
     "emanation_halves_speed",
     "follows_a_hit",
+    "ground_harm",
     "lasting_emanation",
+    "lasting_ground",
     "later_activities",
     "multiclass_caster_level",
     "on_hit_extra_damage",

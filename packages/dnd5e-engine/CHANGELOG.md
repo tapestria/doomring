@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
   the same way, and so does an item, against its own DC. `LiveCombatView.emanations`
   (`EmanationView`) shows it.
+- Areas that stay on the ground: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth,
+  Moonbeam, Insect Plague, Black Tentacles and Cloudkill, for as long as the caster concentrates (a
+  minute for Grease, until the end of the caster's next turn for Ice Storm). Where the text says so
+  they are Difficult Terrain for everybody, and a creature saves or takes the damage as it enters,
+  for every 5 feet, or as its turn starts or ends there. Grease and Sleet Storm knock Prone, Sleet
+  Storm breaks concentration, and Cloudkill drifts 10 feet at the start of its caster's turns.
+  Monsters and items cast them the same way. `LiveCombatView.grounds` (`GroundView`) shows them, and
+  `spellcasting.lasting_ground` says what each does.
+- Conjure Woodland Beings lasts as an Emanation, like Spirit Guardians.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
   `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
 - `GridTopology.reachable_cells` takes `away_from`: cells that no step leads nearer to.
@@ -47,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Combatant.spent_slot_this_turn` tells. A spell cast without a slot is free of it.
 - An Opportunity Attack is made with the weapon that hurts this creature most: its Resistance,
   Vulnerability and Immunity count.
+- Nobody saves against Web at the cast, but when its turn starts there or it walks in, as the text
+  has it. The cast lists who stands there in `AreaTargeted.affected_ids`. Spike Growth places its
+  area and deals no damage at the cast. A fight recorded with a spell that leaves a ground plays
+  differently.
+- A walk ends where its creature falls Prone.
+- The `turn_start` hooks end with `engine:ground`.
 - A saving throw that a condition fails without a roll names it in `SaveRolled.causes`: "Stunned".
 - A push through an Emanation that lasts emits one `CombatantMoved` for each part of the way: up to
   where it enters or leaves the area, and on from there.

@@ -288,6 +288,8 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
       boundary;
     * ``engine:emanation`` (SRD 5.2 Spirit Guardians, "ends its turn there") follows
       it, before anything that could end the spell on the same boundary;
+    * ``engine:ground`` (SRD 5.2 Web, "or starts its turn there") is the LAST hook of the
+      start of a turn: what ends at that moment can't change the save;
     * ``engine:timed-effect-expiry`` must stay AFTER ``engine:duration-tick``
       (the round tick claims an effect's ``rounds`` counter before the seconds
       branch can look at it);
@@ -311,7 +313,11 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
 
     assert asyncio.run(_run()) == {
         "round_start": [],
-        "turn_start": ["engine:reaction-effect-expiry", "engine:turn-start-expiry"],
+        "turn_start": [
+            "engine:reaction-effect-expiry",
+            "engine:turn-start-expiry",
+            "engine:ground",
+        ],
         "turn_end": [
             "engine:repeat-save",
             "engine:emanation",

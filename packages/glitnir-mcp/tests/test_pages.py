@@ -558,6 +558,33 @@ async def test_a_spell_on_the_ground_shows_while_it_goes_on(watched: Watched, di
     assert "Entangle" not in await watched.page()
 
 
+async def test_a_ground_that_needs_no_concentration_or_moves_is_marked(
+    watched: Watched, dice: Dice
+) -> None:
+    """Grease lasts by itself, and Cloudkill's marks go along with it."""
+    dice(4)
+    player = watched.player
+    spells = {
+        "spells": ["grease", "cloudkill"],
+        "class_levels": {"wizard": 9},
+        "house_rule": "Mira learns spells from every class's list.",
+    }
+    post = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
+    await player.begin(MIRA | spells)
+    await player.play("create_monster", based_on="shrieker fungus", **post)
+    text = await watched.fight(monsters=["Post"], distance_ft=60)
+    while "Mira's turn: has" not in text:
+        text = await player.play("fight_action", action="end_turn")
+    await player.play("fight_action", action="cast_spell", spell="grease", cell="10,7")
+    assert "Grease of Mira" in await watched.page()
+    await player.play("fight_action", action="cast_spell", spell="cloudkill", cell="10,7")
+    before = lines_of(await watched.page(), "Cloudkill of Mira")
+    await player.play("fight_action", action="end_turn")
+    page = await watched.page()
+    assert "Grease of Mira" in page
+    assert lines_of(page, "Cloudkill of Mira") != before
+
+
 async def test_two_spells_on_the_same_ground_can_be_told_apart(
     watched: Watched, dice: Dice
 ) -> None:

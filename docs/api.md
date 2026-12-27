@@ -155,6 +155,7 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - LiveCombatView
         - WayOut
         - EmanationView
+        - GroundView
         - AreaPreview
         - BonusAttack
 

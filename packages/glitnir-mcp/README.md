@@ -366,9 +366,9 @@ behind it draws the map in color and follows the fight by itself, on a phone too
 
 - It shows the campaign's name, the round, whose turn it is, and everyone with the letter the chat
   uses, their place, health and conditions. Heroes and allies have their Hit Points as a number, foes
-  only words such as "hurt" and "Bloodied". The ground under Web, Entangle and Black Tentacles is
-  marked while the caster concentrates on the spell, the ground around a caster of Spirit Guardians
-  too, and a Spiritual Weapon on its square.
+  only words such as "hurt" and "Bloodied". The ground that a spell such as Web,
+  Entangle or Moonbeam has changed is marked for as long as it lasts, the ground around a caster of
+  Spirit Guardians too, and a Spiritual Weapon on its square.
 - A foe that no hero can see isn't there at all: one behind a wall, one that is Invisible, or any while
   the heroes are Blinded or down. What only an ally sees doesn't count. The engine decides that, as it
   does for spells.
@@ -462,6 +462,10 @@ the campaign or the account is deleted.
   `targets` names, or the cell, nothing is cast, and the reply says what is out of its reach. A cloud
   that the engine works out nothing for, such as Silence or Fog Cloud, takes a cell and no `targets`;
   the reply gives its text to apply.
+- **An area that stays.** Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam, Insect
+  Plague, Black Tentacles and Cloudkill keep their ground while they last. Where the text says so it
+  is Difficult Terrain, and whoever comes in, walks there, or starts or ends a turn there saves or is
+  hurt, without a call for it. Each reply says where it lies and who is in it.
 - **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
   caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
   alone, and without it the caster's own side is spared. The same goes for an item that casts it.
@@ -791,13 +795,14 @@ once it is made anew.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
   it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,
   aren't quoted: `find_monsters` shows them.
-- What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
-  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is
-  cast. A Spiritual Weapon does attack again, and Spirit Guardians stays around its caster.
+- What some spells do on later turns, such as Call Lightning's next bolts, a Moonbeam that its caster
+  moves, a Stinking Cloud or a wall's damage to who enters it, and the explosion of an Ice Knife. The
+  reply says so when the spell is cast. A Spiritual Weapon does attack again, and [some
+  areas](#places-in-a-fight) stay. That they are Obscured counts for nothing.
 - True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
   spent.
-- Web's ground as Difficult Terrain, and what `make_ruling` would have to change in turns that the same
-  reply has already played, such as the Advantage that Guiding Bolt gives.
+- What `make_ruling` would have to change in turns that the same reply has already played, such as the
+  Advantage that Guiding Bolt gives.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
   the assistant applies it. Mage Armor cast before a fight doesn't count in it.
 - A Monk's Self-Restoration, which ends Charmed, Frightened or Poisoned at the end of the monk's turn.
