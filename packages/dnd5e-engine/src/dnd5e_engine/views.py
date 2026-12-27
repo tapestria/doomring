@@ -12,17 +12,21 @@ mutates them).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal, NamedTuple, cast
 
+from dnd5e_srd_data.schema.spell import SpellEnding
+
+from dnd5e_engine.activities.actor_stats import check_modifier
 from dnd5e_engine.activities.conjuration import TransformSource
-from dnd5e_engine.combat.roster import _rage_effect, _sacred_weapons, _turned_by
-from dnd5e_engine.combat.targeting import _condition_sources
+from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
+from dnd5e_engine.combat.roster import _endings_of, _rage_effect, _sacred_weapons, _turned_by
+from dnd5e_engine.combat.targeting import _condition_sources, _covered_cells, _standing_in
 from dnd5e_engine.events import Ability, AreaShape
 from dnd5e_engine.outcome import CombatOutcome, DeathRecord
+from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
+from dnd5e_engine.spatial import parse_cell
 from dnd5e_engine.types.combat import Combatant
-
-if TYPE_CHECKING:
-    from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.types.conditions import ActiveCondition
 
 
 @dataclass(frozen=True)
@@ -198,6 +202,97 @@ class MonsterActionUsesView:
     uses_remaining: dict[str, int]
 
 
+def _emanation_view(live: _LiveCombat, emanation: _LastingArea) -> EmanationView:
+    return EmanationView(
+        owner_id=emanation.owner_id,
+        spell_id=emanation.spell_id,
+        slot_level=emanation.slot_level,
+        size_ft=emanation.template.size_ft,
+        halves_speed=emanation.halves_speed,
+        cells=tuple(sorted(_covered_cells(live, emanation), key=parse_cell)),
+        affected_ids=emanation.inside - live.dead_ids,
+        spared_ids=set(emanation.spared_ids),
+    )
+
+
+def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
+    assert area.ground is not None  # as ``_lay_ground`` made it
+    assert area.origin is not None
+    return GroundView(
+        owner_id=area.owner_id,
+        spell_id=area.spell_id,
+        slot_level=area.slot_level,
+        shape=area.template.shape,
+        size_ft=area.template.size_ft,
+        origin=area.origin,
+        cells=tuple(sorted(_covered_cells(live, area), key=parse_cell)),
+        difficult=area.ground.difficult,
+        inside_ids=frozenset(_standing_in(live, area)),
+    )
+
+
+def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
+    """The Grappled entry an escape rolls against: the first one storing an
+    escape DC. Only a Grapple stores one; a Grappled an effect imposes (a
+    seeded one, or one still kept by another effect after the grapple ends)
+    carries none, so it gives an escape nothing to roll against."""
+    return next(
+        (ac for ac in current.conditions if ac.condition == "grappled" and ac.save_dc is not None),
+        None,
+    )
+
+
+class _Hold(NamedTuple):
+    """What an action can free a creature from: the way out, and the entry of
+    ``_LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
+
+    way: WayOut
+    spell: tuple[tuple[str, str, str], dict[str, Any]] | None
+
+
+def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
+    """What an action can free ``held`` from, a grapple first.
+
+    SRD 5.2 "Ending a Grapple": the escaper picks Athletics or Acrobatics, by
+    whichever check modifier is higher (tie -> Athletics). The escape DC is the
+    STORED one, never recomputed: the grappler's Strength may have changed since."""
+    holds: list[_Hold] = []
+    if (grapple := _escapable_grapple(held)) is not None:
+        athletics, acrobatics = (
+            check_modifier(held, "str", "athletics").total,
+            check_modifier(held, "dex", "acrobatics").total,
+        )
+        ability: Ability = "str" if athletics >= acrobatics else "dex"
+        skill = "athletics" if athletics >= acrobatics else "acrobatics"
+        way = WayOut(None, ability, skill, grapple.save_dc, by_itself=True, by_others=False)
+        holds.append(_Hold(way, None))
+    for identity, spec in _endings_of(live, held.entity_id):
+        ending: SpellEnding | None = spec.get("ending")
+        if ending is None:
+            continue
+        check, others = ending.check, ending.by_others
+        repeats = ending.save is not None and "action" in ending.save.when
+        if check is not None:
+            way = WayOut(
+                spec["spell_id"],
+                cast(Ability, check.ability),
+                SKILL_CODE_TO_SLUG[check.skill],
+                check.dc or spec["dc"],
+                by_itself=True,
+                by_others=others,
+            )
+        elif repeats:
+            way = WayOut(
+                spec["spell_id"], spec["ability"], None, spec["dc"], by_itself=True, by_others=False
+            )
+        elif others:
+            way = WayOut(spec["spell_id"], None, None, None, by_itself=False, by_others=True)
+        else:
+            continue
+        holds.append(_Hold(way, (identity, spec)))
+    return holds
+
+
 @dataclass(frozen=True)
 class LiveCombatView:
     """Snapshot projection of live combat state for host consumers."""
@@ -284,13 +379,6 @@ class LiveCombatView:
 
     @classmethod
     def from_live(cls, live: _LiveCombat) -> LiveCombatView:
-        # Imported here: the orchestrator imports this module at load time.
-        from dnd5e_engine.orchestrator import (
-            _emanation_view,
-            _ground_view,
-            _ways_out,
-        )
-
         turn = TurnCombatView(attacks_remaining=0)
         if not live.ended and 0 <= live.current_turn_index < len(live.initiative):
             actor = live.initiative[live.current_turn_index]

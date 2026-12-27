@@ -1,7 +1,11 @@
 """The combat seam — open a combat, drive it turn by turn, close it.
 
-This module owns the engine's stateful combat loop and every piece of runtime
-state behind it. Four coroutines are the whole public contract:
+This module owns the engine's stateful combat loop and the registry of running
+combats. What it stands on is in ``dnd5e_engine.combat``: the live state, targeting,
+the folding of events, a monster's plan. All of that is still importable from here
+where somebody does so (``noqa: F401`` marks what only others need).
+
+Four coroutines are the whole public contract:
 
 - ``start_combat`` — roll initiative, materialize runtime state, return a
   ``CombatHandle`` you thread through every later call.
@@ -60,7 +64,7 @@ from collections import Counter, deque
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
-from typing import Any, Final, Literal, NamedTuple, cast
+from typing import Any, Final, Literal, cast
 
 from dnd5e_srd_data.schema.common import (
     ActivationBlock,
@@ -234,11 +238,13 @@ from dnd5e_engine.combat.intents import (
 )
 from dnd5e_engine.combat.live_state import (
     _Construct,
-    _LastingArea,
+    _LastingArea,  # noqa: F401
     _LiveCombat,
+    _OpenHit,  # noqa: F401
     _PendingReaction,
     _Summon,
     _Transform,
+    _Volley,  # noqa: F401
 )
 from dnd5e_engine.combat.monster_planning import (
     _ONCE_A_ROUND,
@@ -331,7 +337,6 @@ from dnd5e_engine.combat.targeting import (
     _combatant_can_see,
     _condition_check_sources,
     _condition_source_entity,
-    _covered_cells,
     _fear_source_in_sight,  # noqa: F401
     _grappled_by_map,
     _hostile_adjacent_to_attacker,
@@ -348,7 +353,6 @@ from dnd5e_engine.combat.targeting import (
     _sneak_ally_adjacent_map,
     _spaces_in_the_way,
     _spares_turned,
-    _standing_in,
     _step_is_told,
     _target_beyond_normal_range_map,
     _target_cover_map,
@@ -422,7 +426,6 @@ from dnd5e_engine.rules.conditions import (
     is_condition_active,
 )
 from dnd5e_engine.rules.dice import ability_modifier, proficiency_bonus
-from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.spatial import GridTopology, SpatialTopology, cell_id, parse_cell
 from dnd5e_engine.specs import (
     Adjudication,
@@ -459,10 +462,10 @@ from dnd5e_engine.views import (
     BonusAttack,
     BonusAttackKind,
     BonusAttackPayment,
-    EmanationView,
-    GroundView,
     LiveCombatView,
-    WayOut,
+    _escapable_grapple,
+    _Hold,
+    _ways_out,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -2531,68 +2534,6 @@ def _handle_shove(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) 
         else:
             _emit_condition_applied(live, target, "prone")
     _after_unarmed_option(live, attacker.entity_id, intent)
-
-
-def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
-    """The Grappled entry an escape rolls against: the first one storing an
-    escape DC. Only a Grapple stores one; a Grappled an effect imposes (a
-    seeded one, or one still kept by another effect after the grapple ends)
-    carries none, so it gives an escape nothing to roll against."""
-    return next(
-        (ac for ac in current.conditions if ac.condition == "grappled" and ac.save_dc is not None),
-        None,
-    )
-
-
-class _Hold(NamedTuple):
-    """What an action can free a creature from: the way out, and the entry of
-    ``_LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
-
-    way: WayOut
-    spell: tuple[tuple[str, str, str], dict[str, Any]] | None
-
-
-def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
-    """What an action can free ``held`` from, a grapple first.
-
-    SRD 5.2 "Ending a Grapple": the escaper picks Athletics or Acrobatics, by
-    whichever check modifier is higher (tie -> Athletics). The escape DC is the
-    STORED one, never recomputed: the grappler's Strength may have changed since."""
-    holds: list[_Hold] = []
-    if (grapple := _escapable_grapple(held)) is not None:
-        athletics, acrobatics = (
-            check_modifier(held, "str", "athletics").total,
-            check_modifier(held, "dex", "acrobatics").total,
-        )
-        ability: Ability = "str" if athletics >= acrobatics else "dex"
-        skill = "athletics" if athletics >= acrobatics else "acrobatics"
-        way = WayOut(None, ability, skill, grapple.save_dc, by_itself=True, by_others=False)
-        holds.append(_Hold(way, None))
-    for identity, spec in _endings_of(live, held.entity_id):
-        ending: SpellEnding | None = spec.get("ending")
-        if ending is None:
-            continue
-        check, others = ending.check, ending.by_others
-        repeats = ending.save is not None and "action" in ending.save.when
-        if check is not None:
-            way = WayOut(
-                spec["spell_id"],
-                cast(Ability, check.ability),
-                SKILL_CODE_TO_SLUG[check.skill],
-                check.dc or spec["dc"],
-                by_itself=True,
-                by_others=others,
-            )
-        elif repeats:
-            way = WayOut(
-                spec["spell_id"], spec["ability"], None, spec["dc"], by_itself=True, by_others=False
-            )
-        elif others:
-            way = WayOut(spec["spell_id"], None, None, None, by_itself=False, by_others=True)
-        else:
-            continue
-        holds.append(_Hold(way, (identity, spec)))
-    return holds
 
 
 def _own_way_out(live: _LiveCombat, held: Combatant) -> _Hold | None:
@@ -6648,35 +6589,6 @@ def _resolve_construct_attack_intent(
         construct.cell = intent.target_zone_id
     _resolve_construct_attack(live, current, construct, target)
     _break_hide_on_attack_or_verbal_cast(live, current, intent, None)
-
-
-def _emanation_view(live: _LiveCombat, emanation: _LastingArea) -> EmanationView:
-    return EmanationView(
-        owner_id=emanation.owner_id,
-        spell_id=emanation.spell_id,
-        slot_level=emanation.slot_level,
-        size_ft=emanation.template.size_ft,
-        halves_speed=emanation.halves_speed,
-        cells=tuple(sorted(_covered_cells(live, emanation), key=parse_cell)),
-        affected_ids=emanation.inside - live.dead_ids,
-        spared_ids=set(emanation.spared_ids),
-    )
-
-
-def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
-    assert area.ground is not None  # as ``_lay_ground`` made it
-    assert area.origin is not None
-    return GroundView(
-        owner_id=area.owner_id,
-        spell_id=area.spell_id,
-        slot_level=area.slot_level,
-        shape=area.template.shape,
-        size_ft=area.template.size_ft,
-        origin=area.origin,
-        cells=tuple(sorted(_covered_cells(live, area), key=parse_cell)),
-        difficult=area.ground.difficult,
-        inside_ids=frozenset(_standing_in(live, area)),
-    )
 
 
 # ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────

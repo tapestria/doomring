@@ -427,7 +427,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # A spell's action against it, read from ``Spell.ending``.
     "Getting free of a spell": (
-        lambda: "def _ways_out(" in _combat_src(),
+        lambda: "def _ways_out(" in _src("views.py"),
         "⚠️ Partial",
     ),
     # C14 Task 6/7: Grapple/Shove resolve via the shared Unarmed Strike save.
