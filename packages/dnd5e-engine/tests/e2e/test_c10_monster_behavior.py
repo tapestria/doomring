@@ -17,11 +17,11 @@ def test_c10_s01_fleeing_monster_never_actually_retreats():
     Monster AI is DM-adjudicated behavior, not codified SRD rules text —
     this is engine/Foundry-parity plumbing (the legacy `monster_ai` gambit
     heuristic this engine ports); engine:
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
-    (`_monster_is_fleeing`, lines 415-430 — "Faithful port of
+    packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py
+    (`_monster_is_fleeing` — "Faithful port of
     `monster_ai.select_monster_action` (monster_ai.py:163-171): an
-    AGGRESSIVE monster passes below 10% HP..."; `advance_monster_turn`,
-    lines 3442+ — `skip_to_record_pass = ... or
+    AGGRESSIVE monster passes below 10% HP..."; `advance_monster_turn`
+    in orchestrator.py — `skip_to_record_pass = ... or
     _monster_is_fleeing(current)`; when `True`, the movement-toward-target
     block never runs either — the fleeing monster's entire turn collapses
     to a bare `IntentSubmitted(intent_type="pass")` with no movement of any

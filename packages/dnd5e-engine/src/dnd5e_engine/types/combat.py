@@ -85,10 +85,9 @@ class Combatant(BaseModel):
     # falls through to the real governing-ability-mod + proficiency-bonus
     # computation (SRD §Weapon Proficiency gate) instead of being silently
     # pinned to a 0 to-hit bonus. A foe's unset one takes each attack's to-hit
-    # from its stat block (``orchestrator._own_attack_magnitudes_of``). A
+    # from its stat block (``combat.roster._own_attack_magnitudes_of``). A
     # host-supplied value is used verbatim. Every direct arithmetic reader
-    # (``build_context._caster_mod`` / ``_save_dc``, the two opportunity-
-    # attack fire sites in ``orchestrator.py``) guards with ``or 0``.
+    # (``build_context._caster_mod`` / ``_save_dc``) guards with ``or 0``.
     attack_bonus: int | None = None
     damage_dice: str = "1d4"  # "XdY+Z" format
     damage_type: str = "bludgeoning"
@@ -348,11 +347,11 @@ class Combatant(BaseModel):
     # SRD §Actions in Combat — Dodge. True for the remainder of
     # this turn and "until the start of your next turn": while active, any
     # attack roll made against this combatant has Disadvantage if the
-    # attacker can see it (C16b: gated via ``orchestrator.py::
+    # attacker can see it (C16b: gated via ``combat.targeting.
     # _combatant_can_see``, see ``activities/attack.py``) and it makes
     # Dexterity saving throws with Advantage. Lost early if Incapacitated or
     # Speed 0 (SRD loss clause;
-    # see ``_dodge_benefit_active`` in orchestrator.py). Reset to False at
+    # see ``combat.roster._dodge_benefit_active``). Reset to False at
     # the actor's own TurnStarted — the exact SRD expiry point.
     dodging: bool = False
     # SRD 5.2 §Actions in Combat — Hide. Although Hide

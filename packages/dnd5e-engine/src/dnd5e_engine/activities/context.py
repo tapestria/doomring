@@ -488,8 +488,8 @@ class ActivityResolutionContext:
     # qualifying ally. Empty default keeps every non-bearer byte-identical.
     pack_tactics_ally_adjacent: dict[str, bool] = field(default_factory=dict)
     # SRD 5.2 Grappler: "You have Advantage on attack rolls against a creature
-    # Grappled by you." Per-TARGET flag, PRE-RESOLVED in ``orchestrator.py``
-    # (``_grappled_by_map``): is that target Grappled by the attacker?
+    # Grappled by you." Per-TARGET flag, PRE-RESOLVED by the orchestrator
+    # (``combat.targeting._grappled_by_map``): is that target Grappled by the attacker?
     # ``attack.py`` applies it only to an attacker with the feat. Empty default
     # keeps the golden corpus identical.
     target_grappled_by_attacker: dict[str, bool] = field(default_factory=dict)
@@ -654,7 +654,7 @@ class ActivityResolutionContext:
     # reduces it to 0, so Undead Fortitude's save is rolled as usual.
     knock_out_exempt_ids: frozenset[str] = frozenset()
     # The creatures the engine knocks out with a melee attack that it decides by
-    # itself (``orchestrator._knocked_out_unasked``), whatever ``knock_out`` says.
+    # itself (``combat.monster_planning._knocked_out_unasked``), whatever ``knock_out`` says.
     knock_out_ids: frozenset[str] = frozenset()
     # The spellcasting ability modifier of a creature using an item, which a
     # spell the item casts adds where it names no ability of its own (Cure

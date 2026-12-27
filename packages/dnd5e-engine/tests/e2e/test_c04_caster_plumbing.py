@@ -133,7 +133,7 @@ def test_c04_s03_rwak_damage_bucket_reaches_ranged_swing_damage():
     SRD 5.2 §Making an Attack / §Magic Items (a feature/item that grants a
     ranged-weapon-attack damage bonus applies it to a ranged swing's
     damage, symmetrically with a melee-only bonus such as Rage's); engine:
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
+    packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py
     (`_fold_active_effect_changes` — `_FOUNDRY_MELEE_DAMAGE_KEY =
     "system.bonuses.mwak.damage"` is the ONLY damage-category bucket
     folded; the `elif` chain has no branch for

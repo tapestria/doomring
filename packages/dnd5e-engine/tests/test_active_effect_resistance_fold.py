@@ -1,7 +1,7 @@
 """C08-S01 unit — an ACTIVE effect's ``system.traits.dr.value`` change folds
 into the per-target ``resistances`` sidecar list.
 
-``orchestrator._fold_active_effect_changes`` gained a top-of-loop branch for
+``combat.effect_projection._fold_active_effect_changes`` gained a top-of-loop branch for
 ``system.traits.dr.value`` (Rage's activation-gated resistance). Foundry
 ``mode=2`` on this key means "add the damage-type to the resistance SET" — the
 value is a damage-type STRING, so the branch must bypass the numeric ``mode !=

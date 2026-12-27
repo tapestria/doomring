@@ -167,7 +167,7 @@ def test_passive_damage_modifiers_passed_through():
 def test_passive_weapon_damage_bonus_reshaped_into_typed_field():
     """C02-S01: a weapon-tagged ``damage.bonus`` change folds into
     ``passive_damage_modifiers[id]["passive_weapon_damage_bonus"]``
-    (``orchestrator._fold_active_effect_changes``); the builder must lift it
+    (``combat.effect_projection._fold_active_effect_changes``); the builder must lift it
     into its own typed sidecar, mirroring ``passive_melee_damage_bonus``.
     """
     c = _caster()

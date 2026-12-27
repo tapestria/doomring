@@ -1402,7 +1402,7 @@ def _damage_source_id(
     explicit ``override`` (the Cleave chain's ``"mastery:cleave"``) wins;
     else base weapon damage attributes to the weapon's slug; a synthesized
     legacy-fixture swing (no weapon, see
-    ``orchestrator._synthesize_attack_from_legacy_fields``) attributes to its
+    ``combat.monster_planning._synthesize_attack_from_legacy_fields``) attributes to its
     synthesized activity id instead. A non-weapon, non-synthesized attack
     (e.g. a spell attack) yields ``None`` — cast attribution is a
     C17+ seam.

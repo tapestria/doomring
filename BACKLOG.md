@@ -109,7 +109,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Acid, back up at its turn's start. One seated with
   `EncounterMemberSpec.like_a_character` does lie there, and only makes death saves.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_damage`,
-  `_apply_regeneration`)
+  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_regeneration`)
 - **Every behaviour profile aims an area the same way (2026-10-04, C26b).**
   The AI always takes the placement that affects the most enemies minus
   allies and never catches itself, trading allies for enemies one for one, and
@@ -475,7 +475,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   An area in a monster's own space can catch no one else: the Water
   Elemental's Whelm ("each creature in the elemental's space") is never used.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_summon_placement`,
-  `::_monster_aim`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_aim`)
 - **`start_combat` seats two combatants on one cell (2026-10-03, C25).** It
   checks that each start cell is in bounds and unblocked, not that it is free,
   so two creatures can start on one cell, which no move can produce (SRD 5.2:
@@ -711,7 +711,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   against the creature the AI targets (amended 2026-10-04, C26b).
   (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::area_template`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`,
-  `::_monster_area`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_area`)
 - **A counted area's named creatures are checked against it only at a named
   cell (2026-10-04, C26a; amended 2026-12-24).** For "up to N creatures" (Slow's
   six, Mass Cure Wounds' six, Phantasmal Force's one) the engine takes the

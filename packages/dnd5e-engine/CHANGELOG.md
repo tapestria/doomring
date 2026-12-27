@@ -32,12 +32,18 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
   six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
   `existing_concentration` and `ieffect_graph`.
 - `orchestrator` does in one place what it did in several for the same thing, and eight parts of it are
-  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. No public name,
-  event or roll changes, and the names that hosts import from `orchestrator` are still there. The parts keep
-  logging as `dnd5e_engine.orchestrator`.
+  modules of the new private package `dnd5e_engine.combat`: 11,800 lines are left of 20,000. No event or
+  roll changes. The parts keep logging as `dnd5e_engine.orchestrator`.
+- What `dnd5e_engine.orchestrator.__all__` lists is still imported from there. About 270 names that it never
+  listed are gone from `orchestrator`: what moved to `dnd5e_engine.combat` or was merged away, and what
+  `orchestrator` had only imported for itself, such as `WayOut`, which is in `dnd5e_engine.views`.
 - The classes `PlayerIntent`, `CombatHandle`, `ReactionOffer` and `IntentRejectedError` are defined in
-  `dnd5e_engine.combat.intents`, so their `__module__` says that.
+  `dnd5e_engine.combat.intents`, and `WayOut` in `dnd5e_engine.combat.roster`, so their `__module__` says
+  that. Import them from where you did.
 - `dnd5e_engine.orchestrator.__all__` lists `ReactionOffer`.
+- For content of a host's own: `ReactionTriggered.reaction_name` of a readied spell is the spell's slug, as
+  in `SpellCast`, also where the intent named the spell by another id that the loader knows. The range of a
+  Counterspell given in miles counts as miles, no longer as feet.
 
 ### Removed
 
