@@ -1189,7 +1189,13 @@ class _Tools:
         self,
         campaign: _CODE,
         character: _NAME,
-        spell: Annotated[str | None, Field(description="The spell to cast.", max_length=80)] = None,
+        spell: Annotated[
+            str | None,
+            Field(
+                description="The spell to cast. One that lasts can name whom: Aid on Brom, Mira.",
+                max_length=80,
+            ),
+        ] = None,
         slot_level: Annotated[
             int | None, Field(description="Cast with a higher slot than needed.", ge=1, le=9)
         ] = None,
@@ -1197,9 +1203,9 @@ class _Tools:
     ) -> str:
         """Cast a spell or use an item outside a fight: a heal, a potion, Detect Magic, a scroll.
         Takes the spell slot, the charge or the used-up item off the sheet and returns the rules
-        text, not yet applied: change_hp records the healing or damage it gives. What lasts, such
-        as Bless, doesn't count in a later fight. A spell cast as a Ritual spends nothing and needs
-        no call."""
+        text, not yet applied: change_hp records the healing or damage it gives. Mage Armor,
+        Aid and others that last for hours count in the next fights; Bless doesn't. A spell cast as
+        a Ritual spends nothing and needs no call."""
         row = self._open(campaign)
         if row.campaign.fight is not None:
             raise GameError(

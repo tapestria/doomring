@@ -68,6 +68,8 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.14.0, whose cha
 
 ### Changed
 
+- `cast_or_use` says in its description that Mage Armor, Aid and the like count in the next fights, and
+  that `spell` can name whom.
 - A turn has room for one spell slot, as the rules say. A second spell that needs one is refused and
   costs nothing, a Shield in one's own turn too. A cantrip can follow.
 - `bonus_action` is refused for what takes the action, such as Dodge or a Healer's Kit. Before, it took
