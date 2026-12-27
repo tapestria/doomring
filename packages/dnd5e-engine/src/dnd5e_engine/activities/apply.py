@@ -172,12 +172,16 @@ def apply_damage(
     landing: dict[str, int] = {}
     if ctx.damage_reaction is not None:
         landing = {kind: rolled[kind] for kind, amount in dealt if amount}
-        reduction = ctx.damage_reaction(target, landing, attack) if landing else None
+        resisted = frozenset(
+            kind
+            for kind, amount in dealt
+            if amount and "resistance" in _adjustments(kind, resistances, (), ())
+        )
+        reduction = ctx.damage_reaction(target, landing, resisted, attack) if landing else None
     if reduction is not None:
-        less = reduction.amount
-        for kind, amount in landing.items():
-            rolled[kind] = max(0, amount - less)
-            less = max(0, less - amount)
+        rolled |= reduction.left
+        if reduction.resists is not None:
+            resistances.add(reduction.resists)
         dealt = modified()
     total_dealt = sum(amount for _, amount in dealt)
     held_on = _undead_fortitude_holds(target, dealt, ctx, is_crit=is_crit, knock_out=knock_out)
@@ -209,7 +213,7 @@ def apply_damage(
     if (
         reduction is not None
         and reduction.none_left is not None
-        and reduction.amount >= sum(landing.values())
+        and not any(reduction.left.values())
     ):
         reduction.none_left()
     return total_dealt

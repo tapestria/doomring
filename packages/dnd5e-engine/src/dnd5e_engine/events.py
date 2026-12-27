@@ -978,14 +978,15 @@ class ReactionTriggered(BaseModel):
 class DamageReduced(BaseModel):
     """A Reaction took ``amount`` off damage, before Resistance: ``damage_before`` became
     ``damage_left``, over all its types. SRD 5.2 Deflect Attacks: "The reduction equals
-    1d10 plus your Dexterity modifier and Monk level." The ``DamageApplied`` that follow
-    are of what is left; their ``roll`` is still the whole."""
+    1d10 plus your Dexterity modifier and Monk level." Uncanny Dodge halves, with no
+    ``roll``. The ``DamageApplied`` that follow are of what is left; their ``roll`` is still
+    the whole."""
 
     type: Literal["damage_reduced"] = "damage_reduced"
     target_id: str
     source_id: str
     amount: int
-    roll: DamageRoll
+    roll: DamageRoll | None = None
     damage_before: int
     damage_left: int
 

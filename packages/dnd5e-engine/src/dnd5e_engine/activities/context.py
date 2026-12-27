@@ -29,17 +29,18 @@ AttackKind = Literal["melee", "ranged"]
 
 
 class DamageReduction(NamedTuple):
-    """What a Reaction to damage does to it: ``amount`` off the total, and what follows
-    when that leaves none."""
+    """What a Reaction to damage does to it: what it leaves of each type, the type it gives
+    Resistance to, and what follows when none is left."""
 
-    amount: int
+    left: Mapping[str, int]
+    resists: str | None = None
     none_left: Callable[[], None] | None = None
 
 
-#: ``(target, the damage of each type that is about to hurt it, the attack's kind)`` to
-#: what the target's Reaction takes off, ``None`` for nothing.
+#: ``(target, the damage of each type that is about to hurt it, those of the types it has
+#: Resistance to, the attack's kind)`` to what the target's Reaction does, ``None`` for nothing.
 type DamageReaction = Callable[
-    [Combatant, Mapping[str, int], AttackKind | None], DamageReduction | None
+    [Combatant, Mapping[str, int], frozenset[str], AttackKind | None], DamageReduction | None
 ]
 
 

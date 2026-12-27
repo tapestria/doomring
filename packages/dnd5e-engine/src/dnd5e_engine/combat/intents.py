@@ -18,8 +18,8 @@ from dnd5e_engine.events import DamageType, IntentType
 # intended examples.
 ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]
 # What a feature's Reaction answers besides: an attack that hit is about to deal its
-# damage (Deflect Attacks), any damage is (Stone's Endurance), and a deflected attack
-# has none left and can be thrown back.
+# damage (Deflect Attacks, Uncanny Dodge), any damage is (Stone's Endurance, Superior
+# Hunter's Defense), and a deflected attack has none left and can be thrown back.
 OfferTrigger = ReactionTrigger | Literal["damaged_by_attack", "damaged", "attack_deflected"]
 
 
@@ -36,8 +36,10 @@ class ReactionOffer:
     ``"targeted_by_magic_missile"``.
 
     ``damage`` is what each damage type is about to deal, before the reactor's
-    Resistance, for ``"damaged_by_attack"`` (Deflect Attacks) and ``"damaged"``
-    (Stone's Endurance). ``"attack_deflected"`` asks whether to spend a Focus Point on
+    Resistance, for ``"damaged_by_attack"`` (Deflect Attacks, Uncanny Dodge) and
+    ``"damaged"`` (Stone's Endurance). For Superior Hunter's Defense it is the one type
+    that the Resistance would be to: of several without it, the one that deals the most.
+    ``"attack_deflected"`` asks whether to spend a Focus Point on
     throwing the attack back, and ``target_ids`` are the creatures it can be thrown at:
     the attacker first, if it is one, then the reactor's enemies, the nearest first and
     an Undead that its side has turned last.

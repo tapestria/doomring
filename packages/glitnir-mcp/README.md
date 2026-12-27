@@ -164,6 +164,8 @@ Reaction would do and what it costs. The player decides, and `fight_action` with
 | Shield | An attack roll has hit, and 5 more Armor Class would make it a miss. Not for a natural 20, or a roll that hits anyway. Also when Magic Missile is cast at the character |
 | Counterspell | A foe within 60 feet that the character can see casts a spell, on its turn or as a Legendary Action. The question names the spell |
 | Deflect Attacks (Monk 3) | An attack has hit, and part of its damage is Bludgeoning, Piercing or Slashing. From level 13 (Deflect Energy) of any type. When nothing is left of the damage, the fight asks again whether to throw it back for a Focus Point: `react` alone means the attacker, and `targets` can name another creature the question lists |
+| Uncanny Dodge (Rogue 5) | An attack of somebody the character can see has hit. `react` halves its damage, rounded down |
+| Superior Hunter's Defense (Hunter 15) | Damage is about to land that the character has no Resistance to. `react` gives the Resistance until the turn ends, for one type: the one that deals the most |
 | Stone's Endurance (Goliath) | Damage of any kind is about to land, and a use is left. Not for damage dealt with [`make_ruling`](#rulings) |
 
 Nobody is asked who has no slot, free cast or use left, has used the Reaction or is Incapacitated,
@@ -870,8 +872,8 @@ once it is made anew.
   attacks, and one with less runs away. Who can heal does so first, but only with a Bonus Action's
   spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, and Reactions other than [the four that a fight asks about](#reactions): Feather Fall,
-  Uncanny Dodge, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
+- Ready actions, and Reactions other than [those that a fight asks about](#reactions): Feather Fall,
+  Retaliation, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
   would only waste its slot is refused.
 - The push of Repelling Blast, which the start of the fight says.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes

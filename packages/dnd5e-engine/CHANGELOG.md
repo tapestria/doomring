@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Uncanny Dodge (Rogue 5) and Superior Hunter's Defense (Hunter 15) are asked about through
+  `choose_reaction`, and are in `REACTION_FEATURES`. Uncanny Dodge comes with the trigger
+  `"damaged_by_attack"` and halves the whole attack, rounded down and before Resistance. Superior Hunter's
+  Defense comes with `"damaged"` and gives Resistance to one type until the current turn ends.
+- An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
+
+### Changed
+
+- `DamageReduced.roll` is `None` for Uncanny Dodge, which rolls nothing.
+
 ## [0.15.0]
 
 Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors

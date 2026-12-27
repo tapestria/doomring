@@ -149,7 +149,7 @@ they name.
 
 A host lets a creature react in one of two ways
 ([Reactions](concepts/reactions.md)): `start_combat(choose_reaction=...)` is asked at the
-moment Shield, Counterspell, Deflect Attacks or Stone's Endurance would matter, or the creature *pre-arms* a spell on its own turn with a
+moment Shield, Counterspell or one of `REACTION_FEATURES` would matter, or the creature *pre-arms* a spell on its own turn with a
 `"ready"` intent, which then fires by itself.
 
 | Reaction | Status |
@@ -159,6 +159,8 @@ moment Shield, Counterspell, Deflect Attacks or Stone's Endurance would matter, 
 | Counterspell | ✅ Resolved — against a monster's stat-block cast too (its per-day use is spent, as only a spell slot is spared), except one "requiring no spell components" (17 monsters); slot-gated at the readied level and 60 ft range/LoS-gated at drain time (an ineligible reactor's armed reaction is skipped, not popped). It is the only spell that answers `"cast_spell"`: a `"ready"` of another one for that trigger is refused. A countered spell wastes the Action, Bonus Action or Reaction it was cast with and no more, so after a Bonus Action or a Reaction the turn goes on |
 | Deflect Attacks, Deflect Energy | ✅ Resolved: asked when the damage of an attack that hit is about to land (Bludgeoning, Piercing or Slashing among it, any type from Monk level 13), before Resistance. When nothing is left, asked again whether to throw it back for a Focus Point: a creature in sight within 5 feet, or 60 for a ranged attack, saves against the monk's Wisdom DC or takes two Martial Arts dice + Dexterity of the attack's damage type. Of several types, the one that dealt the most |
 | Stone's Endurance | ✅ Resolved: asked before any damage lands, but not the host's own (`adjudicate`), while uses are left |
+| Uncanny Dodge | ✅ Resolved: asked when the damage of an attack that hit is about to land and the attacker is in sight. Halves the whole, rounded down, before Resistance |
+| Superior Hunter's Defense | ✅ Resolved: asked before damage lands, for a type the creature has no Resistance to (of several, the one that deals the most). The Resistance lasts until the current turn ends |
 | Readied spell cast | ✅ Resolved — a readied leveled spell (e.g. Shield) needs an unexpended slot at its readied level; an ineligible reactor's armed reaction is skipped, not popped |
 | Arbitrary SRD "Ready an action with a custom trigger" | ❌ Not modelled |
 

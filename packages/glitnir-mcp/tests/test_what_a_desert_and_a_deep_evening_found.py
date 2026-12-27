@@ -254,16 +254,14 @@ async def test_a_trait_that_gives_advantage_is_no_ruling(player: Player) -> None
 
 
 async def test_what_no_fight_asks_about_is_said_as_it_starts(player: Player) -> None:
-    rogue = FINN | {"class_levels": {"rogue": 5}}
     warlock = MIRA | {
         "class_levels": {"warlock": 2},
         "subclass": None,
         "spells": ["hex", "eldritch blast"],
         "choices": ["repelling blast"],
     }
-    await player.begin(rogue, warlock)
+    await player.begin(warlock)
     text = await fight(player, "ogre", feet=60)
-    assert "Finn: no fight stops to ask about Uncanny Dodge" in text
     assert "the push of Repelling Blast isn't played" in text
 
 

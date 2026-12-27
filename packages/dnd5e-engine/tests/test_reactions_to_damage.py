@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 from dnd5e_srd_data import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, ReactionOffer
+from dnd5e_engine import Adjudication, CombatHandle, ReactionOffer, adjudicate
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AttackRolled,
     ConditionApplied,
     DamageApplied,
     DamageReduced,
+    EffectExpired,
     ReactionTriggered,
     SaveRolled,
 )
@@ -27,6 +28,7 @@ from dnd5e_engine.testing import rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 MONK, GOLIATH = "char:monk", "char:goliath"
+ROGUE, HUNTER = "char:rogue", "char:hunter"
 
 
 @pytest.fixture(autouse=True)
@@ -371,3 +373,136 @@ def test_a_goliath_monk_is_asked_about_one_then_the_other() -> None:
     )
     assert [o.feature_id for o in offers] == ["deflect-attacks", "stones-endurance"]
     assert [r.source_id for r in events(live, DamageReduced)] == ["stones-endurance"]
+
+
+# ── Uncanny Dodge (Rogue 5) and Superior Hunter's Defense (Hunter 15) ────────
+
+
+def _rogue(**fields: Any) -> Any:
+    base: dict[str, Any] = {
+        "class_slug": "rogue",
+        "character_level": 5,
+        "ac": 12,
+        "hp_current": 50,
+        "hp_max": 50,
+    }
+    return pc(ROGUE, **(base | fields))
+
+
+def _hunter(**fields: Any) -> Any:
+    base: dict[str, Any] = {
+        "class_slug": "ranger",
+        "subclass_slug": "hunter",
+        "character_level": 15,
+        "ac": 12,
+        "hp_current": 90,
+        "hp_max": 90,
+    }
+    return pc(HUNTER, **(base | fields))
+
+
+def test_uncanny_dodge_halves_the_attack() -> None:
+    """Ogre, Greatclub: 2d8 + 4 = 12."""
+    offers, _, live = _fight("ogre", _rogue())
+    assert offers == [
+        ReactionOffer(
+            reactor_id=ROGUE,
+            spell_id=None,
+            slot_level=None,
+            trigger="damaged_by_attack",
+            triggering_actor_id="mon:foe",
+            feature_id="uncanny-dodge",
+            damage={"bludgeoning": 12},
+        )
+    ]
+    [reduced] = events(live, DamageReduced)
+    assert (reduced.amount, reduced.damage_before, reduced.damage_left) == (6, 12, 6)
+    assert reduced.roll is None
+    assert [d.amount for d in events(live, DamageApplied)] == [6]
+    assert combatant(live, ROGUE).hp_current == 44
+
+
+def test_the_whole_attack_is_rounded_down_and_not_each_of_its_types() -> None:
+    """Cultist, Ritual Sickle: 1d4 + 1 = 5 Slashing plus 1 Necrotic. "Halve the attack's
+    damage against you (round down)": 6 becomes 3, and not 2 + 0."""
+    offers, _, live = _fight("cultist", _rogue())
+    assert offers[0].damage == {"slashing": 5, "necrotic": 1}
+    assert [d.amount for d in events(live, DamageApplied)] == [3, 0]
+
+
+def test_the_half_comes_before_resistance() -> None:
+    """10 halved is 5, and Resistance leaves 2 of it."""
+    _, _, live = _fight("ogre", _rogue(damage_resistances=["bludgeoning"]), others=3)
+    assert [d.amount for d in events(live, DamageApplied)] == [2]
+
+
+@pytest.mark.parametrize("condition", ["blinded", "incapacitated"])
+def test_uncanny_dodge_takes_eyes_and_a_free_reaction(condition: Any) -> None:
+    """ "When an attacker that you can see hits you"."""
+    offers: list[ReactionOffer] = []
+    with rng_factory(_dice([15], 4)):
+        handle, live = start(
+            [_rogue()],
+            seed=1,
+            encounter=[foe(monster_template_slug="ogre")],
+            choose_reaction=lambda offer: not offers.append(offer),
+        )
+    act(handle, ROGUE, intent_type="pass")
+    blinding = Adjudication(
+        kind="condition", target_id=ROGUE, condition=condition, reason="A flash of light."
+    )
+    adjudicate(handle, blinding)
+    monster_turn(handle)
+    assert offers == []
+    assert [d.amount for d in events(live, DamageApplied)] == [12]
+
+
+def test_uncanny_dodge_answers_no_spell_with_a_save() -> None:
+    offers: list[ReactionOffer] = []
+    wizard = pc(
+        "char:wiz",
+        class_slug="wizard",
+        character_level=5,
+        spells_known=["burning-hands"],
+        spell_slots={1: 1},
+        zone_id=cell_id(3, 0),
+    )
+    with rng_factory(_dice([1], 4)):
+        handle, _ = start(
+            [wizard, _rogue(initiative=10)],
+            seed=1,
+            choose_reaction=lambda offer: not offers.append(offer),
+        )
+    burn = {"spell_id": "burning-hands", "slot_level": 1, "target_id": ROGUE}
+    act(handle, "char:wiz", intent_type="cast_spell", **burn)
+    assert offers == []
+
+
+def test_the_hunters_resistance_holds_for_the_whole_turn_and_no_longer() -> None:
+    """Giant Ape, Multiattack: two Fists. SRD: "Resistance to that damage and any other damage
+    of the same type until the end of the current turn"."""
+    offers, handle, live = _fight("giant-ape", _hunter())
+    assert [(o.feature_id, o.trigger, o.damage) for o in offers] == [
+        ("superior-hunters-defense", "damaged", {"bludgeoning": _whole(live)[0]})
+    ]
+    taken = [d for d in events(live, DamageApplied) if d.target_id == HUNTER]
+    assert len(taken) == 2, "both fists hit"
+    assert [d.amount for d in taken] == [whole // 2 for whole in _whole(live)]
+    assert [d.adjustments for d in taken] == [["resistance"], ["resistance"]]
+    # The turn is over, and so is the Resistance.
+    assert not live.active_effects.get(HUNTER)
+    act(handle, HUNTER, intent_type="pass")
+    assert len(events(live, EffectExpired)) == 1
+
+
+def _whole(live: _LiveCombat) -> list[int]:
+    return [
+        d.roll.total
+        for d in events(live, DamageApplied)
+        if d.target_id == HUNTER and d.roll is not None
+    ]
+
+
+def test_who_resists_the_damage_already_is_not_asked() -> None:
+    offers, _, _ = _fight("ogre", _hunter(damage_resistances=["bludgeoning"]))
+    assert offers == []

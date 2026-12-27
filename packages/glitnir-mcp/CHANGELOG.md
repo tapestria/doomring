@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+
+### Added
+
+- A fight stops and asks about Uncanny Dodge and Superior Hunter's Defense, as it does about Shield. The
+  start of a fight no longer says how to work them out with rulings.
+
 ## [0.18.0]
 
 Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits

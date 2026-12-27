@@ -244,7 +244,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C14 Task 3: Dodge sets a live ``dodging`` flag consumed by the attack
     # and save resolvers; the intent branch owns this exact literal.
-    "Dodge": (
+    "| Dodge |": (
         lambda: 'if intent.intent_type == "dodge":' in _combat_src(),
         "✅",
     ),
@@ -938,6 +938,11 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     "Stone's Endurance |": (
         lambda: "stones-endurance" in REACTION_FEATURES,
+        "✅",
+    ),
+    "Uncanny Dodge |": (lambda: "uncanny-dodge" in REACTION_FEATURES, "✅"),
+    "Superior Hunter's Defense |": (
+        lambda: "superior-hunters-defense" in REACTION_FEATURES,
         "✅",
     ),
     # C26b: a monster's save action leaves a readied Shield readied.

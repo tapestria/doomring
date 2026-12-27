@@ -35,6 +35,7 @@ from dnd5e_engine.activities.effects import (
     hides_until_it_acts,
     is_condition_immune,
     opens_to_attack,
+    passive_effect_to_active_effect,
 )
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
@@ -161,7 +162,12 @@ from dnd5e_engine.spellcasting import (
 )
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.conditions import ActiveCondition
-from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration, EffectSource
+from dnd5e_engine.types.effects import (
+    UNTIL_END_OF_TURN,
+    ActiveEffect,
+    ActiveEffectDuration,
+    EffectSource,
+)
 
 # The name hosts know these messages by, whichever module of the combat loop logs them.
 _LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
@@ -2910,10 +2916,20 @@ def _end_polymorph_on_depletion(live: _LiveCombat, target_id: str) -> None:
 # Deflect Energy (Monk 13) is Deflect Attacks "against attacks that deal any damage type".
 _DEFLECT_ATTACKS: Final = "deflect-attacks"
 _DEFLECT_ENERGY: Final = "deflect-energy"
+_UNCANNY_DODGE: Final = "uncanny-dodge"
 _STONES_ENDURANCE: Final = "stones-endurance"
+_SUPERIOR_HUNTERS_DEFENSE: Final = "superior-hunters-defense"
 #: The features whose Reaction ``choose_reaction`` is asked about. ``use_feature``
 #: resolves none of them: they are taken as the damage lands, or not at all.
-REACTION_FEATURES: Final = frozenset({_DEFLECT_ATTACKS, _DEFLECT_ENERGY, _STONES_ENDURANCE})
+REACTION_FEATURES: Final = frozenset(
+    {
+        _DEFLECT_ATTACKS,
+        _DEFLECT_ENERGY,
+        _STONES_ENDURANCE,
+        _SUPERIOR_HUNTERS_DEFENSE,
+        _UNCANNY_DODGE,
+    }
+)
 _PHYSICAL: Final = frozenset({"bludgeoning", "piercing", "slashing"})
 # "a creature you can see within 5 feet of yourself if the attack was a melee attack or
 # ... within 60 feet of yourself ... if the attack was a ranged attack"
@@ -2921,13 +2937,16 @@ _THROWN_BACK_FT: Final[Mapping[AttackKind, int]] = {"melee": 5, "ranged": 60}
 
 
 def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | None:
-    """``ActivityResolutionContext.damage_reaction`` for what ``dealer`` deals: Deflect
-    Attacks and Stone's Endurance, offered to whom ``choose_reaction`` answers for."""
+    """``ActivityResolutionContext.damage_reaction`` for what ``dealer`` deals: the
+    ``REACTION_FEATURES``, offered to whom ``choose_reaction`` answers for."""
     if live.choose_reaction is None:
         return None
 
     def react(
-        target: Combatant, damage: Mapping[str, int], attack: AttackKind | None
+        target: Combatant,
+        damage: Mapping[str, int],
+        resisted: frozenset[str],
+        attack: AttackKind | None,
     ) -> DamageReduction | None:
         reactor = _find_combatant(live, target.entity_id)
         if reactor is None or not _can_take_a_reaction(reactor):
@@ -2941,8 +2960,17 @@ def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | N
             assert attack is not None
             return DamageReduction(
                 _reduce(live, reactor, _DEFLECT_ATTACKS, damage),
-                lambda: _throw_back(live, reactor.entity_id, dealer.entity_id, damage, attack),
+                none_left=lambda: _throw_back(
+                    live, reactor.entity_id, dealer.entity_id, damage, attack
+                ),
             )
+        if (
+            _UNCANNY_DODGE in granted
+            and attack is not None
+            and _combatant_can_see(live, reactor, dealer)
+            and _agreed(live, reactor, dealer, _UNCANNY_DODGE, damage)
+        ):
+            return DamageReduction(_halve(live, reactor, damage))
         if (
             _STONES_ENDURANCE in granted
             and _feature_uses_left(live, reactor, _STONES_ENDURANCE)
@@ -2950,6 +2978,17 @@ def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | N
         ):
             _increment_feature_use(live, reactor.entity_id, _STONES_ENDURANCE)
             return DamageReduction(_reduce(live, reactor, _STONES_ENDURANCE, damage))
+        # Of several types the player would choose the one that deals the most.
+        resists = max(damage.keys() - resisted, key=lambda kind: (damage[kind], kind), default=None)
+        if (
+            _SUPERIOR_HUNTERS_DEFENSE in granted
+            and resists is not None
+            and _agreed(
+                live, reactor, dealer, _SUPERIOR_HUNTERS_DEFENSE, {resists: damage[resists]}
+            )
+        ):
+            _take_resistance(live, reactor, resists)
+            return DamageReduction({}, resists=resists)
         return None
 
     return react
@@ -2969,7 +3008,9 @@ def _agreed(
                 reactor_id=reactor.entity_id,
                 spell_id=None,
                 slot_level=None,
-                trigger="damaged_by_attack" if feature_id == _DEFLECT_ATTACKS else "damaged",
+                trigger="damaged_by_attack"
+                if feature_id in (_DEFLECT_ATTACKS, _UNCANNY_DODGE)
+                else "damaged",
                 triggering_actor_id=dealer.entity_id,
                 feature_id=feature_id,
                 damage=dict(damage),
@@ -2981,11 +3022,7 @@ def _agreed(
     )
 
 
-def _reduce(
-    live: _LiveCombat, reactor: Combatant, feature_id: str, damage: Mapping[str, int]
-) -> int:
-    """Take ``reactor``'s Reaction and roll what ``feature_id`` takes off ``damage``: the
-    amount its data has as a heal of its user."""
+def _react(live: _LiveCombat, reactor: Combatant, feature_id: str) -> None:
     _update_combatant(live, reactor.entity_id, reaction_available=False)
     _emit(
         live,
@@ -2993,6 +3030,63 @@ def _reduce(
             actor_id=reactor.entity_id, reaction_name=feature_id, trigger_event_uuid=""
         ),
     )
+
+
+def _halve(live: _LiveCombat, reactor: Combatant, damage: Mapping[str, int]) -> dict[str, int]:
+    """SRD 5.2 Uncanny Dodge: "you can take a Reaction to halve the attack's damage against
+    you (round down)". The whole is rounded and not each type, so of two odd types the first
+    keeps its odd point."""
+    _react(live, reactor, _UNCANNY_DODGE)
+    before = sum(damage.values())
+    over = before // 2 - sum(amount // 2 for amount in damage.values())
+    left = {}
+    for kind, amount in damage.items():
+        extra = min(over, amount % 2)
+        left[kind] = amount // 2 + extra
+        over -= extra
+    _emit(
+        live,
+        DamageReduced(
+            target_id=reactor.entity_id,
+            source_id=_UNCANNY_DODGE,
+            amount=before - before // 2,
+            damage_before=before,
+            damage_left=before // 2,
+        ),
+    )
+    return left
+
+
+def _take_resistance(live: _LiveCombat, reactor: Combatant, damage_type: str) -> None:
+    """SRD 5.2 Superior Hunter's Defense: "give yourself Resistance to that damage and any
+    other damage of the same type until the end of the current turn"."""
+    _react(live, reactor, _SUPERIOR_HUNTERS_DEFENSE)
+    feature = get_lib_loader().get_feature(_SUPERIOR_HUNTERS_DEFENSE)
+    [resistance] = [
+        effect
+        for effect in (feature.passive_effects if feature is not None else ())
+        if any(change.value == damage_type for change in effect.changes)
+    ]
+    effect = passive_effect_to_active_effect(
+        resistance,
+        target_id=reactor.entity_id,
+        caster_id=reactor.entity_id,
+        ctx=_own_feature_context(live, reactor, reactor, _SUPERIOR_HUNTERS_DEFENSE),
+        extra_flags={UNTIL_END_OF_TURN: True},
+    )
+    # The data counts one turn of the bearer, which would hold until the end of its next.
+    _emit(
+        live,
+        EffectApplied(effect=effect.model_copy(update={"duration": ActiveEffectDuration()})),
+    )
+
+
+def _reduce(
+    live: _LiveCombat, reactor: Combatant, feature_id: str, damage: Mapping[str, int]
+) -> dict[str, int]:
+    """Take ``reactor``'s Reaction, roll what ``feature_id`` takes off ``damage``, the
+    amount its data has as a heal of its user, and return what is left of each type."""
+    _react(live, reactor, feature_id)
     ctx = _own_feature_context(live, reactor, reactor, feature_id)
     [heal] = [a for a in _feature_activities(feature_id) if isinstance(a, HealActivity)]
     rolled = rolled_damage_part(resolve_damage_block(heal.healing, ctx), live.rng)
@@ -3009,7 +3103,11 @@ def _reduce(
             damage_left=max(0, before - less),
         ),
     )
-    return less
+    left = {}
+    for kind, amount in damage.items():
+        left[kind] = max(0, amount - less)
+        less = max(0, less - amount)
+    return left
 
 
 def _throw_back(

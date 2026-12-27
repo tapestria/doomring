@@ -402,11 +402,6 @@ _WAYS = {
 }
 
 
-# The Reactions that halve damage the fight has dealt already. SRD 5.2: "Whenever you divide or
-# multiply a number in the game, round down", so the larger half was not to be dealt.
-_HALVES = ("uncanny-dodge", "superior-hunters-defense")
-
-
 def _ways(party: Sequence[Character]) -> list[str]:
     said = []
     for hero in party:
@@ -419,12 +414,6 @@ def _ways(party: Sequence[Character]) -> list[str]:
                 "play it from its text, with roll_dice and with make_ruling, which takes its name "
                 "as `rule`."
             )
-        said += [
-            f"{hero.name}: {srd.name_of('features', slug)} gives back half of the damage told, "
-            "rounded up: `kind` healing with the plain number as `dice`."
-            for slug in _HALVES
-            if slug in has
-        ]
         if for_what := _reactions_of(hero):
             said.append(
                 f"{hero.name}: Opportunity Attacks are made at once, and each takes the "
@@ -538,7 +527,8 @@ def _hold_back(
     if action == "react" and who not in held:
         raise GameError(
             "No Reaction is being asked about. The fight stops by itself and asks when a "
-            "character could use Shield, Counterspell, Deflect Attacks or Stone's Endurance. "
+            "character could use Shield, Counterspell, Deflect Attacks, Uncanny Dodge, Stone's "
+            "Endurance or Superior Hunter's Defense. "
             "Another Reaction is yours to judge: make_ruling records what it changes."
         )
     held = held - {who} if action == "react" else held | {who}
@@ -1835,16 +1825,19 @@ def _asked_of_a_feature(battle: Battle, asked: ReactionOffer, who: str, foe: str
     damage = asked.damage or {}
     kinds = " and ".join(f"{amount} {kind}" for kind, amount in damage.items())
     if asked.feature_id == "stones-endurance":
-        called, die = "Stone's Endurance", 12
         bonus = ability_modifier(actor.constitution)
-        pays = f", {_count(asked.uses_left or 0, 'use')} left"
+        does = f"1d12 {bonus:+} less damage, {_count(asked.uses_left or 0, 'use')} left"
+    elif asked.feature_id == "uncanny-dodge":
+        does = f"half of the damage, rounded down: {sum(damage.values()) // 2}"
+    elif asked.feature_id == "superior-hunters-defense":
+        does = f"Resistance to {' '.join(damage)} damage until the end of this turn"
     else:
-        called, die, pays = "Deflect Attacks", 10, ""
         level = actor.classes.get("monk", actor.character_level)
-        bonus = ability_modifier(actor.dexterity) + level
+        does = f"1d10 {ability_modifier(actor.dexterity) + level:+} less damage"
+    called = srd.name_of("features", asked.feature_id or "")
     return (
         f"THE FIGHT WAITS FOR A PLAYER. {foe} is about to deal {name} {kinds} damage.\n"
-        f"{who} can take a Reaction, {called} (1d{die} {bonus:+} less damage{pays}).\n"
+        f"{who} can take a Reaction, {called} ({does}).\n"
         f"Ask {name}'s player and wait for the answer. Then call fight_action with action react "
         "to take it, or no_reaction to let it happen."
     )

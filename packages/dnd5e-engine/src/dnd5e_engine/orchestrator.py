@@ -479,6 +479,7 @@ from dnd5e_engine.turn_lifecycle import (
 from dnd5e_engine.types.combat import Combatant, MonsterActionUses, WornArmor
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import (
+    UNTIL_END_OF_TURN,
     ActiveEffect,
     ActiveEffectDuration,
     EffectSource,
@@ -4182,6 +4183,8 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
     grace when the effect was applied during that same actor's turn
     (``_effect_applied_during_current_turn``).
 
+    ``flags["until_end_of_turn"]`` — whoever's turn ends.
+
     Concentration-flagged effects are exempt from all three branches, exactly
     as they are from the round tick: the concentration cascade and the
     spell's own ways out own their lifetime, and the Foundry packs ship
@@ -4230,7 +4233,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             ):
                 expired = True
 
-            if expired:
+            if expired or eff.flags.get(UNTIL_END_OF_TURN):
                 to_expire.append((target_id, eff.id, eff.origin))
             elif duration is not eff.duration:
                 # Immutable replacement — previously emitted EffectApplied
