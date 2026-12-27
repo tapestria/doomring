@@ -3782,7 +3782,7 @@ def _on_hit_extra_damage(
     return extra
 
 
-def _monster_context_kwargs(
+def _attacker_context_kwargs(
     live: _LiveCombat,
     current: Combatant,
     target_list: list[Combatant],
@@ -3790,19 +3790,11 @@ def _monster_context_kwargs(
     *,
     origin_cell: str | None = None,
 ) -> dict[str, Any]:
-    """The ``build_activity_context`` keyword block shared by every monster
-    resolution path (the mundane attack site; the stat-block
-    spellcast path) — every argument that depends only on the caster + its
-    target list + the per-entity hydration ``payload`` the caller already
-    computed, never on the specific activity/spell being resolved (those
-    stay per-call: ``slot_level``, ``base_spell_level``,
-    ``spellcasting_ability``, ``concentration``, ``source_passive_effects``,
-    ``spell_book``). Extracted from the historical single monster attack
-    site so a second monster resolution branch can share it byte-for-byte
-    rather than re-deriving it (and to hold ``advance_monster_turn`` under
-    the McCabe ceiling). ``origin_cell`` is an area's point of origin, which
-    cover is measured from (``_target_cover_map``).
-    """
+    """The ``build_activity_context`` keyword block that every creature's
+    resolution shares, a character's or a monster's: what depends only on the
+    actor, its targets and the hydration ``payload``, never on the activity,
+    spell or weapon. ``origin_cell`` is an area's point of origin, which cover
+    is measured from (``_target_cover_map``)."""
     target_unseen, attacker_unseen_by = _target_visibility_maps(live, current, target_list)
     attacker_invisibility_pierced_by, target_invisibility_pierced = _invisibility_pierced_maps(
         live, current, target_list
@@ -3817,15 +3809,16 @@ def _monster_context_kwargs(
             live, current.entity_id, target_list, origin_cell=origin_cell
         ),
         "target_distance_ft": _target_distance_map(live, current.entity_id, target_list),
-        # SRD 5.2 §Actions in Combat — Dodge: a dodging target imposes
-        # disadvantage only while it can also see THIS attacker (C16b's
-        # "can see the attacker" conjunct).
+        # SRD 5.2 §Actions in Combat — Dodge (C16b): *"any attack roll made
+        # against you has Disadvantage if you can see the attacker"*: the
+        # dodging target must also see THIS attacker (``current``).
         "target_dodging": {
             t.entity_id: _dodge_benefit_active(live, t) and _combatant_can_see(live, t, current)
             for t in target_list
         },
-        # SRD 5.2 §Actions in Combat — Help: a monster attacker
-        # can be granted Help by one of ITS OWN allies (another monster).
+        # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: from an
+        # ally of the attacker, a monster's or a character's. The one-use pop
+        # fires after resolution.
         "target_help_advantage": _target_help_advantage_map(live, current.entity_id, target_list),
         "attacker_grappler_id": _condition_source_entity(live, current, "grappled"),
         "target_unseen": target_unseen,
@@ -3835,39 +3828,57 @@ def _monster_context_kwargs(
         # SRD 5.2 Frightened line-of-sight gate (C16b): PRE-RESOLVED
         # attacker-own-perception flag.
         "attacker_fear_source_in_sight": _fear_source_in_sight(live, current),
-        # SRD 5.2 "Ranged Attacks in Close Combat": per-attacker
-        # flag for the shared attack.py penalty gate.
+        # SRD 5.2 "Ranged Attacks in Close Combat": per-ATTACKER flag folded
+        # into attack disadvantage (attack.py, "ranged_in_melee") for an
+        # effectively-ranged attack.
         "attacker_ranged_in_melee": _hostile_adjacent_to_attacker(live, current),
-        # SRD 5.2 §Weapon Mastery — Vex / Sap: a monster attack
-        # never PRODUCES a proc itself (no ``Weapon``), but it can be a
-        # vex-grant target or sap-mark holder from a prior PC weapon hit.
+        # SRD 5.2 §Weapon Mastery — Vex / Sap: PRE-RESOLVED per-target
+        # vex-grant / per-attacker sap-mark flags. A monster's attack makes
+        # neither (no ``Weapon``), but can use up what a weapon hit left.
         "attacker_vex_advantage": _attacker_vex_advantage_map(live, current.entity_id, target_list),
         "attacker_sapped": current.entity_id in live.sap_marks,
-        # C18 §Monster action economy — Legendary Resistance sidecars:
-        # a monster's own attack/cast/legendary-action resolution
-        # can roll a save against IT (e.g. a Counterspell-style effect, or
-        # this same monster as the target of another monster's save-kind
-        # activity) just as readily as the PC path can.
+        # C18 §Monster action economy — Legendary Resistance sidecars: any
+        # resolution can force a save on a creature holding a pre-armed
+        # conversion.
         "legendary_resistance_armed": payload["legendary_resistance_armed"],
         "legendary_resistances_remaining_by_entity": payload[
             "legendary_resistances_remaining_by_entity"
         ],
-        # C18 §Monster action economy — Pack Tactics / Sunlight Sensitivity:
-        # a monster attack/cast is the only path either trait's
-        # bearer resolves through today, so both sidecars are projected
-        # here rather than at the PC-only sneak-attack call site.
+        # C18 §Monster action economy — Pack Tactics holds whichever entry
+        # point drives its bearer: a monster's turn, a form's (C21) or a
+        # host-driven monster's. ``attack.py`` applies it only to an attacker
+        # carrying the trait.
         "pack_tactics_ally_adjacent": _pack_tactics_map(live, current, target_list),
-        "attacker_in_sunlight": live.scene_sunlight,
-        # C18 §Monster action economy — Undead Fortitude is a
-        # TARGET-side trait (a monster attacker can just as easily be
-        # SWINGING AT a zombie ally as fielding one), so this handshake
-        # dict is threaded at every ``build_activity_context`` call site,
-        # not just the monster-attacker ones. See ``_LiveCombat.
+        # C18 §Monster action economy — Undead Fortitude is a TARGET-side
+        # trait, so this handshake dict is threaded at every
+        # ``build_activity_context`` call site. See ``_LiveCombat.
         # undead_fortitude_holds`` / the ``ActivityResolutionContext``
         # field docstring for the full contract — this MUST be the live
         # object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
         "damage_reaction": _damage_reaction(live, current),
+    }
+
+
+def _monster_context_kwargs(
+    live: _LiveCombat,
+    current: Combatant,
+    target_list: list[Combatant],
+    payload: dict[str, Any],
+    *,
+    origin_cell: str | None = None,
+) -> dict[str, Any]:
+    """The ``build_activity_context`` keyword block shared by every monster
+    resolution path (its attacks, its stat-block spells):
+    ``_attacker_context_kwargs`` and what only a stat block has. What depends
+    on the activity or spell stays per call (``slot_level``,
+    ``spellcasting_ability``, ``source_passive_effects``, ...)."""
+    return _attacker_context_kwargs(
+        live, current, target_list, payload, origin_cell=origin_cell
+    ) | {
+        # C18 §Monster action economy — Sunlight Sensitivity: a monster
+        # attack/cast is the only path its bearer resolves through today.
+        "attacker_in_sunlight": live.scene_sunlight,
         # C21: a transformed monster's turn rolls at its form's real
         # scores and Proficiency Bonus. A template monster's own actions take
         # its stat block's instead (``_monster_attack_context``); its spells
@@ -17627,50 +17638,14 @@ def _pc_attack_context_kwargs(
 ) -> dict[str, Any]:
     """The ``build_activity_context`` keyword block a character's resolution
     shares between its on-turn intent (``submit_player_intent``) and its
-    opportunity attack (``_resolve_opportunity_attack``): every argument that
-    depends on the attacker, its targets (``geometry_targets``), the weapon it
-    swings (``base_weapon`` as fetched, ``weapon`` with its enchantments) and
-    the hydration ``payload`` — never on the intent. ``cover_origin`` is an
+    opportunity attack (``_resolve_opportunity_attack``):
+    ``_attacker_context_kwargs`` and every argument that depends on what only a
+    character has or on the weapon it swings (``base_weapon`` as fetched,
+    ``weapon`` with its enchantments), never on the intent. ``cover_origin`` is an
     area's point of origin, ``None`` for the attacker's own cell."""
-    target_unseen, attacker_unseen_by = _target_visibility_maps(live, current, geometry_targets)
-    attacker_invisibility_pierced_by, target_invisibility_pierced = _invisibility_pierced_maps(
-        live, current, geometry_targets
-    )
-    return {
-        "on_hit_extra_damage": _on_hit_extra_damage(live, current.entity_id),
-        "passive_damage_modifiers": payload["passive_damage_modifiers"],
-        "save_modifiers": payload["save_modifiers"],
-        "check_modifiers": payload["check_modifiers"],
-        "d20_test_penalty": payload["d20_test_penalty"],
-        # The degenerate case where an area's point of origin coincides with
-        # the target's own cell (a small sphere centred on the lone creature
-        # it affects) is handled inside ``_target_cover_map`` itself.
-        "target_cover": _target_cover_map(
-            live, current.entity_id, geometry_targets, origin_cell=cover_origin
-        ),
-        "target_distance_ft": _target_distance_map(live, current.entity_id, geometry_targets),
-        # SRD 5.2 §Actions in Combat — Dodge: per-target dodge-benefit flag
-        # folded into attack disadvantage (attack.py). C16b: *"any attack roll
-        # made against you has Disadvantage if you can see the attacker"* —
-        # the dodging target must also see THIS attacker (``current``).
-        "target_dodging": {
-            t.entity_id: _dodge_benefit_active(live, t) and _combatant_can_see(live, t, current)
-            for t in geometry_targets
-        },
-        # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll:
-        # per-target ally-of-attacker Help grant folded into attack
-        # advantage (attack.py); the one-use pop fires after resolution.
-        "target_help_advantage": _target_help_advantage_map(
-            live, current.entity_id, geometry_targets
-        ),
-        "attacker_grappler_id": _condition_source_entity(live, current, "grappled"),
-        "target_unseen": target_unseen,
-        "attacker_unseen_by": attacker_unseen_by,
-        "attacker_invisibility_pierced_by": attacker_invisibility_pierced_by,
-        "target_invisibility_pierced": target_invisibility_pierced,
-        # SRD 5.2 Frightened line-of-sight gate (C16b): PRE-RESOLVED
-        # attacker-own-perception flag.
-        "attacker_fear_source_in_sight": _fear_source_in_sight(live, current),
+    return _attacker_context_kwargs(
+        live, current, geometry_targets, payload, origin_cell=cover_origin
+    ) | {
         # The caster's ScaleValue magnitudes + class levels, pre-resolved at
         # the seam (loader access here): ``@scale.*`` /
         # ``@classes.<class>.levels`` formula tokens read these carriers.
@@ -17703,35 +17678,8 @@ def _pc_attack_context_kwargs(
         "target_beyond_normal_range": _target_beyond_normal_range_map(
             live, current.entity_id, weapon, geometry_targets
         ),
-        # SRD 5.2 "Ranged Attacks in Close Combat": per-ATTACKER
-        # flag folded into attack disadvantage (attack.py, "ranged_in_melee")
-        # for an effectively-ranged attack.
-        "attacker_ranged_in_melee": _hostile_adjacent_to_attacker(live, current),
-        # SRD 5.2 §Weapon Mastery — Vex / Sap: PRE-RESOLVED
-        # per-target vex-grant / per-attacker sap-mark flags, mirroring the
-        # Help geometry above. The one-use pops fire after resolution.
-        "attacker_vex_advantage": _attacker_vex_advantage_map(
-            live, current.entity_id, geometry_targets
-        ),
-        "attacker_sapped": current.entity_id in live.sap_marks,
-        # C18 §Monster action economy — Legendary Resistance sidecars:
-        # a PC attack/cast/item/feature can force a save on a monster
-        # target holding a pre-armed conversion.
-        "legendary_resistance_armed": payload["legendary_resistance_armed"],
-        "legendary_resistances_remaining_by_entity": payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        # C18 §Monster action economy — Undead Fortitude
-        # write-back handshake (see ``_LiveCombat.undead_fortitude_holds``):
-        # the live object itself, never a copy.
-        "undead_fortitude_holds": live.undead_fortitude_holds,
-        "damage_reaction": _damage_reaction(live, current),
         "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon)
         + _sacred_to_hit(live, current, weapon),
-        # SRD 5.2 stat-block trait "Pack Tactics" holds whichever entry point
-        # drives its bearer: a form's (C21) or a host-driven monster's.
-        # ``attack.py`` applies it only to an attacker carrying the trait.
-        "pack_tactics_ally_adjacent": _pack_tactics_map(live, current, geometry_targets),
     }
 
 
