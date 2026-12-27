@@ -65,10 +65,11 @@ async def test_the_spell_somebody_concentrates_on_is_named(player: Player) -> No
     assert "Spirit Guardians on Odo ends" not in dropped
 
 
-async def test_the_webs_ground_is_left_to_the_game_master(player: Player) -> None:
+async def test_the_webs_ground_is_played(player: Player) -> None:
     await begin(player, caster("web"), feet=30)
     text = await cast(player, "web", "Shrieker Fungus 1")
-    assert "its webs are Difficult Terrain and Lightly Obscured" in text
+    assert "doesn't work out that its webs are Lightly Obscured" in text
+    assert "of Mira: the 20-ft cube from " in text and "Difficult Terrain, a save for" in text
 
 
 async def test_spare_the_dying_shows_its_range(player: Player) -> None:

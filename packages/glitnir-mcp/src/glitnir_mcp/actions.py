@@ -250,12 +250,13 @@ class Scene:
         return by
 
     def in_the_way(self) -> tuple[set[str], set[str]]:
-        """The cells of enemies, which the engine walks round, and of those who can't act,
-        which it walks over as over rough ground. It walks through friends."""
+        """The cells of enemies, which the engine walks round, and what it walks over as over
+        rough ground: those of who can't act, and what a spell has made so. It walks through
+        friends."""
         view, me = self.view, self.actor.entity_id
         side = view.party_ids if me in view.party_ids else view.encounter_ids
         enemies: set[str] = set()
-        slow: set[str] = set()
+        slow = {cell for area in view.grounds if area.difficult for cell in area.cells}
         for other in view.initiative:
             if other.is_alive and other.entity_id not in side:
                 down = conditions_block_actions([c.condition for c in other.conditions])

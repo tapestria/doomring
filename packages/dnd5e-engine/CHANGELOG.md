@@ -23,11 +23,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a healing spell of its stat block's Bonus Action (a Priest's Divine Aid) and then acts as usual.
   Else a Humanoid takes the Help action's first aid instead of attacking. A host that names a
   `target_id` gets the attack. The encounter side is unchanged.
+- With nobody dying that it can help, such an ally casts the healing spell on itself when it has a
+  quarter of its Hit Points or less, else on the worst hurt of its side in range who has, and then
+  acts as usual. Before, it fled with its healing unspent.
 - Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
   the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
   turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
   the same way, and so does an item, against its own DC. `LiveCombatView.emanations`
   (`EmanationView`) shows it.
+- Areas that stay on the ground: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth,
+  Moonbeam, Insect Plague, Black Tentacles and Cloudkill, for as long as the caster concentrates (a
+  minute for Grease, until the end of the caster's next turn for Ice Storm). Where the text says so
+  they are Difficult Terrain for everybody, and a creature saves or takes the damage as it enters,
+  for every 5 feet, or as its turn starts or ends there. Grease and Sleet Storm knock Prone, Sleet
+  Storm breaks concentration, and Cloudkill drifts 10 feet at the start of its caster's turns.
+  Monsters and items cast them the same way. `LiveCombatView.grounds` (`GroundView`) shows them, and
+  `spellcasting.lasting_ground` says what each does.
+- Conjure Woodland Beings lasts as an Emanation, like Spirit Guardians.
+- Guiding Bolt: the next attack roll against its target before the end of the caster's next turn has
+  Advantage, whoever makes it, and ends the effect (`Combatant.lit_by_guiding_bolt`).
+- `hold_opportunity_attacks`: a creature makes none from now on, or makes them again. It costs
+  nothing, at any moment, and `Combatant.holds_opportunity_attacks` shows it.
 - Aid raises the Hit Point maximum for as long as it lasts, also when it is among the
   `active_effects` a combat starts with: give `hp_max` without it, and `hp_current` with it. Two
   casts of it don't add up.
@@ -54,6 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Combatant.spent_slot_this_turn` tells. A spell cast without a slot is free of it.
 - An Opportunity Attack is made with the weapon that hurts this creature most: its Resistance,
   Vulnerability and Immunity count.
+- Nobody saves against Web at the cast, but when its turn starts there or it walks in, as the text
+  has it. The cast lists who stands there in `AreaTargeted.affected_ids`. Spike Growth places its
+  area and deals no damage at the cast. A fight recorded with a spell that leaves a ground plays
+  differently.
+- A walk ends where its creature falls Prone.
+- The `turn_start` hooks end with `engine:ground`.
 - A saving throw that a condition fails without a roll names it in `SaveRolled.causes`: "Stunned".
 - A push through an Emanation that lasts emits one `CombatantMoved` for each part of the way: up to
   where it enters or leaves the area, and on from there.

@@ -42,6 +42,8 @@ SPELLS = frozenset(
 UNSAID = {
     "protection-from-poison": "the Advantage on saving throws against being Poisoned",
 }
+# The engine's own flag for the effect of a spell on the caster who concentrates on it.
+_FOR_ANOTHER = "concentration_anchor"
 _ADDS = "system.traits.dr.value"
 _AC_FLOOR = "system.attributes.ac.min"
 _WALK = "system.attributes.movement.walk"
@@ -100,7 +102,7 @@ def after_a_fight(before: Sequence[Lasting], effects: Iterable[ActiveEffect]) ->
     known = {(one.effect.id, one.effect.origin): one for one in before}
     held: list[Lasting] = []
     for effect in effects:
-        if effect.source is None or effect.source.id not in SPELLS:
+        if effect.source is None or effect.source.id not in SPELLS or is_for_another(effect):
             continue
         spell = srd.library().get_spell(effect.source.id)
         old = known.get((effect.id, effect.origin))
@@ -118,6 +120,34 @@ def _caster_in(origin: str) -> str:
 
 def into_a_fight(who: Character | Npc) -> list[ActiveEffect]:
     return [one.effect.model_copy(update={"target_id": who.id}, deep=True) for one in who.lasting]
+
+
+def held_on_others(campaign: Campaign, fighting: Sequence[Character | Npc]) -> list[ActiveEffect]:
+    """What those in a fight concentrate on for somebody who stayed away. The caster bears it
+    there, with nothing behind it, so that what breaks Concentration in the fight ends it."""
+    there = {who.id for who in fighting}
+    held = {
+        one.by: one
+        for who in everyone(campaign)
+        for one in who.lasting
+        if who.id not in there and one.by in there and is_held(one)
+    }
+    return [
+        ActiveEffect(
+            id=f"effect:{one.spell}",
+            name=srd.name_of("spells", one.spell),
+            origin=one.effect.origin,
+            target_id=caster,
+            flags={"concentration": True, _FOR_ANOTHER: True},
+            source=one.effect.source,
+        )
+        for caster, one in held.items()
+    ]
+
+
+def is_for_another(effect: ActiveEffect) -> bool:
+    """Whether its bearer only concentrates on it."""
+    return bool(effect.flags.get(_FOR_ANOTHER))
 
 
 def is_held(one: Lasting) -> bool:
@@ -222,9 +252,11 @@ __all__ = [
     "after_a_fight",
     "called_anew",
     "everyone",
+    "held_on_others",
     "how_it_ends",
     "hp_raise",
     "into_a_fight",
+    "is_for_another",
     "is_held",
     "listed",
     "made",

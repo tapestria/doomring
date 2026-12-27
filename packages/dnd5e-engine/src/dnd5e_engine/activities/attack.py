@@ -617,13 +617,9 @@ def _attack_roll_sources(
         ctx.spent_once.add("steady_aim")
         adv_sources.append("trait")
         causes.append("Steady Aim")
-    # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
-    # target before then has Advantage".
-    opening = f"open:{target.entity_id}"
-    if target.open_to_attack_by is not None and opening not in ctx.spent_once:
-        ctx.spent_once.add(opening)
-        adv_sources.append("trait")
-        causes.append("Stunning Strike")
+    opened = _what_opened(target, ctx)
+    adv_sources += ["trait"] * len(opened)
+    causes += opened
     # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
     # the start of your next turn, but attack rolls against you have Advantage
     # during that time."
@@ -716,6 +712,21 @@ def _dedupe_preserve_order(sources: list[AdvantageSource]) -> list[AdvantageSour
 
 
 # ── attacker advantage / Sneak Attack production ─────────────────────────────
+
+
+def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]:
+    """What gives the next attack roll against ``target`` Advantage, by name. The roll that
+    follows uses each up."""
+    # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
+    # target before then has Advantage".
+    opened = {f"open:{target.entity_id}": "Stunning Strike"} if target.open_to_attack_by else {}
+    # SRD 5.2 Guiding Bolt: "the next attack roll made against it before the end of your
+    # next turn has Advantage."
+    if target.lit_by_guiding_bolt:
+        opened[f"lit:{target.entity_id}"] = "Guiding Bolt"
+    now = [name for key, name in opened.items() if key not in ctx.spent_once]
+    ctx.spent_once.update(opened)
+    return now
 
 
 def attacker_advantage_flags(ctx: ActivityResolutionContext) -> tuple[bool, bool]:

@@ -66,6 +66,7 @@ from typing import Any, Final, Literal, NamedTuple, cast
 
 from dnd5e_srd_data.schema.common import (
     ActivationBlock,
+    Activity,
     AttackActivity,
     AttackBlock,
     AttackDamageBlock,
@@ -148,6 +149,7 @@ from dnd5e_engine.activities.effects import (
     HP_MAX_KEY,
     effect_id_from_name,
     is_condition_immune,
+    opens_to_attack,
 )
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError, resolve_damage_block
@@ -196,6 +198,7 @@ from dnd5e_engine.areas import (
     is_choice,
     is_harmful,
     select_affected,
+    template_placed,
 )
 from dnd5e_engine.death_saves import DeathSaveState, roll_death_save
 from dnd5e_engine.events import (
@@ -296,13 +299,16 @@ from dnd5e_engine.specs import (
 )
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
+    LastingGround,
     attack_count,
     cast_activities,
     counted_activity,
     creatures_affected,
     emanation_halves_speed,
     follows_a_hit,
+    ground_harm,
     lasting_emanation,
+    lasting_ground,
     on_hit_extra_damage,
     only_on_its_caster,
     spell_component_metadata,
@@ -327,6 +333,7 @@ from dnd5e_engine.views import (
     BonusAttackKind,
     BonusAttackPayment,
     EmanationView,
+    GroundView,
     LiveCombatView,
     WayOut,
 )
@@ -1179,11 +1186,11 @@ def _movement_by_cell(
     from; ``None`` when that is ``movement_remaining`` everywhere. A Speed halved in an
     Emanation changes on the way, and SRD 5.2 has what counts then: "subtract the
     distance already moved from the new speed". ``dashing`` adds a Dash."""
-    slowed = _emanations_against(live, mover.entity_id, halving=True)
+    slowed = _areas_against(live, mover.entity_id, halving=True)
     if not slowed:
         return None
     dashes = live.dashes_this_turn if mover.entity_id == live.current_actor_id else 0
-    unhindered = _speed_outside_emanations(mover, live)
+    unhindered = _speed_outside_areas(mover, live)
     moved = (
         _effective_speed(mover, live) * (1 + dashes)
         - mover.movement_remaining
@@ -1197,14 +1204,15 @@ def _movement_by_cell(
     return budget_at
 
 
-def _emanations_against(live: _LiveCombat, mover_id: str, *, halving: bool = False) -> set[str]:
-    """The cells of every Emanation that affects ``mover_id`` there, or with ``halving``
+def _areas_against(live: _LiveCombat, mover_id: str, *, halving: bool = False) -> set[str]:
+    """The cells of every area that harms ``mover_id`` there, or with ``halving``
     of those that halve its Speed."""
     return {
         cell
-        for emanation in live.emanations.values()
-        if mover_id not in emanation.spared_ids and (emanation.halves_speed or not halving)
-        for cell in _emanation_cells(live, emanation)
+        for area in live.lasting_areas.values()
+        if mover_id not in area.spared_ids
+        and (area.halves_speed or (not halving and area.catches_who_comes))
+        for cell in _covered_cells(live, area)
     }
 
 
@@ -1241,14 +1249,17 @@ def _affordable_prefix(
 
 def _spaces_in_the_way(live: _LiveCombat, mover_id: str) -> tuple[set[str], set[str]]:
     """The cells ``mover_id`` can't enter and those it enters as Difficult Terrain,
-    for the creatures that stand there. SRD 5.2 Moving Around Other Creatures: "you
-    can pass through the space of an ally, a creature that has the Incapacitated
-    condition [...]. Another creature's space is Difficult Terrain for you unless
-    that creature is Tiny or your ally." The sizes the rule also names aren't
-    looked at (BACKLOG.md)."""
+    for a spell on the ground or the creatures that stand there. SRD 5.2 Moving Around
+    Other Creatures: "you can pass through the space of an ally, a creature that has
+    the Incapacitated condition [...]. Another creature's space is Difficult Terrain
+    for you unless that creature is Tiny or your ally." The sizes the rule also names
+    aren't looked at (BACKLOG.md)."""
     allies = _allied_ids(live, mover_id)
     barred: set[str] = set()
     slow: set[str] = set()
+    for area in live.lasting_areas.values():
+        if area.ground is not None and area.ground.difficult:
+            slow |= _covered_cells(live, area)
     for other in live.initiative:
         cell = live.actor_zone.get(other.entity_id)
         if other.entity_id not in allies and other.is_alive and cell is not None:
@@ -2112,7 +2123,7 @@ def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance
     for cell in path:
         live.actor_zone[target_id] = cell
         pushed_ft += topology.cell_size_ft
-        if cell != path[-1] and not (live.emanations and _emanations_would_change(live)):
+        if cell != path[-1] and not _step_is_told(live, target_id):
             continue
         _emit(
             live,
@@ -2444,14 +2455,15 @@ def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
         return False
     _update_combatant(live, mover_id, movement_remaining=mover.movement_remaining - step_distance)
     live.actor_zone[mover_id] = next_cell
-    in_emanations = bool(live.emanations)
+    upright = "prone" not in _condition_names(mover)
+    in_areas = bool(live.lasting_areas)
     _emit(
         live,
         ActorMoved(
             actor_id=mover_id, from_zone=from_cell, to_zone=next_cell, distance_ft=step_distance
         ),
     )
-    return not (in_emanations and _walk_must_stop(live, mover_id))
+    return not (in_areas and _walk_must_stop(live, mover_id, upright=upright))
 
 
 def _walk_path(
@@ -2962,6 +2974,13 @@ def _place_monster_area(
     )
     by_id = {c.entity_id: c for c in live.initiative}
     return [by_id[i] for i in aim.selection.affected_ids]
+
+
+def _harms_later(spell: Spell) -> bool:
+    """Whether the area of ``spell`` does nothing yet to who stands there at the cast. SRD
+    5.2 Web: "The first time a creature enters the webs on a turn or starts its turn there"."""
+    ground = lasting_ground(spell)
+    return ground is not None and "cast" not in ground.caught
 
 
 def _action_area_aim(
@@ -4044,6 +4063,8 @@ def _resolve_monster_cast(
     if area is not None and aim is not None:
         target_list = _place_monster_area(live, current, spell.slug, area[1], aim)
         cover_origin = aim.origin
+        if _harms_later(spell):
+            target_list = []
     rays = attack_count(
         spell,
         cast_level=_monster_cast_level(activity, spell),
@@ -5050,12 +5071,12 @@ class _LiveCombat:
     # keyed ``_construct_id(owner, spell)``. Never combatants: absent from
     # ``initiative`` and ``actor_zone``, never occupants or targets.
     constructs: dict[str, _Construct] = field(default_factory=dict)
-    # The Emanations that move with their casters while a spell lasts (SRD 5.2
-    # Spirit Guardians), by caster: concentration allows each only one.
-    emanations: dict[str, _Emanation] = field(default_factory=dict)
+    # The areas that go on while a spell lasts, around its caster (SRD 5.2 Spirit
+    # Guardians) or on the ground (Web), by ``(owner_id, spell_id)``.
+    lasting_areas: dict[tuple[str, str], _LastingArea] = field(default_factory=dict)
     # "A creature makes this save only once per turn": the ``(spell_id, entity_id)``
-    # of the saves these Emanations have forced since the last ``TurnStarted``.
-    emanation_saves: set[tuple[str, str]] = field(default_factory=set)
+    # of the saves these areas have forced since the last ``TurnStarted``.
+    area_saves: set[tuple[str, str]] = field(default_factory=set)
     # What the current actor has moved this turn beyond the Speed it has where it
     # stands, having come into such an Emanation (``_refit_movement``); reset at every
     # ``TurnStarted``.
@@ -5114,15 +5135,19 @@ class _Construct:
 
 
 @dataclass
-class _Emanation:
-    """An Emanation that moves with ``owner_id`` for as long as the spell lasts. SRD 5.2
+class _LastingArea:
+    """An area that goes on for as long as the spell of ``owner_id`` lasts: an Emanation that
+    moves with its caster, or with ``ground`` one that stays where it was put
+    (``template`` around ``origin``, or from there in ``direction``). SRD 5.2
     Spirit Guardians: "When you cast this spell, you can designate creatures to be
     unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
     concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
-    ends when that effect expires. ``save_dc`` is the DC of the item that cast it, ``None``
+    ends when that effect expires. What is on the ground ends with the concentration of its
+    caster (``_drop_concentration``) or after ``turns_left`` of its caster's turns.
+    ``save_dc`` is the DC of the item that cast it, ``None``
     for the caster's own. ``inside`` are the creatures it affects that stand in it, as of
-    the last movement (``_follow_emanations``), and ``covers`` the cells it last covered,
-    by the cell of its caster (``_emanation_cells``)."""
+    the last movement (``_follow_areas``), and ``covers`` the cells it last covered,
+    by its point of origin (``_covered_cells``)."""
 
     owner_id: str
     spell_id: str
@@ -5130,11 +5155,21 @@ class _Emanation:
     spellcasting_ability: str | None
     save_dc: int | None
     damage_type_choices: dict[str, str]
-    spared_ids: frozenset[str]
-    halves_speed: bool
-    anchor: tuple[str, str, str]
+    template: AreaTemplate
+    spared_ids: frozenset[str] = frozenset()
+    halves_speed: bool = False
+    anchor: tuple[str, str, str] | None = None
+    ground: LastingGround | None = None
+    origin: str | None = None
+    direction: tuple[int, int] | None = None
+    turns_left: int | None = None
     inside: set[str] = field(default_factory=set)
     covers: tuple[str, frozenset[str]] | None = None
+
+    @property
+    def catches_who_comes(self) -> bool:
+        """Whether it does something to a creature that walks into it."""
+        return self.ground is None or not self.ground.caught.isdisjoint({"enter", "step"})
 
 
 @dataclass
@@ -5312,6 +5347,19 @@ def resolved_feature_activities() -> frozenset[tuple[str, str]]:
     }
 
 
+def hold_opportunity_attacks(handle: CombatHandle, entity_id: str, *, hold: bool) -> None:
+    """Whether a creature makes no Opportunity Attacks from now on, at any moment of the combat
+    and until the next call says otherwise. SRD 5.2: "You can make an Opportunity Attack", and it
+    takes the Reaction, which a player may want for Shield or Deflect Attacks. Costs nothing and
+    emits nothing. An id that isn't in the combat raises ``IntentRejectedError``."""
+    live = _get_live(handle)
+    if _find_combatant(live, entity_id) is None:
+        raise IntentRejectedError(
+            "actor_not_in_initiative", f"actor_id={entity_id!r} not in initiative order"
+        )
+    _update_combatant(live, entity_id, holds_opportunity_attacks=hold)
+
+
 def preview_area(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> AreaPreview | None:
     """Where ``intent`` would place its area of effect, and whom that would
     affect, were ``actor_id`` to submit it now. Read-only: it emits no events,
@@ -5477,18 +5525,18 @@ def _condition_names(c: Combatant) -> list[str]:
 
 
 def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
-    """``_speed_outside_emanations``, halved for a creature that stands in an Emanation.
+    """``_speed_outside_areas``, halved for a creature that stands in an Emanation.
     SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
     Emanation". Two of them halve it once: "the effects of the same spell cast multiple
     times don't combine"."""
-    speed = _speed_outside_emanations(c, live)
+    speed = _speed_outside_areas(c, live)
     slowed = live is not None and any(
-        e.halves_speed and c.entity_id in e.inside for e in live.emanations.values()
+        e.halves_speed and c.entity_id in e.inside for e in live.lasting_areas.values()
     )
     return speed // 2 if slowed else speed
 
 
-def _speed_outside_emanations(c: Combatant, live: _LiveCombat | None = None) -> int:
+def _speed_outside_areas(c: Combatant, live: _LiveCombat | None = None) -> int:
     """SRD 5.2 walking Speed under the combatant's conditions
     (``rules.conditions.project_speed``): 0 under a Speed-0 condition, else
     ``base_speed`` plus its live ``speed.walk.bonus`` effects and what a spell
@@ -5974,6 +6022,9 @@ def _drop_concentration(
         live.repeat_save_on_turn_end.pop(identity, None)
     live.concentration_chain.pop(caster_id, None)
     live.concentration_rounds_remaining.pop(caster_id, None)
+    for key, area in list(live.lasting_areas.items()):
+        if key[0] == caster_id and area.ground is not None and area.turns_left is None:
+            del live.lasting_areas[key]
     # Clear ``Combatant.concentration_effect_id`` so subsequent hydration
     # payloads project an empty ``existing_concentration`` for this
     # caster. The ``_writeback_concentration`` path only fires when the
@@ -6165,33 +6216,18 @@ def _end_webs_left(live: _LiveCombat, mover_id: str) -> None:
     """SRD 5.2 Web: "the Restrained condition while in the webs or until it breaks
     free". Asked whenever ``mover_id`` has moved, by a teleport or a push."""
     for effect in list(live.active_effects.get(mover_id, [])):
+        webs = live.lasting_areas.get((_origin_entity(effect.origin) or "", "web"))
         if (
-            "restrained" not in effect.statuses
+            webs is None
+            or "restrained" not in effect.statuses
             or effect.source is None
             or effect.source.id != "web"
+            or live.actor_zone.get(mover_id) in _covered_cells(live, webs)
         ):
             continue
-        # The area is reported right before the effects of whoever failed in it. Its
-        # source is the spell, or whichever item cast it.
-        caught = next(
-            (
-                n
-                for n, e in reversed(list(enumerate(live.event_log)))
-                if isinstance(e, EffectApplied)
-                and (e.effect.id, e.effect.target_id) == (effect.id, mover_id)
-            ),
-            0,
-        )
-        webs = next(
-            (e for e in reversed(live.event_log[:caught]) if isinstance(e, AreaTargeted)), None
-        )
-        if webs is None or mover_id not in webs.affected_ids:
-            continue
-        cube = AreaTemplate(webs.shape, "cube", webs.size_ft, "target", includes_origin=True)
-        if live.actor_zone.get(mover_id) not in area_cells(live.topology, cube, webs.origin, None):
-            identity = (mover_id, effect.id, effect.origin)
-            for spec in live.repeat_save_on_turn_end.get(identity, []):
-                _end_hold(live, identity, spec, reason="moved")
+        identity = (mover_id, effect.id, effect.origin)
+        for spec in live.repeat_save_on_turn_end.get(identity, []):
+            _end_hold(live, identity, spec, reason="moved")
 
 
 def _resolve_grapple_save_ability(target: Combatant) -> Ability:
@@ -7395,6 +7431,12 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = event.model_copy(update={"bloodied": True})
     _publish(live, event)
 
+    if isinstance(event, AttackRolled):
+        for effect in list(live.active_effects.get(event.target_id, [])):
+            if opens_to_attack(effect):
+                _expire_effect(live, effect, "expended")
+        return
+
     if isinstance(event, TurnStarted):
         _emit_apply_turn_started(live, event)
         return
@@ -7431,19 +7473,21 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     if isinstance(event, (ActorMoved, CombatantMoved)):
         _end_stretched_grapples(live, event.actor_id)
         _end_webs_left(live, event.actor_id)
-        _follow_emanations(live)
+        _follow_areas(live, event)
         return
 
     if isinstance(event, CombatantJoined):
-        _follow_emanations(live)
+        _follow_areas(live)
         return
 
     if isinstance(event, EffectApplied):
         _emit_apply_effect_applied(live, event)
+        _note_guiding_bolt(live, event.effect.target_id)
         return
 
     if isinstance(event, EffectExpired):
         _emit_apply_effect_expired(live, event)
+        _note_guiding_bolt(live, event.target_id)
         _restore_withheld_movement(live, event.target_id)
         return
 
@@ -7453,6 +7497,14 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         # A ``Death`` reaches this fold only from a failed death save, rolled
         # by the dying creature on its own turn: nobody dealt it.
         _record_death(live, event, killer_id=None)
+
+
+def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
+    """Copy onto the creature whether it bears Guiding Bolt's effect."""
+    target = _find_combatant(live, target_id)
+    lit = any(map(opens_to_attack, live.active_effects.get(target_id, [])))
+    if target is not None and target.lit_by_guiding_bolt is not lit:
+        _update_combatant(live, target_id, lit_by_guiding_bolt=lit)
 
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
@@ -7474,7 +7526,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     live.movement_withheld = 0
     live.movement_overrun = 0
     live.dashes_this_turn = 0
-    live.emanation_saves.clear()
+    live.area_saves.clear()
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
@@ -9192,6 +9244,8 @@ class _AreaPlan:
     named_ids: tuple[str, ...]
     #: Whether its text leaves the actor out wherever the area lies.
     spares_actor: bool
+    #: Whether it does nothing yet to who stands there now (``_harms_later``).
+    harms_later: bool
 
     @property
     def places_template(self) -> bool:
@@ -9277,6 +9331,7 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
         count=count,
         named_ids=named,
         spares_actor=spell is not None and spell.slug in _AREAS_SPARING_THE_CASTER,
+        harms_later=spell is not None and _harms_later(spell),
     )
 
 
@@ -9609,7 +9664,8 @@ def _area_targets(
     A template the engine can place is placed (``_placed_area``) and reported
     in an ``AreaTargeted``. A counted area whose creatures the intent names
     affects exactly those. A template the engine can't place (a ``wall``, a
-    formula size) affects the named target only.
+    formula size) affects the named target only. An area that harms nobody before a
+    later moment is reported, and nobody resolves it now.
     """
     alive = [c for c in live.initiative if c.is_alive]
     excluded = intent.excluded_target_ids or ()
@@ -9637,7 +9693,7 @@ def _area_targets(
             excluded_ids=list(area.spared_ids),
         ),
     )
-    return [by_id[i] for i in area.affected_ids]
+    return [] if plan.harms_later else [by_id[i] for i in area.affected_ids]
 
 
 def _area_source_id(intent: PlayerIntent) -> str:
@@ -9820,6 +9876,7 @@ def _record_effect_lifecycle_links(
     *,
     actx: ActivityResolutionContext | None = None,
     concentration_max_rounds: int | None = None,
+    goes_on: bool = False,
 ) -> None:
     """Project this turn's effect-application events into persistent lifecycle state.
 
@@ -9851,6 +9908,9 @@ def _record_effect_lifecycle_links(
       the save that let the effect in, else the caster's spell save DC out of
       ``actx``. Effects that end together share one spec.
 
+    ``goes_on``: the events are of a spell cast before, which catches somebody more. What it
+    held so far, and how long it lasts, stay as they are.
+
     Linkage scope: only events emitted by THIS evaluator call (the
     ``pre_event_count`` slice). Events from prior turns have already
     been folded in; re-walking them would double-count.
@@ -9869,7 +9929,7 @@ def _record_effect_lifecycle_links(
     new_conc_identities = [
         (ev.effect.target_id, ev.effect.id, ev.effect.origin)
         for ev in new_events
-        if isinstance(ev, EffectApplied) and _begins_concentration(ev)
+        if isinstance(ev, EffectApplied) and _begins_concentration(ev) and not goes_on
     ]
     if new_conc_identities:
         prior = [
@@ -10073,13 +10133,15 @@ def _fold_resolution_outcome(
     pre_event_count: int,
     concentration_max_rounds: int | None = None,
     spared_ids: Collection[str] | None = None,
+    placed_since: int | None = None,
 ) -> None:
     """Fold one resolution into live state, the same way at every cast site
     (on-turn, monster, readied). The anchor comes first so C13's writeback and
     lifecycle links see it like any concentration effect: they record the
     chain and end a different concentration the caster held before this
     resolution. ``actx`` is the resolution's context, ``None`` when nothing
-    resolved. ``spared_ids`` is ``_raise_emanation``'s."""
+    resolved. ``spared_ids`` is ``_raise_emanation``'s. ``placed_since`` counts the events
+    before its area was placed, where that came before ``pre_event_count``."""
     _apply_transform_requests(live, caster, actx)
     _apply_transform_riders(live, caster, actx, pre_event_count)
     _end_superseded_enchantments(live, caster, actx, pre_event_count)
@@ -10095,6 +10157,7 @@ def _fold_resolution_outcome(
         actx=actx,
         concentration_max_rounds=concentration_max_rounds,
     )
+    _lay_ground(live, caster, spell, actx, pre_event_count, placed_since)
 
 
 def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None:
@@ -10259,8 +10322,10 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     (``engine:repeat-save``, registered first) still rolls against a live
     effect before the concentration cap can cascade its drop.
     ``engine:emanation`` comes right after it: "whenever a creature ... ends its turn
-    there" (SRD 5.2 Spirit Guardians), while the spell and the creature's other effects
-    are still up.
+    there" (SRD 5.2 Spirit Guardians, and of what stays on the ground Moonbeam), while the
+    spell and the creature's other effects are still up. ``engine:ground`` is the LAST of the
+    ``turn_start`` hooks: whoever "starts its turn there" (Web) is caught once what ends at
+    that moment has ended.
     ``engine:rage-extension`` (C20) is appended LAST among the ``turn_end``
     hooks: it reads only the ending turn's own events and Bonus-Action mark,
     and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
@@ -10282,7 +10347,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     append here rather than editing the advance path.
     """
     live.lifecycle.register("turn_end", _hook_run_end_of_turn_saves, key="engine:repeat-save")
-    live.lifecycle.register("turn_end", _hook_emanation_saves, key="engine:emanation")
+    live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
     live.lifecycle.register("turn_end", _hook_tick_durations, key="engine:duration-tick")
     live.lifecycle.register(
         "turn_end", _hook_expire_timed_effects, key="engine:timed-effect-expiry"
@@ -10298,6 +10363,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     live.lifecycle.register(
         "turn_start", _hook_expire_at_turn_start, key="engine:turn-start-expiry"
     )
+    live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
 
 
 def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
@@ -10810,7 +10876,8 @@ def _end_hold(
     for each in ended:
         _expire_identity(live, each, reason)
     spell = get_lib_loader().get_spell(spec["spell_id"]) if last and goes_on else None
-    if spell is not None:
+    # Of a cast that caught nobody at first the caster holds the anchor already.
+    if spell is not None and _anchor_identity(spell.slug, caster_id) not in left:
         _emit_anchor(live, caster_id, spell, **{_GOES_ON_FLAG: True})
         anchor = _anchor_identity(spell.slug, caster_id)
         live.concentration_chain[caster_id] = [anchor]
@@ -12890,7 +12957,6 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         live.legendary_resistance_armed,
         live.transforms,
         live.summons,
-        live.emanations,
     )
     for eff in live.active_effects.get(entity_id, []):
         live.ended_effects[(entity_id, eff.id, eff.origin)] = eff
@@ -12909,8 +12975,10 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
     live.pending_reactions[:] = [r for r in live.pending_reactions if r.owner_id != entity_id]
     for construct_id in [k for k, c in live.constructs.items() if c.owner_id == entity_id]:
         del live.constructs[construct_id]
-    for emanation in live.emanations.values():
-        emanation.inside.discard(entity_id)
+    for key in [k for k in live.lasting_areas if k[0] == entity_id]:
+        del live.lasting_areas[key]
+    for area in live.lasting_areas.values():
+        area.inside.discard(entity_id)
     _purge_references_to(live, entity_id)
 
 
@@ -13099,7 +13167,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     the mover leaves its cell (``_fire_opportunity_attacks_on_step``). A step
     that provokes closes the ``ActorMoved`` run walked so far, so the attack
     lands between two events, and so does one that brings somebody into or out of
-    an Emanation (``_follow_emanations``). A mover an attack stops (0 HP, Speed 0, gone)
+    an Emanation (``_follow_areas``). A mover an attack stops (0 HP, Speed 0, gone)
     stays on the cell it was leaving; a mover an attack pushes stops where
     the push leaves it, keeping its unspent movement.
     """
@@ -13139,7 +13207,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         return
     # "To enter a square, you must have enough movement left to pay for
     # entering" — the whole route is priced up front so a rejection is atomic.
-    harm = _emanations_against(live, actor_id)
+    harm = _areas_against(live, actor_id)
     if not harm.isdisjoint(path[1:-1]):
         # Of two ways as long, the one that comes into no Emanation.
         round_it = live.topology.shortest_path(
@@ -13186,6 +13254,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # steps: a step that provokes first closes the run walked so far, so the
     # attack lands between the two events.
     run_start, run_ft, position = start_zone, 0, start_zone
+    upright = "prone" not in _condition_names(current)
     for next_cell in path[1:]:
         step_distance = live.topology.edge_distance(position, next_cell, slow=slow)
         if step_distance is None:  # pragma: no cover - route is legal by construction
@@ -13213,7 +13282,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         live.actor_zone[actor_id] = next_cell
         position = next_cell
         run_ft += step_distance
-        if live.emanations and _emanations_would_change(live):
+        if _step_is_told(live, actor_id):
             _emit(
                 live,
                 ActorMoved(
@@ -13221,7 +13290,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
                 ),
             )
             run_start, run_ft = position, 0
-            if _walk_must_stop(live, actor_id):
+            if _walk_must_stop(live, actor_id, upright=upright):
                 break
     # A summon dropped to 0 HP on the way has left the order, and its
     # departure already opened the next turn: no ActorMoved.
@@ -13733,9 +13802,9 @@ def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
     identity = (event.target_id, event.effect_id, event.origin)
     for construct_id in [cid for cid, c in live.constructs.items() if c.anchor == identity]:
         del live.constructs[construct_id]
-    for owner_id in [i for i, e in live.emanations.items() if e.anchor == identity]:
+    for key in [k for k, area in live.lasting_areas.items() if area.anchor == identity]:
         before = _current_movement_cap(live)
-        del live.emanations[owner_id]
+        del live.lasting_areas[key]
         _refit_movement(live, before)
     reason: CombatantLeftReason = (
         "spell_ended" if event.reason == "duration" else "concentration_drop"
@@ -13744,7 +13813,7 @@ def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
         _leave_roster(live, summon_id, reason)
 
 
-# ── Emanations that last (SRD 5.2 Spirit Guardians) ─────────────────────────
+# ── Areas that last (SRD 5.2 Spirit Guardians, Web) ─────────────────────────
 
 
 def _raise_emanation(
@@ -13759,135 +13828,289 @@ def _raise_emanation(
     there makes it now (a readied cast is aimed at its caster). ``spared_ids`` are the
     creatures it leaves alone, ``None`` for the caster's side; an Emanation's origin is
     never in it."""
-    if spell is None or actx is None or lasting_emanation(spell) is None:
+    if spell is None or actx is None or (save := lasting_emanation(spell)) is None:
         return
+    template = area_template(save)
+    assert template is not None  # each of these spells has a radius
     spared = _allied_ids(live, caster.entity_id) if spared_ids is None else spared_ids
-    emanation = _Emanation(
-        owner_id=caster.entity_id,
-        spell_id=spell.slug,
-        slot_level=actx.slot_level or spell.level,
-        spellcasting_ability=actx.spellcasting_ability,
-        save_dc=actx.save_dc_override if actx.parent_chain else None,
-        damage_type_choices=dict(actx.damage_type_choices),
+    emanation = _LastingArea(
+        **_cast_as(caster, spell, actx),
+        template=template,
         spared_ids=frozenset({*spared, caster.entity_id}),
         halves_speed=emanation_halves_speed(spell),
         anchor=_anchor_identity(spell.slug, caster.entity_id),
     )
     emanation.inside = _caught_in(live, emanation)
-    live.emanation_saves |= {
+    live.area_saves |= {
         (spell.slug, target.entity_id)
         for target in actx.targets
         if target.entity_id in emanation.inside
     }
     before = _current_movement_cap(live)
-    live.emanations[caster.entity_id] = emanation
+    live.lasting_areas[(caster.entity_id, spell.slug)] = emanation
     _refit_movement(live, before)
-    _force_emanation_save(live, emanation, emanation.inside)
+    _force_area_save(live, emanation, emanation.inside)
 
 
-def _emanation_save_activity(emanation: _Emanation) -> SaveActivity:
-    spell = get_lib_loader().get_spell(emanation.spell_id)
-    activity = lasting_emanation(spell) if spell is not None else None
-    assert activity is not None  # ``_raise_emanation`` read it
-    return activity
+def _cast_as(caster: Combatant, spell: Spell, actx: ActivityResolutionContext) -> dict[str, Any]:
+    """What the later saves against an area of ``spell`` need to know of its cast."""
+    return {
+        "owner_id": caster.entity_id,
+        "spell_id": spell.slug,
+        "slot_level": actx.slot_level or spell.level,
+        "spellcasting_ability": actx.spellcasting_ability,
+        "save_dc": actx.save_dc_override if actx.parent_chain else None,
+        "damage_type_choices": dict(actx.damage_type_choices),
+    }
 
 
-def _emanation_cells(live: _LiveCombat, emanation: _Emanation) -> frozenset[str]:
-    """The cells ``emanation`` covers now, around the cell of its caster and with it: only
+def _lay_ground(
+    live: _LiveCombat,
+    caster: Combatant,
+    spell: Spell | None,
+    actx: ActivityResolutionContext | None,
+    pre_event_count: int,
+    placed_since: int | None,
+) -> None:
+    """Keep the area that a cast of ``spell`` put on the ground (``lasting_ground``), where its
+    ``AreaTargeted`` says. A readied cast puts it nowhere. Who made the save of the cast has
+    made this turn's."""
+    ground = lasting_ground(spell) if spell is not None else None
+    since = pre_event_count if placed_since is None else placed_since
+    placed = next(
+        (
+            e
+            for e in reversed(live.event_log[since:])
+            if isinstance(e, AreaTargeted) and e.actor_id == caster.entity_id
+        ),
+        None,
+    )
+    if spell is None or ground is None or actx is None or placed is None:
+        return
+    if spell.concentration and caster.entity_id not in live.concentration_chain:
+        return  # its own area broke it
+    turns = ground.turns
+    if turns is not None and live.current_actor_id == caster.entity_id:
+        turns += 1  # the end of this turn counts one off
+    area = _LastingArea(
+        **_cast_as(caster, spell, actx),
+        template=template_placed(placed.shape, placed.size_ft, at_a_point=placed.direction is None),
+        ground=ground,
+        origin=placed.origin,
+        direction=placed.direction,
+        turns_left=turns,
+    )
+    area.inside = _caught_in(live, area)
+    live.lasting_areas[(caster.entity_id, spell.slug)] = area
+    if ground.once_a_turn:
+        live.area_saves |= {(spell.slug, target.entity_id) for target in actx.targets}
+    _after_failed_saves(live, area, pre_event_count)
+
+
+def _area_harm(area: _LastingArea) -> Activity:
+    """The save, or the damage, of whoever ``area`` catches."""
+    spell = get_lib_loader().get_spell(area.spell_id)
+    assert spell is not None  # it was cast
+    if area.ground is not None:
+        return ground_harm(spell)
+    save = lasting_emanation(spell)
+    assert save is not None  # ``_raise_emanation`` read it
+    return save
+
+
+def _covered_cells(live: _LiveCombat, area: _LastingArea) -> frozenset[str]:
+    """The cells ``area`` covers now. An Emanation covers the cell of its caster too: only
     its caster is the origin SRD 5.2 leaves out, not a creature in the same space."""
-    origin = live.actor_zone.get(emanation.owner_id)
-    if origin is not None and emanation.covers is not None and emanation.covers[0] == origin:
-        return emanation.covers[1]
-    template = area_template(_emanation_save_activity(emanation))
-    if origin is None or template is None:  # pragma: no cover - its caster is on the map
+    origin = area.origin or live.actor_zone.get(area.owner_id)
+    if origin is None:  # pragma: no cover - its caster is on the map
         return frozenset()
-    cells = area_cells(live.topology, template, origin, None) | {origin}
-    emanation.covers = (origin, cells)
-    return cells
+    if area.covers is None or area.covers[0] != origin:
+        cells = area_cells(live.topology, area.template, origin, area.direction)
+        area.covers = (origin, cells | {origin} if area.ground is None else cells)
+    return area.covers[1]
 
 
-def _emanation_view(live: _LiveCombat, emanation: _Emanation) -> EmanationView:
-    template = area_template(_emanation_save_activity(emanation))
+def _emanation_view(live: _LiveCombat, emanation: _LastingArea) -> EmanationView:
     return EmanationView(
         owner_id=emanation.owner_id,
         spell_id=emanation.spell_id,
         slot_level=emanation.slot_level,
-        size_ft=template.size_ft if template is not None else 0,
+        size_ft=emanation.template.size_ft,
         halves_speed=emanation.halves_speed,
-        cells=tuple(sorted(_emanation_cells(live, emanation), key=parse_cell)),
+        cells=tuple(sorted(_covered_cells(live, emanation), key=parse_cell)),
         affected_ids=emanation.inside - live.dead_ids,
         spared_ids=set(emanation.spared_ids),
     )
 
 
-def _caught_in(live: _LiveCombat, emanation: _Emanation) -> set[str]:
-    """The living creatures in ``emanation`` that it doesn't spare."""
+def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
+    assert area.ground is not None  # as ``_lay_ground`` made it
+    assert area.origin is not None
+    return GroundView(
+        owner_id=area.owner_id,
+        spell_id=area.spell_id,
+        slot_level=area.slot_level,
+        shape=area.template.shape,
+        size_ft=area.template.size_ft,
+        origin=area.origin,
+        cells=tuple(sorted(_covered_cells(live, area), key=parse_cell)),
+        difficult=area.ground.difficult,
+        inside_ids=frozenset(_caught_in(live, area)),
+    )
+
+
+def _caught_in(live: _LiveCombat, area: _LastingArea) -> set[str]:
+    """The living creatures in ``area`` that it doesn't spare."""
     exposed = {
         c.entity_id: live.actor_zone[c.entity_id]
         for c in live.initiative
-        if c.is_alive and c.entity_id not in emanation.spared_ids and c.entity_id in live.actor_zone
+        if c.is_alive and c.entity_id not in area.spared_ids and c.entity_id in live.actor_zone
     }
-    cells = _emanation_cells(live, emanation) if exposed else ()
+    cells = _covered_cells(live, area) if exposed else ()
     return {entity_id for entity_id, cell in exposed.items() if cell in cells}
 
 
-def _strongest_first(live: _LiveCombat) -> list[_Emanation]:
-    """The Emanations in the order their saves are due. Of two castings of one spell "the
+def _strongest_first(live: _LiveCombat) -> list[_LastingArea]:
+    """The areas in the order their saves are due. Of two castings of one spell "the
     most potent effect" counts, the one of the higher slot, and a creature saves once a turn."""
-    return sorted(live.emanations.values(), key=lambda e: -e.slot_level)
+    return sorted(live.lasting_areas.values(), key=lambda area: -area.slot_level)
 
 
-def _follow_emanations(live: _LiveCombat) -> None:
-    """After any creature has moved or arrived: who stands in each Emanation now, what
-    movement that leaves the current actor, and the saves of whoever is newly in one.
+def _follow_areas(live: _LiveCombat, moved: ActorMoved | CombatantMoved | None = None) -> None:
+    """After any creature has moved or arrived, or an area has: who stands in each area now,
+    what movement that leaves the current actor, and the saves of whoever is newly in one.
     SRD 5.2: "whenever the Emanation enters a creature's space and whenever a creature
     enters the Emanation"."""
-    if not live.emanations:
+    if not live.lasting_areas:
         return
     before = _current_movement_cap(live)
-    entered: list[tuple[_Emanation, set[str]]] = []
-    for emanation in _strongest_first(live):
-        now = _caught_in(live, emanation)
-        entered.append((emanation, now - emanation.inside))
-        emanation.inside = now
+    entered: list[tuple[_LastingArea, set[str]]] = []
+    for area in _strongest_first(live):
+        now = _caught_in(live, area)
+        entered.append((area, now - area.inside))
+        area.inside = now
     _refit_movement(live, before)
-    for emanation, caught in entered:
-        _force_emanation_save(live, emanation, caught)
+    for area, caught in entered:
+        if area.ground is None or "enter" in area.ground.caught:
+            _force_area_save(live, area, caught, entering=True)
+        if moved is not None and _walked_through(area, moved):
+            _force_area_save(live, area, {moved.actor_id})
 
 
-def _emanations_would_change(live: _LiveCombat) -> bool:
-    """Whether a step just taken, not yet reported, brought somebody into or out of an
-    Emanation."""
-    return any(_caught_in(live, e) != e.inside for e in live.emanations.values())
+def _walked_through(area: _LastingArea, moved: ActorMoved | CombatantMoved) -> bool:
+    """Whether a step led "into or within the area" of SRD 5.2 Spike Growth. Who teleports
+    there hasn't travelled, and who is pushed has."""
+    return (
+        area.ground is not None
+        and "step" in area.ground.caught
+        and moved.actor_id in area.inside
+        and (isinstance(moved, ActorMoved) or moved.forced)
+    )
 
 
-def _hook_emanation_saves(live: _LiveCombat, actor_id: str | None) -> None:
-    """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there"."""
-    for emanation in _strongest_first(live):
-        if actor_id is not None and actor_id in _caught_in(live, emanation):
-            _force_emanation_save(live, emanation, {actor_id})
+def _step_is_told(live: _LiveCombat, mover_id: str) -> bool:
+    """Whether a step just taken, not yet reported, has to be before the next one: it brought
+    somebody into or out of an area, or led over ground that hurts at each step."""
+    for area in live.lasting_areas.values():
+        if not area.catches_who_comes:
+            continue
+        if (now := _caught_in(live, area)) != area.inside:
+            return True
+        if area.ground is not None and "step" in area.ground.caught and mover_id in now:
+            return True
+    return False
 
 
-def _force_emanation_save(
-    live: _LiveCombat, emanation: _Emanation, caught: Collection[str]
+def _hook_area_saves(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there". Then what
+    lasts for a number of its caster's turns is a turn nearer to its end."""
+    for area in _strongest_first(live):
+        if (
+            (area.ground is None or "end" in area.ground.caught)
+            and actor_id is not None
+            and actor_id in _caught_in(live, area)
+        ):
+            _force_area_save(live, area, {actor_id})
+    for key, area in list(live.lasting_areas.items()):
+        if area.turns_left is not None and area.owner_id == actor_id:
+            area.turns_left -= 1
+            if area.turns_left <= 0:
+                live.lasting_areas.pop(key, None)
+
+
+def _hook_ground_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Cloudkill: "The Sphere moves 10 feet away from you at the
+    start of each of your turns"; Web: "or starts its turn there"."""
+    if actor_id is None:
+        return
+    for area in _strongest_first(live):
+        here = live.actor_zone.get(area.owner_id)
+        if area.ground is None or area.origin is None or here is None:
+            continue
+        if area.ground.drifts_ft and area.owner_id == actor_id:
+            drift = live.topology.push_path(here, area.origin, area.ground.drifts_ft)
+            if drift:
+                area.origin = drift[-1]
+                _follow_areas(live)
+        if "start" in area.ground.caught and actor_id in _caught_in(live, area):
+            _force_area_save(live, area, {actor_id})
+
+
+def _force_area_save(
+    live: _LiveCombat, area: _LastingArea, caught: Collection[str], *, entering: bool = False
 ) -> None:
     """The save of those among ``caught`` that have not made it this turn, and its damage,
     rolled as at the cast: once for all of them, with the caster's own DC and the slot
     the spell was cast with."""
-    owner = _find_combatant(live, emanation.owner_id)
-    spell = get_lib_loader().get_spell(emanation.spell_id)
-    if live.emanations.get(emanation.owner_id) is not emanation or owner is None or spell is None:
+    ground = area.ground
+    key = (area.owner_id, area.spell_id)
+    owner = _find_combatant(live, area.owner_id)
+    spell = get_lib_loader().get_spell(area.spell_id)
+    if live.lasting_areas.get(key) is not area or owner is None or spell is None:
         return  # the saves of another one ended it
+    limited = ground is None or ground.once_a_turn or (entering and ground.once_entering)
     targets = [
         c
         for c in live.initiative
         if c.entity_id in caught
         and c.is_alive
-        and (emanation.spell_id, c.entity_id) not in live.emanation_saves
+        and not (limited and (area.spell_id, c.entity_id) in live.area_saves)
     ]
+    if limited:
+        live.area_saves |= {(area.spell_id, c.entity_id) for c in targets}
+    harm = _area_harm(area)
+    held = {c.entity_id for c in targets if _held_by_spell(live, c.entity_id, area)}
+    if held and isinstance(harm, SaveActivity):
+        # What holds a creature already can't hold it twice, and may still hurt it.
+        again = harm.model_copy(update={"effects": []})
+        hurt = [c for c in targets if c.entity_id in held] if harm.damage.parts else []
+        _resolve_area_harm(live, owner, area, spell, again, hurt)
+        targets = [c for c in targets if c.entity_id not in held]
+    _resolve_area_harm(live, owner, area, spell, harm, targets)
+
+
+def _held_by_spell(live: _LiveCombat, entity_id: str, area: _LastingArea) -> bool:
+    """Whether an effect of the spell that made ``area``, by the same caster, is on this
+    creature."""
+    return area.ground is not None and any(
+        effect.source is not None
+        and effect.source.id == area.spell_id
+        and _origin_entity(effect.origin) == area.owner_id
+        and not effect.flags.get(_ANCHOR_FLAG)
+        for effect in live.active_effects.get(entity_id, [])
+    )
+
+
+def _resolve_area_harm(
+    live: _LiveCombat,
+    owner: Combatant,
+    area: _LastingArea,
+    spell: Spell,
+    harm: Activity,
+    targets: list[Combatant],
+) -> None:
     if not targets:
         return
-    live.emanation_saves |= {(emanation.spell_id, c.entity_id) for c in targets}
     payload = _build_hydration_payload(live, caster=owner)
     pre_event_count = len(live.event_log)
     ctx = build_activity_context(
@@ -13895,20 +14118,43 @@ def _force_emanation_save(
         targets,
         rng=live.rng,
         event_emitter=_resolution_emitter(live, owner),
-        slot_level=emanation.slot_level,
+        slot_level=area.slot_level,
         base_spell_level=spell.level,
-        spellcasting_ability=emanation.spellcasting_ability,
-        concentration=False,
-        source_passive_effects=[],
+        spellcasting_ability=area.spellcasting_ability,
+        concentration=area.ground is not None and spell.concentration,
+        source_passive_effects=[] if area.ground is None else spell.passive_effects,
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
         spell_book={},
-        damage_type_choices=emanation.damage_type_choices,
+        damage_type_choices=area.damage_type_choices,
         **_monster_context_kwargs(live, owner, targets, payload),
     )
-    if emanation.save_dc is not None:
-        ctx = replace(ctx, save_dc_override=emanation.save_dc)
-    resolve_activity(_emanation_save_activity(emanation), ctx)
+    if area.save_dc is not None:
+        ctx = replace(ctx, save_dc_override=area.save_dc)
+    resolve_activity(harm, ctx)
+    if area.ground is not None:
+        _record_effect_lifecycle_links(live, owner, pre_event_count, actx=ctx, goes_on=True)
+        _after_failed_saves(live, area, pre_event_count)
     _sync_legendary_resistance(live, pre_event_count)
+
+
+def _after_failed_saves(live: _LiveCombat, area: _LastingArea, pre_event_count: int) -> None:
+    """What a failed save against ``area`` does that its spell's data has as text alone. SRD
+    5.2 Sleet Storm: "have the Prone condition and lose Concentration"."""
+    ground = area.ground
+    if ground is None or not ground.knocks_prone:
+        return
+    for event in live.event_log[pre_event_count:]:
+        if (
+            not isinstance(event, SaveRolled)
+            or event.succeeded
+            or event.source_id != area.spell_id
+            or (target := _find_combatant(live, event.target_id)) is None
+        ):
+            continue
+        if "prone" not in _condition_names(target):
+            _emit_condition_applied(live, target, "prone")
+        if ground.breaks_concentration:
+            _drop_concentration(live, target.entity_id)
 
 
 def _current_movement_cap(live: _LiveCombat) -> int:
@@ -16641,10 +16887,12 @@ def _what_was_cast(
     cast_spell: Spell | None,
     actx: ActivityResolutionContext | None,
 ) -> tuple[Spell | None, ActivityResolutionContext | None]:
-    """``cast_spell`` and its context, or the spell with an Emanation that lasts (Spirit
-    Guardians) that the item used casts, in the item's: its level and its DC."""
+    """``cast_spell`` and its context, or the spell with an area that lasts (Spirit
+    Guardians, Web) that the item used casts, in the item's: its level and its DC."""
     delegated = _delegated_cast(intent, activities)
-    if delegated is None or actx is None or lasting_emanation(delegated[0]) is None:
+    if delegated is None or actx is None:
+        return cast_spell, actx
+    if lasting_emanation(delegated[0]) is None and lasting_ground(delegated[0]) is None:
         return cast_spell, actx
     return delegate_cast(activities[0], actx) or (cast_spell, actx)
 
@@ -18241,6 +18489,7 @@ async def _resolve_player_intent(
     # SRD 5.2 §Areas of Effect — an intent whose save, damage or heal activity
     # carries a template resolves against the creatures that area affects
     # (``_area_targets``); any other intent resolves against its named target.
+    placed_since = len(live.event_log)
     targets = _resolve_targets(live, current, intent, activities, cast_spell)
 
     # SRD §Reactions — drain any pending target-owned reactions (Shield)
@@ -18539,6 +18788,7 @@ async def _resolve_player_intent(
         pre_event_count=pre_event_count,
         concentration_max_rounds=_concentration_max_rounds(cast_spell),
         spared_ids=intent.excluded_target_ids,
+        placed_since=placed_since,
     )
     _sync_legendary_resistance(live, pre_event_count)
 
@@ -18607,7 +18857,8 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer") or under a monk's Addle. Nobody takes it against an
+    can't attack the charmer"), under a monk's Addle or holding back
+    (``hold_opportunity_attacks``). Nobody takes it against an
     Undead that their own side turned (``_spares_turned``). The step provokes when
     ``from_cell`` is within that attack's reach, with line of sight and short of
     total cover, and ``to_cell`` is not: reach is Chebyshev, so stepping around
@@ -18627,7 +18878,7 @@ def _opportunity_attackers(
             continue
         if not reactor.is_alive or reactor.hp_current <= 0 or not reactor.reaction_available:
             continue
-        if conditions_block_actions(_condition_names(reactor)):
+        if reactor.holds_opportunity_attacks or conditions_block_actions(_condition_names(reactor)):
             continue
         reactor_cell = live.actor_zone.get(reactor_id)
         if reactor_cell is None or not _steps_away(live.topology, reactor_cell, from_cell, to_cell):
@@ -18657,16 +18908,18 @@ def _steps_away(topology: GridTopology, here: str, from_cell: str, to_cell: str)
     return before is not None and after is not None and before < after
 
 
-def _walk_must_stop(live: _LiveCombat, mover_id: str) -> bool:
+def _walk_must_stop(live: _LiveCombat, mover_id: str, *, upright: bool = False) -> bool:
     """Whether a walk ends where its mover now stands: the mover left the
     initiative order (a summon at 0 HP), died, dropped to 0 HP, or its
-    effective Speed fell to 0 (SRD 5.2 Unconscious, Grappled: "Speed 0")."""
+    effective Speed fell to 0 (SRD 5.2 Unconscious, Grappled: "Speed 0"). One that set
+    out ``upright`` and fell Prone on the way stops too: it can crawl on or stand up."""
     mover = _find_combatant(live, mover_id)
     return (
         mover is None
         or mover_id in live.dead_ids
         or mover.hp_current <= 0
         or _effective_speed(mover, live) == 0
+        or (upright and "prone" in _condition_names(mover))
     )
 
 
@@ -19030,8 +19283,9 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
     """What an ally the engine plays does for its own side before it fights: a creature
     that makes death saves lies dying, and the ally can walk to where it can help. It
     casts a healing spell of a Bonus Action (a Priest's Divine Aid), and acts as usual
-    after that; else, if it is a Humanoid, it tries first aid (``_try_to_stabilize``).
-    Whether that took its Action. The other side's creatures leave theirs to the host."""
+    after that; else, if it is a Humanoid that doesn't want to flee, it tries first aid
+    (``_try_to_stabilize``). Whether that took its Action. The other side's creatures
+    leave theirs to the host."""
     if helper_id not in live.party_ids:
         return False
     for fallen in [c for c in live.initiative if c.entity_id in live.party_ids]:
@@ -19044,13 +19298,13 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
             reach = _spell_reach_ft(spell, helper, touch_ft=5)
             healer = _walk_to_help(live, helper, fallen, reach or 0)
             if healer is not None:
-                _update_combatant(live, helper_id, bonus_action_available=False)
-                _resolve_monster_cast(live, healer, fallen, action, activity, spell)
-                _mark_monster_action_used(live, healer, action)
+                _cast_as_bonus_action(live, healer, fallen, action, activity, spell)
                 break
         else:
-            if helper.creature_type == "humanoid" and (
-                aide := _walk_to_help(live, helper, fallen, 5)
+            if (
+                helper.creature_type == "humanoid"
+                and not _monster_is_fleeing(helper)
+                and (aide := _walk_to_help(live, helper, fallen, 5))
             ):
                 _update_combatant(live, helper_id, action_available=False)
                 _emit(
@@ -19062,6 +19316,47 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
                 _try_to_stabilize(live, aide, fallen.entity_id)
                 return True
     return False
+
+
+# How much of its Hit Points a creature has left when an ally that can heal thinks of it.
+_BADLY_HURT = 0.25
+
+
+def _heal_the_wounded(live: _LiveCombat, healer_id: str) -> None:
+    """An ally the engine plays casts a healing spell of its Bonus Action, if it still has
+    both, on itself when it is badly hurt, else on the worst hurt of its side that it
+    reaches from where it stands. The dying came first (``_help_the_dying``)."""
+    healer = _still_acting(live, healer_id) if healer_id in live.party_ids else None
+    casts = _healing_casts(live, healer) if healer is not None else []
+    if healer is None or not casts:
+        return
+    hurt = [
+        c
+        for c in live.initiative
+        if c.entity_id in live.party_ids
+        and c.is_alive
+        and c.hp_current <= c.hp_max * _BADLY_HURT
+        and not _is_dying(live, c.entity_id)
+    ]
+    hurt.sort(key=lambda c: (c.entity_id != healer_id, c.hp_current / max(1, c.hp_max)))
+    for wounded in hurt:
+        for action, activity, spell in casts:
+            if _reaches(live, healer, wounded, _spell_reach_ft(spell, healer, touch_ft=5) or 0):
+                _cast_as_bonus_action(live, healer, wounded, action, activity, spell)
+                return
+
+
+def _cast_as_bonus_action(
+    live: _LiveCombat,
+    healer: Combatant,
+    target: Combatant,
+    action: MonsterAction,
+    activity: CastActivity,
+    spell: Spell,
+) -> None:
+    _update_combatant(live, healer.entity_id, bonus_action_available=False)
+    _resolve_monster_cast(live, healer, target, action, activity, spell)
+    _mark_monster_action_used(live, healer, action)
 
 
 def _healing_casts(
@@ -19126,7 +19421,8 @@ async def advance_monster_turn(
     one with the fewest that it can walk to. The pool is the party's members and the
     summons they own, a charmer excepted (``_select_monster_targets``). A creature
     held in a Grapple that can harm nobody from there tries to escape. An ally of the
-    party first helps a dying one (``_help_the_dying``).
+    party first helps a dying one (``_help_the_dying``), or with a healing spell left itself or a
+    badly hurt one (``_heal_the_wounded``), before it thinks of fleeing.
     ``target_id`` names the target instead: the monster walks toward it
     (Dashing when it must) and attacks it, or targets it with a stat-block
     cast. It must be in the same pool; any other id, and any id on a
@@ -19211,12 +19507,10 @@ async def advance_monster_turn(
     # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
     # there is nobody to harm or to help.
     lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
-    helped = (
-        host_target is None
-        and not lost
-        and not _monster_is_fleeing(current)
-        and _help_the_dying(live, current.entity_id)
-    )
+    helped = False
+    if host_target is None and not lost:
+        helped = _help_the_dying(live, current.entity_id)
+        _heal_the_wounded(live, current.entity_id)
     current = _current_actor(live)
 
     # Dead / unconscious monsters skip with a no-op record. A fleeing one joins
@@ -19762,6 +20056,7 @@ __all__ = [
     "freeze_combat",
     "get_actor_active_effects",
     "get_live",
+    "hold_opportunity_attacks",
     "narration_events",
     "open_bonus_attacks",
     "preview_area",

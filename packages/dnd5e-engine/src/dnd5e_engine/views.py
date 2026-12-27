@@ -43,6 +43,24 @@ class EmanationView:
 
 
 @dataclass(frozen=True)
+class GroundView:
+    """Read-only projection of an area that stays where a spell put it while that lasts (SRD
+    5.2 Web, Moonbeam). ``cells`` are what it covers now, by column then row, from its point
+    of ``origin``, which drifts for Cloudkill. ``difficult`` ground is Difficult Terrain for
+    everybody. ``inside_ids`` stand in it alive."""
+
+    owner_id: str
+    spell_id: str
+    slot_level: int
+    shape: AreaShape
+    size_ft: int
+    origin: str
+    cells: tuple[str, ...]
+    difficult: bool
+    inside_ids: frozenset[str]
+
+
+@dataclass(frozen=True)
 class ConstructView:
     """Read-only projection of one caster-owned spell construct (C21): SRD 5.2
     Spiritual Weapon's force. Not a combatant: it has no initiative slot, no
@@ -223,6 +241,8 @@ class LiveCombatView:
     constructs: dict[str, ConstructView] = field(default_factory=dict)
     # The Emanations that move with their casters while a spell lasts, by caster.
     emanations: dict[str, EmanationView] = field(default_factory=dict)
+    # The areas that spells have put on the ground, in the order they were cast.
+    grounds: tuple[GroundView, ...] = ()
     # C21 — transformed creatures keyed by entity id; empty when none is.
     transformations: dict[str, TransformView] = field(default_factory=dict)
     # C21 — summoned creatures keyed by entity id; empty when none is seated.
@@ -266,6 +286,7 @@ class LiveCombatView:
         from dnd5e_engine.orchestrator import (
             _condition_sources,
             _emanation_view,
+            _ground_view,
             _rage_effect,
             _sacred_weapons,
             _turned_by,
@@ -323,7 +344,14 @@ class LiveCombatView:
                 for c in live.initiative
                 if c.legendary_resistances_max
             },
-            emanations={i: _emanation_view(live, e) for i, e in live.emanations.items()},
+            emanations={
+                a.owner_id: _emanation_view(live, a)
+                for a in live.lasting_areas.values()
+                if a.ground is None
+            },
+            grounds=tuple(
+                _ground_view(live, a) for a in live.lasting_areas.values() if a.ground is not None
+            ),
             constructs={
                 cid: ConstructView(
                     construct_id=cid,
@@ -385,6 +413,7 @@ __all__ = [
     "BonusAttackPayment",
     "ConstructView",
     "EmanationView",
+    "GroundView",
     "LiveCombatView",
     "MonsterActionUsesView",
     "SummonView",

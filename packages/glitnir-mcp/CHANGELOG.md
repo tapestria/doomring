@@ -30,18 +30,32 @@ The characters keep the Hit Points, spell slots and items they had after the las
   `npc` shows them. Before, an NPC began every fight with all of them.
 - Death Ward and Aid's higher Hit Point maximum work in fights.
 - Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
-  Humanoid next to the fallen, or near enough to walk there, tries first aid.
+  Humanoid next to the fallen, or near enough to walk there, tries first aid. With nobody dying, the
+  Priest heals itself, or the friend who is worst off, at a quarter of the Hit Points or less, and
+  fights on instead of running away.
 - Fights play Spirit Guardians for as long as it lasts, for heroes and for the monsters and NPCs the
   server plays: it moves with its caster, halves the Speed of whoever is inside, and forces its save
   on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`
   names the creatures it leaves alone (without it, the caster's side). Its damage ends Turn Undead
   on a creature, and an ally that casts it spares who is turned then. Each reply says who is in it,
   and the page of the fight marks its ground. An item that casts it does the same.
+- Fights play the areas that spells leave on the ground: Web, Entangle, Grease, Ice Storm, Sleet Storm,
+  Spike Growth, Moonbeam, Insect Plague, Black Tentacles and Cloudkill. Their Difficult Terrain costs
+  heroes and monsters double, whoever comes in or stays there saves or is hurt when the text says so,
+  and each reply says where they lie, what they do and who is in them. The page of the fight marks
+  their ground. Nobody saves against Web at the cast any more, but as their turn starts in it.
+- Conjure Woodland Beings goes along with its caster, as Spirit Guardians does.
 - A Monk's Deflect Attacks (Deflect Energy from level 13) and a Goliath's Stone's Endurance. The
   fight stops before the damage lands and asks the player, as it does for Shield. When nothing is
   left of a deflected attack it asks once more, whether to throw it back for a Focus Point: `react`
   throws it at the attacker, or at another creature named in `targets`. The uses are counted on the
   sheet.
+- The next attack on whoever Guiding Bolt hit has Advantage, and the reply marks them until then.
+- A player can hold back their Opportunity Attacks and keep the Reaction for Shield, Counterspell,
+  Deflect Attacks or Stone's Endurance: `no_reaction` while no question is open, for the character
+  named or the one whose turn it is, until `react` allows them again. It is free at any time. The
+  start of a fight says so for whoever has such a Reaction, and so does the reply in which an
+  Opportunity Attack took it.
 - The page of a fight shades the squares that no hero can see now, with fine dots, so that an empty
   corner and an unseen one look different. The ground shows through, the legend has a line for it,
   and the shade tells nothing of unseen foes.

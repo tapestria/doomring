@@ -64,6 +64,7 @@ def _any_call(rng: random.Random) -> tuple[str, dict[str, Any]]:
         {"action": rng.choice(["dodge", "dash", "hide", "stand_up", "escape_grapple"])},
         {"action": rng.choice(["grapple", "shove"]), "targets": foe},
         {"action": "help", "targets": rng.choice([foe, friend])},
+        {"action": rng.choice(["no_reaction", "react"]), "character": friend[0]},
         {"action": "use_item", "item": "potion of healing", "targets": friend},
         {"action": "use_feature", "feature": rng.choice(["second-wind", "action-surge"])},
         {"action": "cast_spell", "spell": rng.choice(["haste", "misty step"]), "targets": friend},

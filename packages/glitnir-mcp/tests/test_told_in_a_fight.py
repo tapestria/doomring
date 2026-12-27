@@ -194,7 +194,7 @@ async def test_channel_divinity_goes_by_the_name_of_its_effects(player: Player) 
 # ── what a spell did, and to whom ────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("spell", ["command", "grease", "telekinesis"])
+@pytest.mark.parametrize("spell", ["command", "telekinesis"])
 async def test_a_failed_save_the_engine_does_nothing_with_is_told(
     player: Player, dice: Dice, spell: str
 ) -> None:
@@ -549,7 +549,7 @@ async def test_a_foe_held_by_a_spell_tries_to_get_free(player: Player, dice: Dic
         # Caught before it reached her.
         if "Brown Bear 1 is now restrained." in text and " attacks " not in text:
             assert "Brown Bear 1 tries to get free of Web." in text
-            assert "who gets caught on a later turn, that its webs are " in text
+            assert "doesn't work out that its webs are Lightly Obscured" in text
             assert "how a creature breaks free" not in text
             return
         await player.play("end_fight")
@@ -649,14 +649,37 @@ async def test_the_damage_of_a_spell_isnt_left_to_the_storyteller(
     player: Player, dice: Dice
 ) -> None:
     dice(1)
-    await player.begin({**CLERIC, "spells": ["guiding bolt"]})
+    await player.begin(MIRA | {"spells": ["chill touch"]})
     await player.play(
-        "start_fight", monsters=["ogre"], distance_ft=30, surprised="foes", map="open-field"
+        "start_fight", monsters=["ogre"], distance_ft=5, surprised="foes", map="open-field"
     )
-    text = await cast(player, "guiding bolt", "ogre")
+    text = await cast(player, "chill touch", "ogre")
     assert "Ogre 1 takes" in text
     note = "The Hit Points in the story are changed already. The rules engine doesn't work out "
-    assert f"{note}what else Guiding Bolt does. Apply only that yourself" in text
+    assert f"{note}what Blocked Healing does. Apply only that yourself" in text
+
+
+async def test_guiding_bolt_opens_its_target_to_the_next_attack(player: Player, dice: Dice) -> None:
+    lit = "the next attack on it has Advantage"
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin({**CLERIC, "spells": ["guiding bolt"]}, BROM)
+        text = await player.play(
+            "start_fight", monsters=["ogre"], distance_ft=30, surprised="foes", map="open-field"
+        )
+        if "Odo's turn: has" not in text:
+            continue
+        text = await cast(player, "guiding bolt", "ogre")
+        if "Brom's turn: has" not in text or "Ogre 1 takes" not in text:
+            continue
+        assert BY_HAND not in text
+        assert re.search(rf"- Ogre 1: .*{lit}", text), text
+        shot = {"weapon": "javelin", "targets": ["Ogre 1"]}
+        text = await player.play("fight_action", action="attack", **shot)
+        assert re.search(r"Brom attacks Ogre 1.*\(Advantage: Guiding Bolt\)", text), text
+        assert lit not in text
+        return
+    pytest.fail("Brom never came after a bolt that hit")
 
 
 async def test_nothing_is_left_to_apply_to_the_dead(player: Player, dice: Dice) -> None:

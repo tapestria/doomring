@@ -164,6 +164,9 @@ class Fight(BaseModel):
     # The id of the creature that such a yes chose, by the place of the answer. Beside the
     # answers for the same reason as ``spared``.
     chosen: dict[int, str] = Field(default_factory=dict)
+    # The ids of the characters who make no Opportunity Attacks, all of them each time that
+    # changes, by the number of commands before it.
+    holding: dict[int, list[str]] = Field(default_factory=dict)
 
     @property
     def answers(self) -> list[bool | str]:

@@ -304,6 +304,12 @@ class Combatant(BaseModel):
     # with the next attack roll against the creature.
     speed_halved_by: str | None = None
     open_to_attack_by: str | None = None
+    # SRD 5.2 Guiding Bolt: "the next attack roll made against it before the end of your next
+    # turn has Advantage." Whether it bears that effect, which the roll ends.
+    lit_by_guiding_bolt: bool = False
+    # SRD 5.2 Opportunity Attacks: "You can make" one. Whether the player has said not to,
+    # which keeps the Reaction for something else (``hold_opportunity_attacks``).
+    holds_opportunity_attacks: bool = False
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into
