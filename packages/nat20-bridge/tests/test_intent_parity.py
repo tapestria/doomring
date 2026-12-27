@@ -22,6 +22,7 @@ _EVERY_FIELD: dict[str, Any] = {
     "weapon_id": "longsword",
     "feature_id": "second-wind",
     "activity_id": "UdbUwbvrWwgDuNy9",
+    "spell_option_id": "UdbUwbvrWwgDuNy9",
     "slot_level": 3,
     "charges_to_spend": 2,
     "pool_points": 5,
