@@ -8950,13 +8950,17 @@ def _project_target_modifiers(
         passive_damage_modifiers[c.entity_id] = dict(damage_proj)
     # Per-target ``saves`` ability-code → modifier projection. SRD 5.2
     # §Saving Throws: ``d20 + ability modifier + proficiency bonus (if
-    # proficient in that save)``. All six abilities project through
-    # ``actor_stats.save_modifier`` (F1c), which reads the hydrated
-    # ability scores, ``save_proficiencies`` and the level/CR-derived
-    # proficiency bonus off the ``Combatant``. save.py reads
+    # proficient in that save)``. The same numbers as ``actor_stats.save_modifier``
+    # and ``check_modifier``, but the six modifiers and the proficiency bonus are
+    # worked out once: this runs for every creature on every attack. save.py reads
     # ``entry["saves"][ability]`` on the lower-case ability key.
     per_target_entry: dict[str, Any] = dict(save_proj)
-    per_target_entry["saves"] = {ab: save_modifier(c, ab).total for ab in ABILITY_CODES}
+    modifiers = {ab: ability_modifier_of(c, ab) for ab in ABILITY_CODES}
+    proficiency = proficiency_bonus_of(c)
+    per_target_entry["saves"] = {
+        ab: mod + proficiency if ab in c.save_proficiencies else mod
+        for ab, mod in modifiers.items()
+    }
     for hindered in save_proj["passive_save_dis"]:
         # Restrained; the other conditions on this list fail the save without a roll.
         _name_save_mode(per_target_entry, hindered, "Restrained")
@@ -8971,16 +8975,15 @@ def _project_target_modifiers(
     # projection (``project_passive_save_modifiers``).
     # Per-actor ability/skill CHECK projection. SRD 5.2 §D20 Tests: an ability
     # check is ``d20 + ability modifier``, plus the proficiency bonus when the
-    # actor is proficient in the skill used (doubled with Expertise). All six
-    # ability modifiers and every proficient skill project through
-    # ``actor_stats.check_modifier`` (F1a); the condition-derived adv/dis lists
+    # actor is proficient in the skill used (doubled with Expertise). The
+    # condition-derived adv/dis lists
     # (``passive_check_adv`` / ``passive_check_dis``) are MERGED, not replaced,
     # and ``disadvantage`` is their resolved boolean for consumers that want the
     # answer rather than the list. ``activities/check.py`` reads
     # ``entry["skills"][slug]`` first, falling back to
     # ``entry["ability_mods"][ability]``.
     check_entry: dict[str, Any] = dict(check_proj)
-    check_entry["ability_mods"] = {ab: check_modifier(c, ab).total for ab in ABILITY_CODES}
+    check_entry["ability_mods"] = modifiers
     skills: dict[str, int] = {}
     for skill in c.skill_proficiencies:
         ability = skill_ability(skill)
@@ -8989,10 +8992,13 @@ def _project_target_modifiers(
             # code): no governing ability to project, so the check falls back to
             # the ability modifier rather than guessing.
             continue
-        skills[skill] = check_modifier(c, ability, skill).total
+        skills[skill] = modifiers[ability] + proficiency * (2 if skill in c.skill_expertise else 1)
     check_entry["skills"] = skills
-    check_entry["disadvantage"] = bool(check_proj.get("passive_check_dis"))
-    check_entry["disadvantage_causes"] = list(_condition_check_sources(live, c).causes)
+    hindered_checks = bool(check_proj["passive_check_dis"])
+    check_entry["disadvantage"] = hindered_checks
+    check_entry["disadvantage_causes"] = (
+        list(_condition_check_sources(live, c).causes) if hindered_checks else []
+    )
 
     active = live.active_effects.get(c.entity_id, [])
     if active:

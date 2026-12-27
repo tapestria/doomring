@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from dnd5e_engine.types.conditions import ActiveCondition, ConditionScope
@@ -142,19 +142,21 @@ CONDITION_EFFECTS: dict[Condition, list[str]] = {
 }
 
 
+# The names that make each condition active: its own, and each that implies it.
+_ACTIVE_BY: Final = {
+    condition: frozenset(
+        {condition.value}
+        | {other.value for other, implied in CONDITION_IMPLIES.items() if condition in implied}
+    )
+    for condition in Condition
+}
+
+
 def is_condition_active(condition: Condition, active_conditions: list[str]) -> bool:
     """Check if a condition (or one that implies it) is active."""
-    active_set = {c.lower() for c in active_conditions}
-
-    if condition.value in active_set:
-        return True
-
-    # Check implied conditions
-    for cond, implied in CONDITION_IMPLIES.items():
-        if cond.value in active_set and condition in implied:
-            return True
-
-    return False
+    if not active_conditions:
+        return False
+    return not _ACTIVE_BY[condition].isdisjoint(c.lower() for c in active_conditions)
 
 
 def apply_condition(
