@@ -17251,54 +17251,36 @@ def _pop_pending_reaction(
     return None
 
 
-def _resolve_readied_spell_cast(
-    live: _LiveCombat, reactor: Combatant, popped: _PendingReaction
-) -> None:
-    """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
-
-    Consumes the reactor's Reaction and pays for the spell (``_pay_for_cast``:
-    its slotless cast, else a slot), emits ``ReactionTriggered``,
-    then resolves the spell's own activities against the reactor as sole
-    target through the SAME typed resolver every on-turn cast uses — no
-    bespoke Shield-only mechanics. Any ``EffectApplied`` this produces on the
-    reactor with a round-scoped duration is registered for the off-turn
-    expiry fix (``reaction_effects_pending_expiry`` — see
-    ``docs/dev/reaction-queue.md``), since the reactor is by construction NOT
-    the active turn-actor when a reaction fires.
-    """
-    spell = get_lib_loader().get_spell(popped.spell_id or "")
-    if spell is None:
-        return
-
+def _cast_as_reaction(
+    live: _LiveCombat,
+    reactor: Combatant,
+    spell: Spell,
+    popped: _PendingReaction,
+    targets: list[Combatant],
+) -> ActivityResolutionContext:
+    """Take ``reactor``'s Reaction, pay for ``spell`` (``_pay_for_cast``: its
+    slotless cast, else a slot) and report both; the context its activities
+    resolve in against ``targets``."""
     _update_combatant(live, reactor.entity_id, reaction_available=False)
-
     slot_level = popped.slot_level if popped.slot_level is not None else spell.level
     if spell.level > 0:
         _pay_for_cast(live, reactor, spell, slot_level)
-    # ``_emit_spell_cast`` normalises ``slot_level`` to ``None`` for a
-    # cantrip; ``slot_level`` here stays the raw popped/derived value the
-    # payment above used.
-
     _emit(
         live,
         ReactionTriggered(
-            actor_id=reactor.entity_id,
-            reaction_name=popped.spell_id or "",
-            trigger_event_uuid="",
+            actor_id=reactor.entity_id, reaction_name=spell.slug, trigger_event_uuid=""
         ),
     )
     _emit_spell_cast(live, reactor.entity_id, spell, slot_level)
-
-    spellcasting_ability = _spellcasting_ability_for(reactor, spell.slug)
     payload = _build_hydration_payload(live)
-    actx = build_activity_context(
+    return build_activity_context(
         reactor,
-        [reactor],
+        targets,
         rng=live.rng,
         event_emitter=_resolution_emitter(live, reactor),
         slot_level=slot_level,
         base_spell_level=spell.level,
-        spellcasting_ability=spellcasting_ability,
+        spellcasting_ability=_spellcasting_ability_for(reactor, spell.slug),
         concentration=spell.concentration,
         source_passive_effects=list(spell.passive_effects),
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
@@ -17310,11 +17292,9 @@ def _resolve_readied_spell_cast(
         save_modifiers=payload["save_modifiers"],
         check_modifiers=payload["check_modifiers"],
         d20_test_penalty=payload["d20_test_penalty"],
-        # C15: is_proficient_attack left on default (True) — this reaction
-        # path only resolves cast SaveActivity/DamageActivity from a Spell
-        # (Shield's own reaction cast), never an AttackActivity with a
-        # fetched Weapon, so the proficiency gate never applies here.
-        target_distance_ft=_target_distance_map(live, reactor.entity_id, [reactor]),
+        # C15: is_proficient_attack left on default (True): neither Shield nor
+        # Counterspell swings a weapon.
+        target_distance_ft=_target_distance_map(live, reactor.entity_id, targets),
         attacker_grappler_id=_condition_source_entity(live, reactor, "grappled"),
         legendary_resistance_armed=payload["legendary_resistance_armed"],
         legendary_resistances_remaining_by_entity=payload[
@@ -17322,6 +17302,26 @@ def _resolve_readied_spell_cast(
         ],
         undead_fortitude_holds=live.undead_fortitude_holds,
     )
+
+
+def _resolve_readied_spell_cast(
+    live: _LiveCombat, reactor: Combatant, popped: _PendingReaction
+) -> None:
+    """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
+
+    ``_cast_as_reaction``, then the spell's own activities against the reactor as
+    sole target through the SAME typed resolver every on-turn cast uses — no
+    bespoke Shield-only mechanics. Any ``EffectApplied`` this produces on the
+    reactor with a round-scoped duration is registered for the off-turn
+    expiry fix (``reaction_effects_pending_expiry`` — see
+    ``docs/dev/reaction-queue.md``), since the reactor is by construction NOT
+    the active turn-actor when a reaction fires.
+    """
+    spell = get_lib_loader().get_spell(popped.spell_id or "")
+    if spell is None:
+        return
+
+    actx = _cast_as_reaction(live, reactor, spell, popped, [reactor])
     pre_event_count = len(live.event_log)
     if lasting_emanation(spell) is None:  # not on its caster: ``_raise_emanation``
         for activity in cast_activities(spell):
@@ -17496,55 +17496,9 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if save_activity is None:
         return False
 
-    # Counterspell is paid for (a slot, or its slotless cast) whether or not
-    # it succeeds — only the INTERRUPTED spell's slot is preserved, below.
-    _update_combatant(live, reactor.entity_id, reaction_available=False)
-    cs_level = popped.slot_level if popped.slot_level is not None else counterspell.level
-    if counterspell.level > 0:
-        _pay_for_cast(live, reactor, counterspell, cs_level)
-
-    _emit(
-        live,
-        ReactionTriggered(
-            actor_id=reactor.entity_id,
-            reaction_name=counterspell.slug,
-            trigger_event_uuid="",
-        ),
-    )
-    _emit_spell_cast(live, reactor.entity_id, counterspell, cs_level)
-
-    reactor_spellcasting_ability = _spellcasting_ability_for(reactor, counterspell.slug)
-    payload = _build_hydration_payload(live)
-    actx = build_activity_context(
-        reactor,
-        [current],
-        rng=live.rng,
-        event_emitter=_resolution_emitter(live, reactor),
-        slot_level=cs_level,
-        base_spell_level=counterspell.level,
-        spellcasting_ability=reactor_spellcasting_ability,
-        concentration=False,
-        source_passive_effects=list(counterspell.passive_effects),
-        effect_source=EffectSource(kind="spell", id=counterspell.slug, name=counterspell.name),
-        # Monster/reaction paths don't delegate casts yet — PC-path
-        # delegation lives in _build_cast_spell_book; extending it here is a
-        # recorded follow-up.
-        spell_book={},
-        passive_damage_modifiers=payload["passive_damage_modifiers"],
-        save_modifiers=payload["save_modifiers"],
-        check_modifiers=payload["check_modifiers"],
-        d20_test_penalty=payload["d20_test_penalty"],
-        target_distance_ft=_target_distance_map(live, reactor.entity_id, [current]),
-        # C15: is_proficient_attack left on default (True) — Counterspell
-        # resolves a SaveActivity, never an AttackActivity with a fetched
-        # Weapon, so the proficiency gate never applies here.
-        attacker_grappler_id=_condition_source_entity(live, reactor, "grappled"),
-        legendary_resistance_armed=payload["legendary_resistance_armed"],
-        legendary_resistances_remaining_by_entity=payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        undead_fortitude_holds=live.undead_fortitude_holds,
-    )
+    # Counterspell is paid for whether or not it succeeds — only the
+    # INTERRUPTED spell's slot is preserved, below.
+    actx = _cast_as_reaction(live, reactor, counterspell, popped, [current])
     pre_event_count = len(live.event_log)
     resolve_activity(save_activity, actx, weapon=None)
     _sync_legendary_resistance(live, pre_event_count)
