@@ -82,6 +82,10 @@ class PlayerIntent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     intent_type: IntentType
+    # On an ``escape_grapple`` or a ``help``: which hold the action ends, as the
+    # ``WayOut.spell_id`` of ``LiveCombatView.ways_out_by_entity`` names it (``"web"``,
+    # ``BURNING``). ``None`` takes the first, a grapple before any other, and for
+    # ``help`` on somebody dying the check that makes them Stable.
     spell_id: str | None = None
     target_id: str | None = None
     # C17 — SRD 5.2 "one creature or several": per-instance targets for a spell

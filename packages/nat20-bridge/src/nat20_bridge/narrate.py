@@ -115,6 +115,8 @@ def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
         return f"{who} drops to the ground and rolls to put out the flames."
     if e.intent_type == "escape_grapple" and e.spell_id:
         return f"{who} tries to get free of {_title(e.spell_id, names)}."
+    if e.intent_type == "help" and e.target_id and e.spell_id == "burning":
+        return f"{who} smothers the flames on {_who(e.target_id, names)}."
     if e.intent_type == "help" and e.target_id:
         return f"{who} takes the Help action on {_who(e.target_id, names)}."
     if e.intent_type == "pass":

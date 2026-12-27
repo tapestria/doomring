@@ -94,8 +94,9 @@ own data, `Spell.ending`, read from its text:
 | Somebody beside it takes an action | *Sleep*, *Eyebite*; *Ensnaring Strike*'s check | The `help` intent, naming the held creature |
 
 `get_live(handle).ways_out_by_entity` lists the last two for each held creature, with the
-check and the DC, so a host can offer them. `escape_grapple` tries a grapple first and
-then the spells in the order they caught the creature; its `IntentSubmitted` names the
+check and the DC, so a host can offer them. `escape_grapple` tries a grapple first,
+then the spells in the order they caught the creature, and the flames of an Alchemist's Fire
+last, unless `spell_id` of the intent names one of them. Its `IntentSubmitted` names the
 spell in `spell_id`. Everything one spell put on a creature ends together, with reason `freed`
 after a save, a check or somebody's help. When the last
 creature is free, the caster's concentration ends too, unless the spell goes on without

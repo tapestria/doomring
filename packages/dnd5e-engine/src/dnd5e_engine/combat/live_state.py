@@ -142,6 +142,9 @@ class _LiveCombat:
     # The Dashes the current actor has taken this turn, each of which adds its
     # Speed to its movement (``_movement_cap``); reset at every ``TurnStarted``.
     dashes_this_turn: int = 0
+    # Who has dropped to 0 Hit Points in the turn that runs, whoever's it is; emptied at
+    # every ``TurnStarted``. SRD 5.2 Hex moves on only "on a later turn" (``_marks_to_move``).
+    fell_this_turn: set[str] = field(default_factory=set)
     # SRD §Spellcasting + class features — caster resource pools, indexed by
     # entity_id. Populated at ``start_combat`` from ``PartyMemberSpec``;
     # consumed by ``_build_hydration_payload`` to project the per-caster

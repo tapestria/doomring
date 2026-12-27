@@ -1220,6 +1220,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     live.movement_withheld = 0
     live.movement_overrun = 0
     live.dashes_this_turn = 0
+    live.fell_this_turn.clear()
     for area in live.lasting_areas:
         area.saved.clear()
     # What lasts "until the end of the current turn", whoever's it was; cleared
@@ -1376,6 +1377,8 @@ def _emit_apply_damage(
     ):
         new_hp = 1
         hit.pulled = True
+    if new_hp <= 0 < tracked:
+        live.fell_this_turn.add(event.target_id)
     live.tracked_hp[event.target_id] = new_hp
     # Sync hp_current / temp_hp on the initiative slot so downstream
     # readers (monster gambit targeting, OA HP checks, hydration
@@ -2011,6 +2014,8 @@ def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> 
     """
     if event.target_id in live.dead_ids:
         return
+    if live.tracked_hp.get(event.target_id, 0) > 0:
+        live.fell_this_turn.add(event.target_id)
     _update_combatant(live, event.target_id, is_alive=False)
     _end_knock_out(live, event.target_id)
     live.deaths_recorded.append(

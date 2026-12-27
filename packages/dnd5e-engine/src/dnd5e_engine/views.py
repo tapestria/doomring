@@ -266,8 +266,10 @@ class LiveCombatView:
     # C21 — transformed creatures keyed by entity id; empty when none is.
     transformations: dict[str, TransformView] = field(default_factory=dict)
     # The Hex or Hunter's Mark that a caster can put on a new creature without a slot, as the
-    # one it was on has fallen: spell slugs by caster. Empty when there is none.
+    # one it was on has fallen: spell slugs by caster. Empty when there is none. The second
+    # has the Hex whose creature fell in the turn that runs: it moves "on a later turn".
     marks_to_move: dict[str, frozenset[str]] = field(default_factory=dict)
+    marks_to_move_later: dict[str, frozenset[str]] = field(default_factory=dict)
     # C21 — summoned creatures keyed by entity id; empty when none is seated.
     summons: dict[str, SummonView] = field(default_factory=dict)
     # SRD 5.2 Knocking Out a Creature: the creatures a pulled melee blow left
@@ -293,8 +295,8 @@ class LiveCombatView:
     # engine's rules read.
     condition_sources_by_entity: dict[str, dict[str, str]] = field(default_factory=dict)
     # The actions that free a creature from what holds it, entity_id -> each of
-    # them in the order ``escape_grapple`` tries them. A creature nothing holds,
-    # or that no action frees, is absent.
+    # them in the order ``escape_grapple`` tries them, unless ``PlayerIntent.spell_id``
+    # names one. A creature nothing holds, or that no action frees, is absent.
     ways_out_by_entity: dict[str, list[WayOut]] = field(default_factory=dict)
     # SRD 5.2 Sacred Weapon: entity_id -> the slug of the weapon it has imbued.
     sacred_weapons: dict[str, str] = field(default_factory=dict)
@@ -363,6 +365,11 @@ class LiveCombatView:
                 c.entity_id: marks
                 for c in live.initiative
                 if (marks := _marks_to_move(live, c.entity_id))
+            },
+            marks_to_move_later={
+                c.entity_id: marks
+                for c in live.initiative
+                if (marks := _marks_to_move(live, c.entity_id, later=True))
             },
             grounds=tuple(
                 _ground_view(live, a) for a in live.lasting_areas if a.ground is not None

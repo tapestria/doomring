@@ -2386,7 +2386,11 @@ def _help_stabilizes(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> 
     """SRD 5.2 Stabilizing a Character: "You can take the Help action to try to
     stabilize a creature with 0 Hit Points, which requires a successful DC 10 Wisdom
     (Medicine) check." The hand is laid on: within 5 feet, as for an attack."""
-    return _is_dying(live, intent.target_id) and _within_5_ft(live, actor_id, intent.target_id)
+    return (
+        intent.spell_id is None
+        and _is_dying(live, intent.target_id)
+        and _within_5_ft(live, actor_id, intent.target_id)
+    )
 
 
 def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
@@ -2398,10 +2402,18 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
     intents without a typed failure event of their own. Split out of
     ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
     complexity under the lint ceiling."""
+    if intent.intent_type != "help":
+        return
+    frees = _way_out_for_another(live, actor_id, intent) is not None
+    if intent.spell_id is not None and not frees:
+        raise IntentRejectedError(
+            "target_invalid",
+            f"help from actor_id={actor_id!r} ends no {intent.spell_id!r} on {intent.target_id!r}",
+        )
     if (
-        intent.intent_type == "help"
-        and _help_target_invalid(live, actor_id, intent)
+        _help_target_invalid(live, actor_id, intent)
         and not _help_stabilizes(live, actor_id, intent)
+        and not (frees and _within_5_ft(live, actor_id, intent.target_id))
     ):
         raise IntentRejectedError(
             "target_invalid",
@@ -2630,32 +2642,53 @@ def _handle_shove(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) 
     _after_unarmed_option(live, attacker.entity_id, intent)
 
 
-def _own_way_out(live: _LiveCombat, held: Combatant) -> _Hold | None:
-    """What ``escape_grapple`` tries: the first of ``held``'s holds that it can end."""
-    return next((hold for hold in _ways_out(live, held) if hold.way.by_itself), None)
+def _own_way_out(live: _LiveCombat, held: Combatant, spell_id: str | None = None) -> _Hold | None:
+    """What ``escape_grapple`` tries: the first of ``held``'s holds that it can end, or the
+    first by the ``spell_id`` that the intent names."""
+    return next(
+        (
+            hold
+            for hold in _ways_out(live, held)
+            if hold.way.by_itself and spell_id in (None, hold.way.spell_id)
+        ),
+        None,
+    )
 
 
-def _way_out_for_another(live: _LiveCombat, actor_id: str, target_id: str | None) -> _Hold | None:
+def _way_out_for_another(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> _Hold | None:
     """What ``actor_id``'s Help frees a creature within 5 feet from, one that isn't its
     enemy: SRD 5.2 Sleep, "someone within 5 feet of it takes an action to shake it out of
-    the spell's effect"."""
-    target = _find_combatant(live, target_id or "")
+    the spell's effect". With several, the one that ``intent.spell_id`` names."""
+    target = _find_combatant(live, intent.target_id or "")
     if (
         target is None
         or target.entity_id == actor_id
         or _is_enemy(live, actor_id, target.entity_id)
     ):
         return None
-    return next((hold for hold in _ways_out(live, target) if hold.way.by_others), None)
+    return next(
+        (
+            hold
+            for hold in _ways_out(live, target)
+            if hold.way.by_others and intent.spell_id in (None, hold.way.spell_id)
+        ),
+        None,
+    )
 
 
 def _named_escape(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> PlayerIntent:
     """An ``escape_grapple`` with the spell it is from in ``spell_id``, which stays empty
-    for a grapple; every other intent as it is. Raises
-    ``IntentRejectedError("target_invalid")`` for an actor that nothing holds."""
+    for a grapple, and a ``help`` that puts out the flames on somebody with ``BURNING``
+    there; every other intent as it is. Raises
+    ``IntentRejectedError("target_invalid")`` for an actor that nothing holds, or not what
+    the intent names."""
+    if intent.intent_type == "help" and not _help_stabilizes(live, current.entity_id, intent):
+        freed = _way_out_for_another(live, current.entity_id, intent)
+        if freed is not None and freed.way.spell_id == BURNING:
+            return intent.model_copy(update={"spell_id": BURNING})
     if intent.intent_type != "escape_grapple":
         return intent
-    hold = _own_way_out(live, current)
+    hold = _own_way_out(live, current, intent.spell_id)
     if hold is None:
         raise IntentRejectedError(
             "target_invalid",
@@ -2691,8 +2724,7 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
     if way.spell_id == BURNING:
         if "prone" not in _condition_names(actor):
             _emit_condition_applied(live, actor, "prone")
-        for flames in _flames_on(live, actor.entity_id):
-            _expire_effect(live, flames, "freed")
+        _put_out_the_flames(live, actor.entity_id)
         return
     if spell is not None and way.ability is not None and way.skill is None:
         _repeat_save(live, *spell)
@@ -2706,6 +2738,11 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
         _end_hold(live, *spell)
     elif (grapple := _escapable_grapple(actor)) is not None:
         _end_grapple(live, actor.entity_id, grapple.source_effect_id)
+
+
+def _put_out_the_flames(live: _LiveCombat, burning_id: str) -> None:
+    for flames in _flames_on(live, burning_id):
+        _expire_effect(live, flames, "freed")
 
 
 def _roll_skill_check(
@@ -2765,7 +2802,9 @@ def _dispatch_simple_turn_ending_intent(
         assert intent.target_id is not None  # mypy: narrowed by the gate above
         if _help_stabilizes(live, actor_id, intent):
             _try_to_stabilize(live, current, intent.target_id)
-        elif (hold := _way_out_for_another(live, actor_id, intent.target_id)) is not None:
+        elif intent.spell_id == BURNING:
+            _put_out_the_flames(live, intent.target_id)
+        elif (hold := _way_out_for_another(live, actor_id, intent)) is not None:
             _break_free(live, current, hold)
         else:
             live.help_grants.setdefault(intent.target_id, []).append(actor_id)
@@ -2778,7 +2817,7 @@ def _dispatch_simple_turn_ending_intent(
         _handle_shove(live, current, intent)
         return True
     if intent.intent_type == "escape_grapple":
-        hold = _own_way_out(live, current)
+        hold = _own_way_out(live, current, intent.spell_id)
         assert hold is not None  # ``_named_escape``
         _break_free(live, current, hold)
         _end_action(live, actor_id, intent)
@@ -8775,7 +8814,7 @@ def _slotless_cast_available(
     Rest." True when ``spell``, cast at its own level, is one ``caster`` casts
     at will, or one of its slotless casts with a use left in the
     ``custom_counters`` tally: as many uses as it is named. A Hex or Hunter's
-    Mark whose creature has fallen moves on without a slot, too."""
+    Mark whose creature has fallen moves on without a slot, too (``_marks_to_move``)."""
     if slot_level != spell.level:
         return False
     if spell.slug in caster.at_will_casts:

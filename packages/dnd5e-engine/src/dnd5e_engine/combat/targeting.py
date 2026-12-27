@@ -892,19 +892,24 @@ def _is_outlined(live: _LiveCombat, creature: Combatant) -> bool:
     return any(map(takes_invisibility_away, live.active_effects.get(creature.entity_id, ())))
 
 
-# The spells whose caster can take a Bonus Action to put them on a new creature.
-_MOVING_MARKS = ("hex", "hunters-mark")
+# The spells whose caster can take a Bonus Action to put them on a new creature, and whether
+# only on a later turn than the one its creature fell in.
+_MOVING_MARKS = {"hex": True, "hunters-mark": False}
 
 
-def _marks_to_move(live: _LiveCombat, caster_id: str) -> frozenset[str]:
-    """The spells ``caster_id`` can put on a new creature without a slot. SRD 5.2 Hex: "If
-    the target drops to 0 Hit Points before this spell ends, you can take a Bonus Action on a
-    later turn to curse a new creature." """
+def _marks_to_move(live: _LiveCombat, caster_id: str, *, later: bool = False) -> frozenset[str]:
+    """The spells ``caster_id`` can put on a new creature without a slot now, or with
+    ``later`` those it can only on a later turn. SRD 5.2 Hunter's Mark: "If the target drops
+    to 0 Hit Points before this spell ends, you can take a Bonus Action to move the mark to a
+    new creature"; Hex: "you can take a Bonus Action on a later turn to curse a new
+    creature"."""
     standing = {c.entity_id for c in live.initiative if c.is_alive and c.hp_current > 0}
     return frozenset(
         slug
-        for slug in _MOVING_MARKS
-        if (marked := _marked_by(live, caster_id, slug)) and not marked & standing
+        for slug, waits in _MOVING_MARKS.items()
+        if (marked := _marked_by(live, caster_id, slug))
+        and not marked & standing
+        and later == (waits and bool(marked & live.fell_this_turn))
     )
 
 

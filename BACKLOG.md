@@ -1367,8 +1367,8 @@ zone + apply logic:
   `turn_start` / `turn_end` hooks off the single `_end_turn_and_advance` path —
   but start-of-turn damage has a producer only for Burning, by an Alchemist's Fire
   (2026-12-27, `_hook_burning`); that of a spell (Acid Arrow) has none. Creatures set on
-  fire by a stat block's text (Fire Elemental, Magmin) don't burn, and nobody else can
-  douse them. (Regeneration and
+  fire by a stat block's text (Fire Elemental, Magmin) don't burn, and a creature the
+  engine plays douses nobody but itself. (Regeneration and
   recharge rolls closed C18 — they run at the head of a driven monster turn,
   `_run_monster_turn_start`, rather than as a registered `turn_start` hook;
   see `docs/migration/v0.5-to-v0.6.md`.)
@@ -2008,6 +2008,12 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   that prints two sizes, as the Werewolf's "Medium or Small", has the one upstream names. The numbers of
   every other head are checked in `tests/test_stat_block_headers.py`.
   (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::Monster`)
+
+## Items whose charges aren't in the data (2026-12-27)
+
+- **A Dragon Orb never runs out.** Its text gives it "7 charges" and "1d4 + 3" back at dawn, and
+  its spells spend 1 to 4 of them, but the entry has `uses: null`, so nothing is counted.
+  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/items/dragon-orb.json`)
 
 ## Magic-armor category and template defects (2026-09-23, C19)
 

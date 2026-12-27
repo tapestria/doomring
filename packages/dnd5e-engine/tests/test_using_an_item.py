@@ -19,7 +19,7 @@ from dnd5e_engine.events import (
     TempHpApplied,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import _item_reach_ft
+from dnd5e_engine.orchestrator import IntentRejectedError, _emit, _impose_grapple, _item_reach_ft
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
 from dnd5e_engine.spellcasting import cast_options, damage_choices, resistance_choices
@@ -345,6 +345,83 @@ def test_flames_can_be_put_out_and_respect_immunity() -> None:
         act(handle, HERO, intent_type="pass")
         assert len(_burnt(live)) == 1
     assert lit
+
+
+def _friend_on_fire(**fields: Any) -> tuple[Any, Any]:
+    """The hero, whose turn it is, beside a friend who burns."""
+    ally = pc("char:ally", initiative=10, zone_id=cell_id(0, 1), equipment=(), **fields)
+    for seed in range(20):
+        handle, live = start([pc(equipment=("alchemists-fire",)), ally], seed=seed)
+        act(handle, HERO, intent_type="use_item", item_id="alchemists-fire", target_id="char:ally")
+        if events(live, EffectApplied):
+            return handle, live
+    raise AssertionError("nobody caught fire")
+
+
+def _until(handle: Any, live: Any, who: str) -> None:
+    while live.current_actor_id != who:
+        if live.current_actor_id == FOE:
+            monster_turn(handle)
+        else:
+            act(handle, live.current_actor_id, intent_type="pass")
+
+
+@pytest.mark.parametrize("named", [None, "burning"])
+def test_somebody_beside_the_burning_puts_the_flames_out(named: str | None) -> None:
+    """SRD 5.2 Burning: "The fire also goes out if it is doused, submerged, or suffocated"."""
+    handle, live = _friend_on_fire()
+    [way] = get_live(handle).ways_out_by_entity["char:ally"]
+    assert (way.spell_id, way.by_others) == ("burning", True)
+    _until(handle, live, HERO)
+    act(handle, HERO, intent_type="help", target_id="char:ally", spell_id=named)
+    assert "char:ally" not in get_live(handle).ways_out_by_entity
+    assert "prone" not in live.active_conditions.get("char:ally", set())
+    burnt = len(_burnt(live))
+    _until(handle, live, "char:ally")
+    assert len(_burnt(live)) == burnt
+
+
+def test_help_on_the_dying_puts_the_flames_out_only_when_it_is_asked_to() -> None:
+    for named, checks, burns in ((None, 1, True), ("burning", 0, False)):
+        handle, live = _friend_on_fire()
+        _until(handle, live, HERO)
+        left = live.tracked_hp["char:ally"]
+        _emit(
+            live,
+            DamageApplied(
+                target_id="char:ally", amount=left, damage_type="cold", is_overkill=False
+            ),
+            dealer_id=FOE,
+        )
+        act(handle, HERO, intent_type="help", target_id="char:ally", spell_id=named)
+        assert len(events(live, CheckRolled)) == checks
+        assert ("char:ally" in get_live(handle).ways_out_by_entity) == burns
+
+
+def test_help_and_escape_refuse_a_hold_that_is_not_there() -> None:
+    handle, live = _friend_on_fire()
+    _until(handle, live, HERO)
+    with pytest.raises(IntentRejectedError, match="ends no 'web'"):
+        act(handle, HERO, intent_type="help", target_id="char:ally", spell_id="web")
+    assert combatant(live, HERO).action_available
+    act(handle, HERO, intent_type="pass")
+    _until(handle, live, "char:ally")
+    with pytest.raises(IntentRejectedError, match="nothing to escape"):
+        act(handle, "char:ally", intent_type="escape_grapple", spell_id="web")
+
+
+def test_who_is_grappled_and_burning_chooses_which_to_end() -> None:
+    handle, live = _friend_on_fire()
+    _until(handle, live, "char:ally")
+    act(handle, "char:ally", intent_type="pass")
+    _until(handle, live, "char:ally")
+    ally = combatant(live, "char:ally")
+    _impose_grapple(live, FOE, ally, source="claw", statuses=["grappled"], escape_dc=30, range_ft=5)
+    ways = [way.spell_id for way in get_live(handle).ways_out_by_entity["char:ally"]]
+    assert ways == [None, "burning"]
+    act(handle, "char:ally", intent_type="escape_grapple", spell_id="burning")
+    assert [w.spell_id for w in get_live(handle).ways_out_by_entity["char:ally"]] == [None]
+    assert live.active_conditions["char:ally"] == {"grappled", "prone"}
 
 
 def test_flames_that_kill_leave_the_turn_to_the_next() -> None:

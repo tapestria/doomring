@@ -394,7 +394,9 @@ class WayOut:
 
     ``spell_id`` is ``None`` for a grapple, and ``BURNING`` for the flames on a
     creature: SRD 5.2 Burning, "As an action, you can extinguish fire on yourself by
-    giving yourself the Prone condition and rolling on the ground". With a ``skill``,
+    giving yourself the Prone condition and rolling on the ground. The fire also goes out
+    if it is doused, submerged, or suffocated". The SRD names no cost for the second, so
+    somebody else pays what the creature itself would, an action. With a ``skill``,
     the action is an ability check against ``dc``; with an ``ability`` alone, the
     creature repeats its saving throw against ``dc`` (Irresistible Dance); with neither,
     the action ends the hold without a roll (somebody shakes a creature
@@ -469,9 +471,7 @@ def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
             continue
         holds.append(_Hold(way, (identity, spec)))
     if held.entity_id not in live.dead_ids and _flames_on(live, held.entity_id):
-        holds.append(
-            _Hold(WayOut(BURNING, None, None, None, by_itself=True, by_others=False), None)
-        )
+        holds.append(_Hold(WayOut(BURNING, None, None, None, by_itself=True, by_others=True), None))
     return holds
 
 

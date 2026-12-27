@@ -37,7 +37,9 @@ rules can roll other dice than before with the same seed.
   `causes`.
 - Burning, as an Alchemist's Fire sets it: 1d4 Fire damage as each turn of the creature starts
   (`DamageApplied.source_id` is `burning`), and the way out `BURNING` for the `escape_grapple` intent, which
-  leaves whoever takes it Prone.
+  leaves whoever takes it Prone, and for the `help` intent of somebody within 5 feet.
+- `PlayerIntent.spell_id` on an `escape_grapple` or a `help` names which hold to end, where a creature has
+  several: a grapple and flames, say. Left out, the first is tried, and `help` on somebody dying stabilizes.
 
 ### Changed
 
@@ -65,8 +67,9 @@ rules can roll other dice than before with the same seed.
   Counterspell given in miles counts as miles, no longer as feet. One of 0 feet, or in any other unit,
   such as `touch` with a number, has no limit: before, the bare number counted as feet.
 - A Hex or a Hunter's Mark whose creature has dropped to 0 Hit Points can be cast on a new one without a
-  spell slot, at the spell's own level. `LiveCombatView.marks_to_move` names those spells by caster. The new
-  cast still starts the duration over.
+  spell slot, at the spell's own level: Hunter's Mark at once, Hex from the next turn on.
+  `LiveCombatView.marks_to_move` names those spells by caster, and `marks_to_move_later` the Hex that waits.
+  The new cast still starts the duration over.
 - The refusal of a trait choice that the species doesn't offer names those it does: `dr:acid`, `dr:cold`.
 
 ### Removed

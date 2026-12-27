@@ -657,9 +657,11 @@ def test_a_check_says_its_dc_when_it_has_one() -> None:
 
 def test_help_names_whom_it_is_for_and_a_pass_is_no_attempt() -> None:
     helps = IntentSubmitted(actor_id="char:elara", intent_type="help", target_id="mon:gob-1")
+    douses = helps.model_copy(update={"spell_id": "burning"})
     waits = IntentSubmitted(actor_id="char:elara", intent_type="pass")
-    assert narrate([helps, waits], NAMES).splitlines() == [
+    assert narrate([helps, douses, waits], NAMES).splitlines() == [
         "Elara takes the Help action on Goblin 1.",
+        "Elara smothers the flames on Goblin 1.",
         "Elara passes the turn.",
     ]
 
