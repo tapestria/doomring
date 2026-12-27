@@ -9069,7 +9069,7 @@ def _spell_and_level(
     """The spell an intent casts and the level it is cast at
     (``_counted_cast``), or ``None``."""
     if intent.intent_type == "cast_spell" and cast_spell is not None:
-        return cast_spell, (_asked_level(intent, cast_spell))
+        return cast_spell, _asked_level(intent, cast_spell)
     delegated = _delegated_cast(intent, activities)
     if delegated is None:
         return None
@@ -9659,13 +9659,14 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if counterspell is None:
         return False
     actor_id = current.entity_id
+    # A host's own content may give Counterspell no range in feet: then any distance will do.
     range_ft = _range_ft(counterspell.range)
-    assert range_ft is not None  # "Range: 60 feet"
+
+    def _in_range(reactor: Combatant) -> bool:
+        return range_ft is None or _reaches(live, reactor, current, range_ft)
 
     def _eligible(reactor: Combatant, pending: _PendingReaction) -> bool:
-        return _readied_cast_eligible(live, reactor, pending) and _reaches(
-            live, reactor, current, range_ft
-        )
+        return _readied_cast_eligible(live, reactor, pending) and _in_range(reactor)
 
     popped = _pop_pending_reaction(
         live, "cast_spell", triggering_actor_id=actor_id, eligible=_eligible
@@ -9676,7 +9677,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
                 chosen
                 for c in list(live.initiative)
                 if _is_enemy(live, c.entity_id, actor_id)
-                and _reaches(live, c, current, range_ft)
+                and _in_range(c)
                 and _combatant_can_see(live, c, current)
                 and (
                     chosen := _chosen_reaction(

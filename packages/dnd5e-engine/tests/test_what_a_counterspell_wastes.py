@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data import BundledAssetLoader
 from dnd5e_srd_data.schema.monster import Monster
+from dnd5e_srd_data.schema.spell import Spell, SpellRange, SpellRangeUnits
 
 from dnd5e_engine import CombatHandle, IntentRejectedError
 from dnd5e_engine.events import (
@@ -37,6 +38,20 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(BundledAssetLoader())
     yield
     set_lib_loader_for_tests(None)
+
+
+class _CounterspellRange(BundledAssetLoader):
+    """The bundled data with another range for Counterspell."""
+
+    def __init__(self, units: SpellRangeUnits, value: int | None) -> None:
+        super().__init__()
+        self._range = SpellRange(units=units, value=value)
+
+    def get_spell(self, slug: str) -> Spell | None:
+        spell = super().get_spell(slug)
+        if spell is None or slug != "counterspell":
+            return spell
+        return spell.model_copy(update={"range": self._range})
 
 
 class _Ones(random.Random):
@@ -105,6 +120,37 @@ def test_nothing_but_counterspell_can_be_readied_against_a_spell(spell_id: str |
     assert combatant(live, MAGE).action_available
     assert live.current_actor_id == MAGE
     assert live.pending_reactions == []
+
+
+# ── a host's own Counterspell ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("units", "value", "countered"),
+    [
+        (SpellRangeUnits.SPECIAL, None, True),
+        (SpellRangeUnits.SELF, None, True),
+        (SpellRangeUnits.FEET, None, True),
+        (SpellRangeUnits.MILES, 1, True),
+        (SpellRangeUnits.FEET, 5, False),
+    ],
+)
+def test_a_counterspell_reaches_as_far_as_its_range_says(
+    units: SpellRangeUnits, value: int | None, countered: bool
+) -> None:
+    """One without a range in feet reaches everybody."""
+    set_lib_loader_for_tests(_CounterspellRange(units, value))
+    handle, live = _begin(_mage(zone_id=cell_id(0, 4)), _hero())
+    _ready(handle, MAGE, "counterspell", 3)
+    act(handle, HERO, intent_type="cast_spell", spell_id="healing-word", target_id=MAGE)
+    assert [e.reason for e in events(live, CastFailed)] == ["countered"] * countered
+
+
+def test_a_cast_goes_on_where_nobody_knows_a_counterspell_without_a_range() -> None:
+    set_lib_loader_for_tests(_CounterspellRange(SpellRangeUnits.SPECIAL, None))
+    handle, live = _begin(_hero())
+    act(handle, HERO, intent_type="cast_spell", spell_id="healing-word", target_id=HERO)
+    assert [e.spell_id for e in events(live, SpellCast)] == ["healing-word"]
 
 
 # ── what a countered spell spends ────────────────────────────────────────────
