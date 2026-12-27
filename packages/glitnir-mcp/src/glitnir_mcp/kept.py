@@ -13,16 +13,20 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from hashlib import sha256
+from time import monotonic
 from zlib import compress, decompress
 
 from glitnir_mcp import srd
 from glitnir_mcp.campaign import Fight
 
-# All fights together.
+# All fights together: some 140 of 300 actions between 18 creatures on the biggest map, or 650 of
+# 30 actions.
 MOST_BYTES = 16 * 1024 * 1024
+# After an evening nobody comes back to it soon, and a deleted campaign leaves the memory too.
+MOST_IDLE_S = 6 * 60 * 60
 
 
-@dataclass(frozen=True)
+@dataclass
 class Kept:
     """A fight after its first ``steps`` commands, which used ``answers`` of its Reactions."""
 
@@ -32,6 +36,7 @@ class Kept:
     past: bytes
     # Mostly the events so far, which shrink to a tenth.
     packed: bytes
+    used_at: float
 
     @property
     def battle(self) -> bytes:
@@ -41,9 +46,11 @@ class Kept:
 
 @dataclass
 class Shelf:
-    """One copy of each fight. The ones untouched for longest go first."""
+    """One copy of each fight. The ones untouched for longest go first, and those untouched for
+    too long with the next fight that is kept."""
 
     most_bytes: int = MOST_BYTES
+    most_idle_s: float = MOST_IDLE_S
     _fights: OrderedDict[bytes, Kept] = field(default_factory=OrderedDict)
     _size: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -56,16 +63,18 @@ class Shelf:
             if kept is None:
                 return None
             self._fights.move_to_end(start)
+            kept.used_at = monotonic()
         return kept if _past(fight, kept.steps, kept.answers) == kept.past else None
 
     def keep(self, fight: Fight, steps: int, answers: int, battle: bytes) -> None:
         start = _start(fight)
-        kept = Kept(steps, answers, _past(fight, steps, answers), compress(battle, 1))
+        past = _past(fight, steps, answers)
+        kept = Kept(steps, answers, past, compress(battle, 1), monotonic())
         with self._lock:
             self._drop(start)
             self._fights[start] = kept
             self._size += len(kept.packed)
-            while self._size > self.most_bytes:
+            while self._size > self.most_bytes or self._is_idle():
                 self._drop(next(iter(self._fights)))
 
     def forget(self, fight: Fight) -> None:
@@ -77,6 +86,11 @@ class Shelf:
         with self._lock:
             self._fights.clear()
             self._size = 0
+
+    def _is_idle(self) -> bool:
+        """Whether nobody has come back to the oldest for too long."""
+        oldest = next(iter(self._fights.values()), None)
+        return oldest is not None and monotonic() - oldest.used_at > self.most_idle_s
 
     def _drop(self, start: bytes) -> None:
         if gone := self._fights.pop(start, None):

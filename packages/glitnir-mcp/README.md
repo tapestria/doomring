@@ -951,9 +951,9 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
 - Without accounts, whoever has a campaign's code can play it. The database keeps a hash of the
   code, never the code, so a lost code can't be recovered. Homebrew belongs to one campaign.
 - A fight is saved as its starting point, a dice seed and the actions taken. The server also keeps
-  the fights played last in memory, up to 16 MB, and goes on from there. A fight that isn't there is
-  played from its start, so it survives a restart, but not an update of the server, the engine or
-  the dataset.
+  the fights played last in memory, up to 16 MB and for six hours, and goes on from there. A fight that
+  isn't there is played from its start, which can take a few seconds after hundreds of actions. So it
+  survives a restart, but not an update of the server, the engine or the dataset.
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops

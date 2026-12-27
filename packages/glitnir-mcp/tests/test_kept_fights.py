@@ -7,22 +7,27 @@ import pickle
 import random
 import shutil
 import sqlite3
+from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 import pytest
 from dnd5e_engine.testing import registry
 
-from glitnir_mcp import battle, srd
+from glitnir_mcp import battle, kept, srd
 from glitnir_mcp.campaign import Fight
 from glitnir_mcp.kept import SHELF, Shelf
+from glitnir_mcp.maps import MapName
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
 from tests.conftest import BROM, MIRA, Player, playing
 
 Dice = Callable[[int], None]
+# What is in memory as a call comes: the fight as the last one left it, nothing, or now and then
+# nothing, after a restart, or an older copy, after another server on the same file played on.
+Memory = Literal["the last", "nothing", "anything"]
 WARDED = MIRA | {
     "class_levels": {"wizard": 9},
     "spells": [
@@ -30,7 +35,21 @@ WARDED = MIRA | {
         *("polymorph", "misty step", "summon dragon"),
     ],
 }
-FOES = ["ogre", "mage", "werewolf", "giant spider", "dire wolf", "young red dragon", "priest"]
+ODO = MIRA | {
+    "name": "Odo",
+    "class_levels": {"cleric": 5},
+    "subclass": "life",
+    "background": "acolyte",
+    "ability_scores": {"str": 10, "dex": 12, "con": 13, "int": 8, "wis": 15, "cha": 14},
+    "equipment": ["mace"],
+    "spells": ["spirit guardians", "healing word"],
+    "choices": [],
+}
+# The undead run from Turn Undead, and beasts from death.
+FOES = [
+    *("ogre", "mage", "werewolf", "giant spider", "dire wolf", "young red dragon", "priest"),
+    *("ghoul", "wight", "wolf"),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -55,18 +74,21 @@ def acted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _any_call(rng: random.Random) -> tuple[str, dict[str, Any]]:
     """One thing a player could ask for, possible or not."""
     foe = [rng.choice(FOES).title()]
-    friend = [rng.choice(["Brom", "Mira"])]
+    friend = [rng.choice(["Brom", "Mira", "Odo"])]
     acts: list[dict[str, Any]] = [
         *[{"action": "end_turn"}] * 4,
         *[{"action": "attack", "targets": foe}] * 3,
         *[{"action": "move", "targets": foe}] * 2,
-        {"action": "move", "cell": f"{rng.randrange(16)},{rng.randrange(10)}"},
+        {"action": "move", "cell": f"{rng.randrange(20)},{rng.randrange(12)}"},
         {"action": rng.choice(["dodge", "dash", "hide", "stand_up", "escape_grapple"])},
         {"action": rng.choice(["grapple", "shove"]), "targets": foe},
         {"action": "help", "targets": rng.choice([foe, friend])},
         {"action": rng.choice(["no_reaction", "react"]), "character": friend[0]},
         {"action": "use_item", "item": "potion of healing", "targets": friend},
         {"action": "use_feature", "feature": rng.choice(["second-wind", "action-surge"])},
+        {"action": "use_feature", "feature": "channel-divinity", "option": "turn undead"},
+        {"action": "cast_spell", "spell": rng.choice(["spirit guardians", "healing word"])}
+        | ({"targets": friend} if rng.random() < 0.5 else {}),
         {"action": "cast_spell", "spell": rng.choice(["haste", "misty step"]), "targets": friend},
         {"action": "cast_spell", "spell": "polymorph", "targets": friend, "form": "giant ape"},
         {"action": "cast_spell", "spell": "summon dragon"},
@@ -86,15 +108,20 @@ def _any_call(rng: random.Random) -> tuple[str, dict[str, Any]]:
     return rng.choice(others) if rng.random() < 0.15 else ("fight_action", rng.choice(acts))
 
 
-async def _played(database: Path, code: str, seed: int, *, forgetful: bool) -> list[str]:
+async def _played(database: Path, code: str, seed: int, memory: Memory) -> list[str]:
     """All a campaign says over one fight, and how it is saved after every call."""
-    rng, told = random.Random(seed), []
+    rng, luck, told = random.Random(seed), random.Random(seed), list[str]()
+    older = [({}, 0)]
     async with playing(create_server(Store(database))) as player:
 
         async def call(tool: str, arguments: dict[str, Any]) -> str:
-            if forgetful:
+            if memory == "nothing" or (memory == "anything" and luck.random() < 0.1):
                 SHELF.clear()
+            elif memory == "anything" and luck.random() < 0.4:
+                fights, SHELF._size = luck.choice(older[-4:])
+                SHELF._fights = OrderedDict(fights)
             result = await player.client.call_tool(tool, {"campaign": code} | arguments)
+            older.append((dict(SHELF._fights), SHELF._size))
             text = str(result.content[0].text)
             assert "Something went wrong" not in text
             told.append(text)
@@ -102,9 +129,10 @@ async def _played(database: Path, code: str, seed: int, *, forgetful: bool) -> l
             return text
 
         start = {
-            "monsters": rng.sample(FOES, 2),
+            "monsters": rng.sample(FOES, rng.choice([2, 3])),
             "distance_ft": rng.choice([5, 30]),
-            "map": "open-field",
+            "map": rng.choice(get_args(MapName)),
+            "allies": rng.choice([[], [], ["guard"]]),
         }
         text = await call("start_fight", start)
         for _ in range(45):
@@ -118,23 +146,26 @@ async def _played(database: Path, code: str, seed: int, *, forgetful: bool) -> l
             else:
                 text = await call(*_any_call(rng))
         await call("end_fight", {})
+    assert not registry
     return told
 
 
-@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("seed", range(8))
 async def test_a_random_fight_goes_on_as_if_played_from_its_start(
     player: Player, database: Path, tmp_path: Path, dice: Dice, acted: list[str], seed: int
 ) -> None:
-    await player.begin(BROM | {"class_levels": {"fighter": 9}}, WARDED)
+    await player.begin(BROM | {"class_levels": {"fighter": 9}}, WARDED, ODO)
     with closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    again = tmp_path / "again.db"
-    shutil.copy(database, again)
+    other, third = tmp_path / "other.db", tmp_path / "third.db"
+    shutil.copy(database, other)
+    shutil.copy(database, third)
     dice(seed)
-    from_memory = await _played(database, player.code, seed, forgetful=False)
+    from_memory = await _played(database, player.code, seed, "the last")
     spared, _ = len(acted), acted.clear()
-    assert await _played(again, player.code, seed, forgetful=True) == from_memory
+    assert await _played(other, player.code, seed, "nothing") == from_memory
     assert spared < len(acted) / 2
+    assert await _played(third, player.code, seed, "anything") == from_memory
 
 
 async def test_an_action_plays_only_itself(player: Player, dice: Dice, acted: list[str]) -> None:
@@ -221,6 +252,45 @@ async def test_a_fight_that_is_over_leaves_the_memory(player: Player) -> None:
     assert SHELF._fights
     await player.play("end_fight")
     assert not SHELF._fights
+
+
+async def test_a_fight_that_nobody_comes_back_to_leaves_the_memory(
+    player: Player, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codes = []
+    for hour in (0, 5, 10):
+        monkeypatch.setattr(kept, "monotonic", lambda now=hour * 3600: now)
+        if hour < 10:
+            await player.begin(BROM)
+            codes.append(player.code)
+            await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
+        else:
+            await player.play("fight_action", action="end_turn")
+    assert len(SHELF._fights) == 1
+    # It goes on all the same.
+    player.code = codes[0]
+    assert "Brom's turn" in await player.play("fight_action", action="end_turn")
+
+
+async def test_a_reply_does_not_ask_the_engine_for_each_creature(
+    player: Player, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How the fight stands takes the engine longer to put together than most actions."""
+    asked: list[int] = []
+    look = battle.get_live
+    monkeypatch.setattr(battle, "get_live", lambda handle: asked.append(1) or look(handle))
+    await player.begin(BROM)
+    counts = []
+    for foes in (1, 12):
+        await player.play("start_fight", monsters=["shrieker fungus"] * foes, map="arena")
+        text = await player.play("fight_action", action="no_reaction")
+        while "Brom's turn" not in text:
+            text = await player.play("fight_action", action="end_turn")
+        asked.clear()
+        await player.play("fight_action", action="move", cell="3,3")
+        counts.append(len(asked))
+        await player.play("end_fight")
+    assert counts[0] == counts[1] < 10
 
 
 @pytest.mark.parametrize(

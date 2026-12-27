@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- An action in a fight with many creatures takes the server about half the time it took.
+- A fight that nobody played on for six hours leaves the server's memory with the next fight that comes in.
+  It goes on from its record, as after a restart.
+
 ## [0.18.0]
 
 Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits

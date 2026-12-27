@@ -15,6 +15,7 @@ import uuid
 from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from functools import cache
 from importlib.metadata import version
 from typing import Literal
 
@@ -89,8 +90,13 @@ _PLAYS = "5"
 
 def rules_version() -> str:
     """What a recorded fight depends on. The driver below is part of it."""
-    packages = ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp")
-    return "/".join([*map(version, packages), _PLAYS])
+    return "/".join([*_versions(), _PLAYS])
+
+
+@cache
+def _versions() -> tuple[str, ...]:
+    """Read from files on the disk, and a running server keeps the ones it began with."""
+    return tuple(map(version, ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp")))
 
 
 _REFUSALS = frozenset({"cast_failed", "attack_failed", "move_failed"})
@@ -143,10 +149,18 @@ class Battle:
     # The Reaction the fight stopped to ask about. Nothing can happen in this
     # battle any more: the answer is given by playing the fight again with it.
     question: ReactionOffer | None = None
+    # A reply asks for the view a hundred times, and nothing moves meanwhile.
+    _seen: LiveCombatView | None = field(default=None, init=False, repr=False)
 
     @property
     def view(self) -> LiveCombatView:
-        return get_live(self.handle)
+        """The fight as it stands. Whatever moves the engine calls ``_moved`` after it."""
+        if self._seen is None:
+            self._seen = get_live(self.handle)
+        return self._seen
+
+    def _moved(self) -> None:
+        self._seen = None
 
     def current(self) -> Combatant:
         view = self.view
@@ -183,6 +197,7 @@ class Battle:
 
     def collect(self) -> list[CombatEvent]:
         """Take what the engine just reported."""
+        self._moved()
         events = drain_pending_events(self.handle)
         for event in events:
             if isinstance(event, CombatantJoined):
@@ -230,12 +245,15 @@ class Battle:
         except _AskedError as asked:
             self.collect()
             self.question = asked.offer
+        finally:
+            self._moved()
 
     def hold_back(self, who: Collection[str] | None) -> None:
         """Whichever characters make no Opportunity Attacks from here on; ``None`` when
         nobody said anything here."""
         for character in self.characters if who is not None else ():
             hold_opportunity_attacks(self.handle, character, hold=character in (who or ()))
+        self._moved()
 
     async def play(self, fight: Fight, steps: range) -> None:
         """Steps the engine once accepted."""
