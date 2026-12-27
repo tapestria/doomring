@@ -1017,6 +1017,19 @@ def translate_weapon_yaml(
     )
 
 
+_SPENDS_ONE: dict[str, Any] = {
+    "consumption": {
+        "targets": [
+            {
+                "type": "itemUses",
+                "target": "",
+                "value": "1",
+                "scaling": {"mode": "", "formula": ""},
+            }
+        ]
+    }
+}
+
 #: What upstream's items have other than the SRD 5.2 text, by item and activity: the
 #: activity's fields to set, nested as they are in the canonical JSON.
 _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
@@ -1035,6 +1048,12 @@ _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
     # "When you hit with a ranged attack using this weapon, it deals an extra 1d8 Force
     # damage": not in melee.
     ("dwarven-thrower", "bd1kKOncfoLha8CT"): {"damage": {"parts": []}},
+    # "you can expend 1 charge to cast"; "This property can't be used again until the next
+    # dawn"; and a potion is drunk once. Upstream counts the uses and spends none.
+    ("wand-of-polymorph", "dJ9lbA7B6ysE0Md8"): _SPENDS_ONE,
+    ("wand-of-web", "P7PnWcum8exAm2EG"): _SPENDS_ONE,
+    ("cape-of-the-mountebank", "qsuojT0nn8ZkAY19"): _SPENDS_ONE,
+    ("potion-of-longevity", "niBBHKpYLYlPmSar"): _SPENDS_ONE,
 }
 
 

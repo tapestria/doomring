@@ -86,3 +86,25 @@ def test_a_successful_save_leaves_what_the_stat_block_says() -> None:
                     )
                     read += 1
     assert read > 20
+
+
+def test_what_counts_its_uses_spends_them() -> None:
+    """A walk over the magic items with charges, or a number of uses, and one thing to do
+    with them. The Boots of Speed count seconds."""
+    free = []
+    walked = 0
+    for slug in LOADER.list_slugs("items"):
+        item = LOADER.get_item(slug)
+        if item is None or item.item_kind != "magic_item" or item.uses is None:
+            continue
+        if not item.uses.max.isdigit() or not item.activities:
+            continue
+        walked += 1
+        if not any(
+            target.type in ("itemUses", "activityUses")
+            for activity in item.activities
+            for target in activity.consumption.targets
+        ):
+            free.append(slug)
+    assert walked > 60
+    assert free == ["boots-of-speed"]

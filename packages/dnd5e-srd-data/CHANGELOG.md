@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the Giggling Magic of the Copper Dragons.
 - Color Spray and Divine Word give the Blinded and Deafened conditions, and Ray of Sickness the Poisoned
   condition: their effects had no condition, or were missing. Sequester affects only a willing creature.
+- A Wand of Polymorph, a Wand of Web, a Cape of the Mountebank and a Potion of Longevity spend a use when
+  they are used. They had their uses counted and none spent.
 
 ## [0.14.0]
 
