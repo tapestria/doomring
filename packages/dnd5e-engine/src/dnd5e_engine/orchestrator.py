@@ -3801,14 +3801,14 @@ def _attacker_context_kwargs(
             live, current.entity_id, target_list, origin_cell=origin_cell
         ),
         "target_distance_ft": _target_distance_map(live, current.entity_id, target_list),
-        # SRD 5.2 §Actions in Combat — Dodge (C16b): *"any attack roll made
+        # SRD 5.2 §Actions in Combat, Dodge (C16b): *"any attack roll made
         # against you has Disadvantage if you can see the attacker"*: the
         # dodging target must also see THIS attacker (``current``).
         "target_dodging": {
             t.entity_id: _dodge_benefit_active(live, t) and _combatant_can_see(live, t, current)
             for t in target_list
         },
-        # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: from an
+        # SRD 5.2 §Actions in Combat, Help, Assist an Attack Roll: from an
         # ally of the attacker, a monster's or a character's. The one-use pop
         # fires after resolution.
         "target_help_advantage": _target_help_advantage_map(live, current.entity_id, target_list),
@@ -3824,24 +3824,24 @@ def _attacker_context_kwargs(
         # into attack disadvantage (attack.py, "ranged_in_melee") for an
         # effectively-ranged attack.
         "attacker_ranged_in_melee": _hostile_adjacent_to_attacker(live, current),
-        # SRD 5.2 §Weapon Mastery — Vex / Sap: PRE-RESOLVED per-target
+        # SRD 5.2 §Weapon Mastery, Vex / Sap: PRE-RESOLVED per-target
         # vex-grant / per-attacker sap-mark flags. A monster's attack makes
         # neither (no ``Weapon``), but can use up what a weapon hit left.
         "attacker_vex_advantage": _attacker_vex_advantage_map(live, current.entity_id, target_list),
         "attacker_sapped": current.entity_id in live.sap_marks,
-        # C18 §Monster action economy — Legendary Resistance sidecars: any
+        # C18 §Monster action economy, Legendary Resistance sidecars: any
         # resolution can force a save on a creature holding a pre-armed
         # conversion.
         "legendary_resistance_armed": payload["legendary_resistance_armed"],
         "legendary_resistances_remaining_by_entity": payload[
             "legendary_resistances_remaining_by_entity"
         ],
-        # C18 §Monster action economy — Pack Tactics holds whichever entry
+        # C18 §Monster action economy, Pack Tactics holds whichever entry
         # point drives its bearer: a monster's turn, a form's (C21) or a
         # host-driven monster's. ``attack.py`` applies it only to an attacker
         # carrying the trait.
         "pack_tactics_ally_adjacent": _pack_tactics_map(live, current, target_list),
-        # C18 §Monster action economy — Undead Fortitude is a TARGET-side
+        # C18 §Monster action economy, Undead Fortitude is a TARGET-side
         # trait, so this handshake dict is threaded at every
         # ``build_activity_context`` call site. See ``_LiveCombat.
         # undead_fortitude_holds`` / the ``ActivityResolutionContext``
@@ -3868,7 +3868,7 @@ def _monster_context_kwargs(
     return _attacker_context_kwargs(
         live, current, target_list, payload, origin_cell=origin_cell
     ) | {
-        # C18 §Monster action economy — Sunlight Sensitivity: a monster
+        # C18 §Monster action economy, Sunlight Sensitivity: a monster
         # attack/cast is the only path its bearer resolves through today.
         "attacker_in_sunlight": live.scene_sunlight,
         # C21: a transformed monster's turn rolls at its form's real
@@ -6235,7 +6235,7 @@ def _roll_unarmed_option_save(
     target: Combatant,
     option: Literal["grapple", "shove"],
 ) -> SaveRolled:
-    """SRD 5.2 Unarmed Strike — Grapple/Shove: the save both options make against
+    """SRD 5.2 Unarmed Strike, Grapple/Shove: the save both options make against
     ``_unarmed_option_dc(attacker)``. A deterministic-choice policy, since the
     engine has no player-facing choice prompt: the target saves with
     whichever of STR/DEX has the higher save modifier (tie -> STR), via
@@ -17085,7 +17085,7 @@ def _resolve_readied_spell_cast(
     """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
 
     ``_cast_as_reaction``, then the spell's own activities against the reactor as
-    sole target through the SAME typed resolver every on-turn cast uses — no
+    sole target through the SAME typed resolver every on-turn cast uses: no
     bespoke Shield-only mechanics. Any ``EffectApplied`` this produces on the
     reactor with a round-scoped duration is registered for the off-turn
     expiry fix (``reaction_effects_pending_expiry`` — see
@@ -17267,7 +17267,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if save_activity is None:
         return False
 
-    # Counterspell is paid for whether or not it succeeds — only the
+    # Counterspell is paid for whether or not it succeeds, only the
     # INTERRUPTED spell's slot is preserved, below.
     actx = _cast_as_reaction(live, reactor, counterspell, popped, [current])
     pre_event_count = len(live.event_log)
