@@ -2571,11 +2571,7 @@ def _pc_attack_out_of_range(live: _LiveCombat, actor_id: str, intent: PlayerInte
     # narrower normal/long distinction lives in ``_target_beyond_normal_range_map``
     # and is folded into a Disadvantage source (``attack.py``), never a reject.
     _normal_band, max_band = weapon_bands
-    attacker_zone = live.actor_zone.get(actor_id)
-    target_zone = live.actor_zone.get(intent.target_id)
-    if attacker_zone is None or target_zone is None:
-        return False
-    return not _in_range_with_los(live.topology, attacker_zone, target_zone, max_band)
+    return not _id_reaches(live, actor_id, intent.target_id, max_band)
 
 
 def _attack_out_of_range_failure(
@@ -3615,7 +3611,13 @@ def _volley(actor: Combatant, cast: CastActivity | None, spell: Spell | None) ->
 
 
 def _reaches(live: _LiveCombat, actor: Combatant, target: Combatant, range_ft: int) -> bool:
-    here, there = live.actor_zone.get(actor.entity_id), live.actor_zone.get(target.entity_id)
+    return _id_reaches(live, actor.entity_id, target.entity_id, range_ft)
+
+
+def _id_reaches(live: _LiveCombat, actor_id: str, target_id: str, range_ft: int) -> bool:
+    """``_in_range_with_los`` between two creatures; one with no place on the map is
+    never out of range."""
+    here, there = live.actor_zone.get(actor_id), live.actor_zone.get(target_id)
     if here is None or there is None:
         return True
     return _in_range_with_los(live.topology, here, there, range_ft)
@@ -3882,6 +3884,17 @@ def _monster_context_kwargs(
     }
 
 
+#: What a context has to say of its spell when no spell is cast.
+_NO_SPELL: Final[Mapping[str, Any]] = {
+    "slot_level": None,
+    "base_spell_level": None,
+    "spellcasting_ability": None,
+    "concentration": False,
+    "source_passive_effects": [],
+    "spell_book": {},
+}
+
+
 def _monster_attack_context(
     live: _LiveCombat,
     actor: Combatant,
@@ -3910,15 +3923,10 @@ def _monster_attack_context(
         target_list,
         rng=rng,
         event_emitter=event_emitter,
-        slot_level=None,
-        base_spell_level=None,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
         # Monster/reaction paths don't delegate casts yet — PC-path
         # delegation lives in _build_cast_spell_book; extending it here
         # is a recorded follow-up.
-        spell_book={},
+        **_NO_SPELL,
         is_opportunity_attack=is_opportunity_attack,
         knock_out_ids=_knocked_out_unasked(live, actor, target_list),
         **(
@@ -5658,45 +5666,26 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
         )
 
 
-def _reject_invalid_grapple_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
-    """Raise ``IntentRejectedError("out_of_range")`` for an out-of-reach /
-    dead / missing Grapple target, or ``"target_invalid"`` for the actor itself; a
-    no-op for every other intent type.
+def _reject_invalid_unarmed_option_target(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent
+) -> None:
+    """Raise ``IntentRejectedError`` for a Grapple or a Shove of the actor itself
+    (``"target_invalid"``) or of a missing or dead creature or one out of reach
+    (``"out_of_range"`` for a Grapple, ``"target_invalid"`` for a Shove); a no-op for
+    every other intent type.
 
-    SRD 5.2 Unarmed Strike — Grapple has the same 5-ft reach shape as Help's
-    "an enemy within 5 feet of you", so this reuses ``_help_target_invalid``'s
-    liveness/distance predicate — only the rejection reason differs (Grapple
-    has no dedicated ``...Failed`` event either, so — like Help — an invalid
-    target raises directly rather than emitting one). Split out purely to
-    keep ``submit_player_intent``'s cyclomatic complexity under the lint
-    ceiling (mirrors ``_reject_invalid_help_target``).
-    """
-    if intent.intent_type == "grapple" and (
-        intent.target_id == actor_id or _help_target_invalid(live, actor_id, intent)
-    ):
+    SRD 5.2 Unarmed Strike has the same 5-ft reach shape as Help's "an enemy
+    within 5 feet of you", so this reuses ``_help_target_invalid``'s
+    liveness/distance predicate; like Help, neither has a ``...Failed`` event of
+    its own to emit."""
+    option = intent.intent_type
+    if option not in _UNARMED_OPTIONS:
+        return
+    at_itself = intent.target_id == actor_id
+    if at_itself or _help_target_invalid(live, actor_id, intent):
         raise IntentRejectedError(
-            "target_invalid" if intent.target_id == actor_id else "out_of_range",
-            f"actor_id={actor_id!r} grapple target {intent.target_id!r} is not another "
-            "living combatant within reach (5 ft)",
-        )
-
-
-def _reject_invalid_shove_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
-    """Raise ``IntentRejectedError("target_invalid")`` for an out-of-reach /
-    dead / missing Shove target, or the actor itself; a no-op for every other
-    intent type.
-
-    SRD 5.2 Unarmed Strike — Shove has the same 5-ft reach shape as Grapple,
-    so this reuses ``_help_target_invalid``'s liveness/distance predicate,
-    as Grapple does. Split out purely to keep
-    ``submit_player_intent``'s cyclomatic complexity under the lint ceiling
-    (mirrors ``_reject_invalid_grapple_target``)."""
-    if intent.intent_type == "shove" and (
-        intent.target_id == actor_id or _help_target_invalid(live, actor_id, intent)
-    ):
-        raise IntentRejectedError(
-            "target_invalid",
-            f"actor_id={actor_id!r} shove target {intent.target_id!r} is not another "
+            "out_of_range" if option == "grapple" and not at_itself else "target_invalid",
+            f"actor_id={actor_id!r} {option} target {intent.target_id!r} is not another "
             "living combatant within reach (5 ft)",
         )
 
@@ -7065,12 +7054,8 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # ``.get("range_ft")`` None did. Mirrors the casting-time/range gating
     # pattern in submit_player_intent.
     move_mark_spell = get_lib_loader().get_spell(_MOVE_MARK_SPELL_SLUG)
-    range_ft = (
-        move_mark_spell.range.value
-        if move_mark_spell is not None and move_mark_spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
-    if isinstance(range_ft, int) and range_ft > 0:
+    range_ft = _range_ft(move_mark_spell.range) if move_mark_spell is not None else None
+    if range_ft is not None:
         caster_zone = live.actor_zone.get(caster.entity_id)
         target_zone = live.actor_zone.get(new_target_id)
         if (
@@ -12776,6 +12761,15 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # steps: a step that provokes first closes the run walked so far, so the
     # attack lands between the two events.
     run_start, run_ft, position = start_zone, 0, start_zone
+
+    def tell_run() -> None:
+        _emit(
+            live,
+            ActorMoved(
+                actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
+            ),
+        )
+
     upright = "prone" not in _condition_names(current)
     for next_cell in path[1:]:
         step_distance = live.topology.edge_distance(position, next_cell, slow=slow)
@@ -12784,12 +12778,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         if run_ft and _opportunity_attackers(
             live, mover_id=actor_id, from_cell=position, to_cell=next_cell
         ):
-            _emit(
-                live,
-                ActorMoved(
-                    actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
-                ),
-            )
+            tell_run()
             run_start, run_ft = position, 0
         if _fire_opportunity_attacks_on_step(
             live, mover_id=actor_id, from_cell=position, to_cell=next_cell
@@ -12805,24 +12794,14 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         position = next_cell
         run_ft += step_distance
         if _step_is_told(live, actor_id):
-            _emit(
-                live,
-                ActorMoved(
-                    actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
-                ),
-            )
+            tell_run()
             run_start, run_ft = position, 0
             if _walk_must_stop(live, actor_id, upright=upright):
                 break
     # A summon dropped to 0 HP on the way has left the order, and its
     # departure already opened the next turn: no ActorMoved.
     if run_ft and _find_combatant(live, actor_id) is not None:
-        _emit(
-            live,
-            ActorMoved(
-                actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
-            ),
-        )
+        tell_run()
     # Turn stays live — no TurnEnded, no current_turn_index advance.
 
 
@@ -13050,11 +13029,7 @@ def _construct_cast_failure(
         return None
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(spell_id)
-    range_ft = (
-        spell.range.value
-        if spell is not None and spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
+    range_ft = _range_ft(spell.range) if spell is not None else None
     in_range = intent.target_zone_id is None or (
         caster_cell is not None
         and range_ft is not None
@@ -13815,11 +13790,7 @@ def _summon_placement(
     """
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(intent.spell_id or "")
-    range_ft = (
-        spell.range.value
-        if spell is not None and spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
+    range_ft = _range_ft(spell.range) if spell is not None else None
     if caster_cell is None or range_ft is None:
         return None, "out_of_range"
     if intent.target_zone_id is not None:
@@ -14485,11 +14456,9 @@ def _stat_block_target_out_of_range(
     explicit ``ft`` range, else the attacker's melee reach). ``False`` with no
     target or an untracked position, as the weapon-reach gate does."""
     range_ft = _monster_attack_range_ft(activities, current.melee_reach_ft)
-    attacker_zone = live.actor_zone.get(current.entity_id)
-    target_zone = live.actor_zone.get(target_id) if target_id is not None else None
-    if range_ft is None or attacker_zone is None or target_zone is None:
+    if range_ft is None or target_id is None:
         return False
-    return not _in_range_with_los(live.topology, attacker_zone, target_zone, range_ft)
+    return not _id_reaches(live, current.entity_id, target_id, range_ft)
 
 
 def _no_spells(current: Combatant, intent: PlayerIntent) -> CastFailed | None:
@@ -14902,22 +14871,13 @@ def _action_economy_gate_failure(
     """
     if intent.intent_type == "pass":
         return None
+    unpaid = CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_action_economy"
+    )
     if is_bonus_action:
-        if not current.bonus_action_available:
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
-        return None
+        return None if current.bonus_action_available else unpaid
     if is_reaction_cast:
-        if not current.reaction_available:
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
-        return None
+        return None if current.reaction_available else unpaid
     intent_type = _economy_intent_type(intent)
     extra_action = _extra_action_funds(current, intent_type)
     if intent_type == "attack":
@@ -14954,11 +14914,7 @@ def _action_economy_gate_failure(
         return None
     if not current.action_available and not extra_action:
         if intent.intent_type == "cast_spell":
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
+            return unpaid
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={current.entity_id!r} has no Action remaining this turn",
@@ -17011,12 +16967,7 @@ def _own_feature_context(
         [target],
         rng=live.rng,
         event_emitter=_resolution_emitter(live, owner),
-        slot_level=None,
-        base_spell_level=None,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
+        **_NO_SPELL,
         effect_source=EffectSource(
             kind="feature", id=feature_id, name=feature.name if feature is not None else feature_id
         ),
@@ -17275,17 +17226,13 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if counterspell is None:
         return False
     actor_id = current.entity_id
-    caster_zone = live.actor_zone.get(actor_id)
-
-    def _reaches(reactor: Combatant) -> bool:
-        range_ft = counterspell.range.value
-        reactor_zone = live.actor_zone.get(reactor.entity_id)
-        if range_ft is None or reactor_zone is None or caster_zone is None:
-            return True  # no geometry ⇒ no penalty (engine-wide convention)
-        return _in_range_with_los(live.topology, reactor_zone, caster_zone, int(range_ft))
+    range_ft = _range_ft(counterspell.range)
+    assert range_ft is not None  # "Range: 60 feet"
 
     def _eligible(reactor: Combatant, pending: _PendingReaction) -> bool:
-        return _readied_cast_eligible(live, reactor, pending) and _reaches(reactor)
+        return _readied_cast_eligible(live, reactor, pending) and _reaches(
+            live, reactor, current, range_ft
+        )
 
     popped = _pop_pending_reaction(
         live, "cast_spell", triggering_actor_id=actor_id, eligible=_eligible
@@ -17296,7 +17243,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
                 chosen
                 for c in list(live.initiative)
                 if _is_enemy(live, c.entity_id, actor_id)
-                and _reaches(c)
+                and _reaches(live, c, current, range_ft)
                 and _combatant_can_see(live, c, current)
                 and (
                     chosen := _chosen_reaction(
@@ -17767,14 +17714,9 @@ async def _resolve_player_intent(
     # ceiling.
     _reject_invalid_help_target(live, actor_id, intent)
 
-    # SRD 5.2 Unarmed Strike — Grapple: same reach-gate placement discipline
-    # as Help above. Split out purely to keep this dispatcher's cyclomatic
-    # complexity under the lint ceiling.
-    _reject_invalid_grapple_target(live, actor_id, intent)
-
-    # SRD 5.2 Unarmed Strike — Shove: same reach-gate placement discipline
-    # as Grapple above.
-    _reject_invalid_shove_target(live, actor_id, intent)
+    # SRD 5.2 Unarmed Strike, Grapple and Shove: same reach-gate placement
+    # discipline as Help above.
+    _reject_invalid_unarmed_option_target(live, actor_id, intent)
 
     # SRD 5.2 "Ending a Grapple" — an ``escape_grapple`` intent from an actor
     # that nothing holds has nothing to escape from. Gated BEFORE any budget is
@@ -17806,8 +17748,8 @@ async def _resolve_player_intent(
     # "Ending a Grapple". Every one is Action-cost (already spent above),
     # resolves no activities of its own, and ends the turn immediately; each
     # target/actor-state gate already ran before any budget was touched
-    # (``_reject_invalid_help_target`` / ``_reject_invalid_grapple_target`` /
-    # ``_reject_invalid_shove_target`` / ``_named_escape``). Collapsed into
+    # (``_reject_invalid_help_target`` / ``_reject_invalid_unarmed_option_target`` /
+    # ``_named_escape``). Collapsed into
     # one dispatch call — see ``_dispatch_simple_turn_ending_intent``'s
     # docstring.
     if _dispatch_simple_turn_ending_intent(live, current, actor_id, intent):
@@ -18558,12 +18500,7 @@ def _weapon_opportunity_attack_context(
         targets,
         rng=rng,
         event_emitter=event_emitter,
-        slot_level=None,
-        base_spell_level=None,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
+        **_NO_SPELL,
         is_opportunity_attack=True,
         activity_source_id=attack.source_id,
         knock_out_ids=_knocked_out_unasked(live, reactor, targets),
@@ -19169,12 +19106,7 @@ def _deal_adjudicated_damage(
             [target],
             rng=live.rng,
             event_emitter=lambda event: _emit(live, event),
-            slot_level=None,
-            base_spell_level=None,
-            spellcasting_ability=None,
-            concentration=False,
-            source_passive_effects=[],
-            spell_book={},
+            **_NO_SPELL,
             passive_damage_modifiers=payload["passive_damage_modifiers"],
             save_modifiers=payload["save_modifiers"],
             undead_fortitude_holds=live.undead_fortitude_holds,
