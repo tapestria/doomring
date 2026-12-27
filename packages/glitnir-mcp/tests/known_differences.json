@@ -110,7 +110,7 @@
    "and psychic damage [], the SRD: [to be used as a vehicle the apparatus requires one (+336 words)]"
   ],
   "items/armor-of-resistance": [
-   "the following table [], the SRD: [1d10 damage type 1 acid 2 cold 3 fire 4 (+13 words)]"
+   "following table 1d10 [], the SRD: [damage type]"
   ],
   "items/bag-of-beans": [
    "determine it randomly [], the SRD: [1d100 effect 01 5d4 toadstools sprout if a creature eats (+418 words)]"
@@ -244,7 +244,7 @@
    "2 hit points [when you drink this potion whatever its potency the potions (+5 words)], the SRD: []"
   ],
   "items/potion-of-resistance": [
-   "the following table [], the SRD: [1d10 damage type 1 acid 2 cold 3 fire 4 (+13 words)]"
+   "following table 1d10 [], the SRD: [damage type]"
   ],
   "items/potters-tools": [
    "gp ability intelligence [weight 3 lb], the SRD: []"
@@ -254,7 +254,7 @@
    "a bonus action [], the SRD: [the type of gem determines the elemental as shown in (+21 words)]"
   ],
   "items/ring-of-resistance": [
-   "the following table [], the SRD: [1d10 damage type gemstone 1 acid pearl 2 cold tourmaline (+24 words)]"
+   "following table 1d10 [], the SRD: [damage type gemstone]"
   ],
   "items/ring-of-shooting-stars": [
    "spheres lightning damage [], the SRD: [number of spheres lightning damage]",

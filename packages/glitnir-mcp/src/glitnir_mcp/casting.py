@@ -7,7 +7,7 @@ spell's name: "Aid on Brom and Finn", "end Mage Armor".
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
 from dnd5e_engine.rules.dice import ability_modifier
@@ -278,10 +278,11 @@ def _take_off(
     campaign: Campaign,
     is_meant: Callable[[Character | Npc, Lasting], bool],
     *,
-    healed: bool = False,
+    healed: Collection[str] = (),
 ) -> str:
     """End the spells that ``is_meant`` picks, and name them. Hit Points above a maximum that
-    Aid no longer raises go with it. ``healed``: a rest is about to change the others."""
+    Aid no longer raises go with it. ``healed``: the ids of those whom a Long Rest is about
+    to heal."""
     said = []
     for who in lasting.everyone(campaign):
         gone = [one for one in who.lasting if is_meant(who, one)]
@@ -290,7 +291,7 @@ def _take_off(
         who.lasting = [one for one in who.lasting if one not in gone]
         left = ""
         if lasting.hp_raise(gone):
-            left = f" ({_below_the_maximum(who, healed=healed)})"
+            left = f" ({_below_the_maximum(who, healed=who.id in healed)})"
         said += [f"{lasting.name_of(one)} on {who.name}{left}" for one in gone]
     return ", ".join(said)
 
@@ -298,12 +299,10 @@ def _take_off(
 def _below_the_maximum(who: Character | Npc, *, healed: bool) -> str:
     if isinstance(who, Npc):
         who.wounds = max(-lasting.hp_raise(who.lasting), who.wounds)
-    else:
-        top = roster.sheet_of(who).hp_max
-        who.hp = min(who.hp, top)
-        if not healed:
-            return f"now {who.hp}/{top} HP"
-    return "their Hit Point maximum is back to what it was"
+        return "their Hit Point maximum is back to what it was"
+    top = roster.sheet_of(who).hp_max
+    who.hp = top if healed else min(who.hp, top)
+    return f"now {who.hp}/{top} HP"
 
 
 def _let_go(campaign: Campaign, caster: Character | Npc, why: str) -> str:
@@ -312,13 +311,13 @@ def _let_go(campaign: Campaign, caster: Character | Npc, why: str) -> str:
     return f"{caster.name} lets go of a spell{f' {why}' if why else ''}: {ended}." if ended else ""
 
 
-def time_passed(campaign: Campaign, *, long: bool) -> str:
-    """A rest of the heroes, for every spell that is on. SRD 5.2: a Short Rest is "a 1-hour
-    period", and no spell here outlasts the 8 hours of a Long Rest."""
+def time_passed(campaign: Campaign, resting: Collection[str], *, long: bool) -> str:
+    """A rest of the heroes ``resting``, by id, for every spell that is on. SRD 5.2: a Short
+    Rest is "a 1-hour period", and no spell here outlasts the 8 hours of a Long Rest."""
     for who in lasting.everyone(campaign):
         for one in who.lasting:
             one.hours = 0 if long else one.hours - 1
-    ended = _take_off(campaign, lambda _, one: one.hours <= 0, healed=True)
+    ended = _take_off(campaign, lambda _, one: one.hours <= 0, healed=resting if long else ())
     return f"Their time is over: {ended}." if ended else ""
 
 

@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from dnd5e_engine.activities.conjuration import TransformSource
-from dnd5e_engine.combat.effect_projection import _marks_to_move
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
     BURNING,
@@ -25,7 +24,12 @@ from dnd5e_engine.combat.roster import (
     _turned_by,
     _ways_out,
 )
-from dnd5e_engine.combat.targeting import _condition_sources, _covered_cells, _standing_in
+from dnd5e_engine.combat.targeting import (
+    _condition_sources,
+    _covered_cells,
+    _marks_to_move,
+    _standing_in,
+)
 from dnd5e_engine.events import AreaShape
 from dnd5e_engine.outcome import CombatOutcome, DeathRecord
 from dnd5e_engine.spatial import parse_cell

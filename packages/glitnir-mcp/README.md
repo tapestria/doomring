@@ -803,8 +803,8 @@ a condition. It is a last resort, and it always shows:
   that gives it, such as half of the damage that was told.
 - Rulings need a reason, which the players read. The reply marks each one "not from the rules
   engine", the end of the fight lists it, and it stays on the campaign.
-- A fight takes 5. Ending a condition doesn't count, nor does a ruling that names a creature, spell,
-  item or feature of the fight as its rule: the server leaves such texts to the assistant.
+- A fight takes 5. Ending a condition doesn't count, nor do rulings that name a creature, spell,
+  item or feature of the fight as their rule: the server leaves such texts to the assistant.
 - The creature's Resistances and Immunities still apply.
 - Outside a fight, rulings can only bring back a dead character or NPC, with 1 Hit Point.
 

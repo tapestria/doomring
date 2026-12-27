@@ -372,7 +372,7 @@ async def test_a_long_rest_that_ends_aid_tells_one_hit_point_total(player: Playe
     await player.play("change_hp", character=name, kind="damage", amount="9")
     text = await player.play("take_rest", kind="long")
     totals = re.findall(r"\d+/\d+ HP", text)
-    assert "Aid on" in text and len(totals) == 1
+    assert "Aid on" in text and len(totals) == 2 and len(set(totals)) == 1
 
 
 async def test_a_curse_moves_on_from_the_fallen_without_a_slot(player: Player) -> None:

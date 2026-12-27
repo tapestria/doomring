@@ -1682,7 +1682,8 @@ class _Tools:
             )
         rng = new_rng()
         # An NPC may rest in a call of its own after the heroes, and that is the same night.
-        ended = casting.time_passed(state, long=kind == "long") if resting else ""
+        asleep = [c.id for c in resting]
+        ended = casting.time_passed(state, asleep, long=kind == "long") if resting else ""
         lines = [roster.rest(c, kind=kind, dice=spend.get(c.id, 0), rng=rng) for c in resting]
         lines += map(npcs.long_rest, guests)
         lines += filter(None, [ended])

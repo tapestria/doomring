@@ -185,7 +185,6 @@ from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
     _fold_active_effect_changes,  # noqa: F401
-    _marks_to_move,
     _project_target_modifiers,  # noqa: F401
     _save_entry,
     _settled_saves,
@@ -360,6 +359,7 @@ from dnd5e_engine.combat.targeting import (
     _id_reaches,
     _in_range_with_los,
     _is_enemy,
+    _marks_to_move,
     _monster_attack_range_ft,
     _movement_by_cell,
     _occupied_cells,

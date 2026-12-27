@@ -89,34 +89,6 @@ def _on_hit_extra_damage(
     return extra
 
 
-# The spells whose caster can take a Bonus Action to put them on a new creature.
-_MOVING_MARKS = ("hex", "hunters-mark")
-
-
-def _marks_to_move(live: _LiveCombat, caster_id: str) -> frozenset[str]:
-    """The spells ``caster_id`` can put on a new creature without a slot. SRD 5.2 Hex: "If
-    the target drops to 0 Hit Points before this spell ends, you can take a Bonus Action on a
-    later turn to curse a new creature." """
-    standing = {c.entity_id for c in live.initiative if c.is_alive and c.hp_current > 0}
-    return frozenset(
-        slug
-        for slug in _MOVING_MARKS
-        if (marked := _marked_by(live, caster_id, slug)) and not marked & standing
-    )
-
-
-def _marked_by(live: _LiveCombat, caster_id: str, spell_slug: str) -> frozenset[str]:
-    """The creatures an effect of ``caster_id``'s own ``spell_slug`` is on."""
-    return frozenset(
-        target_id
-        for target_id, effects in live.active_effects.items()
-        for effect in effects
-        if effect.source is not None
-        and effect.source.id == spell_slug
-        and effect.origin.split(":", 2)[2:] == [caster_id]
-    )
-
-
 def _shown_up_by(
     live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
 ) -> dict[str, str]:
