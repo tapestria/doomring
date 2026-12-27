@@ -81,4 +81,4 @@ def skill_ability(skill: str) -> Ability | None:
     return _CODE_BY_NAME.get(name)
 
 
-__all__ = ["skill_ability"]
+__all__ = ["ABILITY_CODES", "ability_modifier_of", "proficiency_bonus_of", "skill_ability"]

@@ -141,6 +141,7 @@ drive the engine from a different corpus.
       members_order: source
       members:
         - build_scale_values
+        - feature_owners
 
 ::: dnd5e_engine.activities.passive_stats
     options:
@@ -157,6 +158,9 @@ drive the engine from a different corpus.
     options:
       members_order: source
       members:
+        - ABILITY_CODES
+        - ability_modifier_of
+        - proficiency_bonus_of
         - skill_ability
 
 ::: dnd5e_engine.activities.attack
@@ -291,6 +295,8 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
       members_order: source
       members:
         - roll_dice_str
+        - filter_changes_by_bucket
+        - apply_changes_to_check
 
 ## Events and intent types
 

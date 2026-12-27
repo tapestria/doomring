@@ -1,4 +1,4 @@
-"""A product in a dice expression, and the two SRD items that carry one.
+"""A product in a dice expression: the two SRD items that carry one, and a bonus to saves.
 
 Dice on both sides: the left side counts separate rolls of the right side.
 SRD 5.2 Poisoned Darts: "struck by 1d3 darts, taking 3 (1d6) Poison damage per
@@ -16,7 +16,9 @@ from dnd5e_srd_data.schema.common import DamagePart
 
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
 from dnd5e_engine.events import DamageApplied, SaveRolled
-from tests.c20_support import act, events, pc, start
+from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
+from tests.c20_support import act, events, foe, pc, start, wizard
 
 _HERO = "char:hero"
 _FOE = "mon:foe"
@@ -143,3 +145,44 @@ def test_the_same_seed_gives_the_same_events(item_id: str, activity_id: str) -> 
     assert [e.model_dump(exclude={"timestamp"}) for e in first] == [
         e.model_dump(exclude={"timestamp"}) for e in second
     ]
+
+
+# ── a bonus to saves from a host's effect ────────────────────────────────────
+
+
+def _save_bonus_against_fireball(bonus: str, seed: int) -> int:
+    """What ``bonus`` added to the foe's save."""
+    ward = ActiveEffect(
+        id="effect:ward",
+        name="Ward",
+        origin="host",
+        target_id=_FOE,
+        changes=[
+            ActiveEffectChange(key="system.bonuses.abilities.save", mode="add", value=bonus),
+        ],
+    )
+    handle, live = start(
+        [wizard(spell_slots={3: 1}, spells_known=["fireball"])],
+        seed=seed,
+        encounter=[foe(zone_id=cell_id(9, 9))],
+        active_effects=(ward,),
+    )
+    act(handle, "char:wiz", intent_type="cast_spell", spell_id="fireball", target_id=_FOE)
+    (save,) = events(live, SaveRolled)
+    assert save.target_id == _FOE
+    assert save.natural is not None
+    assert save.modifier is not None
+    return save.roll_total - save.natural - save.modifier
+
+
+def test_a_bonus_to_saves_can_be_a_product() -> None:
+    assert _save_bonus_against_fireball("2*3", seed=1) == 6
+    assert {_save_bonus_against_fireball("1d4*2", seed) for seed in range(40)} == {2, 4, 6, 8}
+
+
+@pytest.mark.parametrize(
+    ("bonus", "why"), [("4/2", "Unsupported binary op"), ("2d4kh1", "OperatedDice")]
+)
+def test_a_bonus_to_saves_that_cannot_be_rolled_says_why(bonus: str, why: str) -> None:
+    with pytest.raises(ValueError, match=f"Can't roll passive_save_bonus '{bonus}': .*{why}"):
+        _save_bonus_against_fireball(bonus, seed=1)

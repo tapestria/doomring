@@ -102,6 +102,7 @@ PUBLIC_MODULES = [
     "dnd5e_engine.rules.uses",
     "dnd5e_engine.rules.conditions",
     "dnd5e_engine.rules.dice",
+    "dnd5e_engine.rules.effects",
     "dnd5e_engine.rules.skills",
     "dnd5e_engine.events",
     "dnd5e_engine.death_saves",

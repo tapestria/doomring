@@ -183,3 +183,6 @@ def apply_changes_to_check(
         # custom mode reserved per BACKLOG.md "## Blocked" — no Foundry-core
         # semantics to port (host-callback driven); documented no-op.
     return base_total + contribution, breakdown
+
+
+__all__ = ["apply_changes_to_check", "filter_changes_by_bucket", "roll_dice_str"]

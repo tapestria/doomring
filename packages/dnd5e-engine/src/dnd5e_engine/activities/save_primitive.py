@@ -307,11 +307,7 @@ def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> in
     try:
         return roll_expr(expr, ctx.rng)
     except ValueError as exc:
-        raise ValueError(
-            f"Unparseable passive_save_bonus dice expression {expr!r}; the "
-            "orchestrator hydration must emit a d20-parseable signed expression "
-            "(e.g. '-1d4' for Bane, '+1d4' for Bless)."
-        ) from exc
+        raise ValueError(f"Can't roll passive_save_bonus {expr!r}: {exc}") from exc
 
 
 def _target_save_modifier(ctx: ActivityResolutionContext, target: Combatant, ability: str) -> int:
