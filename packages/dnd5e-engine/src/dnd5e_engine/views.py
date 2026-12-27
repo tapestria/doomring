@@ -345,12 +345,10 @@ class LiveCombatView:
                 if c.legendary_resistances_max
             },
             emanations={
-                a.owner_id: _emanation_view(live, a)
-                for a in live.lasting_areas.values()
-                if a.ground is None
+                a.owner_id: _emanation_view(live, a) for a in live.lasting_areas if a.ground is None
             },
             grounds=tuple(
-                _ground_view(live, a) for a in live.lasting_areas.values() if a.ground is not None
+                _ground_view(live, a) for a in live.lasting_areas if a.ground is not None
             ),
             constructs={
                 cid: ConstructView(

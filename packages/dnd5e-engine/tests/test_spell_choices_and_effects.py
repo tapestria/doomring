@@ -295,13 +295,18 @@ def _armor_class_seen(spell: str, **hero: Any) -> int:
         ("mage-armor", {}, 14),
         ("mage-armor", {"ac": 16}, 16),
         ("mage-armor", {"ac": 14, "equipment": ["leather-armor"]}, 14),
+        # A Shield, a Cloak of Protection, and a Shield without training.
+        ("mage-armor", {"ac": 13, "equipment": ["shield"]}, 16),
+        ("mage-armor", {"ac": 12, "ac_on_top": 1}, 15),
+        ("mage-armor", {"ac": 11, "ac_on_top": 0, "equipment": ["shield"]}, 14),
         ("barkskin", {}, 17),
         ("barkskin", {"ac": 18}, 18),
     ],
 )
 def test_a_spell_that_sets_an_armor_class(spell: str, hero: dict[str, Any], expected: int) -> None:
     """SRD 5.2 Mage Armor: "the target's base AC becomes 13 plus its Dexterity
-    modifier", for a creature "who isn't wearing armor". Barkskin: "the target
+    modifier", for a creature "who isn't wearing armor"; what lies on top of the base
+    stays there. Barkskin: "the target
     has an Armor Class of 17 if its AC is lower than that." """
     assert _armor_class_seen(spell, **hero) == expected
 

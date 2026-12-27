@@ -18,10 +18,11 @@ from nat20_bridge.models import BuildRequest
 
 from glitnir_mcp import srd
 from glitnir_mcp.campaign import Campaign, Character, Lasting, Npc
-from glitnir_mcp.gear import body_armor
+from glitnir_mcp.gear import body_armor, on_top
 from glitnir_mcp.prose import joined
 
 AID, ENERGY, MAGE_ARMOR = "aid", "protection-from-energy", "mage-armor"
+_DEATH_WARD = "death-ward"
 # The spells of an hour or longer that the engine plays whole on whoever has them. Not here:
 # Hex, Hunter's Mark and the like, which need a creature of the fight to be cast on; Invisibility,
 # which make_ruling can give; Magic Weapon, which is on a weapon; Gaseous Form and Wind Walk, whose
@@ -30,7 +31,7 @@ SPELLS = frozenset(
     {
         AID,
         "barkskin",
-        "death-ward",
+        _DEATH_WARD,
         "longstrider",
         MAGE_ARMOR,
         ENERGY,
@@ -105,11 +106,23 @@ def after_a_fight(before: Sequence[Lasting], effects: Iterable[ActiveEffect]) ->
         if effect.source is None or effect.source.id not in SPELLS or is_for_another(effect):
             continue
         spell = srd.library().get_spell(effect.source.id)
-        old = known.get((effect.id, effect.origin))
+        # A cast in the fight has its own hours, and one from before it has none there.
+        carried_in = effect.duration == ActiveEffectDuration()
+        old = known.get((effect.id, effect.origin)) if carried_in else None
         if old is not None:
             held = with_one_more(held, old)
         elif spell is not None:
             held = with_one_more(held, _kept(spell, _caster_in(effect.origin), effect))
+    return held
+
+
+def death_warded(who: Character | Npc) -> bool:
+    """Whether Death Ward holds ``who``, who has just dropped to 0 Hit Points, at 1. SRD 5.2:
+    "The first time the target would drop to 0 Hit Points before the spell ends, the target
+    instead drops to 1 Hit Point, and the spell ends"."""
+    left = [one for one in who.lasting if one.spell != _DEATH_WARD]
+    held = len(left) < len(who.lasting)
+    who.lasting = left
     return held
 
 
@@ -171,6 +184,11 @@ def _values(held: Iterable[Lasting], key: str) -> list[str]:
     return [str(c.value) for one in held for c in one.effect.changes if c.key == key]
 
 
+def resistances(held: Iterable[Lasting]) -> list[str]:
+    """The types of damage that the spells give Resistance to."""
+    return _values(held, _ADDS)
+
+
 def hp_raise(held: Iterable[Lasting]) -> int:
     """How much higher the Hit Point maximum is."""
     return max(map(int, _values(held, HP_MAX_KEY)), default=0)
@@ -182,10 +200,8 @@ def on_the_sheet(sheet: DerivedSheet, build: BuildRequest, held: Sequence[Lastin
         return sheet
     ac = sheet.ac
     if any(one.spell == MAGE_ARMOR for one in held) and body_armor(build) is None:
-        pieces = filter(None, map(srd.library().get_armor, build.equipment))
-        shield = 2 * any(piece.armor_category == "shield" for piece in pieces)
-        ac = max(ac, 13 + sheet.ability_modifiers["dexterity"] + shield)
-    resisted = dict.fromkeys([*sheet.damage_resistances, *_values(held, _ADDS)])
+        ac = max(ac, 13 + sheet.ability_modifiers["dexterity"] + on_top(sheet, build))
+    resisted = dict.fromkeys([*sheet.damage_resistances, *resistances(held)])
     return sheet.model_copy(
         update={
             "ac": max([ac, *map(int, _values(held, _AC_FLOOR))]),
@@ -236,6 +252,10 @@ def listed(campaign: Campaign) -> str:
     )
 
 
+def for_the_unarmored(name: str) -> str:
+    return f"{name} wears armor, and Mage Armor is for somebody who doesn't. Nothing was spent."
+
+
 def how_it_ends(name: str) -> str:
     return (
         "The server keeps no clock: a Short Rest counts as 1 hour, and a Long Rest ends every such "
@@ -251,7 +271,9 @@ __all__ = [
     "UNSAID",
     "after_a_fight",
     "called_anew",
+    "death_warded",
     "everyone",
+    "for_the_unarmored",
     "held_on_others",
     "how_it_ends",
     "hp_raise",
@@ -262,6 +284,7 @@ __all__ = [
     "made",
     "name_of",
     "on_the_sheet",
+    "resistances",
     "told",
     "with_one_more",
 ]

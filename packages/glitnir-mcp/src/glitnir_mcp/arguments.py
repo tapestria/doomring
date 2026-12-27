@@ -76,8 +76,16 @@ def _problem(error: Mapping[str, Any], arguments: Mapping[str, Any]) -> str:
     if error["type"] == "missing":
         return f"`{where}` is missing."
     if _SHOULD.match(said):
-        return f"`{where}` must {_SHOULD.sub('', said)}."
+        return f"`{where}` must {_SHOULD.sub('', said)}.{_shorter(error, arguments)}"
     return f"`{where}`: {said}"
+
+
+def _shorter(error: Mapping[str, Any], arguments: Mapping[str, Any]) -> str:
+    """A way out for a `spell` with everybody's whole name in it."""
+    named = arguments.get("spell") if error["loc"] == ("spell",) else None
+    if error["type"] != "string_too_long" or " on " not in str(named):
+        return ""
+    return " First names are enough for those it is on: 'Aid on Brom, Finn and Odo'."
 
 
 def _where(steps: tuple[int | str, ...], arguments: Any) -> str:

@@ -11,9 +11,11 @@ from typing import Literal
 
 from dnd5e_engine import GridScene, LiveCombatView
 from dnd5e_engine.events import AreaTargeted
+from dnd5e_engine.spellcasting import lasting_emanation, lasting_ground
 from dnd5e_engine.types.combat import Combatant
 
 from glitnir_mcp import faces, srd
+from glitnir_mcp.actions import spell_cast_by
 from glitnir_mcp.battle import Battle
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.fights import health_of, is_ally, letters_of
@@ -217,22 +219,37 @@ def _on_the_ground(
     battle: Battle, eyes: Sequence[Combatant], seen: Sequence[Combatant]
 ) -> list[Magic]:
     """The ground that spells fill while they last, on the map or around their casters."""
-    view = battle.view
-    # Each keeps its look while others come and go.
-    placed = [
-        (event.actor_id, event.source_id)
-        for event in (*battle.earlier, *battle.events)
-        if isinstance(event, AreaTargeted)
-    ]
-    looks = {area: look for look, area in enumerate(dict.fromkeys(placed))}
+    view, looks = battle.view, _looks(battle)
     found = []
     areas = [(e.owner_id, e.spell_id, e.cells) for e in view.emanations.values()]
     areas += [(g.owner_id, g.spell_id, g.cells) for g in view.grounds]
     for caster, spell, covers in areas:
-        look = looks.get((caster, spell), len(looks))  # an item cast that one
+        look = looks.get((caster, spell), len(looks))  # a readied one, which no aim told
         name, cells = _told(battle, eyes, seen, caster, spell, frozenset(covers))
         found.append(Magic(name, cells, look))
     return [magic for magic in found if magic.cells]
+
+
+def _looks(battle: Battle) -> dict[tuple[str, str], int]:
+    """The number of the look of each area that lasts, by its caster and spell: it keeps it
+    while others come and go. The party's count up and the foes' count down, so that what a foe
+    casts out of sight changes nothing of what the players see."""
+    ours: dict[tuple[str, str], int] = {}
+    theirs: dict[tuple[str, str], int] = {}
+    for event in (*battle.earlier, *battle.events):
+        if isinstance(event, AreaTargeted):
+            side = ours if battle.with_the_party(battle.view, event.actor_id) else theirs
+            for spell in _that_last(event.source_id):
+                side.setdefault((event.actor_id, spell), len(side))
+    return ours | {area: -1 - number for area, number in theirs.items()}
+
+
+def _that_last(source: str) -> list[str]:
+    """The spells whose area stays, among ``source`` itself or those that an item casts."""
+    item = srd.lookup("items", source)
+    cast = [spell_cast_by(source, a.id) for a in item.activities] if item else [source]
+    spells = filter(None, (srd.library().get_spell(slug or "") for slug in cast))
+    return [s.slug for s in spells if lasting_ground(s) or lasting_emanation(s)]
 
 
 def _forces(battle: Battle, eyes: Sequence[Combatant], seen: Sequence[Combatant]) -> list[Magic]:

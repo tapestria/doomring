@@ -358,7 +358,7 @@ async def test_death_ward_and_longstrider_on_spikes(player: Player, dice: Dice) 
         refused = await player.denied("fight_action", action="move", cell=f"{column + 5},{row}")
         assert "40 ft of movement" in refused
         text = await player.play("fight_action", action="move", cell=f"{column + 4},{row}")
-        before, ended, after = text.partition("Protection from Death on Mira ends")
+        before, ended, after = text.partition("Death Ward keeps Mira at 1 Hit Point")
         assert ended and "falls unconscious" not in before
         fell = "Mira falls unconscious" in after
         assert "loses concentration on Spike Growth" in after

@@ -21,7 +21,7 @@ from dnd5e_engine.rules.character import (
 from nat20_bridge.encounter import sanitize_name
 from nat20_bridge.models import ABILITY_ALIASES, AbilityScoresModel, BuildRequest, slugify
 
-from glitnir_mcp import carrying, gear, lasting, picks, rulings, srd
+from glitnir_mcp import carrying, casting, gear, lasting, picks, rulings, srd
 from glitnir_mcp.abilities import placed_for, primary_abilities
 from glitnir_mcp.campaign import MAX_LIVING, Campaign, Character, Npc, ScoreMethod, free_id, meant
 from glitnir_mcp.errors import GameError
@@ -298,6 +298,8 @@ def add(
     campaign.characters = [character if c is before else c for c in campaign.characters]
     if before is None:
         campaign.characters.append(character)
+    if ended := casting.armor_put_on(campaign, character):
+        notes.append(f"{character.name} wears armor. {ended}")
     if joining is not None:
         campaign.npcs = [npc for npc in campaign.npcs if npc is not joining]
         gone = " The secrets kept of them are deleted." if joining.secrets else ""

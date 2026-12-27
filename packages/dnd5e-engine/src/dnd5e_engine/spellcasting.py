@@ -303,6 +303,12 @@ class LastingGround(NamedTuple):
     breaks_concentration: bool = False
     #: How far it moves away from its caster "at the start of each of your turns".
     drifts_ft: int = 0
+    #: The trait of a stat block that crosses its Difficult Terrain at no extra cost: Ice Walk
+    #: on "Difficult Terrain composed of ice or snow", Web Walker, which "ignores movement
+    #: restrictions caused by webs".
+    crossed_with: str | None = None
+    #: The trait it can't hold: the Restrained condition of webs is such a restriction.
+    no_hold_with: str | None = None
     #: For a spell without concentration, how many more of its caster's turns it lasts.
     turns: int | None = None
 
@@ -316,7 +322,9 @@ _LASTING_GROUNDS: Final = {
     "cloudkill": LastingGround(_WHENEVER_THERE, once_a_turn=True, drifts_ft=10),
     "entangle": LastingGround(frozenset({"cast"}), difficult=True),
     "grease": LastingGround(_WHENEVER_THERE, difficult=True, knocks_prone=True, turns=10),
-    "ice-storm": LastingGround(frozenset({"cast"}), difficult=True, turns=1),
+    "ice-storm": LastingGround(
+        frozenset({"cast"}), difficult=True, crossed_with="ice-walk", turns=1
+    ),
     "insect-plague": LastingGround(_WHENEVER_THERE, difficult=True, once_a_turn=True),
     "moonbeam": LastingGround(_WHENEVER_THERE, once_a_turn=True),
     "sleet-storm": LastingGround(
@@ -325,9 +333,16 @@ _LASTING_GROUNDS: Final = {
         once_entering=True,
         knocks_prone=True,
         breaks_concentration=True,
+        crossed_with="ice-walk",
     ),
     "spike-growth": LastingGround(frozenset({"step"}), difficult=True),
-    "web": LastingGround(frozenset({"enter", "start"}), difficult=True, once_entering=True),
+    "web": LastingGround(
+        frozenset({"enter", "start"}),
+        difficult=True,
+        once_entering=True,
+        crossed_with="web-walker",
+        no_hold_with="web-walker",
+    ),
 }
 _WALK: Final = "system.attributes.movement.walk"
 _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})

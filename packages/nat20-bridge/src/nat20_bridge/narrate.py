@@ -339,8 +339,10 @@ def _fmt_effect_applied(e: Any, names: dict[str, str]) -> str:
 
 @_register("effect_expired")
 def _fmt_effect_expired(e: Any, names: dict[str, str]) -> str:
-    label = _effect_label(e, e.effect_id, names)
-    return f"{label} on {_who(e.target_id, names)} ends ({_label(e.reason)})."
+    label, who = _effect_label(e, e.effect_id, names), _who(e.target_id, names)
+    if e.reason == "expended" and e.source is not None and e.source.id == "death-ward":
+        return f"Death Ward keeps {who} at 1 Hit Point, and ends."
+    return f"{label} on {who} ends ({_label(e.reason)})."
 
 
 @_register("concentration_dropped")

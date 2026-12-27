@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Storm breaks concentration, and Cloudkill drifts 10 feet at the start of its caster's turns.
   Monsters and items cast them the same way. `LiveCombatView.grounds` (`GroundView`) shows them, and
   `spellcasting.lasting_ground` says what each does.
+- Of several castings of one such spell that overlap, one acts on a creature at each moment: the
+  highest slot, then the newest. Castings that lie apart each have their save. Whom Sculpt Spells
+  left out of the cast is left out until the spell ends. Creatures with Web Walker are neither held
+  nor slowed by Web, and Ice Walk crosses Ice Storm and Sleet Storm at no extra cost.
+- `PartyMemberSpec.ac_on_top`: how much of `ac` lies on top of the base Armor Class that Mage Armor
+  sets, such as a Cloak of Protection's 1. Without it, a Shield in `equipment` counts 2, as before.
 - Conjure Woodland Beings lasts as an Emanation, like Spirit Guardians.
 - Guiding Bolt: the next attack roll against its target before the end of the caster's next turn has
   Advantage, whoever makes it, and ends the effect (`Combatant.lit_by_guiding_bolt`).
@@ -49,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   casts of it don't add up.
 - Death Ward: the first damage that would drop its creature to 0 Hit Points leaves 1, and the spell
   ends (`EffectExpired`, reason `"expended"`). An attacker who knocks somebody out doesn't use it up.
+  `DamageApplied.is_overkill` is false for a blow that it stops.
 - `EncounterMemberSpec.uses_spent`: what a creature has used up already of the N/Day of its stat
   block, by the keys of `MonsterActionUsesView.uses_remaining`.
 - `movement_by_cell`: how far a creature can still walk, by the cell it stands on.

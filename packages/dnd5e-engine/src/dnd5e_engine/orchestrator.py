@@ -1209,8 +1209,8 @@ def _areas_against(live: _LiveCombat, mover_id: str, *, halving: bool = False) -
     of those that halve its Speed."""
     return {
         cell
-        for area in live.lasting_areas.values()
-        if mover_id not in area.spared_ids
+        for area in live.lasting_areas
+        if not _is_spared(live, area, mover_id)
         and (area.halves_speed or (not halving and area.catches_who_comes))
         for cell in _covered_cells(live, area)
     }
@@ -1257,8 +1257,9 @@ def _spaces_in_the_way(live: _LiveCombat, mover_id: str) -> tuple[set[str], set[
     allies = _allied_ids(live, mover_id)
     barred: set[str] = set()
     slow: set[str] = set()
-    for area in live.lasting_areas.values():
-        if area.ground is not None and area.ground.difficult:
+    for area in live.lasting_areas:
+        ground = area.ground
+        if ground and ground.difficult and not _has_trait(live, mover_id, ground.crossed_with):
             slow |= _covered_cells(live, area)
     for other in live.initiative:
         cell = live.actor_zone.get(other.entity_id)
@@ -5072,11 +5073,8 @@ class _LiveCombat:
     # ``initiative`` and ``actor_zone``, never occupants or targets.
     constructs: dict[str, _Construct] = field(default_factory=dict)
     # The areas that go on while a spell lasts, around its caster (SRD 5.2 Spirit
-    # Guardians) or on the ground (Web), by ``(owner_id, spell_id)``.
-    lasting_areas: dict[tuple[str, str], _LastingArea] = field(default_factory=dict)
-    # "A creature makes this save only once per turn": the ``(spell_id, entity_id)``
-    # of the saves these areas have forced since the last ``TurnStarted``.
-    area_saves: set[tuple[str, str]] = field(default_factory=set)
+    # Guardians) or on the ground (Web), in the order they were cast.
+    lasting_areas: list[_LastingArea] = field(default_factory=list)
     # What the current actor has moved this turn beyond the Speed it has where it
     # stands, having come into such an Emanation (``_refit_movement``); reset at every
     # ``TurnStarted``.
@@ -5134,7 +5132,7 @@ class _Construct:
     cast_round: int
 
 
-@dataclass
+@dataclass(eq=False)
 class _LastingArea:
     """An area that goes on for as long as the spell of ``owner_id`` lasts: an Emanation that
     moves with its caster, or with ``ground`` one that stays where it was put
@@ -5146,8 +5144,9 @@ class _LastingArea:
     caster (``_drop_concentration``) or after ``turns_left`` of its caster's turns.
     ``save_dc`` is the DC of the item that cast it, ``None``
     for the caster's own. ``inside`` are the creatures it affects that stand in it, as of
-    the last movement (``_follow_areas``), and ``covers`` the cells it last covered,
-    by its point of origin (``_covered_cells``)."""
+    the last movement (``_follow_areas``), ``saved`` those that have made its save since the
+    last ``TurnStarted`` ("A creature makes this save only once per turn"), and ``covers``
+    the cells it last covered, by its point of origin (``_covered_cells``)."""
 
     owner_id: str
     spell_id: str
@@ -5164,6 +5163,7 @@ class _LastingArea:
     direction: tuple[int, int] | None = None
     turns_left: int | None = None
     inside: set[str] = field(default_factory=set)
+    saved: set[str] = field(default_factory=set)
     covers: tuple[str, frozenset[str]] | None = None
 
     @property
@@ -5531,7 +5531,7 @@ def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
     times don't combine"."""
     speed = _speed_outside_areas(c, live)
     slowed = live is not None and any(
-        e.halves_speed and c.entity_id in e.inside for e in live.lasting_areas.values()
+        e.halves_speed and c.entity_id in e.inside for e in live.lasting_areas
     )
     return speed // 2 if slowed else speed
 
@@ -6022,9 +6022,11 @@ def _drop_concentration(
         live.repeat_save_on_turn_end.pop(identity, None)
     live.concentration_chain.pop(caster_id, None)
     live.concentration_rounds_remaining.pop(caster_id, None)
-    for key, area in list(live.lasting_areas.items()):
-        if key[0] == caster_id and area.ground is not None and area.turns_left is None:
-            del live.lasting_areas[key]
+    live.lasting_areas = [
+        area
+        for area in live.lasting_areas
+        if area.owner_id != caster_id or area.ground is None or area.turns_left is not None
+    ]
     # Clear ``Combatant.concentration_effect_id`` so subsequent hydration
     # payloads project an empty ``existing_concentration`` for this
     # caster. The ``_writeback_concentration`` path only fires when the
@@ -6216,7 +6218,10 @@ def _end_webs_left(live: _LiveCombat, mover_id: str) -> None:
     """SRD 5.2 Web: "the Restrained condition while in the webs or until it breaks
     free". Asked whenever ``mover_id`` has moved, by a teleport or a push."""
     for effect in list(live.active_effects.get(mover_id, [])):
-        webs = live.lasting_areas.get((_origin_entity(effect.origin) or "", "web"))
+        owner = _origin_entity(effect.origin)
+        webs = next(
+            (a for a in live.lasting_areas if (a.owner_id, a.spell_id) == (owner, "web")), None
+        )
         if (
             webs is None
             or "restrained" not in effect.statuses
@@ -7427,8 +7432,13 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = _named_refusal(live, event)
     elif isinstance(event, HealingApplied):
         event = event.model_copy(update={"regained": _regained(live, event)})
-    elif isinstance(event, DamageApplied) and _makes_bloodied(live, event):
-        event = event.model_copy(update={"bloodied": True})
+    elif isinstance(event, DamageApplied):
+        event = event.model_copy(
+            update={
+                "bloodied": _makes_bloodied(live, event),
+                "is_overkill": event.is_overkill and not _is_warded(live, event),
+            }
+        )
     _publish(live, event)
 
     if isinstance(event, AttackRolled):
@@ -7526,7 +7536,8 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     live.movement_withheld = 0
     live.movement_overrun = 0
     live.dashes_this_turn = 0
-    live.area_saves.clear()
+    for area in live.lasting_areas:
+        area.saved.clear()
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
@@ -7890,6 +7901,13 @@ def _emit_apply_damage(
                 _publish(live, death_event)
 
 
+def _is_warded(live: _LiveCombat, event: DamageApplied) -> bool:
+    """Whether Death Ward keeps this hit from bringing its target to 0 Hit Points."""
+    hit = live.open_hit
+    before = live.tracked_hp.get(event.target_id, 0) if hit is None else hit.hp_before
+    return before > 0 and not event.knock_out and _death_ward_on(live, event.target_id) is not None
+
+
 def _death_ward_on(live: _LiveCombat, target_id: str) -> ActiveEffect | None:
     """SRD 5.2 Death Ward: "The first time the target would drop to 0 Hit Points before
     the spell ends, the target instead drops to 1 Hit Point, and the spell ends." The
@@ -8064,6 +8082,7 @@ def _makes_bloodied(live: _LiveCombat, event: DamageApplied) -> bool:
     """Whether ``event`` takes a creature to half its Hit Points or fewer, and not to 0."""
     before, half = live.tracked_hp.get(event.target_id, 0), _hp_max_for(live, event.target_id) / 2
     left = before - max(0, event.amount - live.tracked_temp_hp.get(event.target_id, 0))
+    left = max(1, left) if _is_warded(live, event) else left
     return before > half >= left > 0
 
 
@@ -8655,17 +8674,19 @@ def _set_ac_gain(c: Combatant, active: Sequence[ActiveEffect]) -> int:
     """What the effects that set ``c``'s Armor Class add to ``c.ac``.
 
     SRD 5.2 Mage Armor: "Until the spell ends, the target's base AC becomes 13
-    plus its Dexterity modifier" for a creature "who isn't wearing armor"; a
-    Shield's 2 stays on top. Barkskin: "the target has an Armor Class of 17 if
-    its AC is lower than that", whatever raises it. Neither lowers an Armor
-    Class that is better already.
+    plus its Dexterity modifier" for a creature "who isn't wearing armor"; what
+    lies on top of the base stays (``Combatant.ac_on_top``). Barkskin: "the target
+    has an Armor Class of 17 if its AC is lower than that", whatever raises it.
+    Neither lowers an Armor Class that is better already.
     """
     changes = [change for effect in active for change in effect.changes]
     ac = c.ac
     if c.worn_armor is None and any(
         change.key == _FOUNDRY_AC_FORMULA_KEY and change.value == "mage" for change in changes
     ):
-        ac = max(ac, 13 + ability_modifier(c.dexterity) + (2 if c.shield_equipped else 0))
+        shield = 2 if c.shield_equipped else 0
+        on_top = shield if c.ac_on_top is None else c.ac_on_top
+        ac = max(ac, 13 + ability_modifier(c.dexterity) + on_top)
     floors = [
         floor
         for change in changes
@@ -11021,6 +11042,7 @@ def _build_pc_combatants(
                 hp_current=pc.hp_current,
                 hp_max=pc.hp_max,
                 ac=pc.ac,
+                ac_on_top=pc.ac_on_top,
                 # C15 sentinel (mirrors weapon_proficiencies below): ``None``
                 # when the host never explicitly set
                 # ``PartyMemberSpec.attack_bonus`` — lets a bare-ability PC's
@@ -12975,9 +12997,8 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
     live.pending_reactions[:] = [r for r in live.pending_reactions if r.owner_id != entity_id]
     for construct_id in [k for k, c in live.constructs.items() if c.owner_id == entity_id]:
         del live.constructs[construct_id]
-    for key in [k for k in live.lasting_areas if k[0] == entity_id]:
-        del live.lasting_areas[key]
-    for area in live.lasting_areas.values():
+    live.lasting_areas = [area for area in live.lasting_areas if area.owner_id != entity_id]
+    for area in live.lasting_areas:
         area.inside.discard(entity_id)
     _purge_references_to(live, entity_id)
 
@@ -13802,9 +13823,9 @@ def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
     identity = (event.target_id, event.effect_id, event.origin)
     for construct_id in [cid for cid, c in live.constructs.items() if c.anchor == identity]:
         del live.constructs[construct_id]
-    for key in [k for k, area in live.lasting_areas.items() if area.anchor == identity]:
+    for area in [area for area in live.lasting_areas if area.anchor == identity]:
         before = _current_movement_cap(live)
-        del live.lasting_areas[key]
+        live.lasting_areas.remove(area)
         _refit_movement(live, before)
     reason: CombatantLeftReason = (
         "spell_ended" if event.reason == "duration" else "concentration_drop"
@@ -13841,15 +13862,23 @@ def _raise_emanation(
         anchor=_anchor_identity(spell.slug, caster.entity_id),
     )
     emanation.inside = _caught_in(live, emanation)
-    live.area_saves |= {
-        (spell.slug, target.entity_id)
-        for target in actx.targets
-        if target.entity_id in emanation.inside
-    }
+    emanation.saved = emanation.inside & {target.entity_id for target in actx.targets}
     before = _current_movement_cap(live)
-    live.lasting_areas[(caster.entity_id, spell.slug)] = emanation
+    _put_area(live, emanation)
     _refit_movement(live, before)
-    _force_area_save(live, emanation, emanation.inside)
+    _force_area_save(live, emanation, _ruled_by(live, emanation, emanation.inside))
+
+
+def _put_area(live: _LiveCombat, area: _LastingArea) -> None:
+    """Add a new area. One that its caster concentrates on takes the place of the same
+    spell's before; two that need no concentration lie there together (SRD 5.2 Grease)."""
+    if area.turns_left is None:
+        live.lasting_areas = [
+            other
+            for other in live.lasting_areas
+            if (other.owner_id, other.spell_id) != (area.owner_id, area.spell_id)
+        ]
+    live.lasting_areas.append(area)
 
 
 def _cast_as(caster: Combatant, spell: Spell, actx: ActivityResolutionContext) -> dict[str, Any]:
@@ -13874,7 +13903,7 @@ def _lay_ground(
 ) -> None:
     """Keep the area that a cast of ``spell`` put on the ground (``lasting_ground``), where its
     ``AreaTargeted`` says. A readied cast puts it nowhere. Who made the save of the cast has
-    made this turn's."""
+    made this turn's, and whom Sculpt Spells left out of it succeeds on the later ones too."""
     ground = lasting_ground(spell) if spell is not None else None
     since = pre_event_count if placed_since is None else placed_since
     placed = next(
@@ -13898,12 +13927,13 @@ def _lay_ground(
         ground=ground,
         origin=placed.origin,
         direction=placed.direction,
+        spared_ids=frozenset(placed.excluded_ids),
         turns_left=turns,
     )
     area.inside = _caught_in(live, area)
-    live.lasting_areas[(caster.entity_id, spell.slug)] = area
     if ground.once_a_turn:
-        live.area_saves |= {(spell.slug, target.entity_id) for target in actx.targets}
+        area.saved = {target.entity_id for target in actx.targets}
+    _put_area(live, area)
     _after_failed_saves(live, area, pre_event_count)
 
 
@@ -13955,25 +13985,53 @@ def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
         origin=area.origin,
         cells=tuple(sorted(_covered_cells(live, area), key=parse_cell)),
         difficult=area.ground.difficult,
-        inside_ids=frozenset(_caught_in(live, area)),
+        inside_ids=frozenset(_standing_in(live, area)),
     )
+
+
+def _standing_in(live: _LiveCombat, area: _LastingArea) -> set[str]:
+    """The living creatures in ``area``."""
+    cells = _covered_cells(live, area)
+    return {
+        c.entity_id
+        for c in live.initiative
+        if c.is_alive and live.actor_zone.get(c.entity_id) in cells
+    }
 
 
 def _caught_in(live: _LiveCombat, area: _LastingArea) -> set[str]:
     """The living creatures in ``area`` that it doesn't spare."""
-    exposed = {
-        c.entity_id: live.actor_zone[c.entity_id]
-        for c in live.initiative
-        if c.is_alive and c.entity_id not in area.spared_ids and c.entity_id in live.actor_zone
-    }
-    cells = _covered_cells(live, area) if exposed else ()
-    return {entity_id for entity_id, cell in exposed.items() if cell in cells}
+    return {i for i in _standing_in(live, area) if not _is_spared(live, area, i)}
+
+
+def _is_spared(live: _LiveCombat, area: _LastingArea, entity_id: str) -> bool:
+    """Whether ``area`` harms nobody in this creature: its caster or Sculpt Spells left it
+    out, or it has the trait that webs don't hold (``LastingGround.no_hold_with``)."""
+    return entity_id in area.spared_ids or (
+        area.ground is not None and _has_trait(live, entity_id, area.ground.no_hold_with)
+    )
+
+
+def _has_trait(live: _LiveCombat, entity_id: str, slug: str | None) -> bool:
+    """Whether the stat block that ``entity_id`` has now lists the trait ``slug``."""
+    block = _current_stat_block_slug(live, entity_id) if slug is not None else None
+    monster = get_lib_loader().get_monster(block) if block is not None else None
+    return monster is not None and any(a.slug == slug for a in monster.special_abilities)
 
 
 def _strongest_first(live: _LiveCombat) -> list[_LastingArea]:
-    """The areas in the order their saves are due. Of two castings of one spell "the
-    most potent effect" counts, the one of the higher slot, and a creature saves once a turn."""
-    return sorted(live.lasting_areas.values(), key=lambda area: -area.slot_level)
+    """The areas in the order their saves are due. Of several castings of one spell "the
+    most potent effect" applies, the one of the higher slot, and "the most recent effect
+    applies if the castings are equally potent" (SRD 5.2 Combining Spell Effects)."""
+    return sorted(reversed(live.lasting_areas), key=lambda area: -area.slot_level)
+
+
+def _ruled_by(live: _LiveCombat, area: _LastingArea, caught: Collection[str]) -> set[str]:
+    """Those among ``caught`` whom ``area`` harms where they stand, and not another casting of
+    its spell that lies there too: "the effects of the same spell cast multiple times don't
+    combine"."""
+    alike = [a for a in _strongest_first(live) if a.spell_id == area.spell_id]
+    return {i for i in caught if next((a for a in alike if i in _caught_in(live, a)), None) is area}
 
 
 def _follow_areas(live: _LiveCombat, moved: ActorMoved | CombatantMoved | None = None) -> None:
@@ -13984,17 +14042,17 @@ def _follow_areas(live: _LiveCombat, moved: ActorMoved | CombatantMoved | None =
     if not live.lasting_areas:
         return
     before = _current_movement_cap(live)
-    entered: list[tuple[_LastingArea, set[str]]] = []
+    due: list[tuple[_LastingArea, set[str]]] = []
     for area in _strongest_first(live):
         now = _caught_in(live, area)
-        entered.append((area, now - area.inside))
+        caught = now - area.inside if area.ground is None or "enter" in area.ground.caught else ()
         area.inside = now
-    _refit_movement(live, before)
-    for area, caught in entered:
-        if area.ground is None or "enter" in area.ground.caught:
-            _force_area_save(live, area, caught, entering=True)
         if moved is not None and _walked_through(area, moved):
-            _force_area_save(live, area, {moved.actor_id})
+            caught = {moved.actor_id}
+        due.append((area, _ruled_by(live, area, caught)))
+    _refit_movement(live, before)
+    for area, those in due:
+        _force_area_save(live, area, those, entering=True)
 
 
 def _walked_through(area: _LastingArea, moved: ActorMoved | CombatantMoved) -> bool:
@@ -14011,7 +14069,7 @@ def _walked_through(area: _LastingArea, moved: ActorMoved | CombatantMoved) -> b
 def _step_is_told(live: _LiveCombat, mover_id: str) -> bool:
     """Whether a step just taken, not yet reported, has to be before the next one: it brought
     somebody into or out of an area, or led over ground that hurts at each step."""
-    for area in live.lasting_areas.values():
+    for area in live.lasting_areas:
         if not area.catches_who_comes:
             continue
         if (now := _caught_in(live, area)) != area.inside:
@@ -14024,18 +14082,21 @@ def _step_is_told(live: _LiveCombat, mover_id: str) -> bool:
 def _hook_area_saves(live: _LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there". Then what
     lasts for a number of its caster's turns is a turn nearer to its end."""
-    for area in _strongest_first(live):
-        if (
-            (area.ground is None or "end" in area.ground.caught)
-            and actor_id is not None
-            and actor_id in _caught_in(live, area)
-        ):
-            _force_area_save(live, area, {actor_id})
-    for key, area in list(live.lasting_areas.items()):
+    if actor_id is None:
+        return
+    due = [
+        area
+        for area in _strongest_first(live)
+        if (area.ground is None or "end" in area.ground.caught)
+        and _ruled_by(live, area, {actor_id})
+    ]
+    for area in due:
+        _force_area_save(live, area, {actor_id})
+    for area in list(live.lasting_areas):
         if area.turns_left is not None and area.owner_id == actor_id:
             area.turns_left -= 1
             if area.turns_left <= 0:
-                live.lasting_areas.pop(key, None)
+                live.lasting_areas.remove(area)
 
 
 def _hook_ground_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
@@ -14052,8 +14113,15 @@ def _hook_ground_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
             if drift:
                 area.origin = drift[-1]
                 _follow_areas(live)
-        if "start" in area.ground.caught and actor_id in _caught_in(live, area):
-            _force_area_save(live, area, {actor_id})
+    due = [
+        area
+        for area in _strongest_first(live)
+        if area.ground is not None
+        and "start" in area.ground.caught
+        and _ruled_by(live, area, {actor_id})
+    ]
+    for area in due:
+        _force_area_save(live, area, {actor_id})
 
 
 def _force_area_save(
@@ -14063,10 +14131,9 @@ def _force_area_save(
     rolled as at the cast: once for all of them, with the caster's own DC and the slot
     the spell was cast with."""
     ground = area.ground
-    key = (area.owner_id, area.spell_id)
     owner = _find_combatant(live, area.owner_id)
     spell = get_lib_loader().get_spell(area.spell_id)
-    if live.lasting_areas.get(key) is not area or owner is None or spell is None:
+    if area not in live.lasting_areas or owner is None or spell is None:
         return  # the saves of another one ended it
     limited = ground is None or ground.once_a_turn or (entering and ground.once_entering)
     targets = [
@@ -14074,10 +14141,10 @@ def _force_area_save(
         for c in live.initiative
         if c.entity_id in caught
         and c.is_alive
-        and not (limited and (area.spell_id, c.entity_id) in live.area_saves)
+        and not (limited and _has_saved(live, area, c.entity_id))
     ]
     if limited:
-        live.area_saves |= {(area.spell_id, c.entity_id) for c in targets}
+        area.saved |= {c.entity_id for c in targets}
     harm = _area_harm(area)
     held = {c.entity_id for c in targets if _held_by_spell(live, c.entity_id, area)}
     if held and isinstance(harm, SaveActivity):
@@ -14087,6 +14154,20 @@ def _force_area_save(
         _resolve_area_harm(live, owner, area, spell, again, hurt)
         targets = [c for c in targets if c.entity_id not in held]
     _resolve_area_harm(live, owner, area, spell, harm, targets)
+
+
+def _has_saved(live: _LiveCombat, area: _LastingArea, entity_id: str) -> bool:
+    """Whether the creature has made the save of ``area`` this turn, or that of another casting
+    of its spell that lies where it stands. One that lies elsewhere is a spell of its own."""
+    here = live.actor_zone.get(entity_id)
+    return any(
+        entity_id in other.saved
+        and (
+            other is area
+            or (other.spell_id == area.spell_id and here in _covered_cells(live, other))
+        )
+        for other in live.lasting_areas
+    )
 
 
 def _held_by_spell(live: _LiveCombat, entity_id: str, area: _LastingArea) -> bool:
@@ -14533,6 +14614,8 @@ def _physical_stat_fields(form: Monster) -> dict[str, Any]:
     scores = form.ability_scores
     return {
         "ac": form.ac,
+        # What the creature wore melds into the form, or is the form's own Armor Class.
+        "ac_on_top": 0,
         "strength": scores.str,
         "dexterity": scores.dex,
         "constitution": scores.con,

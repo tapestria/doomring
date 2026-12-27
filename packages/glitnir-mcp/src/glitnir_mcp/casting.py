@@ -27,6 +27,18 @@ _ENERGY = re.compile(r"protection from energy (acid|cold|fire|lightning|thunder)
 _ONESELF = frozenset({"me", "self", "myself", "himself", "herself", "themself", "themselves"})
 
 
+NO_END_IN_A_FIGHT = (
+    " Whoever concentrates on a spell lets go of it with drop_concentration. Any other spell from "
+    "before the fight goes on to its end: if something in the story ends it at once, such as "
+    "Dispel Magic, call end_fight, then this again, and start_fight with those who are left."
+)
+
+
+def is_an_ending(spell: str) -> bool:
+    """Whether the words ask for the end of a spell and not for a cast."""
+    return _ENDING.fullmatch(spell) is not None
+
+
 def cast(campaign: Campaign, character: str, spell: str, slot_level: int | None) -> str:
     if ending := _ENDING.fullmatch(spell):
         return _end(campaign, campaign.someone(character), ending[1])
@@ -155,16 +167,13 @@ def _targets(
         raise GameError(
             f"On whom? This cast of {entry.name} is for "
             f"{f'up to {most} creatures' if most > 1 else 'one creature'}. Say it with the name, "
-            f"such as `spell` {f'{what} on {some}'!r}. Nothing was spent."
+            f"such as `spell` {f'{what} on {some}'!r}. A first name is enough. Nothing was spent."
         )
     for one in there:
         if one.dead:
             raise GameError(f"{one.name} is dead. Nothing was spent.")
         if entry.slug == lasting.MAGE_ARMOR and _is_armored(one):
-            raise GameError(
-                f"{one.name} wears armor, and Mage Armor is for somebody who doesn't. Nothing "
-                "was spent."
-            )
+            raise GameError(lasting.for_the_unarmored(one.name))
     return there
 
 
@@ -314,18 +323,19 @@ def armor_put_on(campaign: Campaign, who: Character) -> str:
     return f"That ends {ended}." if ended else ""
 
 
-def hurt(campaign: Campaign, who: Character | Npc, lost: int) -> str:
-    """What damage outside a fight does to the spells on ``who`` and to those they hold."""
+def hurt(campaign: Campaign, who: Character | Npc, taken: int) -> str:
+    """What the damage ``taken`` outside a fight does to the spells on ``who`` and to those they
+    hold."""
     if who.dead:
         who.lasting = []
     if who.dead or (isinstance(who, Character) and who.hp == 0):
         return _let_go(campaign, who, "as they fall")
     held = _held_by(campaign, who)
-    if not lost or not held:
+    if not held:
         return ""
     # SRD 5.2 Concentration: "The DC equals 10 or half the damage taken (round down), whichever
     # number is higher, up to a maximum DC of 30."
-    dc = min(30, max(10, lost // 2))
+    dc = min(30, max(10, taken // 2))
     return (
         f"{who.name} concentrates on {held}: roll a Constitution saving throw with make_check, DC "
         f"{dc}. If it fails, call cast_or_use with `spell` 'end concentration'."
@@ -342,4 +352,11 @@ def _held_by(campaign: Campaign, caster: Character | Npc) -> str:
     return next(map(lasting.name_of, held), "")
 
 
-__all__ = ["armor_put_on", "cast", "hurt", "time_passed"]
+__all__ = [
+    "NO_END_IN_A_FIGHT",
+    "armor_put_on",
+    "cast",
+    "hurt",
+    "is_an_ending",
+    "time_passed",
+]

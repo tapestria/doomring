@@ -627,6 +627,60 @@ async def test_two_spells_on_the_same_ground_can_be_told_apart(
     assert look_of(page, last[0]) == before
 
 
+async def test_a_spell_from_an_item_keeps_its_look(watched: Watched, dice: Dice) -> None:
+    dice(4)
+    player = watched.player
+    spells = {"spells": ["fireball", "grease"], "house_rule": "Mira learns every class's spells."}
+    post = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
+    ring = {"name": "Odd Ring", "description": "It hums.", "kind": "ring", "rarity": "rare"}
+    await player.begin(MIRA | spells)
+    await player.play("create_monster", based_on="shrieker fungus", **post)
+    await player.play("create_item", **ring, casts="web", charges=3)
+    await player.play("change_inventory", character="Mira", gain={"Odd Ring": 1})
+    text = await watched.fight(monsters=["Post"], distance_ft=60)
+    looks = []
+    for deed in (
+        {"action": "use_item", "item": "Odd Ring"},
+        {"action": "cast_spell", "spell": "fireball"},
+        {"action": "cast_spell", "spell": "grease"},
+    ):
+        while "Mira's turn: has" not in text:
+            text = await player.play("fight_action", action="end_turn")
+        await player.play("fight_action", **deed, cell="12,7")
+        text = await player.play("fight_action", action="end_turn")
+        page = await watched.page()
+        looks.append(look_of(page, "Web of Mira"))
+    assert len(set(looks)) == 1
+    assert look_of(page, "Grease of Mira") not in looks
+
+
+async def test_a_foes_spell_leaves_the_look_of_the_partys_alone(
+    watched: Watched, dice: Dice
+) -> None:
+    """Or a look that nobody has yet would tell of a spell cast out of sight."""
+    player = watched.player
+    greases = MIRA | {"spells": ["grease"]}
+    looks = {}
+    for seed in range(1, 60):
+        dice(seed)
+        text = await watched.start(greases, monsters=["druid"], distance_ft=60)
+        for _ in range(3):
+            if "Mira's turn: has" in text:
+                break
+            text = await player.play("fight_action", action="end_turn")
+        else:
+            continue
+        theirs = re.search(r"(Entangle|Moonbeam) of Druid 1", await watched.page())
+        await player.play("fight_action", action="cast_spell", spell="grease", cell="10,7")
+        page = await watched.page()
+        looks[bool(theirs)] = look_of(page, "Grease of Mira")
+        if theirs:
+            assert look_of(page, theirs[0]) != looks[True]
+        if len(looks) == 2:
+            break
+    assert looks[True] == looks[False]
+
+
 async def test_a_weapon_made_by_a_spell_stands_on_the_map(watched: Watched, dice: Dice) -> None:
     dice(3)
     ivo = MIRA | {

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import MIRA, Player
+from tests.conftest import BROM, MIRA, Player
 
 Dice = Callable[[int], None]
 POST = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
@@ -144,3 +144,82 @@ async def test_nothing_is_left_to_the_text_where_all_of_it_is_played(
     text = await _act(player, "cast_spell", spell=spell, targets=["Post 1"])
     assert "doesn't work out" not in text
     assert f"- {spell.title()} of Mira: the " in text
+
+
+def _box(text: str, spell: str) -> tuple[int, ...]:
+    """The columns and rows that a spell covers, as the reply tells them."""
+    told = re.search(
+        rf"- {spell} of Mira: the .* from [\d,]+, (?:within )?"
+        r"columns (\d+) to (\d+), rows (\d+) to (\d+): ",
+        text,
+    )
+    assert told, text
+    return tuple(map(int, told.groups()))
+
+
+async def test_the_reply_says_which_squares_an_area_covers(player: Player, dice: Dice) -> None:
+    dice(4)
+    start = await _begin(player, "grease", feet=60)
+    here = re.search(r"- Mira: .*?at (\d+),(\d+)", start)
+    assert here
+    column, row = map(int, here.groups())
+    text = await _cast(player, "grease", f"{column + 4},{row}")
+    left, right, top, bottom = _box(text, "Grease")
+    assert (right - left, bottom - top) == (1, 1)
+    # Those squares, and none beside them.
+    assert "In it now: Mira." in await _act(player, "move", cell=f"{left},{row}")
+    assert left > column + 1
+
+
+async def test_walls_take_squares_out_of_an_area(player: Player, dice: Dice) -> None:
+    dice(4)
+    await _begin(player, "web", feet=30)
+    await player.play("end_fight")
+    await player.play("take_rest", kind="long")
+    text = await player.play("start_fight", monsters=["Post"], distance_ft=30, map="dungeon-rooms")
+    while "Mira's turn: has" not in text:
+        text = await _act(player, "end_turn")
+    text = await _cast(player, "web", "7,3")
+    assert re.search(r"- Web of Mira: the .*, within columns \d+ to \d+, rows \d+ to \d+: ", text)
+
+
+async def test_a_second_grease_lies_beside_the_first(player: Player, dice: Dice) -> None:
+    dice(4)
+    start = await _begin(player, "grease", feet=60)
+    here = re.search(r"- Mira: .*?at (\d+),(\d+)", start)
+    assert here
+    column, row = map(int, here.groups())
+    text = await _cast(player, "grease", f"{column + 4},{row}")
+    while "Mira's turn: has" not in text:
+        text = await _act(player, "end_turn")
+    await _act(player, "end_turn")
+    text = await _cast(player, "grease", f"{column + 8},{row}")
+    assert text.count("- Grease of Mira: ") == 2
+
+
+async def test_a_friend_left_out_of_the_beam_stays_left_out(player: Player, dice: Dice) -> None:
+    """Sculpt Spells: they "automatically succeed on their saving throws against the spell"."""
+    dice(4)
+    await player.begin(_caster("moonbeam"), BROM)
+    await player.play("create_monster", based_on="shrieker fungus", **POST)
+    text = await player.play("start_fight", monsters=["Post"], distance_ft=60, map="open-field")
+    while "Mira's turn: has" not in text:
+        text = await _act(player, "end_turn")
+    at = re.search(r"- Brom: .*?at (\d+,\d+)", text)
+    assert at
+    text = await _act(player, "cast_spell", spell="moonbeam", cell=at[1], spare=["Brom"])
+    assert "spares Brom" in text
+    for _ in range(4):
+        text += await _act(player, "end_turn")
+    assert re.search(r"In it now: .*Brom", text)
+    assert "Brom rolls a con save" not in text
+    assert not re.search(r"Brom takes \d+ radiant", text)
+
+
+async def test_a_giant_spider_walks_through_webs(player: Player, dice: Dice) -> None:
+    dice(4)
+    await _begin(player, "web", feet=60, foe="giant spider")
+    text = await _act(player, "cast_spell", spell="web", targets=["Giant Spider 1"])
+    assert "Giant Spider 1 rolls a dex save" not in text
+    assert "now restrained" not in text
+    assert "Giant Spider 1 moves" in text

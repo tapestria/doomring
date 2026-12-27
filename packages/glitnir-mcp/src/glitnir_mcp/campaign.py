@@ -148,6 +148,9 @@ class Fight(BaseModel):
     # What each of those NPCs had used up of their stat block when it began. Beside ``foes`` for
     # the same reason.
     used: dict[str, dict[str, int]] = Field(default_factory=dict)
+    # How much of each hero's Armor Class lies on top of the base that Mage Armor sets anew. Beside
+    # ``party`` for the same reason.
+    on_top: dict[str, int] = Field(default_factory=dict)
     # The battlefield, kept whole: a later change to the map library, or a map
     # from elsewhere, replays the same.
     scene: GridScene

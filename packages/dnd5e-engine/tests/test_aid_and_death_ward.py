@@ -95,6 +95,7 @@ def test_death_ward_leaves_one_hit_point_once(before: bool) -> None:
     assert _hp(handle) == (1, 40)
     [ended] = events(live, EffectExpired)
     assert (ended.reason, ended.source and ended.source.id) == ("expended", "death-ward")
+    assert not any(e.is_overkill for e in events(live, DamageApplied) if e.target_id == HERO)
     assert not events(live, Unconscious)
     while _hits(live) == 1:
         act(handle, HERO, intent_type="pass")

@@ -75,6 +75,8 @@ class Combatant(BaseModel):
     # Extended combat stats (populated at combat start)
     hp_max: int = 0
     ac: int = 10
+    # What of it lies on top of the base Armor Class (``PartyMemberSpec.ac_on_top``).
+    ac_on_top: int | None = None
     # C15 (2026-09-02) — widened to ``int | None`` (was ``int = 0``). ``None``
     # means the host never explicitly set ``PartyMemberSpec.attack_bonus``;
     # ``activities/build_context.py``'s ``attack_bonus_override`` threads this

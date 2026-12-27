@@ -1173,15 +1173,15 @@ class _Tools:
             raise GameError("A fight is running: Hit Points change there, through fight_action.")
         who = row.campaign.someone(character)
         harm = damage_type.strip().lower() if damage_type else None
-        before = who.wounds if isinstance(who, Npc) else -who.hp
         if isinstance(who, Npc):
-            text = npcs.change_hp(
+            text, taken = npcs.change_hp(
                 who, healing=kind == "healing", amount=amount, damage_type=harm, rng=new_rng()
             )
         else:
-            text = roster.change_hp(who, kind=kind, amount=amount, damage_type=harm, rng=new_rng())
-        lost = (who.wounds if isinstance(who, Npc) else -who.hp) - before
-        spells = casting.hurt(row.campaign, who, lost) if kind == "damage" else ""
+            text, taken = roster.change_hp(
+                who, kind=kind, amount=amount, damage_type=harm, rng=new_rng()
+            )
+        spells = casting.hurt(row.campaign, who, taken) if taken else ""
         self._store.save(row)
         return "\n".join(filter(None, [text, spells]))
 
@@ -1202,7 +1202,10 @@ class _Tools:
         no call."""
         row = self._open(campaign)
         if row.campaign.fight is not None:
-            raise GameError("A fight is running: use fight_action for spells and items there.")
+            raise GameError(
+                "A fight is running: use fight_action for spells and items there."
+                + (casting.NO_END_IN_A_FIGHT if casting.is_an_ending(spell or "") else "")
+            )
         if (spell is None) == (item is None):
             raise GameError("Give either a spell or an item.")
         if spell is not None:

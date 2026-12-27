@@ -7,7 +7,7 @@ of Ogre Power's Strength) it leaves to its host, which is this module.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any, get_args
 
 from dnd5e_engine import BuildRefusedError, DerivedSheet
@@ -137,6 +137,22 @@ def body_armor(build: BuildRequest) -> Any:
     return next((p for p in pieces if p is not None and p.armor_category != "shield"), None)
 
 
+def on_top(sheet: DerivedSheet, build: BuildRequest) -> int:
+    """How much of the Armor Class lies on top of the base one: a Shield they are trained with,
+    and what their magic items add."""
+    return sheet.ac - _base_ac(sheet, build, sheet.ability_modifiers)
+
+
+def _base_ac(sheet: DerivedSheet, build: BuildRequest, using: Mapping[AbilityName, int]) -> int:
+    return armor_class(
+        sheet.ac_calc_mode,
+        using,
+        body_armor=body_armor(build),
+        body_armor_bonus=0,
+        shield_bonus=0,
+    )
+
+
 def _traits(changes: list[PassiveEffectChange], base_speed: int) -> DerivedPassiveStats:
     return interpret_passive_stats(
         changes=changes, trait_grants=(), species_senses=None, species_base_speed=base_speed
@@ -156,11 +172,6 @@ def dressed(sheet: DerivedSheet, build: BuildRequest) -> DerivedSheet:
     gained = {name: modifiers[name] - sheet.ability_modifiers[name] for name in modifiers}
     body = body_armor(build)
 
-    def base_ac(using: dict[AbilityName, int]) -> int:
-        return armor_class(
-            sheet.ac_calc_mode, using, body_armor=body, body_armor_bonus=0, shield_bonus=0
-        )
-
     traits = _traits(changes, sheet.base_speed)
     return sheet.model_copy(
         update={
@@ -169,8 +180,8 @@ def dressed(sheet: DerivedSheet, build: BuildRequest) -> DerivedSheet:
             ),
             "ability_modifiers": modifiers,
             "ac": sheet.ac
-            + base_ac(modifiers)
-            - base_ac(dict(sheet.ability_modifiers))
+            + _base_ac(sheet, build, modifiers)
+            - _base_ac(sheet, build, sheet.ability_modifiers)
             + _total(changes, _AC),
             "hp_max": sheet.hp_max
             + level * (gained["constitution"] + _total(changes, _HP_PER_LEVEL)),
@@ -250,6 +261,7 @@ __all__ = [
     "body_armor",
     "dressed",
     "needs_a_hand",
+    "on_top",
     "roll_bonuses",
     "working",
 ]

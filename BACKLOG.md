@@ -433,8 +433,13 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Bonus Action. A cast released by a readied Reaction emits no `AreaTargeted` and leaves no ground.
   The rounds of Grease and Ice Storm are counted at their caster's turns, so they stay when that
   caster dies. A monster walks into an area without a thought and doesn't leave one on purpose; it
-  only takes the cheaper way. An ally spares the Undead that its side has turned by the time of the
+  only takes the cheaper way. A flying creature is caught by Grease, webs and spikes, as every
+  creature stands on the ground here ("No flying altitude" below). Web Walker and Ice Walk are read
+  from stat blocks, and items that do the like aren't: Ring of Free Action, Boots of the Winterlands
+  and Cloak of Arachnida. An ally spares the Undead that its side has turned by the time of the
   cast, but one turned later is caught when the ally walks near it, and that damage ends the turning.
+  Of several castings of one spell the highest slot counts, then the newest, and the save DC of
+  another caster isn't weighed.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_lay_ground`,
   `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_ground`)
 - **Sculpt Spells protects from a cast only (2026-12-24).** An Evoker who casts an
@@ -2209,6 +2214,18 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
   the engine plays only a part, Magic Weapon, Invisibility, and Hex or Hunter's Mark carried from one
   creature to the next. Nor does what a potion leaves
   (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::SPELLS`).
+- **Nothing ends a spell from before the fight in it, other than Concentration.** Dispel Magic on a
+  Mage Armor takes `end_fight`, the ending and a new `start_fight`, and the refusal says so. An
+  ending in the fight would be a new kind of recorded step, and a server one version back couldn't
+  open the campaign with it (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
+- **The weaker or older of two casts is gone at once.** SRD 5.2: the most potent one applies "while
+  their durations overlap", so an Aid from a lower slot, or the first of two Stoneskins, should
+  count again when the other ends (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::with_one_more`).
+- **The chat's map doesn't draw the ground of a spell.** The line below it says which columns and rows
+  it covers (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_lying`).
+- **An NPC's armor isn't known.** A stat block has an Armor Class and no armor to read, so Mage Armor on
+  a Guard is taken, and raises nothing that is higher already
+  (`packages/glitnir-mcp/src/glitnir_mcp/casting.py::_is_armored`).
 - **An NPC uses no items by a tool.** Neither side of a fight plays an NPC's potion, and outside one it
   takes `change_inventory` and `change_hp` (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
 - **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes

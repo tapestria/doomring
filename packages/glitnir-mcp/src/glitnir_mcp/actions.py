@@ -35,7 +35,7 @@ from dnd5e_engine.spellcasting import (
 )
 from dnd5e_engine.types.combat import Combatant
 
-from glitnir_mcp import picks, srd
+from glitnir_mcp import lasting, picks, srd
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.items import kind_of
 from glitnir_mcp.names import matching, several
@@ -606,6 +606,8 @@ def _cast(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str,
     activity = done if done in {a.id for a in spell.activities} else None
     aim = _aim("spells", slug, request, scene, targets, activity)
     _check_types(slug, scene, targets)
+    if slug == lasting.MAGE_ARMOR:
+        _check_unarmored(scene, targets or (scene.actor.entity_id,))
     _check_count(spell, slot or spell.level, scene, targets, activity)
     return fields | aim | {"spell_id": slug, "slot_level": slot}
 
@@ -664,6 +666,12 @@ def _check_types(spell: str, scene: Scene, targets: tuple[str, ...]) -> None:
                 f"{scene.names[creature.entity_id]} is of the type {kind.title()}. Nothing was "
                 "spent."
             )
+
+
+def _check_unarmored(scene: Scene, targets: tuple[str, ...]) -> None:
+    for creature in scene.view.initiative:
+        if creature.entity_id in targets and creature.worn_armor is not None:
+            raise GameError(lasting.for_the_unarmored(scene.names[creature.entity_id]))
 
 
 def _check_count(

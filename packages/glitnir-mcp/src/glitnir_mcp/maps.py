@@ -7,7 +7,7 @@ draws the same way can supply one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -469,6 +469,12 @@ def places(cells: tuple[str, ...], count: int) -> list[str]:
     return sorted(cells[:count], key=lambda cell: parse_cell(cell)[::-1])
 
 
+def span(of: str, numbers: Collection[int]) -> str:
+    """ "columns 2 to 5"."""
+    low, high = min(numbers), max(numbers)
+    return f"{of} {low}" if low == high else f"{of}s {low} to {high}"
+
+
 def draw(scene: GridScene, creatures: Mapping[str, str], *, whole: bool = True) -> list[str]:
     """The map as it stands, with a letter for each creature, by cell. Nothing
     for a field with nothing on it. When not ``whole``, a big map shows only the
@@ -612,4 +618,14 @@ def _thin(walls: list[WallSegment]) -> tuple[set[tuple[int, int]], set[tuple[int
     return left, above
 
 
-__all__ = ["BattleMap", "MapName", "battle_map", "draw", "level", "list_maps", "places", "read_map"]
+__all__ = [
+    "BattleMap",
+    "MapName",
+    "battle_map",
+    "draw",
+    "level",
+    "list_maps",
+    "places",
+    "read_map",
+    "span",
+]

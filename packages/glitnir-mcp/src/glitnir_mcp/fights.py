@@ -24,6 +24,7 @@ from dnd5e_engine import (
     later_activities,
     movement_by_cell,
     open_bonus_attacks,
+    parse_cell,
     preview_area,
     unread_changes,
 )
@@ -105,10 +106,18 @@ from glitnir_mcp.errors import GameError
 from glitnir_mcp.gear import roll_bonuses
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.map_file import map_code, read_map_file
-from glitnir_mcp.maps import MapName, battle_map, draw, level, places
+from glitnir_mcp.maps import MapName, battle_map, draw, level, places, span
 from glitnir_mcp.names import matching, several
 from glitnir_mcp.prose import joined, plain
-from glitnir_mcp.roster import WAKES, castable, derive, discard_used_up, member_spec, summary
+from glitnir_mcp.roster import (
+    WAKES,
+    ac_on_top,
+    castable,
+    derive,
+    discard_used_up,
+    member_spec,
+    summary,
+)
 
 MAX_FOES = 12
 # Heroes and allies together. Every map has as many start cells for the party.
@@ -225,6 +234,7 @@ async def start(
         foes=[*foes, *helpers],
         # Whom the campaign keeps is somebody of the story: no stray blow ends them.
         spared=[who.id for who in fighting if isinstance(who, Npc)],
+        on_top={c.id: ac_on_top(c) for c in party},
         used={who.id: dict(who.uses) for who in fighting if isinstance(who, Npc) and who.uses},
     )
     async with replayed(campaign.fight) as battle:
@@ -2061,9 +2071,16 @@ def _lying(battle: Battle, ground: GroundView) -> str:
     ]
     return (
         f"- {srd.name_of('spells', ground.spell_id)} of {owner}: the {ground.size_ft}-ft "
-        f"{ground.shape} from {ground.origin}, {', '.join(says)}. "
+        f"{ground.shape} from {ground.origin}, {_squares(ground.cells)}: {', '.join(says)}. "
         f"In it now: {', '.join(inside) or 'nobody'}."
     )
+
+
+def _squares(cells: Collection[str]) -> str:
+    """Which squares an area covers: "columns 2 to 5, rows 3 to 6"."""
+    columns, rows = map(set, zip(*map(parse_cell, cells), strict=True))
+    said = f"{span('column', columns)}, {span('row', rows)}"
+    return said if len(cells) == len(columns) * len(rows) else f"within {said}"
 
 
 def _homebrew(fight: Fight) -> set[str]:

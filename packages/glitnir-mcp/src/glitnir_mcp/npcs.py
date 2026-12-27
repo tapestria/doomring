@@ -258,7 +258,8 @@ def remove(campaign: Campaign, name: str) -> str:
 
 def change_hp(
     npc: Npc, *, healing: bool, amount: str, damage_type: str | None, rng: random.Random
-) -> str:
+) -> tuple[str, int]:
+    """What came of it, and how much damage they took."""
     if npc.dead:
         raise GameError(
             f"{npc.name} is dead. Healing doesn't bring back the dead. If magic in the story "
@@ -274,9 +275,11 @@ def change_hp(
         return (
             f"{npc.name} regains {now - before} HP (rolled {total}: {rolled.working}). "
             f"Now {now}/{most} HP."
-        )
-    taken, why = _after_defenses(block, total, damage_type)
+        ), 0
+    taken, why = _after_defenses(npc, block, total, damage_type)
     now = max(0, before - taken)
+    warded = now == 0 and lasting.death_warded(npc)
+    now = 1 if warded else now
     npc.wounds, npc.dead = block.hp - now, now == 0
     text = f"{npc.name} takes {taken} {damage_type or ''}".rstrip()
     text += f" damage (rolled {total}: {rolled.working}{why})."
@@ -284,16 +287,20 @@ def change_hp(
         return (
             f"{text} {npc.name} drops to 0 HP and dies. To spare them, call make_ruling with "
             "kind revive."
-        )
-    return f"{text} Now {now}/{most} HP."
+        ), taken
+    if warded:
+        text += f" Death Ward keeps {npc.name} at 1 HP, and ends."
+    return f"{text} Now {now}/{most} HP.", taken
 
 
-def _after_defenses(block: Monster, amount: int, damage_type: str | None) -> tuple[int, str]:
+def _after_defenses(
+    npc: Npc, block: Monster, amount: int, damage_type: str | None
+) -> tuple[int, str]:
     """SRD 5.2 Order of Application: Resistance, then Vulnerability. Immunity leaves nothing."""
     if damage_type in block.damage_immunities:
         return 0, ", Immunity"
     why = ""
-    if damage_type in block.damage_resistances:
+    if damage_type in (*block.damage_resistances, *lasting.resistances(npc.lasting)):
         amount, why = amount // 2, ", halved by Resistance"
     if damage_type in block.damage_vulnerabilities:
         amount, why = amount * 2, f"{why}, doubled by Vulnerability"

@@ -69,6 +69,11 @@ def sheet_of(character: Character) -> DerivedSheet:
     return lasting.on_the_sheet(_own_sheet(character), character.build, character.lasting)
 
 
+def ac_on_top(character: Character) -> int:
+    """``gear.on_top`` of what they wear as a fight starts."""
+    return gear.on_top(_own_sheet(character), character.build)
+
+
 def _own_sheet(character: Character) -> DerivedSheet:
     with _explained(character):
         for spell in (
@@ -300,7 +305,8 @@ def change_hp(
     amount: str,
     damage_type: str | None,
     rng: random.Random,
-) -> str:
+) -> tuple[str, int]:
+    """What came of it, and how much damage they took."""
     if character.dead:
         raise GameError(
             f"{character.name} is dead. Healing doesn't bring back the dead. If "
@@ -316,11 +322,11 @@ def change_hp(
         return (
             f"{character.name} regains {character.hp - before} HP (rolled {total}: "
             f"{rolled.working}). Now {character.hp}/{top} HP."
-        )
+        ), 0
     taken, why = _after_defenses(character, total, damage_type)
     text = f"{character.name} takes {taken} {damage_type or ''}".rstrip()
     text += f" damage (rolled {total}: {rolled.working}{why})."
-    return f"{text} {_take(character, taken, top)}"
+    return f"{text} {_take(character, taken, top)}", taken
 
 
 def _after_defenses(character: Character, amount: int, damage_type: str | None) -> tuple[int, str]:
@@ -337,6 +343,9 @@ def _take(character: Character, taken: int, top: int) -> str:
     character.hp = max(0, before - taken)
     if character.hp:
         return f"Now {character.hp}/{top} HP."
+    if before and lasting.death_warded(character):
+        character.hp = 1
+        return f"Death Ward keeps {character.name} at 1 HP, and ends. Now 1/{top} HP."
     if taken - before >= top:
         character.dead = True
         return f"The damage left over reaches their {top} HP maximum: {character.name} dies."

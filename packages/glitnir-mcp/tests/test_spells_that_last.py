@@ -16,7 +16,7 @@ from dnd5e_engine.types.effects import EffectSource
 
 from glitnir_mcp import lasting, srd
 from tests.conftest import BROM, Player
-from tests.test_told_in_a_fight import BY_HAND, Dice, cast, caster, turn_of
+from tests.test_told_in_a_fight import BY_HAND, Dice, cast, caster, no_cast, turn_of
 
 SPELLS = (
     "aid",
@@ -110,13 +110,85 @@ async def test_death_ward_holds_at_one_hit_point_once(player: Player, dice: Dice
     dice(1)
     text = await fight(player, "ogre", "ogre", "ogre", characters=["Mira"], distance_ft=5)
     for _ in range(6):
-        if "Protection from Death on Mira ends" in text:
+        if "Death Ward keeps Mira at 1 Hit Point, and ends." in text:
             break
         text = await player.play("fight_action", action="end_turn")
-    story = text.partition("Protection from Death on Mira ends")
+    story = text.partition("Death Ward keeps Mira at 1 Hit Point, and ends.")
     assert story[1]
     assert "falls unconscious" not in story[0]
+    assert "overkill" not in story[0]
     assert await still_on(player) == []
+
+
+@pytest.mark.parametrize("amount", ["60", "200"])
+async def test_death_ward_holds_outside_a_fight_too(player: Player, amount: str) -> None:
+    """ "The first time the target would drop to 0 Hit Points [...] the target instead drops to 1
+    Hit Point, and the spell ends"."""
+    await player.begin(MIRA, BROM)
+    await player.play("save_npc", name="Tomas Reed", stat_block="guard", attitude="friendly")
+    blow = {"kind": "damage", "amount": amount}
+    for name in ("Brom", "Tomas Reed"):
+        await player.play("take_rest", kind="long")
+        await before(player, f"Death Ward on {name}")
+        text = await player.play("change_hp", character=name, kind="damage", amount="1")
+        assert "Death Ward" not in text
+        text = await player.play("change_hp", character=name, **blow)
+        assert f"Death Ward keeps {name} at 1 HP, and ends. Now 1/" in text
+        assert await still_on(player) == []
+        text = await player.play("change_hp", character=name, kind="damage", amount="5")
+        assert "drops to 0 HP" in text
+
+
+async def test_an_npcs_spells_resist_outside_a_fight(player: Player) -> None:
+    await player.begin(MIRA)
+    await player.play("save_npc", name="Tomas Reed", stat_block="guard", attitude="friendly")
+    await before(player, "Stoneskin on Tomas Reed")
+    blow = {"character": "Tomas Reed", "kind": "damage", "amount": "8"}
+    text = await player.play("change_hp", **blow, damage_type="slashing")
+    assert "takes 4 slashing damage" in text
+    assert "halved by Resistance" in text
+
+
+@pytest.mark.parametrize(
+    ("worn", "attuned", "changes", "expected"),
+    [
+        (["shield"], [], {}, 15),  # a Wizard has no training with it
+        (["shield"], [], {"class_levels": {"cleric": 7}, "subclass": "life"}, 17),
+        (["cloak of protection"], ["cloak of protection"], {}, 16),
+        (["bracers of defense"], ["bracers of defense"], {}, 17),
+    ],
+)
+async def test_what_lies_on_the_base_armor_class_stays_on_mage_armor(
+    player: Player,
+    dice: Dice,
+    worn: list[str],
+    attuned: list[str],
+    changes: dict[str, Any],
+    expected: int,
+) -> None:
+    """ "the target's base AC becomes 13 plus its Dexterity modifier", on the sheet and against
+    each blow."""
+    await player.begin(MIRA | changes)
+    await player.play(
+        "change_inventory",
+        character="Mira",
+        gain=dict.fromkeys(worn, 1),
+        wear=[w for w in worn if w == "shield"],
+        attuned_items=attuned,
+    )
+    await before(player, "Mage Armor on Mira")
+    assert f"AC {expected}" in await row(player, "Mira")
+    rolls: dict[int, str] = {}
+    for seed in range(1, 40):
+        dice(seed)
+        text = await fight(player, *["goblin warrior"] * 4, distance_ft=5)
+        text += await player.play("end_fight")
+        found = re.findall(r"attacks Mira: rolls (\d+), (hits|misses)", text)
+        rolls |= {int(total): outcome for total, outcome in found if int(total) < 24}
+        await player.play("change_hp", character="Mira", kind="healing", amount="99")
+    assert {rolls[total] for total in rolls if total < expected} == {"misses"}
+    assert {expected - 1, expected - 2} & rolls.keys()
+    assert {rolls[total] for total in rolls if total >= expected} == {"hits"}
 
 
 @pytest.mark.parametrize(
@@ -155,6 +227,38 @@ async def test_a_spell_cast_in_a_fight_goes_on_after_it(player: Player, dice: Di
     assert "count in the next fight too: Mage Armor on Mira." in await player.play("end_fight")
     assert "AC 15" in await row(player, "Mira")
     assert "count in it: Mage Armor on Mira." in await fight(player)
+
+
+async def test_a_cast_in_a_fight_has_its_hours_anew(player: Player, dice: Dice) -> None:
+    dice(4)
+    await player.begin(MIRA)
+    await before(player, "mage armor")
+    for _ in range(6):
+        await player.play("take_rest", kind="short")
+    left = "Mage Armor on Mira: cast by Mira; at most {} hours left"
+    assert left.format(2) in await player.play("get_campaign")
+    await fight(player, distance_ft=60)
+    await player.play("end_fight")
+    # A fight is no time of theirs.
+    assert left.format(2) in await player.play("get_campaign")
+    await fight(player, distance_ft=60)
+    await turn_of(player, "Mira")
+    await cast(player, "mage armor", "Mira")
+    await player.play("end_fight")
+    assert left.format(8) in await player.play("get_campaign")
+
+
+async def test_mage_armor_in_a_fight_is_refused_for_somebody_in_armor(
+    player: Player, dice: Dice
+) -> None:
+    dice(4)
+    await player.begin(MIRA, BROM)
+    await fight(player, distance_ft=60)
+    await turn_of(player, "Mira")
+    whole = await player.play("get_campaign")
+    said = await no_cast(player, "mage armor", "Brom")
+    assert "Brom wears armor, and Mage Armor is for somebody who doesn't. Nothing was" in said
+    assert await player.play("get_campaign") == whole
 
 
 @pytest.mark.parametrize("spell", ["aid", "death ward", "mage armor", "stoneskin"])
@@ -244,6 +348,7 @@ async def test_without_a_name_the_server_asks_and_spends_nothing(player: Player)
     assert "On whom?" in said
     assert "one creature" in said
     assert "'Longstrider on Mira'" in said
+    assert "A first name is enough." in said
     said = await not_before(player, "Longstrider on Mira and Brom")
     assert "one creature" in said
     assert "acid, cold, fire" in await not_before(player, "protection from energy on Brom")
@@ -254,6 +359,16 @@ async def test_without_a_name_the_server_asks_and_spends_nothing(player: Player)
     assert "Aid on Mira (49/49 HP) and Brom (49/49 HP)" in await before(player, "aid")
     # The only one without armor.
     assert "Mage Armor on Mira" in await before(player, "mage armor")
+
+
+async def test_whole_names_that_are_too_long_are_told_of_first_names(player: Player) -> None:
+    names = ["Bromwald Ironhand of the Hills", "Mirabel Underbough of Hollow"]
+    await player.begin(MIRA, *(BROM | {"name": name} for name in names))
+    said = await not_before(player, f"Protection from Poison on {' and '.join(names)}")
+    assert "`spell` must have at most 80 characters. First names are enough" in said
+    assert "First names" not in await not_before(player, "x" * 81)
+    text = await before(player, "Aid on Bromwald, Mirabel and Mira")
+    assert "Aid on" in text
 
 
 async def test_armor_of_shadows_is_for_the_warlock_alone(player: Player) -> None:
@@ -309,6 +424,35 @@ async def test_putting_armor_on_ends_mage_armor(player: Player) -> None:
     text = await player.play("change_inventory", character="Mira", wear=["leather armor"])
     assert "That ends Mage Armor on Mira." in text
     assert "AC 13" in text
+
+
+async def test_armor_from_a_correction_or_on_joining_ends_mage_armor(player: Player) -> None:
+    await player.begin(MIRA)
+    await player.play("save_npc", name="Tomas Reed", stat_block="mage", attitude="friendly")
+    await before(player, "Mage Armor on Tomas Reed")
+    tomas = {key: value for key, value in BROM.items() if key != "name"}
+    text = await player.play("add_character", replaces="Tomas Reed", **tomas)
+    assert "Tomas Reed wears armor. That ends Mage Armor on Tomas Reed." in text
+    await before(player, "Mage Armor on Mira")
+    text = await player.play(
+        "add_character", replaces="Mira", equipment=["quarterstaff", "leather armor"]
+    )
+    assert "That ends Mage Armor on Mira." in text
+    assert await still_on(player) == []
+    assert "AC 13" in await row(player, "Mira")
+
+
+async def test_ending_one_in_a_fight_says_what_to_do(player: Player, dice: Dice) -> None:
+    dice(4)
+    await player.begin(MIRA)
+    await before(player, "mage armor")
+    await fight(player, distance_ft=60)
+    said = await not_before(player, "end mage armor")
+    assert "lets go of it with drop_concentration" in said
+    assert "call end_fight, then this again, and start_fight" in said
+    assert "end_fight" not in await not_before(player, "mage armor")
+    await player.play("end_fight")
+    assert "Ended: Mage Armor on Mira." in await before(player, "end mage armor")
 
 
 async def test_ending_what_is_not_on_says_what_is(player: Player) -> None:

@@ -42,7 +42,7 @@ The characters keep the Hit Points, spell slots and items they had after the las
 - Fights play the areas that spells leave on the ground: Web, Entangle, Grease, Ice Storm, Sleet Storm,
   Spike Growth, Moonbeam, Insect Plague, Black Tentacles and Cloudkill. Their Difficult Terrain costs
   heroes and monsters double, whoever comes in or stays there saves or is hurt when the text says so,
-  and each reply says where they lie, what they do and who is in them. The page of the fight marks
+  and each reply says which squares they cover, what they do and who is in them. The page of the fight marks
   their ground. Nobody saves against Web at the cast any more, but as their turn starts in it.
 - Conjure Woodland Beings goes along with its caster, as Spirit Guardians does.
 - A Monk's Deflect Attacks (Deflect Energy from level 13) and a Goliath's Stone's Endurance. The

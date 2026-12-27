@@ -42,6 +42,10 @@ class PartyMemberSpec(BaseModel):
     hp_current: int
     hp_max: int
     ac: int = 10
+    # How much of ``ac`` lies on top of the base Armor Class, which SRD 5.2 Mage Armor
+    # sets anew: a Shield the character is trained with, a Cloak of Protection's +1.
+    # ``None`` has the engine count 2 for a Shield in ``equipment`` and nothing else.
+    ac_on_top: int | None = None
     # A fixed weapon-attack to-hit bonus, honored verbatim (bypasses the
     # engine's governing-ability-mod + proficiency-bonus computation) —
     # for a host that precomputes its own totals. Leaving this unset (the

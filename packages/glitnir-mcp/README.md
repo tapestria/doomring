@@ -221,9 +221,9 @@ until it ends:
 | --- | --- |
 | Aid | the higher Hit Point maximum, and as many Hit Points at once |
 | Barkskin | an Armor Class of 17 at least |
-| Death Ward | the first drop to 0 Hit Points leaves 1, and the spell ends |
+| Death Ward | the first drop to 0 Hit Points leaves 1, and the spell ends, in a fight and with `change_hp` |
 | Longstrider | 10 feet more Speed |
-| Mage Armor | Armor Class 13 plus Dexterity |
+| Mage Armor | Armor Class 13 plus Dexterity, and on top of it a Shield, for those trained with one, and magic such as a Cloak of Protection |
 | Protection from Energy | Resistance to the damage type that was chosen |
 | Protection from Poison | Resistance to Poison damage. The Advantage on saves against being Poisoned is the table's to count |
 | Stoneskin | Resistance to Bludgeoning, Piercing and Slashing damage |
@@ -235,7 +235,12 @@ until it ends:
   what came in.
 - The server keeps no clock. A Short Rest of the heroes takes one hour off every such spell, and a
   Long Rest ends them all. `spell` "end Aid", or "end Aid on Brom", ends one before, for any reason in
-  the story. Putting on armor ends Mage Armor.
+  the story. Putting on armor ends Mage Armor. Cast again, also in a fight, a spell has its hours anew.
+- The same spell twice on somebody counts once. The better one stays, and of two alike the newer. The
+  other is gone and doesn't come back when the first ends.
+- In a fight a caster lets go of a spell they concentrate on, with `drop_concentration`. Nothing ends
+  the others there: for a Dispel Magic call `end_fight`, then "end Aid on Brom", and `start_fight`
+  with those who are left.
 - Stoneskin and Protection from Energy need Concentration. Another such spell of the same caster ends
   them, and so does falling to 0 Hit Points. A fight rolls the saves after damage, also when the
   creature that has the spell isn't there. After damage outside one, `change_hp` says which save to
@@ -502,7 +507,11 @@ the campaign or the account is deleted.
 - **An area that stays.** Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam, Insect
   Plague, Black Tentacles and Cloudkill keep their ground while they last. Where the text says so it
   is Difficult Terrain, and whoever comes in, walks there, or starts or ends a turn there saves or is
-  hurt, without a call for it. Each reply says where it lies and who is in it.
+  hurt, without a call for it. Each reply says which squares it covers and who is in it. Where two of
+  one spell overlap, the stronger or newer one counts. Whom an Evoker spares stays spared until the
+  spell ends. Webs don't hold a Giant Spider or slow it, nor does ice slow a White Dragon. A flying
+  creature is caught like any other, as nobody is above the ground here: [`make_ruling`](#rulings)
+  can free or heal one that shouldn't have been.
 - **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
   caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
   alone, and without it the caster's own side is spared. The same goes for an item that casts it.

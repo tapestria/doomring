@@ -15,6 +15,7 @@ from dnd5e_engine import GridScene, parse_cell
 from dnd5e_engine.spatial import GridTopology
 
 from glitnir_mcp import tokens, traces
+from glitnir_mcp.maps import span
 from glitnir_mcp.themes import Slow, Theme, shade, theme_of
 from glitnir_mcp.watching import Creature, Shown
 
@@ -253,7 +254,7 @@ def _spells(shown: Shown, floor: str) -> Iterator[tuple[str, str]]:
         # In words too, for whoever can't see the map.
         columns, rows = zip(*map(parse_cell, magic.cells), strict=True)
         mark = floor + _tint({(0, 0)}, magic.look) + _edge({(0, 0)}, magic.look)
-        yield mark, f"{magic.name}, {_span('column', columns)}, {_span('row', rows)}"
+        yield mark, f"{magic.name}, {span('column', columns)}, {span('row', rows)}"
 
 
 def _left_by_it(shown: Shown, ground: _Ground, floor: str) -> list[tuple[str, str]]:
@@ -264,11 +265,6 @@ def _left_by_it(shown: Shown, ground: _Ground, floor: str) -> list[tuple[str, st
     names = [name for _, name in there]
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     return [(marks, f"Traces of the fight, no effect on the rules: {listed}")]
-
-
-def _span(of: str, numbers: Sequence[int]) -> str:
-    low, high = min(numbers), max(numbers)
-    return f"{of} {low}" if low == high else f"{of}s {low} to {high}"
 
 
 def is_a_part(shown: Shown) -> bool:
