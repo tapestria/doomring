@@ -572,9 +572,9 @@ def test_the_words_for_the_search_say_what_the_data_says() -> None:
     assert handling("items", "greataxe").startswith("A big, heavy martial melee weapon for both")
     assert "up to 60 feet" in handling("items", "dagger")
     assert "noisy" in handling("items", "plate-armor")
-    # The data calls this one light armor, and it is plate.
-    assert srd.lookup("items", "dwarven-plate").armor_category == "light"
-    assert handling("items", "dwarven-plate") == ""
+    # The data calls this one light armor, and it can't be: "Any Medium or Heavy".
+    assert srd.lookup("items", "adamantine-armor").armor_category == "light"
+    assert handling("items", "adamantine-armor") == ""
 
 
 async def test_a_word_of_its_own_is_not_read_as_another(player: Player) -> None:

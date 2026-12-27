@@ -841,6 +841,7 @@ __all__ = [
     "multiclass_caster_level",
     "on_hit_extra_damage",
     "only_on_its_caster",
+    "resistance_choices",
     "resolve_ritual_cast",
     "resolve_target_count",
     "slots_for_caster_level",
