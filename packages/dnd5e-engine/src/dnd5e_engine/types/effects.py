@@ -100,7 +100,8 @@ class ActiveEffectChange(BaseModel):
                               — override-mode boolean adv/disadv
 
     Value polymorphism: int for scalar `add`/`multiply`; str for dice
-    formulas ("1d4", "1d4+2"); bool for advantage flags via `override`.
+    formulas ("1d4", "1d4+2"); bool for advantage flags via `override`. In a bonus
+    to damage, "1d4[fire]" is extra damage of the type in brackets.
     """
 
     model_config = ConfigDict(extra="forbid")

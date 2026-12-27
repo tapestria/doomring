@@ -37,17 +37,20 @@ import copy
 import logging
 import random
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, get_args
 
 import d20
 
-from dnd5e_engine.events import DamageRoll, DiceGroup, DiceRole
+from dnd5e_engine.events import DamageRoll, DamageType, DiceGroup, DiceRole
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import DamagePart, DamagePartBlock
 
 _LOGGER = logging.getLogger(__name__)
+
+_DAMAGE_TYPES: Final[frozenset[str]] = frozenset(get_args(DamageType))
 
 
 @dataclass(frozen=True)
@@ -174,6 +177,42 @@ def rolled_expr(expr: str, rng: random.Random, *, crit: bool = False) -> RolledD
     if crit:
         ast = _double_dice(ast)
     return _eval_node(ast.roll, rng)
+
+
+def rolled_by_type(
+    expr: str, rng: random.Random, *, crit: bool = False
+) -> list[tuple[str | None, RolledDice]]:
+    """``rolled_expr`` for a bonus to damage, term by term, each with its damage type.
+
+    The dataset writes extra damage of a type of its own with the type in brackets:
+    Divine Favor's ``1d4[radiant]``. ``None`` is a term without one, which belongs to
+    the damage it is added to. ``crit`` doubles the dice of the terms with a type, and
+    leaves the others as they are. Brackets that hold no damage type are a
+    ``ValueError``.
+    """
+    rolled: list[tuple[str | None, RolledDice]] = []
+    for sign, term in _terms(_parse(expr).roll):
+        kind = None
+        if isinstance(term, d20.ast.AnnotatedNumber):
+            kind = "".join(term.annotations).strip("[] ").lower()
+            if kind not in _DAMAGE_TYPES:
+                raise ValueError(f"No damage type in the brackets of {expr!r}")
+            term = _double_dice(term.value) if crit else term.value
+        rolled.append((kind, _eval_node(term, rng).times(sign)))
+    return rolled
+
+
+def _terms(node: d20.ast.Node, sign: int = 1) -> Iterator[tuple[int, d20.ast.Node]]:
+    """The terms that ``node`` adds up, in the order they are written, each with its sign."""
+    if isinstance(node, d20.ast.BinOp) and node.op in ("+", "-"):
+        yield from _terms(node.left, sign)
+        yield from _terms(node.right, sign if node.op == "+" else -sign)
+    elif isinstance(node, d20.ast.UnOp) and node.op in ("+", "-"):
+        yield from _terms(node.value, sign if node.op == "+" else -sign)
+    elif isinstance(node, d20.ast.Parenthetical):
+        yield from _terms(node.value, sign)
+    else:
+        yield sign, node
 
 
 def _eval_node(node: d20.ast.Node, rng: random.Random, die_floor: int | None = None) -> RolledDice:

@@ -106,6 +106,18 @@ one spell slot. `PlayerIntent` has no new field.
 
 ### Fixed
 
+- Under Divine Favor a hit with a weapon no longer raises `ValueError: Unsupported node in dice
+  expression: AnnotatedNumber`. Extra damage that an effect writes with its type in brackets
+  (`1d4[radiant]`) is a damage part of that type beside the weapon's: a `DamageApplied` of its own, to
+  which Resistance, Immunity and Vulnerability to that type apply, and a Critical Hit doubles its
+  dice.
+- A Paladin's Radiant Strikes (level 11) adds its 1d8 Radiant damage to each hit with a Melee weapon or
+  an Unarmed Strike. Before, nothing applied it: a host that adds it itself stops doing so. A fight
+  recorded with such a paladin plays differently.
+- An `attack`, or a cast with an attack roll, to which an active effect gives a bonus that the engine
+  can't read is refused before anything is spent, as a creature's own attack already is: `AttackFailed`
+  with `"no_attack"`, `CastFailed` with `"unsupported_activity"`. Before, it raised a `ValueError` after
+  the Action or the slot was spent.
 - `EmanationView.affected_ids` leaves out the dead.
 - A stat block's skills count the Proficiency Bonus twice where the printed bonus does: a Priest's
   Medicine is +7, and was +5. Its checks in a fight, such as Hide and escaping a grapple, change

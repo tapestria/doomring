@@ -89,6 +89,10 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.14.0, whose cha
 
 ### Fixed
 
+- Divine Favor works: each hit with a weapon deals its 1d4 Radiant damage. Before, a hit under it ended
+  in an error of the server, and so did the same attack tried again.
+- A Paladin of level 11 or higher deals the 1d8 Radiant damage of Radiant Strikes with each hit of a
+  Melee weapon or an Unarmed Strike. Nothing dealt it before.
 - "step-of-the-wind" and "patient-defense", written with hyphens, are the free ways. They spent a
   Focus Point unasked.
 - What a story tells of the dead: no conditions that end on them, no turn of theirs, and nobody dead

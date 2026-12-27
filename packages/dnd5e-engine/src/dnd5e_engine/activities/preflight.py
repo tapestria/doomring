@@ -40,7 +40,7 @@ from dnd5e_engine.spellcasting import cast_activities
 
 from .attack import (
     _attack_bonus,
-    _passive_damage_exprs,
+    _passive_damage,
     _passive_to_hit_expr,
     _roll_base_weapon_damage,
     _stat_block_damage_parts,
@@ -162,7 +162,7 @@ def _evaluate_attack(
     to_hit = _passive_to_hit_expr(activity, ctx, weapon)
     if to_hit:
         roll_expr(to_hit, ctx.rng)
-    damage = sum(roll_expr(expr, ctx.rng) for expr in _passive_damage_exprs(activity, ctx, weapon))
+    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon))
     if activity.damage.include_base and weapon is not None:
         _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)

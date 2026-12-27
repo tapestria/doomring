@@ -873,7 +873,8 @@ class AttackFailed(BaseModel):
         # The attack has nothing to roll: it names no weapon (an Unarmed Strike
         # is ``unarmed-strike``), one the loaded dataset does not hold, or a
         # magic weapon the dataset states no damage for (a Flame Tongue is
-        # "any Melee weapon" enchanted; name the base weapon).
+        # "any Melee weapon" enchanted; name the base weapon). Or an active
+        # effect gives it a bonus that the engine can't read.
         "no_attack",
     ]
 

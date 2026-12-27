@@ -263,7 +263,8 @@ itself: see [Narrating an effect's life](effects.md#narrating-an-effects-life).
   with nothing to roll is refused `AttackFailed(reason="no_attack")`: it names no
   weapon, an unknown one, or a magic weapon the data states no damage for (an
   Unarmed Strike is `weapon_id="unarmed-strike"`, and a creature with a stat
-  block names a `stat_block_action_id`).
+  block names a `stat_block_action_id`). So is one to which an active effect gives
+  a bonus that the engine can't read.
   A dead creature (`dead_ids`) keeps its slot in the initiative order: on its
   turn every intent but `"pass"` raises `IntentRejectedError("actor_dead")`.
 - **Accepted is not successful.** A cast that is countered emits `CastFailed`
