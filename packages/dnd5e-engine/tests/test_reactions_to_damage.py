@@ -309,7 +309,7 @@ def test_other_damage_types_ask_from_level_13(level: int, asked: int) -> None:
 
 
 def test_a_spell_with_a_save_is_not_deflected_but_stone_endures_it() -> None:
-    """Burning Hands: 3d6 = 12 Fire, on a goliath monk of level 13."""
+    """Burning Hands: 3d6 = 12 Fire, half of it on a goliath monk of level 13 (Evasion)."""
     offers: list[ReactionOffer] = []
     wizard = pc(
         "char:wiz",
@@ -332,8 +332,8 @@ def test_a_spell_with_a_save_is_not_deflected_but_stone_endures_it() -> None:
         slot_level=1,
         target_id=MONK,
     )
-    assert [(o.feature_id, o.damage) for o in offers] == [("stones-endurance", {"fire": 12})]
-    assert [(d.target_id, d.amount) for d in events(live, DamageApplied)][:1] == [(MONK, 8)]
+    assert [(o.feature_id, o.damage) for o in offers] == [("stones-endurance", {"fire": 6})]
+    assert [(d.target_id, d.amount) for d in events(live, DamageApplied)][:1] == [(MONK, 2)]
 
 
 def test_nobody_is_asked_without_a_host_that_answers() -> None:

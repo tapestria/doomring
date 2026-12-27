@@ -417,6 +417,12 @@ def _fmt_damage_reduced(e: Any, names: dict[str, str]) -> str:
     return f"{_who(e.target_id, names)} takes {e.amount} off the {e.damage_before} damage: {left}."
 
 
+@_register("held_on")
+def _fmt_held_on(e: Any, names: dict[str, str]) -> str:
+    who, feature = _who(e.target_id, names), _title(e.feature_id, names)
+    return f"{feature}: {who} stays up with {e.hp} HP."
+
+
 @_register("recharge_rolled")
 def _fmt_recharge_rolled(e: Any, names: dict[str, str]) -> str:
     result = "recharges" if e.succeeded else "does not recharge"

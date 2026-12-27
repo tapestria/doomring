@@ -73,6 +73,7 @@ def test_every_affects_correction_reached_the_corpus() -> None:
         "sleep": LOADER.get_spell("sleep"),
         "slow": LOADER.get_spell("slow"),
         "mass-cure-wounds": LOADER.get_spell("mass-cure-wounds"),
+        "sequester": LOADER.get_spell("sequester"),
         "mace-of-terror": LOADER.get_item("mace-of-terror"),
     }
     assert {slug for slug, _ in _AFFECTS_CORRECTIONS} == set(entries)

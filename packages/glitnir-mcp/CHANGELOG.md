@@ -29,6 +29,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing.
 - On the page of a fight on a map from `make_map`, low things on a ledge and at its foot are no longer
   drawn as one box, which hid the edge between them.
+- A Legendary Action comes right after the turn it follows. The next creature's turn had begun before it,
+  with all that its start brings.
+- Every way to use an item in a fight does something, says what is left to tell, or is refused in plain
+  words with nothing spent. Refused now: swinging a weapon with `use_item` (`attack` does that), a Reaction
+  or something of a minute or longer on one's own turn, a poison that belongs on a blade, a Net on anyone
+  Huge, Manacles on somebody nothing holds, and armor or a ring that works by being worn.
+- An item with several powers asks which one, as `option`, in a fight and in `cast_or_use`, and spends
+  what that one costs. The uses of a single power, such as the one of a Cape of the Mountebank, are counted
+  and come back when its text says.
+- The player names the damage type of a Chromatic Orb, a Dragon's Breath and a Potion of Resistance: the
+  server asks for it instead of choosing one, or all ten.
+- A weapon whose power goes with a hit, such as the Dagger of Venom, says after the hit that the power is
+  there and how to play it.
+- Whoever drinks a potion or lifts themself with their own boots no longer rolls a saving throw against the
+  spell in it. A potion that is a poison still asks for the save.
+- Attunement asks for the class that an item names (a Wand of Web wants a Spellcaster), and an item that
+  needs attunement does nothing for somebody who has none, also outside a fight.
+- Nobody casts spells in armor worn without training, in a fight or outside one.
+- Magic armor whose entry leaves open which armor it is, such as Adamantine Armor, is no longer worn as if
+  it had Armor Class 10. The refusal says how to make one with `create_item`, as it does for weapons.
+- A homebrew item that casts a spell takes what the spell takes: a Bonus Action for Misty Step, a Reaction
+  for Shield.
+- A spell that a monster or an ally casts is followed by what the rules engine leaves out of it and by its
+  text, as a hero's always was: a Wall of Fire that burns on, a Command, a Slow.
+- More spells and items say what is left to the table once they take hold: Dominate Person, Charm Person,
+  Fear, Dissonant Whispers, Slow, Banishment, Harm, Irresistible Dance, Warding Bond, Fire Shield, a Net,
+  Iron Bands, Caltrops and others. A Chromatic Orb says when it leaps.
+- A fight starts with the traits of its creatures that the rules engine doesn't play, with their text: a
+  Rakshasa that shrugs off spells, a golem that feeds on lightning, a Dust Mephit that bursts.
+- Agonizing Blast, Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal
+  Strike add their damage by themselves. `damage_type` on an attack chooses what a strike deals.
+- Relentless Endurance and Relentless Rage answer a fall to 0 Hit Points by themselves, and the sheet counts
+  their uses.
+- Asking for a part of a class feature the hero doesn't have, such as Flurry of Blows, says whose it is, not
+  that the SRD has none.
+- An invisible creature under Faerie Fire, Shining Smite or Starry Wisp is seen: the reply says so beside its
+  condition, and the page of the fight shows it.
+- Magic whose effect the rules have only as words, such as a Cloak of Displacement, a Mantle of Spell
+  Resistance or a Ring of Warmth, says so when a hero gets it, and a fight starts with its text.
 
 ## [0.17.0]
 

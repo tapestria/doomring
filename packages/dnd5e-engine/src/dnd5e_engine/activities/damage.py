@@ -35,18 +35,41 @@ vuln/resist/immune + the ``DamageApplied`` emission run through ``apply.py``.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, rolled_formula
+from dnd5e_engine.activities.formula import (
+    feature_damage,
+    part_damage_type,
+    resolve_damage_block,
+    rolled_formula,
+)
+from dnd5e_engine.events import Death
 from dnd5e_engine.spellcasting import count_scales_with_cast_level
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import DamageActivity
 
     from .context import ActivityResolutionContext
+
+
+#: SRD 5.2 Power Word Kill: "If the target has 100 Hit Points or fewer, it dies.
+#: Otherwise, it takes 12d12 Psychic damage."
+_DIES_AT: Final = {"power-word-kill": 100}
+
+
+def _without_those_who_die(ctx: ActivityResolutionContext) -> ActivityResolutionContext:
+    """``ctx`` with the targets that are left once those the spell kills at once are dead."""
+    spell = ctx.effect_source.id if ctx.effect_source is not None else ""
+    if spell not in _DIES_AT:
+        return ctx
+    dying = [t for t in ctx.targets if t.hp_current <= _DIES_AT[spell]]
+    for target in dying:
+        ctx.event_emitter(Death(target_id=target.entity_id, reason="instant_kill"))
+    return replace(ctx, targets=[t for t in ctx.targets if t not in dying])
 
 
 def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> None:
@@ -64,6 +87,9 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
     ``ConditionApplied``); a damage activity has no save, so riders apply
     unconditionally per target (``save_succeeded=None``).
     """
+    ctx = _without_those_who_die(ctx)
+    if not ctx.targets:
+        return
     critical = activity.damage.critical
     is_crit = bool(critical.allow) and bool(ctx.variables.get("in_crit"))
 
@@ -106,9 +132,15 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
     if is_crit and critical.bonus and first_type is not None:
         by_type[first_type] += rolled_formula(critical.bonus, ctx, ability=ctx.spellcasting_ability)
 
-    shared = {damage_type: rolled.total for damage_type, rolled in by_type.items()}
+    raised = dict(by_type)
+    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+        raised[kind] += more
+
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
-    for target in ctx.targets:
+    for index, target in enumerate(ctx.targets):
+        # Each dart of Magic Missile has its own damage roll, and a feature raises one.
+        rolls = by_type if index and count_scales_via_targets else raised
+        shared = {damage_type: rolled.total for damage_type, rolled in rolls.items()}
         # cast attribution is a C17+ seam — source_id left None here.
-        apply_damage(target, shared, ctx, magical=ctx.base_spell_level is not None, rolls=by_type)
+        apply_damage(target, shared, ctx, magical=ctx.base_spell_level is not None, rolls=rolls)
         apply_activity_effects(activity, ctx, target, save_succeeded=None, cast_level=cast_level)

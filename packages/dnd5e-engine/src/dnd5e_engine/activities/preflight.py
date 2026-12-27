@@ -114,8 +114,8 @@ class _MiddlingDice(random.Random):
 
 def average_damage(activity: Any, ctx: ActivityResolutionContext) -> int:
     """The damage ``activity`` rolls in ``ctx`` with middling dice, before a hit or
-    a save is asked for. Raises the ``ValueError`` ``unresolvable_formula``
-    returns."""
+    a save is asked for, without a type that none of its targets takes damage of. Raises
+    the ``ValueError`` ``unresolvable_formula`` returns."""
     return _evaluate(activity, dataclasses.replace(ctx, rng=_MiddlingDice()))
 
 
@@ -160,7 +160,7 @@ def _evaluate_attack(
     to_hit = _passive_to_hit_expr(activity, ctx, weapon)
     if to_hit:
         roll_expr(to_hit, ctx.rng)
-    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon))
+    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon, ability))
     if activity.damage.include_base and weapon is not None:
         _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
@@ -173,7 +173,17 @@ def _roll_parts(
     parts: Sequence[DamagePartBlock], ctx: ActivityResolutionContext, ability: str | None
 ) -> int:
     # The handlers skip an untyped part.
-    return sum(_roll_part(part, ctx, ability) for part in parts if part.types)
+    rolled = [(part.types[0], _roll_part(part, ctx, ability)) for part in parts if part.types]
+    return sum(amount for kind, amount in rolled if not _all_immune(ctx, kind))
+
+
+def _all_immune(ctx: ActivityResolutionContext, damage_type: str) -> bool:
+    return bool(ctx.targets) and all(
+        damage_type in target.damage_immunities
+        or damage_type
+        in ctx.passive_damage_modifiers.get(target.entity_id, {}).get("immunities", ())
+        for target in ctx.targets
+    )
 
 
 def _roll_part(part: DamagePartBlock, ctx: ActivityResolutionContext, ability: str | None) -> int:

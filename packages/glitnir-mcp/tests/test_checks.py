@@ -801,16 +801,12 @@ async def test_polymorph_leaves_only_the_beasts_numbers(player: Player, dice: Di
     }
     await player.begin(wizard)
     assert rolled(await check(player, "Mira", "arcana"), "Mira")[2] == 3 + 3
-    for seed in SEEDS:
-        dice(seed)
-        await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
-        text = await player.play(
-            "fight_action", action="cast_spell", spell="polymorph", targets=["Mira"], form="wolf"
-        )
-        if "DC 14 (Polymorph), fails" in text:
-            break
-        await player.play("end_fight")
-        await player.play("take_rest", kind="long")
+    dice(3)
+    await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
+    text = await player.play(
+        "fight_action", action="cast_spell", spell="polymorph", targets=["Mira"], form="wolf"
+    )
+    assert "Mira fails the wis save without rolling (Polymorph)." in text
     # A Wolf has Intelligence 3 and no Arcana, and Perception +5.
     assert rolled(await check(player, "Mira", "arcana"), "Mira")[2] == -4
     assert rolled(await check(player, "Mira", "perception"), "Mira")[2] == 5

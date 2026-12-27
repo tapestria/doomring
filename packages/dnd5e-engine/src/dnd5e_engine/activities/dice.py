@@ -216,7 +216,7 @@ def _eval_node(node: d20.ast.Node, rng: random.Random, die_floor: int | None = N
         # A floor (SRD 5.2 Great Weapon Fighting) changes what a face counts as,
         # never the number of draws, so the seeded stream is the same with or
         # without it.
-        minimum = 1 if die_floor is None else die_floor
+        minimum = 1 if die_floor is None else min(die_floor, size)
         return RolledDice((DiceGroup(die_size=size, faces=faces, minimum=minimum),))
     if isinstance(node, d20.ast.UnOp):
         inner = _eval_node(node.value, rng, die_floor)
@@ -302,7 +302,7 @@ def rolled_damage_part(
     scaled) dice count. Crit doubles dice only, never the modifier.
 
     * ``die_floor`` raises every rolled face to at least that value — Great
-      Weapon Fighting's 3.
+      Weapon Fighting's 3 — or to the highest of its die.
     * ``character_level`` drives cantrip scaling (SRD §Cantrips: 1 die ≤4, 2
       dice 5–10, 3 dice 11–16, 4 dice 17+), applied via the part's
       ``scaling.number`` step size — mirrors Foundry treating cantrip growth as
@@ -355,7 +355,8 @@ def _scaling_steps(
 
     * cantrip (``base_level == 0`` — the EXPLICIT cantrip marker):
       ``character_level`` → SRD tier dice count → steps = tier−1. A leveled
-      spell's ``character_level`` is inert here.
+      spell's ``character_level`` is inert here. A blank ``scaling.mode`` marks the
+      one cantrip whose dice stay as they are: Eldritch Blast gains beams instead.
     * leveled spell (``base_level >= 1``): ``slot_level − base_level``, halved
       when ``scaling.mode == "half"``. The cantrip table is never consulted.
     * non-spell (``base_level is None`` — item / monster activity): NO scaling
@@ -377,7 +378,7 @@ def _scaling_steps(
     # like Ring of the Ram / basic poison carry no spell level but still pass the
     # caster's level through ``resolve_attack`` / ``resolve_damage``).
     if base_level == 0 and character_level is not None:
-        return _cantrip_dice_count(character_level) - 1
+        return _cantrip_dice_count(character_level) - 1 if scaling.mode else 0
     if slot_level is not None and base_level is not None and base_level >= 1:
         steps = max(slot_level - base_level, 0)
         if scaling.mode == "half":

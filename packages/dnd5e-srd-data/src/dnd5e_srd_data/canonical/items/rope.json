@@ -25,17 +25,7 @@
           "max": ""
         },
         "spell_slot": true,
-        "targets": [
-          {
-            "scaling": {
-              "formula": "",
-              "mode": ""
-            },
-            "target": "",
-            "type": "itemUses",
-            "value": "1"
-          }
-        ]
+        "targets": []
       },
       "description": {
         "chat_flavor": ""

@@ -307,15 +307,10 @@ def _activities_target_self(activities: Sequence[Any]) -> bool:
     )
 
 
-def _item_damages_its_user(intent: PlayerIntent, activities: Sequence[Any]) -> bool:
-    """True iff a ``use_item`` resolves only damage whose ``target.affects`` is
-    its user (the Staff of Power's and the Staff of the Magi's Retributive
-    Strike)."""
-    return (
-        intent.intent_type == "use_item"
-        and bool(activities)
-        and all(a.kind == "damage" and a.target.affects.type == "self" for a in activities)
-    )
+def _activities_affect_self(activities: Sequence[Any]) -> bool:
+    """True iff there is an activity and each one's ``target.affects.type`` is
+    ``"self"``."""
+    return bool(activities) and all(a.target.affects.type == "self" for a in activities)
 
 
 def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str | None) -> bool:

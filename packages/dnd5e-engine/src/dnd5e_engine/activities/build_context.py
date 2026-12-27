@@ -262,7 +262,7 @@ def build_activity_context(
     is_proficient_attack: bool = True,
     target_beyond_normal_range: dict[str, bool] | None = None,
     attacker_ranged_in_melee: bool = False,
-    attacker_vex_advantage: dict[str, bool] | None = None,
+    attacker_vex_advantage: dict[str, str] | None = None,
     attacker_sapped: bool = False,
     cleave_available: bool = False,
     cleave_candidate: Combatant | None = None,
@@ -294,6 +294,9 @@ def build_activity_context(
     activity_source_id: str | None = None,
     summon_roll_data: SummonRollData | None = None,
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] | None = None,
+    hunted_ids: frozenset[str] = frozenset(),
+    shown_up_by: dict[str, str] | None = None,
+    settled_saves: dict[str, tuple[bool, str]] | None = None,
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
     ``ActivityResolutionContext`` the new resolver consumes.
@@ -588,6 +591,11 @@ def build_activity_context(
         passive_ranged_spell_attack_bonus=passive_ranged_spell_attack_bonus,
         passive_melee_damage_bonus=passive_melee_damage_bonus,
         passive_held_melee_damage_bonus=passive_held_melee_damage_bonus,
+        passive_strength_damage_bonus={
+            entity_id: str(dmg_entry["passive_strength_damage_bonus"])
+            for entity_id, dmg_entry in passive_damage_modifiers.items()
+            if "passive_strength_damage_bonus" in dmg_entry
+        },
         passive_weapon_damage_bonus=passive_weapon_damage_bonus,
         passive_ranged_damage_bonus=passive_ranged_damage_bonus,
         passive_melee_spell_damage_bonus=passive_melee_spell_damage_bonus,
@@ -597,6 +605,10 @@ def build_activity_context(
         passive_save_auto_fail=passive_save_auto_fail,
         save_adv_against=save_adv_against,
         save_mode_causes=save_mode_causes,
+        features={
+            entity_id: entry.get("features", frozenset())
+            for entity_id, entry in save_modifiers.items()
+        },
         passive_ac_bonus=passive_ac_bonus,
         target_cover=target_cover or {},
         # C16b — SRD 5.2 "Unseen Attackers and Targets": the two PRE-RESOLVED
@@ -654,6 +666,9 @@ def build_activity_context(
         activity_source_id=activity_source_id,
         summon_roll_data=summon_roll_data,
         on_hit_extra_damage=on_hit_extra_damage or {},
+        hunted_ids=hunted_ids,
+        shown_up_by=shown_up_by or {},
+        settled_saves=settled_saves or {},
         spell_book=spell_book,
         scale_values=scale_values or {},
         class_levels=class_levels or {},

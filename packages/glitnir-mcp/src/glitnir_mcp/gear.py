@@ -7,6 +7,7 @@ of Ogre Power's Strength) it leaves to its host, which is this module.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any, get_args
 
@@ -62,11 +63,16 @@ _BY_HAND = frozenset(
         "boots-of-speed",
         "boots-of-striding-and-springing",
         "bracers-of-archery",
+        "brooch-of-shielding",
         "dragon-scale-mail",
         "gloves-of-swimming-and-climbing",
         "onyx-dog-rare",
         "ring-of-resistance",
     }
+)
+_PLAYED = frozenset({"boots-of-elvenkind", "cloak-of-elvenkind", "onyx-dog-rare"})
+_RULES = re.compile(
+    r"\b(Advantage|Disadvantage|Resistance|Immun\w+|damage|condition|Death Saving Throw|Speed)\b"
 )
 _ONLY_UNARMORED = frozenset({"bracers-of-defense"})
 
@@ -114,9 +120,22 @@ def _lasting(entry: Any) -> list[PassiveEffectChange]:
 
 def needs_a_hand(slug: str) -> bool:
     """Whether the item has a lasting effect that isn't applied here."""
+    if only_a_text(slug):
+        return True
     here = (*_ABILITIES, _AC, _HP_PER_LEVEL, *_ROLLS)
     skipped = _traits(_lasting(srd.lookup("items", slug)), base_speed=30).skipped_keys
     return slug in _BY_HAND or any(not key.startswith(here) for key in skipped)
+
+
+def only_a_text(slug: str) -> bool:
+    """Whether a magic item changes the rules for whoever wears it and the data has only the
+    words: a Cloak of Displacement. Elvenkind's boots and cloak have more (``ADVANTAGE_ON``)."""
+    entry = srd.lookup("items", slug)
+    if entry.item_kind == "item" or entry.activities or _lasting(entry):
+        return False
+    if entry.item_kind != "magic_item" and not entry.requires_attunement:
+        return False
+    return slug not in _PLAYED and bool(_RULES.search(srd.text_of("items", slug)))
 
 
 def without_training(slug: str, training: Collection[str]) -> str:
@@ -262,6 +281,7 @@ __all__ = [
     "dressed",
     "needs_a_hand",
     "on_top",
+    "only_a_text",
     "roll_bonuses",
     "working",
 ]

@@ -434,13 +434,21 @@ def _beside(kind: Category, slug: str, name: str, category: Category | None) -> 
     ]
 
 
+# What the data has for an armor or Shield that its entry leaves open: no armor adds nothing.
+_OPEN_AC = 10
+
+
 def without_a_base(slug: str) -> str:
-    """What to do with a magic weapon whose entry is the magic alone, or ""."""
+    """What to do with a magic weapon or armor whose entry is the magic alone, or ""."""
     item = lookup("items", slug)
-    if item.item_kind != "weapon" or item.damage_parts:
+    if item.item_kind == "weapon" and not item.damage_parts:
+        lacks, kind = "no damage dice", "weapon"
+    elif item.item_kind == "armor" and item.base_ac == _OPEN_AC:
+        lacks, kind = "no Armor Class of its own", "armor or Shield"
+    else:
         return ""
     return (
-        f"{shown(item.name)} has no damage dice, because its entry leaves open which weapon it "
+        f"{shown(item.name)} has {lacks}, because its entry leaves open which {kind} it "
         "is. Choose one, make it with create_item on that `base`, and give that one."
     )
 

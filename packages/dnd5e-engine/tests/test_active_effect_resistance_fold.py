@@ -42,8 +42,8 @@ def test_dr_value_change_folds_into_resistances_list():
 
     assert dirty is True
     assert set(per_target_dmg["resistances"]) == {"bludgeoning", "piercing", "slashing"}
-    # The sibling melee-damage bonus is unaffected by the new branch.
-    assert per_target_dmg["passive_melee_damage_bonus"] == "2"
+    # The sibling damage bonus is unaffected by the new branch.
+    assert per_target_dmg["passive_strength_damage_bonus"] == "2"
 
 
 def test_dr_value_merges_with_preexisting_resistances_without_duplicating():

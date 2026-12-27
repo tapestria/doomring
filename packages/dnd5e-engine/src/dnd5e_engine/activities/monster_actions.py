@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from dnd5e_srd_data.schema.common import (
     AttackActivity,
@@ -83,6 +83,30 @@ def resolved_activities(action: MonsterAction) -> list[Activity]:
         if isinstance(activity, (AttackActivity, SaveActivity)):
             return action.activities[: at + 1]
     return list(action.activities)
+
+
+#: When the other attack of an action takes the place of the first.
+OtherDamageWhen = Literal["advantage", "bloodied", "charge", "grappled", "target_bloodied"]
+
+
+def other_damage(action: MonsterAction) -> tuple[OtherDamageWhen, AttackActivity] | None:
+    """The damage a hit with ``action`` deals instead, and when. SRD 5.2 Goblin Warrior:
+    "plus 2 (1d4) Slashing damage if the attack roll had Advantage". Swarm of Bats: "or 2
+    (1d4) Piercing damage if the swarm is Bloodied". An action whose text the host gets
+    (``MonsterAction.outcome``) leaves a charge to it."""
+    attacks = [a for a in action.activities if isinstance(a, AttackActivity)]
+    if len(attacks) != 2:
+        return None
+    other = attacks[1]
+    if "Advantage" in other.name:
+        return "advantage", other
+    if "Bloodied" in other.name:
+        return ("bloodied" if "swarm" in other.activation.condition else "target_bloodied"), other
+    if "Grappling" in other.name:
+        return "grappled", other
+    if "Moving" in other.name and action.outcome is None:
+        return "charge", other
+    return None
 
 
 def multiattack_count(monster: Monster) -> int:

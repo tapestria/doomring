@@ -154,7 +154,7 @@
             "targets": []
           },
           "damage": {
-            "on_save": "none",
+            "on_save": "half",
             "parts": [
               {
                 "bonus": "",

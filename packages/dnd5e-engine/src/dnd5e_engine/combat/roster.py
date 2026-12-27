@@ -526,7 +526,7 @@ def _scale_values_of(c: Combatant) -> dict[str, int | str]:
     )
 
 
-def _granted_feature_slugs(caster: Combatant) -> frozenset[str]:
+def _granted_feature_slugs(caster: Combatant | PartyMemberSpec) -> frozenset[str]:
     """Feature slugs the caster's class(es) (+ subclass) + species grants at/below
     each source's own level, plus the options picked from their feature-choice
     pools (``Combatant.chosen_features``: an Eldritch Invocation, a Metamagic
@@ -550,6 +550,16 @@ def _granted_feature_slugs(caster: Combatant) -> frozenset[str]:
     )
     leveled = leveled_feature_slugs([(doc, level) for _, doc, level in owners])
     return frozenset(leveled) | frozenset(caster.chosen_features)
+
+
+def _features_in_force(live: _LiveCombat, c: Combatant) -> frozenset[str]:
+    """The features ``c`` has in the body it has now. SRD 5.2 Wild Shape lets it retain "class
+    features ... and feats", not its species' traits; a Polymorph keeps neither."""
+    if c.entity_id not in live.transforms:
+        return _granted_feature_slugs(c)
+    if not _is_wild_shaped(live, c.entity_id):
+        return frozenset()
+    return _granted_feature_slugs(c.model_copy(update={"species_slug": None}))
 
 
 def _uses_roll_data(caster: Combatant, scale_values: Mapping[str, int | str]) -> UsesRollData:
@@ -667,6 +677,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         live.reaction_effects_pending_expiry,
         live.help_grants,
         live.vex_grants,
+        live.study_grants,
         live.sap_marks,
         live.slow_marks,
         live.monster_action_uses_by_entity,
@@ -707,10 +718,11 @@ def _purge_references_to(live: _LiveCombat, entity_id: str) -> None:
             live.help_grants[target] = helpers
         else:
             del live.help_grants[target]
-    for attacker in list(live.vex_grants):
-        live.vex_grants[attacker].pop(entity_id, None)
-        if not live.vex_grants[attacker]:
-            del live.vex_grants[attacker]
+    for grants in (live.vex_grants, live.study_grants):
+        for attacker in list(grants):
+            grants[attacker].pop(entity_id, None)
+            if not grants[attacker]:
+                del grants[attacker]
     for sapped in [s for s, source in live.sap_marks.items() if source == entity_id]:
         del live.sap_marks[sapped]
     for slowed in list(live.slow_marks):

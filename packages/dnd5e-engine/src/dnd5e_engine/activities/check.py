@@ -47,7 +47,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, get_args
 
 from dnd5e_engine.activities.actor_stats import skill_ability
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import stated_dc
 from dnd5e_engine.events import Ability, CheckRolled
@@ -80,7 +85,7 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     """
     dc = _resolve_dc(activity, ctx)
     skill, ability = _resolve_skill_ability(activity)
-    actor = ctx.targets[0] if ctx.targets else ctx.caster
+    actor = ctx.targets[0] if ctx.targets and not ctx.caster_checks else ctx.caster
 
     modifier = _check_modifier(ctx, actor, skill=skill, ability=ability)
     roll = _roll_d20(ctx, actor, modifier)
@@ -108,6 +113,10 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     # bound creature). A check carries no save outcome, so the on-save gate is
     # inert (``save_succeeded=None`` applies unconditionally).
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
+    if ctx.caster_checks:
+        if not succeeded or not ctx.targets:
+            return
+        actor = ctx.targets[0]
     apply_activity_effects(activity, ctx, actor, save_succeeded=None, cast_level=cast_level)
 
 
@@ -180,7 +189,8 @@ def _roll_d20(ctx: ActivityResolutionContext, actor: Combatant, modifier: int) -
     if entry.get("disadvantage"):
         causes = tuple(entry.get("disadvantage_causes", ()))
         sources = AdvantageSources(disadvantage=("condition:attacker",), causes=causes)
-    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural)
+    lucky = ctx.has_feature(actor, HALFLING_LUCK)
+    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
 def _check_modifier(

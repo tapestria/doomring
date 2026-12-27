@@ -15,7 +15,17 @@
           "max": ""
         },
         "spell_slot": true,
-        "targets": []
+        "targets": [
+          {
+            "scaling": {
+              "formula": "",
+              "mode": ""
+            },
+            "target": "",
+            "type": "itemUses",
+            "value": "1"
+          }
+        ]
       },
       "description": {
         "chat_flavor": ""

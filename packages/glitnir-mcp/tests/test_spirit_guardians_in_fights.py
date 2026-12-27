@@ -64,7 +64,7 @@ async def test_the_caster_brings_it_to_a_foe(player: Player, dice: Dice) -> None
 async def test_friends_are_spared_unless_the_caster_says_otherwise(
     player: Player, dice: Dice
 ) -> None:
-    dice(3)
+    dice(2)
     await player.begin(GUARDED, BROM)
     start = {"monsters": ["shrieker fungus"], "distance_ft": 10, "map": "open-field"}
     for spare, caught in (({}, 0), ({"spare": ["shrieker"]}, 1)):

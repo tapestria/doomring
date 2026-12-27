@@ -80,7 +80,7 @@ async def test_a_fight_and_the_time_around_it_share_the_uses(
     for _ in range(before):
         await hild(player, "healing word")
     await player.play("change_hp", character="Brom", kind="damage", amount="43")
-    dice(4)
+    dice(16)
     fight = {"monsters": ["ogre"], "allies": [HILD], "map": "open-field", "distance_ft": 5}
     text = await player.play("start_fight", **fight)
     for _ in range(4):

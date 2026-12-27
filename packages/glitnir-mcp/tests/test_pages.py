@@ -140,7 +140,7 @@ async def test_each_campaign_has_a_page_of_its_own(watched: Watched) -> None:
 
 
 async def test_the_page_shows_the_fight_as_the_chat_tells_it(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     text = await watched.start(
         BROM, MIRA, monsters=["zombie"], allies=["guard"], distance_ft=30, surprised="foes"
     )
@@ -370,7 +370,7 @@ async def test_a_big_map_from_a_file_shows_the_part_around_the_fight(
 
 
 async def test_a_foe_that_nobody_sees_is_not_there(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
@@ -429,7 +429,7 @@ async def test_a_creature_that_is_always_invisible_is_not_there(
         "fight_action", action="attack", targets=["Invisible Stalker 1"], weapon="javelin"
     )
     assert "(Disadvantage: target Invisible" in text
-    # A ruling shows it, for what the rules don't play, such as Faerie Fire.
+    # A ruling shows it, for what no rule covers.
     await player.play(
         "make_ruling",
         target="Invisible Stalker 1",
@@ -440,8 +440,34 @@ async def test_a_creature_that_is_always_invisible_is_not_there(
     assert "Invisible Stalker 1" in await watched.page()
 
 
+async def test_an_invisible_stalker_is_unseen_until_a_spell_lights_it_up(
+    watched: Watched, dice: Dice
+) -> None:
+    """Its attacks don't end its trait. Starry Wisp doesn't either, but it gives nothing then."""
+    dice(4)
+    player, stalker = watched.player, "Invisible Stalker 1"
+    wren = WREN | {"class_levels": {"druid": 17}, "spells": ["starry wisp"]}
+    text = await watched.start(wren, monsters=["invisible stalker"], distance_ft=20)
+    unseen: list[str] = []
+    while len(unseen) < 3:
+        text = await player.play("fight_action", action="end_turn")
+        unseen += re.findall(rf"^{stalker} attacks Wren: .*$", text, re.M)
+    assert all("(Advantage: attacker Invisible)" in line for line in unseen)
+    assert "talker" not in await watched.page()
+    text = await player.play(
+        "fight_action", action="cast_spell", spell="starry wisp", targets=[stalker]
+    )
+    assert "Illuminated takes effect on Invisible Stalker 1" in text
+    assert "The rules engine doesn't work out" not in text
+    assert "invisible, a spell's light shows it (Invisible gives it nothing)" in text
+    lit = re.findall(rf"^{stalker} attacks Wren: .*$", text, re.M)
+    assert lit
+    assert not any("Advantage" in line for line in lit)
+    assert stalker in await watched.page()
+
+
 async def test_an_ally_that_sees_a_foe_shows_it_to_nobody(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(
         monsters=["zombie"], allies=["guard"], map="dungeon-rooms", surprised="foes"

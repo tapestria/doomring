@@ -10,20 +10,9 @@ from __future__ import annotations
 import random
 
 import pytest
-from dnd5e_srd_data.loader import BundledAssetLoader
-from dnd5e_srd_data.schema.common import AttackActivity
 
 from dnd5e_engine.activities.attack import _resolve_hit_outcome
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-
-
-@pytest.fixture(scope="module")
-def attack() -> AttackActivity:
-    longsword = BundledAssetLoader().get_weapon("longsword")
-    assert longsword is not None
-    activity = next(a for a in longsword.activities if a.kind == "attack")
-    assert isinstance(activity, AttackActivity)
-    return activity
 
 
 def _kept(seed: int, mode: str) -> int:
@@ -41,20 +30,20 @@ def _kept(seed: int, mode: str) -> int:
     return roll_d20_test(random.Random(seed), 0, sources).kept
 
 
-def test_natural_one_always_misses_even_with_a_huge_bonus(attack: AttackActivity) -> None:
-    assert _resolve_hit_outcome(1, 1 + 50, 10, attack) == (False, False)
+def test_natural_one_always_misses_even_with_a_huge_bonus() -> None:
+    assert _resolve_hit_outcome(1, 1 + 50, 10, 20) == (False, False)
 
 
-def test_natural_twenty_always_crits_even_against_impossible_ac(attack: AttackActivity) -> None:
-    assert _resolve_hit_outcome(20, 20, 99, attack) == (True, True)
+def test_natural_twenty_always_crits_even_against_impossible_ac() -> None:
+    assert _resolve_hit_outcome(20, 20, 99, 20) == (True, True)
 
 
-def test_meeting_the_ac_exactly_is_a_hit(attack: AttackActivity) -> None:
-    assert _resolve_hit_outcome(10, 15, 15, attack) == (False, True)
+def test_meeting_the_ac_exactly_is_a_hit() -> None:
+    assert _resolve_hit_outcome(10, 15, 15, 20) == (False, True)
 
 
-def test_falling_one_short_of_the_ac_is_a_miss(attack: AttackActivity) -> None:
-    assert _resolve_hit_outcome(10, 14, 15, attack) == (False, False)
+def test_falling_one_short_of_the_ac_is_a_miss() -> None:
+    assert _resolve_hit_outcome(10, 14, 15, 20) == (False, False)
 
 
 @pytest.mark.parametrize("seed", range(32))
@@ -66,7 +55,7 @@ def test_advantage_keeps_the_higher_and_disadvantage_the_lower_die(seed: int) ->
     assert _kept(seed, "normal") == a
 
 
-def test_disadvantage_does_not_crit_on_the_discarded_die(attack: AttackActivity) -> None:
+def test_disadvantage_does_not_crit_on_the_discarded_die() -> None:
     # Find a seed whose two dice are (20, x<20): the kept die under disadvantage
     # must not be the discarded 20.
     for seed in range(500):
@@ -75,6 +64,6 @@ def test_disadvantage_does_not_crit_on_the_discarded_die(attack: AttackActivity)
         if 20 in (a, b) and min(a, b) < 20:
             natural = _kept(seed, "disadvantage")
             assert natural == min(a, b)
-            assert _resolve_hit_outcome(natural, natural, 99, attack)[0] is False
+            assert _resolve_hit_outcome(natural, natural, 99, 20)[0] is False
             return
     pytest.fail("no seed with a discarded 20 in 500 tries")

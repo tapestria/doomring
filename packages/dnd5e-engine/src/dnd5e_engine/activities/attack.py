@@ -68,7 +68,7 @@ from dnd5e_srd_data.schema.item import WeaponProperty
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.apply import apply_damage, damage_share
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
+from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import (
     RolledDice,
     roll_expr,
@@ -78,6 +78,7 @@ from dnd5e_engine.activities.dice import (
 )
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import (
+    feature_damage,
     part_damage_type,
     resolve_damage_block,
     resolve_roll_data,
@@ -88,6 +89,7 @@ from dnd5e_engine.events import AdvantageMode, AdvantageSource, AttackRolled
 from dnd5e_engine.rules.conditions import (
     active_condition_names,
     conditions_auto_crit_within_5ft,
+    conditions_block_actions,
     conditions_grant_advantage_on_attack,
 )
 from dnd5e_engine.spatial import cover_bonus
@@ -110,6 +112,12 @@ _SAVAGE_ATTACKER: Final = "savage-attacker"
 # you can use a punch, kick, head-butt, or similar forceful blow" — the corpus
 # files it as a Simple Melee weapon, but it is not a weapon.
 _UNARMED_STRIKE: Final = "unarmed-strike"
+
+# Features the attack resolver applies (``ActivityResolutionContext.features``).
+STUDIED_ATTACKS: Final = "studied-attacks"
+_ELUSIVE: Final = "elusive"
+_PRECISE_HUNTER: Final = "precise-hunter"
+_CRITICAL_ON: Final = {"improved-critical": 19, "superior-critical": 18}
 
 
 def _fighting_style_attack_bonus(ctx: ActivityResolutionContext, weapon: Weapon | None) -> int:
@@ -206,6 +214,9 @@ def resolve_attack(
     # computed once, outside the per-target loop, like the flag half above.
     heavy_disadvantage = _weapon_heavy_disadvantage(weapon, ctx.caster)
 
+    threshold = _critical_threshold(activity, ctx, weapon)
+    lucky = ctx.has_feature(ctx.caster, HALFLING_LUCK)
+
     # SRD 5.2 §Weapon Mastery — Cleave: "You can make this
     # extra attack only once per turn." ``ctx.cleave_available`` already
     # carries the per-turn cap from the orchestrator; this local flag caps
@@ -226,7 +237,9 @@ def resolve_attack(
             attacker_has_disadvantage=attacker_has_disadvantage,
             heavy_disadvantage=heavy_disadvantage,
         )
-        roll = roll_d20_test(ctx.rng, attack_bonus, sources, forced_natural=_forced_d20(ctx, index))
+        roll = roll_d20_test(
+            ctx.rng, attack_bonus, sources, forced_natural=_forced_d20(ctx, index), lucky=lucky
+        )
         mode: AdvantageMode = roll.mode
         natural, total = roll.kept, roll.total
         if attack_bonus_expr:
@@ -249,7 +262,7 @@ def resolve_attack(
             and conditions_auto_crit_within_5ft(ctx.target_conditions.get(target.entity_id, []))
         )
         is_crit, is_hit = _resolve_hit_outcome(
-            natural, total, effective_ac, activity, auto_crit_on_hit=auto_crit
+            natural, total, effective_ac, threshold, auto_crit_on_hit=auto_crit
         )
         if weapon is None:
             # Each beam or ray is an attack roll of its own, and what helps or
@@ -270,13 +283,13 @@ def resolve_attack(
             ctx.granted_die_rolls.append(inspiration)
             total += inspiration
             is_crit, is_hit = _resolve_hit_outcome(
-                natural, total, effective_ac, activity, auto_crit_on_hit=auto_crit
+                natural, total, effective_ac, threshold, auto_crit_on_hit=auto_crit
             )
 
         if is_hit and ctx.hit_reaction is not None:
 
             def hits(ac: int, natural: int = natural, total: int = total) -> bool:
-                return _resolve_hit_outcome(natural, total, ac, activity)[1]
+                return _resolve_hit_outcome(natural, total, ac, threshold)[1]
 
             if bonus := ctx.hit_reaction(target, total, effective_ac, hits):
                 ctx.passive_ac_bonus[target.entity_id] = (
@@ -313,7 +326,7 @@ def resolve_attack(
 
         if is_hit:
             damage_dealt = _apply_on_hit_damage(
-                activity,
+                _with_its_damage(activity, ctx, mode),
                 ctx,
                 target,
                 weapon,
@@ -358,6 +371,11 @@ def resolve_attack(
                 governing_ability,
                 knock_out=_pulls_blow(activity, ctx, weapon, target),
             )
+            # SRD 5.2 Studied Attacks: "If you make an attack roll against a creature
+            # and miss, you have Advantage on your next attack roll against that
+            # creature before the end of your next turn."
+            if ctx.has_feature(ctx.caster, STUDIED_ATTACKS):
+                ctx.mastery_procs.append((STUDIED_ATTACKS, target.entity_id))
             if ctx.potent_cantrip:
                 _apply_on_hit_damage(
                     activity,
@@ -433,7 +451,8 @@ def _resolve_cleave_chain(
         attacker_has_disadvantage=attacker_has_disadvantage,
         heavy_disadvantage=heavy_disadvantage,
     )
-    roll = roll_d20_test(ctx.rng, attack_bonus, sources, forced_natural=None)
+    lucky = ctx.has_feature(ctx.caster, HALFLING_LUCK)
+    roll = roll_d20_test(ctx.rng, attack_bonus, sources, lucky=lucky)
     total = roll.total
     if attack_bonus_expr:
         total += roll_expr(attack_bonus_expr, ctx.rng)
@@ -448,7 +467,11 @@ def _resolve_cleave_chain(
         and conditions_auto_crit_within_5ft(candidate_conditions)
     )
     is_crit, is_hit = _resolve_hit_outcome(
-        roll.kept, total, effective_ac, activity, auto_crit_on_hit=auto_crit
+        roll.kept,
+        total,
+        effective_ac,
+        _critical_threshold(activity, ctx, weapon),
+        auto_crit_on_hit=auto_crit,
     )
     ctx.event_emitter(
         AttackRolled(
@@ -646,7 +669,7 @@ def _attack_roll_sources(
     # reuse as Heavy's) — the Literal is closed.
     if ctx.attacker_vex_advantage.get(target.entity_id):
         adv_sources.append("trait")
-        causes.append("Vex")
+        causes.append(ctx.attacker_vex_advantage[target.entity_id])
     # SRD 5.2 §Weapon Mastery — Sap: "that creature has
     # Disadvantage on its next attack roll". Per-ATTACKER (the acting
     # caster may itself be sapped); reuses the SAME "trait" token.
@@ -688,6 +711,11 @@ def _attack_roll_sources(
     ):
         dis_sources.append("trait")
         causes.append("Sunlight Sensitivity")
+    # SRD 5.2 Elusive: "No attack roll can have Advantage against you unless you have the
+    # Incapacitated condition."
+    if adv_sources and _is_elusive(target, ctx, target_conditions):
+        adv_sources = []
+        causes.append("Elusive")
     # F3 — Heavy and Sap (and, on the advantage side, Vex) all reuse the
     # SAME "trait" token (no dedicated ``AdvantageSource`` exists for any
     # of the three). When two of them are simultaneously active on one
@@ -718,9 +746,15 @@ def _dedupe_preserve_order(sources: list[AdvantageSource]) -> list[AdvantageSour
 # ── attacker advantage / Sneak Attack production ─────────────────────────────
 
 
+def _is_elusive(
+    target: Combatant, ctx: ActivityResolutionContext, target_conditions: list[str]
+) -> bool:
+    return ctx.has_feature(target, _ELUSIVE) and not conditions_block_actions(target_conditions)
+
+
 def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]:
-    """What gives the next attack roll against ``target`` Advantage, by name. The roll that
-    follows uses each up."""
+    """What about ``target`` gives this attack roll Advantage, by name. The roll that
+    follows uses up what is good for "the next attack roll" alone."""
     # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
     # target before then has Advantage".
     opened = {f"open:{target.entity_id}": "Stunning Strike"} if target.open_to_attack_by else {}
@@ -729,6 +763,15 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     if target.lit_by_guiding_bolt:
         opened[f"lit:{target.entity_id}"] = "Guiding Bolt"
     now = [name for key, name in opened.items() if key not in ctx.spent_once]
+    # SRD 5.2 Precise Hunter: "You have Advantage on attack rolls against the creature
+    # currently marked by your Hunter's Mark." No roll uses that up.
+    if target.entity_id in ctx.hunted_ids and ctx.has_feature(ctx.caster, _PRECISE_HUNTER):
+        now.append("Precise Hunter")
+    now += [
+        by[target.entity_id]
+        for by in (ctx.shown_up_by, ctx.favored_by_text)
+        if target.entity_id in by
+    ]
     ctx.spent_once.update(opened)
     return now
 
@@ -1124,7 +1167,7 @@ def _resolve_hit_outcome(
     natural: int,
     total: int,
     target_ac: int,
-    activity: AttackActivity,
+    critical_threshold: int,
     *,
     auto_crit_on_hit: bool = False,
 ) -> tuple[bool, bool]:
@@ -1132,19 +1175,30 @@ def _resolve_hit_outcome(
 
     Precedence: a natural 1 is ALWAYS an auto-miss (and never a crit), even when a
     degenerate ``critical.threshold`` of 1 would otherwise classify it as a crit —
-    the SRD nat-1 rule wins. Then natural ≥ crit threshold
-    (``attack.critical.threshold or 20``) → crit + hit; else ``total >= AC``, and
-    a hit is upgraded to a crit when ``auto_crit_on_hit`` (SRD 5.2 Paralyzed /
-    Unconscious: "Any attack roll that hits you is a Critical Hit if the attacker
-    is within 5 feet of you").
+    the SRD nat-1 rule wins. A 20 always hits and is a crit. Else ``total >= AC``
+    hits, and is a crit from ``critical_threshold`` on or when ``auto_crit_on_hit``
+    (SRD 5.2 Paralyzed / Unconscious: "Any attack roll that hits you is a Critical
+    Hit if the attacker is within 5 feet of you").
     """
     if natural == 1:
         return False, False
-    threshold = activity.attack.critical.threshold or 20
-    if natural >= threshold:
+    if natural == 20:
         return True, True
     is_hit = total >= target_ac
-    return (is_hit and auto_crit_on_hit), is_hit
+    return is_hit and (auto_crit_on_hit or natural >= critical_threshold), is_hit
+
+
+def _critical_threshold(
+    activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
+) -> int:
+    """The lowest d20 with which this attack can be a Critical Hit. SRD 5.2 Improved
+    Critical and Superior Critical: "Your attack rolls with weapons and Unarmed Strikes"."""
+    of_features = [
+        lowest
+        for slug, lowest in _CRITICAL_ON.items()
+        if weapon is not None and ctx.has_feature(ctx.caster, slug)
+    ]
+    return min([activity.attack.critical.threshold or 20, *of_features])
 
 
 # ── on-hit damage ────────────────────────────────────────────────────────────
@@ -1174,6 +1228,16 @@ def _great_weapon_fighting_floor(
         WeaponProperty.VERSATILE in weapon.properties and ctx.use_versatile_damage
     )
     return _GREAT_WEAPON_FIGHTING_FLOOR if two_hands else None
+
+
+def _with_its_damage(
+    activity: AttackActivity, ctx: ActivityResolutionContext, mode: AdvantageMode
+) -> AttackActivity:
+    """The attack whose damage this hit deals (``ctx.other_damage``)."""
+    if ctx.other_damage is None:
+        return activity
+    other, only_with_advantage = ctx.other_damage
+    return activity if only_with_advantage and mode != "advantage" else other
 
 
 def _apply_on_hit_damage(
@@ -1238,7 +1302,12 @@ def _apply_on_hit_damage(
     # seed stream (numeric bonuses are seed-inert).
     if first_type is not None:
         for kind, bonus in _passive_damage(
-            activity, ctx, weapon, is_crit=is_crit, die_floor=die_floor
+            activity,
+            ctx,
+            weapon,
+            governing_ability,
+            is_crit=is_crit,
+            die_floor=die_floor,
         ):
             by_type[kind or first_type] += bonus
 
@@ -1292,6 +1361,13 @@ def _apply_on_hit_damage(
         frenzy_type = first_type
         ctx.spent_once.add("frenzy")
 
+    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+        by_type[kind] += more
+    if ctx.strike is not None and not half_on_miss and "strike" not in ctx.spent_once:
+        dice, damage_type = ctx.strike
+        by_type[damage_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
+        ctx.spent_once.add("strike")
+
     on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
     for part in on_hit:
         by_type[part.types[0]] += rolled_damage_part(
@@ -1321,6 +1397,7 @@ def _passive_damage(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
     weapon: Weapon | None,
+    governing_ability: str | None,
     *,
     is_crit: bool = False,
     die_floor: int | None = None,
@@ -1331,20 +1408,23 @@ def _passive_damage(
     joins the attack's first type, as it is on any hit."""
     return [
         part
-        for expr in _passive_damage_exprs(activity, ctx, weapon)
+        for expr in _passive_damage_exprs(activity, ctx, weapon, governing_ability)
         for part in rolled_by_type(expr, ctx.rng, crit=is_crit, die_floor=die_floor)
     ]
 
 
 def _passive_damage_exprs(
-    activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
+    activity: AttackActivity,
+    ctx: ActivityResolutionContext,
+    weapon: Weapon | None,
+    governing_ability: str | None,
 ) -> list[str]:
     """The damage bonuses the attacker's active effects add to a hit with this
     attack, as signed dice expressions in the order they are rolled:
 
     * SRD §Rage / Foundry ``system.bonuses.mwak.damage``: a melee weapon attack's
-      (Rage's +2), but for Divine Favor's, which no Unarmed Strike has, and
-      ``rwak.damage``, its ranged analog;
+      but for Divine Favor's, which no Unarmed Strike has, and Rage's, which
+      only "an attack using Strength" has, and ``rwak.damage``, its ranged analog;
     * ``system.bonuses.msak.damage`` / ``rsak.damage``: a melee / ranged SPELL
       attack's (Shocking Grasp / Fire Bolt), which has no weapon and is told by
       the activity's own classification;
@@ -1356,6 +1436,7 @@ def _passive_damage_exprs(
     """
     sidecars = [
         (_is_melee_weapon(weapon), ctx.passive_melee_damage_bonus),
+        (governing_ability == "str", ctx.passive_strength_damage_bonus),
         (
             weapon is not None and weapon.slug != _UNARMED_STRIKE and _is_melee_weapon(weapon),
             ctx.passive_held_melee_damage_bonus,

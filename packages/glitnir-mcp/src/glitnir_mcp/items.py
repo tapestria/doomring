@@ -282,6 +282,8 @@ def _activities(item: CustomItem) -> list[dict[str, Any]]:
     if item.casts and (spell := srd.lookup("spells", item.casts)):
         dc, attack = _spell_numbers(spell.level)
         cast = _template("wand-of-fireballs") | {"id": "custom-cast", "name": spell.name}
+        takes = "bonus" if item.kind == "potion" else str(spell.casting_time.unit)
+        cast["activation"]["type"] = takes if takes in ("bonus", "reaction") else "action"
         cast["consumption"]["scaling"] = {"allowed": False, "max": ""}
         cast["spell"] |= {
             "uuid": spell.foundry_uuid,

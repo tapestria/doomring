@@ -15,7 +15,6 @@ from dnd5e_srd_data.schema.common import Activity, HealActivity, SaveActivity
 from dnd5e_srd_data.schema.monster import ActionCondition, CreatureSize, MonsterAction
 from dnd5e_srd_data.schema.spell import Spell, SpellEnding
 
-from dnd5e_engine.activities.actor_stats import save_modifier
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import UNSUMMONED_ROLL_DATA
 from dnd5e_engine.activities.context import (
@@ -24,10 +23,16 @@ from dnd5e_engine.activities.context import (
     DamageReaction,
     DamageReduction,
 )
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import rolled_damage_part
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
+from dnd5e_engine.activities.dice import roll_expr, rolled_damage_part
 from dnd5e_engine.activities.effects import (
     effect_id_from_name,
+    hides_until_it_acts,
     is_condition_immune,
     opens_to_attack,
 )
@@ -39,7 +44,10 @@ from dnd5e_engine.combat.effect_projection import (
     _avoided_with_advantage,
     _build_hydration_payload,
     _hp_max_raise,
+    _marked_by,
     _on_hit_extra_damage,
+    _save_entry,
+    _shown_up_by,
 )
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat, _OpenHit, _Volley
@@ -55,7 +63,9 @@ from dnd5e_engine.combat.roster import (
     _dodge_benefit_active,
     _effective_speed,
     _endings_of,
+    _feature_use_spent,
     _feature_uses_left,
+    _features_in_force,
     _fell,
     _find_combatant,
     _granted_feature_slugs,
@@ -124,11 +134,13 @@ from dnd5e_engine.events import (
     EffectExpired,
     EffectExpiryReason,
     HealingApplied,
+    HeldOn,
     KnockedOut,
     LegendaryResistanceUsed,
     ReactionTriggered,
     SaveCause,
     SaveRolled,
+    SpellCast,
     Stabilized,
     TempHpApplied,
     TurnStarted,
@@ -140,7 +152,6 @@ from dnd5e_engine.rules.conditions import (
     Condition,
     d20_test_penalty,
     is_condition_active,
-    project_passive_save_modifiers,
 )
 from dnd5e_engine.spellcasting import (
     emanation_halves_speed,
@@ -255,7 +266,9 @@ def _attacker_context_kwargs(
         live, current, target_list
     )
     return {
-        "on_hit_extra_damage": _on_hit_extra_damage(live, current.entity_id),
+        "on_hit_extra_damage": _on_hit_extra_damage(live, current),
+        "hunted_ids": _marked_by(live, current.entity_id, _HUNTERS_MARK),
+        "shown_up_by": _shown_up_by(live, current, target_list),
         "passive_damage_modifiers": payload["passive_damage_modifiers"],
         "save_modifiers": payload["save_modifiers"],
         "check_modifiers": payload["check_modifiers"],
@@ -828,6 +841,36 @@ def _end_webs_left(live: _LiveCombat, mover_id: str) -> None:
             _end_hold(live, identity, spec, reason="moved")
 
 
+def _roll_save_d20(
+    live: _LiveCombat,
+    target: Combatant,
+    ability: Ability,
+    *,
+    favor: tuple[AdvantageSource, ...] = (),
+    favor_causes: tuple[str, ...] = (),
+) -> tuple[D20Result, int] | None:
+    """The roll and the total of a save that no activity forces, with all that counts on a
+    save an activity does (``_save_entry``): conditions, spells, items, features and an Aura
+    of Protection. ``None`` where a condition fails it without a die: SRD 5.2 Paralyzed and
+    its like fail Strength and Dexterity saves."""
+    entry = _save_entry(live, target)
+    code = ability.upper()
+    if code in entry.get("passive_save_auto_fail", []):
+        return None
+    favored = code in entry["passive_save_adv"]
+    hindered = code in entry["passive_save_dis"]
+    sources = AdvantageSources(
+        advantage=(*(("condition:target",) if favored else ()), *favor),
+        disadvantage=("condition:target",) if hindered else (),
+        causes=(*entry.get("save_mode_causes", {}).get(code, ()), *favor_causes),
+    )
+    modifier = entry["saves"][ability] + d20_test_penalty(target.conditions)
+    lucky = HALFLING_LUCK in _features_in_force(live, target)
+    roll = roll_d20_test(live.rng, modifier, sources, lucky=lucky)
+    dice = entry.get("passive_save_bonus")
+    return roll, roll.total + (roll_expr(dice, live.rng) if dice else 0)
+
+
 def _roll_plain_save(
     live: _LiveCombat,
     target: Combatant,
@@ -841,32 +884,20 @@ def _roll_plain_save(
     source_id: str | None,
     cause: SaveCause,
 ) -> SaveRolled:
-    """One save outside an activity, rolled and reported: ``target``'s ability
-    modifier and proficiency bonus, under the conditions it has now. SRD 5.2
-    Paralyzed and its like fail a Strength or Dexterity save without a die,
-    Restrained rolls Dexterity at Disadvantage.
+    """One save outside an activity, rolled (``_roll_save_d20``) and reported.
 
     ``activities/save_primitive.roll_save`` never sees these saves, so an armed
     Legendary Resistance is used here: the ``SaveRolled`` carries what it makes
     of the roll, and ``LegendaryResistanceUsed`` follows it."""
-    projected = project_passive_save_modifiers(_condition_names(target))
-    roll = None
-    if ability.upper() not in projected.get("passive_save_auto_fail", []):
-        hindered = ability.upper() in projected.get("passive_save_dis", [])
-        sources = AdvantageSources(
-            advantage=favor,
-            disadvantage=("condition:target",) if hindered else (),
-            causes=(*(("Restrained",) if hindered else ()), *favor_causes),
-        )
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        roll = roll_d20_test(live.rng, modifier, sources)
-    succeeded = roll is not None and roll.total >= dc
+    rolled = _roll_save_d20(live, target, ability, favor=favor, favor_causes=favor_causes)
+    roll, total = rolled or (None, 0)
+    succeeded = roll is not None and total >= dc
     lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
     save = SaveRolled(
         target_id=target.entity_id,
         ability=ability,
         dc=dc,
-        roll_total=roll.total if roll else 0,
+        roll_total=total,
         succeeded=succeeded or lr_remaining is not None,
         advantage=roll.mode if roll else "normal",
         natural=roll.kept if roll else None,
@@ -885,6 +916,11 @@ def _roll_plain_save(
 
 
 _MONKS_FOCUS: Final = "monks-focus"
+_ELDRITCH_MIND: Final = "eldritch-mind"
+_RELENTLESS_ENDURANCE: Final = "relentless-endurance"
+_RELENTLESS_RAGE: Final = "relentless-rage"
+_RELENTLESS_HUNTER: Final = "relentless-hunter"
+_HUNTERS_MARK: Final = "hunters-mark"
 
 
 def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
@@ -1025,6 +1061,8 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     A ``CastFailed`` gets the refused item or feature the same way
     (``_named_refusal``).
     """
+    if isinstance(event, Death) and _warded_from(live, event):
+        return
     if isinstance(event, AttackRolled):
         _spend_attack_roll_marks(live, event)
     if isinstance(event, EffectExpired):
@@ -1037,10 +1075,11 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = event.model_copy(
             update={
                 "bloodied": _makes_bloodied(live, event),
-                "is_overkill": event.is_overkill and not _is_warded(live, event),
+                "is_overkill": event.is_overkill and not _is_kept_up(live, event),
             }
         )
     _publish(live, event)
+    _show_who_acted(live, event, dealer_id)
 
     if isinstance(event, AttackRolled):
         for effect in list(live.active_effects.get(event.target_id, [])):
@@ -1105,9 +1144,39 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     if isinstance(event, Death):
         if event.target_id in live.dead_ids:
             return
-        # A ``Death`` reaches this fold only from a failed death save, rolled
-        # by the dying creature on its own turn: nobody dealt it.
-        _record_death(live, event, killer_id=None)
+        # A ``Death`` reaches this fold from a failed death save, rolled by the dying
+        # creature on its own turn, which nobody dealt, and from a spell that kills at once.
+        _record_death(live, event, killer_id=dealer_id)
+        live.tracked_hp[event.target_id] = 0
+        _update_combatant(live, event.target_id, hp_current=0)
+
+
+def _warded_from(live: _LiveCombat, death: Death) -> bool:
+    """Whether a Death Ward negates a death without damage, which uses the ward up. SRD 5.2:
+    "that effect is instead negated against the target, and the spell ends."""
+    ward = _death_ward_on(live, death.target_id) if death.reason == "instant_kill" else None
+    if ward is not None:
+        _expire_effect(live, ward, "expended")
+    return ward is not None
+
+
+def _show_who_acted(live: _LiveCombat, event: CombatEvent, dealer_id: str | None) -> None:
+    """End the invisibility that lasts until its bearer acts
+    (``activities.effects.hides_until_it_acts``)."""
+    match event:
+        case AttackRolled():
+            creature_id: str | None = event.attacker_id
+        case SpellCast():
+            creature_id = event.actor_id
+        case DamageApplied(amount=amount) if amount > 0:
+            creature_id = dealer_id
+        case _:
+            return
+    for effect in list(live.active_effects.get(creature_id or "", [])):
+        if hides_until_it_acts(effect):
+            identity = (effect.target_id, effect.id, effect.origin)
+            spec = {"caster_id": _origin_entity(effect.origin), "spell_id": "invisibility"}
+            _end_hold(live, identity, spec, reason="expended")
 
 
 def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
@@ -1129,6 +1198,7 @@ _LASTS_THIS_TURN: Final[Mapping[str, Any]] = {
     "steady_aim": False,
     "speed_held": False,
     "frenzy_ready": False,
+    "strike_spent_this_turn": False,
     "stunning_strike_used_this_turn": False,
     "open_hand_on": None,
     "cast_leveled_spell_this_turn": False,
@@ -1290,7 +1360,7 @@ def _emit_apply_damage(
     warded = None
     if new_hp <= 0 < hit.hp_before and not (event.hit_continues or event.knock_out):
         warded = _death_ward_on(live, event.target_id)
-        new_hp = 0 if warded is None else 1
+        new_hp = 1 if warded else _holds_on(live, event.target_id, hit, remaining)
     # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     # Hit Points with a melee attack, you can instead reduce the creature to 1
     # Hit Point." Only a creature that has Hit Points to lose can be reduced
@@ -1346,32 +1416,21 @@ def _emit_apply_damage(
     # its damage; damage an immunity reduced to 0 was not taken. If the damaged
     # combatant is concentrating on an effect (tracked in
     # ``concentration_chain``), roll the CON save and cascade on
-    # failure. The save applies the concentrating creature's real CON
-    # modifier + proficiency bonus (F1c, via ``actor_stats``) and goes
-    # through the shared ``roll_d20_test`` primitive (F2c) with no
-    # advantage source, so it is still a single draw.
+    # failure.
     # Capped at 30 — SRD 5.2 "up to a maximum DC of 30" (2024-specific; the 2014
     # formula has no cap).
     # Done BEFORE death synthesis so a dropped-conc + slain caster
     # still surface the cascade before the Death event.
     caster_chain = live.concentration_chain.get(event.target_id)
-    if caster_chain and hit.damage > 0:
+    concentrator = _find_combatant(live, event.target_id) if caster_chain else None
+    if concentrator is not None and hit.damage > 0 and not _hunts_relentlessly(live, concentrator):
         dc = min(30, max(10, hit.damage // 2))
-        concentrator = _find_combatant(live, event.target_id)
-        # The ``else 0`` cannot fire in practice: ``concentration_chain`` is
-        # only ever keyed by an entity that is in ``live.initiative``, and the
-        # damage that got us here was applied to that same combatant. It stays
-        # because ``_emit_apply_damage`` is contractually non-throwing — a
-        # missing combatant degrades to an unmodified save rather than
-        # aborting damage application mid-flight.
-        # SRD 5.2 Exhaustion — the concentration CON save is a D20 Test.
-        modifier = (
-            save_modifier(concentrator, "con").total + d20_test_penalty(concentrator.conditions)
-            if concentrator
-            else 0
-        )
-        roll = roll_d20_test(live.rng, modifier, AdvantageSources())
-        roll_total = roll.total
+        # SRD 5.2 Eldritch Mind: "Advantage on Constitution saving throws that you make
+        # to maintain Concentration".
+        keen = _ELDRITCH_MIND in _features_in_force(live, concentrator)
+        rolled = _roll_save_d20(live, concentrator, "con", favor=("trait",) if keen else ())
+        assert rolled is not None  # no condition fails a Constitution save
+        roll, roll_total = rolled
         succeeded = roll_total >= dc
         # C18 §Monster action economy — Legendary Resistance: the
         # concentration check bypasses ``activities/save_primitive.roll_save``
@@ -1380,9 +1439,7 @@ def _emit_apply_damage(
         # ``LegendaryResistanceUsed`` is emitted after it — via the same
         # shared helpers the repeat save uses.
         lr_remaining = (
-            _consume_armed_legendary_resistance(live, concentrator)
-            if not succeeded and concentrator is not None
-            else None
+            _consume_armed_legendary_resistance(live, concentrator) if not succeeded else None
         )
         if lr_remaining is not None:
             succeeded = True
@@ -1432,11 +1489,81 @@ def _emit_apply_damage(
                 _publish(live, death_event)
 
 
-def _is_warded(live: _LiveCombat, event: DamageApplied) -> bool:
-    """Whether Death Ward keeps this hit from bringing its target to 0 Hit Points."""
+def _hunts_relentlessly(live: _LiveCombat, concentrator: Combatant) -> bool:
+    """SRD 5.2 Relentless Hunter: "Taking damage can't break your Concentration on
+    Hunter's Mark"."""
+    return _RELENTLESS_HUNTER in _features_in_force(live, concentrator) and bool(
+        _marked_by(live, concentrator.entity_id, _HUNTERS_MARK)
+    )
+
+
+def _is_kept_up(live: _LiveCombat, event: DamageApplied) -> bool:
+    """Whether Death Ward or Relentless Endurance keeps this hit from bringing its target to 0
+    Hit Points."""
     hit = live.open_hit
     before = live.tracked_hp.get(event.target_id, 0) if hit is None else hit.hp_before
-    return before > 0 and not event.knock_out and _death_ward_on(live, event.target_id) is not None
+    if before <= 0 or event.knock_out:
+        return False
+    target = _find_combatant(live, event.target_id)
+    return _death_ward_on(live, event.target_id) is not None or (
+        target is not None
+        and _has_left(live, target, _RELENTLESS_ENDURANCE)
+        and event.amount - before < _hp_max_for(live, event.target_id)
+    )
+
+
+def _has_left(live: _LiveCombat, creature: Combatant, feature_id: str) -> bool:
+    return feature_id in _features_in_force(live, creature) and bool(
+        _feature_uses_left(live, creature, feature_id)
+    )
+
+
+def _holds_on(live: _LiveCombat, target_id: str, hit: _OpenHit, remaining: int) -> int:
+    """The Hit Points a creature has after a hit that leaves it none, once its own features
+    had their say. SRD 5.2 Relentless Rage: "If you drop to 0 Hit Points while your Rage is
+    active and don't die outright, you can make a DC 10 Constitution saving throw. If you
+    succeed, your Hit Points instead change to a number equal to twice your Barbarian level.
+    Each time you use this feature after the first, the DC increases by 5." Relentless
+    Endurance drops its bearer "to 1 Hit Point instead". Nobody would rather fall, so both are
+    used as they can be, first the one that comes back with a Short Rest."""
+    target = _find_combatant(live, target_id)
+    over = hit.damage_after_temp + remaining - hit.hp_before
+    if target is None or over >= _hp_max_for(live, target_id):
+        return 0
+    if _has_left(live, target, _RELENTLESS_RAGE) and _rage_effect(live, target_id):
+        dc = 10 + 5 * _feature_use_spent(live, target_id, _RELENTLESS_RAGE)
+        _increment_feature_use(live, target_id, _RELENTLESS_RAGE)
+        rolled = _roll_save_d20(live, target, "con")
+        assert rolled is not None  # no condition fails a Constitution save
+        roll, total = rolled
+        _publish(
+            live,
+            SaveRolled(
+                target_id=target_id,
+                ability="con",
+                dc=dc,
+                roll_total=total,
+                succeeded=total >= dc,
+                advantage=roll.mode,
+                natural=roll.kept,
+                modifier=roll.modifier,
+                sources=list(roll.sources),
+                causes=list(roll.causes),
+                dice=list(roll.dice),
+                source_entity_id=target_id,
+                source_id=_RELENTLESS_RAGE,
+                cause="trait",
+            ),
+        )
+        if total >= dc:
+            hp = 2 * _class_levels(target).get("barbarian", 0)
+            _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_RAGE, hp=hp))
+            return hp
+    if _has_left(live, target, _RELENTLESS_ENDURANCE):
+        _increment_feature_use(live, target_id, _RELENTLESS_ENDURANCE)
+        _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_ENDURANCE, hp=1))
+        return 1
+    return 0
 
 
 def _death_ward_on(live: _LiveCombat, target_id: str) -> ActiveEffect | None:
@@ -1610,7 +1737,7 @@ def _makes_bloodied(live: _LiveCombat, event: DamageApplied) -> bool:
     """Whether ``event`` takes a creature to half its Hit Points or fewer, and not to 0."""
     before, half = live.tracked_hp.get(event.target_id, 0), _hp_max_for(live, event.target_id) / 2
     left = before - max(0, event.amount - live.tracked_temp_hp.get(event.target_id, 0))
-    left = max(1, left) if _is_warded(live, event) else left
+    left = max(1, left) if _is_kept_up(live, event) else left
     return before > half >= left > 0
 
 

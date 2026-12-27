@@ -21,16 +21,13 @@ from dnd5e_engine import (
     ReactionOffer,
     can_use_mastery,
     get_actor_active_effects,
-    later_activities,
     movement_by_cell,
     open_bonus_attacks,
     parse_cell,
     preview_area,
-    unread_changes,
 )
 from dnd5e_engine.activities.attack import is_monk_weapon
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, SUMMONS
-from dnd5e_engine.activities.effects import opens_to_attack
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
@@ -63,7 +60,6 @@ from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     lasting_emanation,
     lasting_ground,
-    on_hit_extra_damage,
 )
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
@@ -72,12 +68,11 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import adventures, grants, lasting, npcs, picks, srd
+from glitnir_mcp import adventures, gear, grants, lasting, leftovers, npcs, picks, srd, using
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
     NOT_PLAYED,
-    ONE_OF_ITS_AREA,
     OPEN_HAND,
     TURN_UNDEAD,
     UNARMED,
@@ -87,7 +82,6 @@ from glitnir_mcp.actions import (
     build_intent,
     find_creature,
     over_an_edge,
-    spell_cast_by,
     stat_block_of,
     what_a_smite_needs,
 )
@@ -103,15 +97,15 @@ from glitnir_mcp.campaign import (
     meant,
 )
 from glitnir_mcp.errors import GameError
-from glitnir_mcp.gear import roll_bonuses
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.map_file import map_code, read_map_file
 from glitnir_mcp.maps import MapName, battle_map, draw, level, places, span
 from glitnir_mcp.names import matching, several
-from glitnir_mcp.prose import joined, plain
+from glitnir_mcp.prose import plain
 from glitnir_mcp.roster import (
     WAKES,
     ac_on_top,
+    barred_by_armor,
     castable,
     derive,
     discard_used_up,
@@ -126,11 +120,6 @@ MAX_COMMANDS = 300
 # Characters of what happened in one reply. Twelve foes between two heroes' turns take less.
 _MOST_TOLD = 12_000
 
-# The events an accepted action always reports. An action that reports nothing
-# else had no effect the engine applies.
-_NO_EFFECT = frozenset(
-    {"intent_submitted", "spell_cast", "turn_started", "turn_ended", "turn_phase", "round_started"}
-)
 _ONLY_A_DASH = "The Dash only added movement: `move` with the same `targets` goes there."
 # The engine's reason for a spell, item or feature it can't resolve at all.
 _NOT_WORKED_OUT = "unsupported_activity"
@@ -227,7 +216,7 @@ async def start(
         look="" if map_file is not None else adventures.look_of(campaign, map_name),
         map_code=map_code(map_file),
         effects=[
-            *(effect for c in party for effect in roll_bonuses(c.id, c.build)),
+            *(effect for c in party for effect in gear.roll_bonuses(c.id, c.build)),
             *(effect for who in fighting for effect in lasting.into_a_fight(who)),
             *lasting.held_on_others(campaign, fighting),
             *(effect for member in (*foes, *helpers) for effect in _lasting(member)),
@@ -240,6 +229,7 @@ async def start(
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
+        lead += [*_traits((*foes, *helpers)), *_worn_texts(party)]
         if spells := lasting.told(campaign, battle.names):
             lead.append(f"Spells from before the fight that count in it: {spells}.")
         if map_file is not None:
@@ -303,6 +293,30 @@ def _lasting(member: EncounterMemberSpec) -> list[ActiveEffect]:
     return stat_blocks.lasting(member.entity_id, block)
 
 
+def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
+    """What the engine doesn't play of the stat blocks' traits, once for each."""
+    told = []
+    for slug in dict.fromkeys(member.monster_template_slug or "" for member in members):
+        block = srd.lookup("monsters", slug)
+        if traits := stat_blocks.traits_to_play(block):
+            told.append(
+                f"The rules engine doesn't play these traits of {block.name}, so watch for them "
+                f"and record what they do with make_ruling. {' '.join(traits)}"
+            )
+    return told
+
+
+def _worn_texts(party: Sequence[Character]) -> list[str]:
+    """The magic a hero wears that the engine has nothing of."""
+    return [
+        f"The rules engine doesn't play {hero.name}'s {item.name}, so apply it yourself and record "
+        f"what it changes with make_ruling. {' '.join(srd.text_of('items', item.slug).split())}"
+        for hero in party
+        for item in gear.working(hero.build)
+        if gear.only_a_text(item.slug)
+    ]
+
+
 def _stat_block(campaign: Campaign, name: str) -> str:
     """The slug of the monster called ``name``, or a refusal that says who else there is."""
     try:
@@ -342,6 +356,18 @@ _WAYS = {
     "reckless-attack": (
         "Reckless Attack goes with the first attack of a turn: `attack` with `feature` 'reckless "
         "attack'"
+    ),
+    "blessed-strikes-divine-strike": (
+        "Divine Strike counts by itself, on the first hit with a weapon each turn. `damage_type` "
+        "on `attack` chooses radiant or necrotic, and without it the damage is radiant"
+    ),
+    "elemental-fury-primal-strike": (
+        "Primal Strike counts by itself, on the first hit each turn. `damage_type` on `attack` "
+        "chooses cold, fire, lightning or thunder, and without it the damage is cold"
+    ),
+    "agonizing-blast": (
+        "Agonizing Blast counts by itself with Eldritch Blast. If the player chose another cantrip "
+        "for it, add the damage with make_ruling"
     ),
     "quickened-spell": "Quickened Spell goes with `cast_spell`, as `feature`",
     OPEN_HAND: (
@@ -577,7 +603,8 @@ async def _take(
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
-        _unapplied(command.intent, command.actor, battle),
+        _power_of_the_hit(command.intent, scene, battle),
+        leftovers.of_the_action(command.intent, command.actor, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
         _tactical_shift(command.intent, scene),
@@ -1114,6 +1141,17 @@ def _mastered(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
     return f"{str(weapon.mastery).title()}: {scene.names[hit]} {mark.format(who=who)}."
 
 
+def _power_of_the_hit(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """The power that a weapon has for a hit, where the engine leaves it to the table."""
+    if intent.intent_type != "attack" or intent.weapon_id is None:
+        return ""
+    me = scene.actor.entity_id
+    own = takewhile(lambda event: event.type != "turn_ended", battle.events)
+    hits = [e for e in own if isinstance(e, AttackRolled) and e.attacker_id == me and e.is_hit]
+    weapon = srd.lookup("items", intent.weapon_id)
+    return using.after_a_hit(weapon) if hits and weapon is not None else ""
+
+
 def _scene(campaign: Campaign, battle: Battle) -> Scene:
     actor = battle.current()
     owner = next((c for c in campaign.characters if c.id == actor.entity_id), None)
@@ -1130,6 +1168,18 @@ def _scene(campaign: Campaign, battle: Battle) -> Scene:
         on_oneself=frozenset(grants.on_oneself(sheet) if sheet else ()),
         features=tuple(sheet.features) if sheet else (),
         movement=movement_by_cell(battle.handle, actor.entity_id),
+        barred=barred_by_armor(owner) if owner else "",
+        huge=_huge(campaign, battle),
+    )
+
+
+def _huge(campaign: Campaign, battle: Battle) -> frozenset[str]:
+    blocks = {m.entity_id: m.monster_template_slug for m in _running(campaign).foes}
+    blocks |= {i: stat_block_of(battle.view, i) or blocks.get(i) for i in battle.names}
+    return frozenset(
+        i
+        for i, slug in blocks.items()
+        if slug and str(srd.lookup("monsters", slug).creature_size) in ("huge", "gargantuan")
     )
 
 
@@ -1255,194 +1305,10 @@ def _must_be_seen(intent: PlayerIntent) -> bool:
 def _used(intent: PlayerIntent, scene: Scene) -> str:
     if intent.intent_type not in ("use_item", "use_feature"):
         return ""
-    category, slug = _source(intent)
+    category, slug = leftovers.source(intent)
     mark = " (homebrew)" if srd.is_own(category, slug) else ""
     used = srd.shown(srd.lookup(category, slug).name)
     return f"{scene.names[scene.actor.entity_id]} uses {used}{mark}."
-
-
-def _unapplied(intent: PlayerIntent, me: str, battle: Battle) -> str:
-    """The text of a spell, item or feature the engine doesn't wholly apply, for
-    the assistant to apply: one that changed nothing, one that left an effect
-    with a name and nothing behind it or with changes no number reads, or a
-    spell that goes on doing something on later turns."""
-    if intent.intent_type not in ("cast_spell", "use_item", "use_feature"):
-        return ""
-    own = list(takewhile(lambda event: event.type != "turn_ended", battle.events))
-    category, slug = _whose_text(intent)
-    # The engine refuses a feature it doesn't resolve, so a silent one worked.
-    lies_there = any(ground.owner_id == me for ground in battle.view.grounds)
-    silent = (
-        intent.intent_type != "use_feature"
-        and all(map(_changes_nothing, own))
-        and not (lies_there and any(event.type == "area_targeted" for event in own))
-    )
-    if intent.spell_id in CONSTRUCTS:
-        return f"On later turns it attacks with the Bonus Action: `attack` with `spell`: {slug!r}."
-    if silent and any(a.kind == "heal" for a in srd.lookup(category, slug).activities):
-        return "It was used, and healed nothing."
-    # What is left of Rage is Advantage on Strength checks, which make_check counts, and
-    # of Open Hand Technique nothing.
-    if slug in ("rage", OPEN_HAND):
-        return ""
-    where = f" at {intent.target_zone_id}" if intent.target_zone_id else ""
-    name = srd.name_of(category, slug)
-    missing = [f"what it does{where}"] if silent else _missing(own, battle, name)
-    if unhurt := _failed_for_nothing(own, srd.lookup(category, slug), battle.view.grounds):
-        who = ", ".join(battle.names[target] for target in unhurt)
-        missing.append(f"what the failed save does to {who}")
-    if category == "spells" and not silent:
-        if slug in _UNSAID:
-            missing.append(_UNSAID[slug])
-        # What Dimension Door has for later is the damage of a teleport that fails.
-        elif slug not in TELEPORT_SPELLS and later_activities(srd.lookup("spells", slug)):
-            missing.append("what it does after this turn")
-    if not missing:
-        return ""
-    done = any(isinstance(event, DamageApplied | HealingApplied) for event in own)
-    return (
-        f"{'The Hit Points in the story are changed already. ' if done else ''}"
-        f"The rules engine doesn't work out {' or '.join(missing)}. Apply "
-        f"{'only that' if done else 'it'} yourself from the text, and if it changes someone's Hit "
-        f"Points or conditions, record that with make_ruling and rule {slug!r}: "
-        f"{srd.text_of(category, slug)}"
-    )
-
-
-# What a spell with working effects does besides, which its data says nothing of.
-_UNSAID = {
-    "ice-knife": "the explosion and its saving throw",
-    **dict.fromkeys(ONE_OF_ITS_AREA, "the saves of the others in its area"),
-    **dict.fromkeys(
-        ("blade-barrier", "wall-of-fire", "wall-of-thorns", "wind-wall"),
-        "the saves of the others in its area, and what it does after this turn",
-    ),
-    "stinking-cloud": "the saves of the others in its area and of whoever starts a later turn "
-    "there, and that a creature Poisoned by it can't take an action or a Bonus Action",
-    "haste": "the extra action it gives each turn, and the lethargy when it ends",
-    **dict.fromkeys(("cloudkill", "sleet-storm"), "that its area is Heavily Obscured"),
-    "conjure-woodland-beings": "that its caster can take the Disengage action as a Bonus Action "
-    "on later turns",
-    "insect-plague": "that its area is Lightly Obscured",
-    "moonbeam": "moving the beam on a later turn (it stays where it is), and the true form of a "
-    "shape-shifter",
-    "spike-growth": "that the thorns look like natural ground to whoever didn't see the cast",
-    **dict.fromkeys(
-        ("conjure-animals", "flaming-sphere", "guardian-of-faith"),
-        "what stays there: whom it harms on later turns, and where it moves",
-    ),
-    **dict.fromkeys(
-        ("dragons-breath", "flame-blade", "produce-flame", "vampiric-touch"),
-        "using it again on later turns",
-    ),
-    "web": "that its webs are Lightly Obscured, and the fire that burns them away",
-}
-
-
-def _failed_for_nothing(
-    own: list[CombatEvent], entry: Any, grounds: Iterable[GroundView]
-) -> list[str]:
-    """Who failed a save of ``entry`` that its data gives no result for, such as Command's.
-    What stays on the ground has its result from the engine (Grease)."""
-    if entry.slug in {ground.spell_id for ground in grounds} or not any(
-        a.kind == "save" and not a.effects and not (a.damage and a.damage.parts)
-        for a in entry.activities
-    ):
-        return []
-    failed = [
-        e.target_id
-        for e in own
-        if isinstance(e, SaveRolled) and not e.succeeded and e.source_id == entry.slug
-    ]
-    changed = {
-        e.effect.target_id if isinstance(e, EffectApplied) else e.target_id
-        for e in own
-        if isinstance(e, ConditionApplied | DamageApplied | EffectApplied)
-    }
-    return [target for target in dict.fromkeys(failed) if target not in changed]
-
-
-def _missing(own: list[CombatEvent], battle: Battle, used: str) -> list[str]:
-    """What the effects among ``own`` say and no number of the fight shows. ``used`` is what
-    brought them about."""
-    # What a new form changes stands on the creature, and its effect only ends it.
-    forms = {shape.effect_id for shape in battle.view.transformations.values()}
-    dead = {e.target_id for e in own if isinstance(e, Death)}
-    effects = [
-        e.effect
-        for e in own
-        if isinstance(e, EffectApplied)
-        and e.effect.id not in forms
-        and e.effect.target_id not in dead
-    ]
-    unread = {e.name: [_about(key) for key in unread_changes(e)] for e in effects}
-    empty = dict.fromkeys(e.name for e in effects if _only_a_name(e) or None in unread[e.name])
-    verb = "do" if len(empty) > 1 else "does"
-    said = [f"what {'else ' if used in empty else ''}{joined(empty)} {verb}"] if empty else []
-    for name, parts in unread.items():
-        if parts and name not in empty:
-            said.append(f"what {name} does to {' and '.join(dict.fromkeys(filter(None, parts)))}")
-    return said
-
-
-# What the changes the engine reads nowhere are about, by how their keys begin.
-_ABOUT = {
-    "system.attributes.movement": "the ways of moving",
-    "system.attributes.senses": "the senses",
-    "system.attributes.death": "death saves",
-    "system.attributes.init": "Initiative",
-    "system.traits.ci": "the conditions it is immune to",
-    "system.traits.languages": "the languages",
-    "system.abilities": "ability checks that fight_action rolls (make_check counts it)",
-    "system.skills": "skill checks that fight_action rolls, such as hide (make_check counts it)",
-}
-
-
-def _about(key: str) -> str | None:
-    return next((what for start, what in _ABOUT.items() if key.startswith(start)), None)
-
-
-def _changes_nothing(event: CombatEvent) -> bool:
-    """Whether the event says no more than that the action was taken. The effect
-    that only marks what the caster concentrates on is such a one."""
-    if isinstance(event, EffectApplied):
-        return bool(event.effect.flags.get("concentration_anchor"))
-    return event.type in _NO_EFFECT
-
-
-def _only_a_name(effect: ActiveEffect) -> bool:
-    real = srd.library().list_conditions()
-    spell = effect.source.id if effect.source and effect.source.kind == "spell" else ""
-    return (
-        not effect.changes
-        and spell != "death-ward"
-        and not _hits_harder(spell)
-        and not opens_to_attack(effect)
-        and not effect.flags.get("concentration_anchor")
-        and not effect.flags.get("sacred_weapon")
-        and not any(status in real for status in effect.statuses)
-    )
-
-
-def _hits_harder(spell: str) -> bool:
-    """Whether the engine adds the spell's damage to later hits (Hunter's Mark)."""
-    found = srd.library().get_spell(spell) if spell else None
-    return found is not None and bool(on_hit_extra_damage(found))
-
-
-def _source(intent: PlayerIntent) -> tuple[srd.Category, str]:
-    if intent.spell_id is not None:
-        return "spells", intent.spell_id
-    if intent.item_id is not None:
-        return "items", intent.item_id
-    return "features", intent.feature_id or ""
-
-
-def _whose_text(intent: PlayerIntent) -> tuple[srd.Category, str]:
-    """The entry that says what the action does: of an item that casts a spell, the spell."""
-    category, slug = _source(intent)
-    spell = spell_cast_by(slug, intent.activity_id) if category == "items" else None
-    return ("spells", spell) if spell else (category, slug)
 
 
 # ── reporting ────────────────────────────────────────────────────────────────
@@ -1655,7 +1521,13 @@ def _report(
     """Save where the characters stand and write out what happened. A decided
     fight closes itself."""
     _save_characters(campaign, battle)
-    story = [lead, _story(campaign, battle), note, _reactions_spent(campaign, battle)]
+    story = [
+        lead,
+        _story(campaign, battle),
+        note,
+        *leftovers.of_the_others(battle),
+        _reactions_spent(campaign, battle),
+    ]
     if battle.question is not None:
         return "\n".join(filter(None, [*story, _question(battle, battle.question)]))
     decision = battle.decision()
@@ -1928,7 +1800,8 @@ def _ended_with_its_round(battle: Battle) -> bool:
     foes = battle.view.encounter_ids
     # A foe that lies at 0 Hit Points has lost already. A hero's death save counts after the end.
     return bool(starts) and all(
-        event.type in _NO_EFFECT or (isinstance(event, _DEATH_SAVES) and event.target_id in foes)
+        event.type in leftovers.NO_EFFECT
+        or (isinstance(event, _DEATH_SAVES) and event.target_id in foes)
         for event in battle.events[starts[-1] + 1 :]
     )
 
@@ -2190,7 +2063,10 @@ def _left_on(battle: Battle, creature: Combatant) -> list[str]:
     """What lasts on a creature and is no condition."""
     view, spell = battle.view, _concentrates_on(battle, creature)
     weapon = view.sacred_weapons.get(creature.entity_id)
+    unseen = "invisible" in view.active_conditions.get(creature.entity_id, set())
     told = {
+        "a spell's light shows it (Invisible gives it nothing)": unseen
+        and battle.outlined(creature.entity_id),
         "raging": creature.entity_id in view.raging_ids,
         "turned (runs, until damaged)": creature.entity_id in view.turned_by_entity,
         "reckless (attacks against them have Advantage)": creature.reckless,

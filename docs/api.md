@@ -241,6 +241,24 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
       members:
         - build_party_member
 
+## What a spell or an item says of its target
+
+Whom the text of a spell or an item can affect at all, and whose saving throw
+goes another way. For a host that wants to know before it submits an intent.
+
+::: dnd5e_engine.spell_clauses
+    options:
+      members_order: source
+      members:
+        - ONLY_ON
+        - NOT_ON_THE_UNWILLING
+        - ITEMS_THAT_BIND
+        - SaveOutcome
+        - can_affect
+        - can_be_bound
+        - creature_type_of
+        - save_clause
+
 ## Live combat view
 
 ::: dnd5e_engine.views

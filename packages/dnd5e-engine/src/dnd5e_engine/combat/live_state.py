@@ -211,6 +211,9 @@ class _LiveCombat:
     pending_reactions: list[_PendingReaction] = field(default_factory=list)
     # The host's answer to a Reaction nobody armed (``start_combat``).
     choose_reaction: ReactionChoice | None = None
+    # Whether each legendary creature takes its action by itself as a turn ends, before the
+    # next one begins (``start_combat``).
+    plays_legendary_actions: bool = False
     # SRD §Reactions / one-round buffs — a reaction-applied effect (Shield)
     # fires DURING another actor's turn, so the generic caster-turn-end
     # duration tick (``_tick_durations_at_turn_end``) won't recur until the
@@ -266,6 +269,8 @@ class _LiveCombat:
     # sites, mirroring ``help_grants``' ``_pop_help_grant``. Populated by
     # folding ``ActivityResolutionContext.mastery_procs`` post-resolution.
     vex_grants: dict[str, dict[str, int]] = field(default_factory=dict)
+    # The same for a miss of a fighter with Studied Attacks.
+    study_grants: dict[str, dict[str, int]] = field(default_factory=dict)
     # SRD 5.2 Rage — "Take a Bonus Action to extend your Rage." The barbarians
     # who took that Bonus Action this turn. The ``engine:rage-extension`` hook
     # reads and clears the mark at that barbarian's turn end; the other two

@@ -59,7 +59,8 @@
         "properties": [
           "vocal",
           "somatic",
-          "material"
+          "material",
+          "concentration"
         ],
         "spellbook": true,
         "uuid": "Compendium.dnd5e.spells24.Item.phbsplEnlargeRed"

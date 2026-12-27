@@ -63,7 +63,7 @@ from dnd5e_engine.areas import (
     is_harmful,
     select_affected,
 )
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload
+from dnd5e_engine.combat.effect_projection import _build_hydration_payload, _settled_saves
 from dnd5e_engine.combat.event_folding import (
     _NO_SPELL,
     _SIZES,
@@ -101,6 +101,7 @@ from dnd5e_engine.combat.targeting import (
 from dnd5e_engine.events import ActionOutcomeText, CastFailed, CombatEvent
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import Condition, is_condition_active
+from dnd5e_engine.spell_clauses import can_affect, creature_type_of
 from dnd5e_engine.spellcasting import attack_count, cast_activities, lasting_emanation
 from dnd5e_engine.types.combat import BehaviorProfile, Combatant
 from dnd5e_engine.types.effects import EffectSource
@@ -850,7 +851,9 @@ def _measure_uses(
         limited = action.recharge is not None or action.uses_per_day is not None
         if cast is not None:
             limited = limited or cast.uses.max.strip().isdigit()
-        applies = _may_be_used_on(live, actor, target, action)
+        applies = _may_be_used_on(live, actor, target, action) and (
+            spell is None or can_affect(spell.slug, target)
+        )
         # An ally caught costs what an enemy caught is worth.
         net = len(caught) - allies if applies else 0
         return Use(
@@ -1133,6 +1136,9 @@ def _monster_cast_context(
         concentration=spell.concentration,
         source_passive_effects=list(spell.passive_effects),
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+        settled_saves=_settled_saves(
+            live, current, spell.slug, target_list, payload["save_modifiers"]
+        ),
         spell_book=_build_cast_spell_book(spell.activities),
         damage_type_choices=_damage_by_alignment(spell, evil=_is_evil(live, current)),
         **_monster_context_kwargs(live, current, target_list, payload, origin_cell=cover_origin),
@@ -1200,12 +1206,8 @@ def _may_be_used_on(
 
 def _is_subject(target: Combatant, save: ActionSave) -> bool:
     """Whether a hit forces ``save`` on ``target``: SRD 5.2 Ghoul, Claw, "If the
-    target is a creature that isn't an Undead or elf". A character without a
-    creature type is its species' (Humanoid in SRD 5.2)."""
-    species = get_lib_loader().get_species(target.species_slug) if target.species_slug else None
-    creature_type = target.creature_type or (
-        species.creature_type.value if species is not None else "humanoid"
-    )
+    target is a creature that isn't an Undead or elf"."""
+    creature_type = creature_type_of(target)
     if save.only_types and creature_type not in save.only_types:
         return False
     if creature_type in save.except_types:

@@ -525,7 +525,8 @@ def test_regeneration_at_turn_start_wakes_a_knocked_out_troll() -> None:
 def test_a_troll_woken_by_regeneration_acts_on_that_turn() -> None:
     """The bundled Regeneration trait heals "at the start of each of its turns
     if it has at least 1 Hit Point", so the troll is awake when its turn is
-    decided: it attacks, from Prone, instead of passing."""
+    decided: it stands up and attacks instead of passing. The longsword's Sap is on "its
+    next attack roll" alone."""
     handle, live = _scripted([pc()], [foe(monster_template_slug="troll", hp_current=1, hp_max=94)])
     act(
         handle,
@@ -541,7 +542,8 @@ def test_a_troll_woken_by_regeneration_acts_on_that_turn() -> None:
     assert [e.intent_type for e in after if isinstance(e, IntentSubmitted)] == ["attack"]
     rolls = [e for e in after if isinstance(e, AttackRolled)]
     assert rolls
-    assert {(e.attacker_id, e.advantage) for e in rolls} == {("mon:foe", "disadvantage")}
+    assert {e.attacker_id for e in rolls} == {"mon:foe"}
+    assert [e.advantage for e in rolls] == ["disadvantage", "normal", "normal"]
     assert not combatant(live, "mon:foe").has_fled
 
 

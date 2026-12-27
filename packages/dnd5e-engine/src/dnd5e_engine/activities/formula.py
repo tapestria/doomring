@@ -72,6 +72,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.actor_stats import ABILITY_CODES, skill_ability
@@ -333,6 +334,23 @@ def stated_dc(dc: SaveDcBlock, ctx: ActivityResolutionContext, *, field: str) ->
         f"{field}.calculation {dc.calculation!r} is not resolvable "
         f"(expected 'spellcasting', an ability code, 'flat', or empty)"
     )
+
+
+def feature_damage(
+    ctx: ActivityResolutionContext, first: str | None, dealt: Iterable[str]
+) -> list[tuple[str, RolledDice]]:
+    """What the caster's features add to this damage roll of the spell, which deals ``dealt``
+    and ``first`` before the rest. No Critical Hit doubles it."""
+    if first is None:
+        return []
+    added = [(first, ctx.spell_damage_bonus)]
+    if "spell_damage" not in ctx.spent_once:
+        added.append((first, ctx.spell_damage_bonus_once))
+        ctx.spent_once.add("spell_damage")
+    if ctx.affinity is not None and ctx.affinity[0] in dealt and "affinity" not in ctx.spent_once:
+        added.append(ctx.affinity)
+        ctx.spent_once.add("affinity")
+    return [(kind, RolledDice(flat_bonus=bonus)) for kind, bonus in added if bonus]
 
 
 def part_damage_type(

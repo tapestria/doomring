@@ -695,8 +695,8 @@ class DeathSaveRolled(BaseModel):
     running_failures: int
     # The D20 Test breakdown, as on ``SaveRolled``: ``natural`` is the kept d20
     # face and ``modifier`` the sum of everything added to it (the Exhaustion
-    # penalty), so ``roll_total == natural + modifier``. ``dice`` is the one d20
-    # drawn.
+    # penalty, an Aura of Protection, Bless's d4), so
+    # ``roll_total == natural + modifier``. ``dice`` holds the d20s drawn.
     natural: int | None = None
     dice: list[int] = Field(default_factory=list)
     modifier: int | None = None
@@ -979,6 +979,18 @@ class DamageReduced(BaseModel):
     damage_left: int
 
 
+class HeldOn(BaseModel):
+    """A feature kept its bearer from the 0 Hit Points a hit had brought it to: it has ``hp``
+    instead. SRD 5.2 Relentless Endurance: "When you are reduced to 0 Hit Points but not
+    killed outright, you can drop to 1 Hit Point instead." It follows the hit's
+    ``DamageApplied``, whose amounts are the whole damage."""
+
+    type: Literal["held_on"] = "held_on"
+    target_id: str
+    feature_id: str
+    hp: int
+
+
 # ── roster ──────────────────────────────────────────────────────────────────
 
 #: Why a summoned creature left the initiative order (C21). SRD 5.2 Summon
@@ -1102,6 +1114,7 @@ CombatEvent = Annotated[
     | SpellCast
     | ReactionTriggered
     | DamageReduced
+    | HeldOn
     | CombatEnded
     | RechargeRolled
     | LegendaryActionUsed
@@ -1153,6 +1166,7 @@ ALL_COMBAT_EVENT_TYPES: tuple[type[BaseModel], ...] = (
     SpellCast,
     ReactionTriggered,
     DamageReduced,
+    HeldOn,
     CombatEnded,
     RechargeRolled,
     LegendaryActionUsed,
@@ -1202,6 +1216,7 @@ __all__ = [
     "EffectExpired",
     "EffectExpiryReason",
     "HealingApplied",
+    "HeldOn",
     "IntentSubmitted",
     "IntentType",
     "KnockedOut",

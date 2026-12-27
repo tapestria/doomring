@@ -140,7 +140,7 @@ def _known(found: dict[str, object]) -> object:
 async def _shown(player: Player, category: str, slug: str) -> str:
     """An entry without the server's own notes under it."""
     text = await player.call("get_srd_entry", name=slug, category=category)
-    notes = r"\n(?:Of the same name: |Source: |In a fight it |.+ has no damage dice, because )"
+    notes = r"\n(?:Of the same name: |Source: |In a fight it |.+ has no (?:damage dice|Armor Class of its own), because )"
     return re.split(notes, text)[0]
 
 

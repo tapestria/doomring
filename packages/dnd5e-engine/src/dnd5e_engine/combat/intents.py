@@ -104,6 +104,11 @@ class PlayerIntent(BaseModel):
     # picks (Hex's ability, Enlarge or Reduce, a wall or a ring); ``None`` picks
     # the first.
     activity_id: str | None = None
+    # On a ``use_item`` whose item casts a spell: which of that spell's
+    # ``spellcasting.cast_options`` the user picks, ``activity_id`` being the
+    # item's own activity. ``None`` picks what the item's text says (a Potion of
+    # Diminution reduces), else the first. Ignored by other intents.
+    spell_option_id: str | None = None
     slot_level: int | None = None
     # Charges to spend on a variable-cost item invocation (wand upcast).
     # Validated by the use_item charge gate against consumption.scaling.
@@ -222,7 +227,9 @@ class PlayerIntent(BaseModel):
     # ``CastFailed(reason="invalid_damage_type")`` before anything is spent.
     # ``None`` takes the first type the data lists. Breath Weapon deals "the
     # type determined by your Draconic Ancestry trait": the user's
-    # ``chosen_traits`` decide it when they hold one. Ignored by other intents.
+    # ``chosen_traits`` decide it when they hold one. So does a spell cast, by the
+    # caster or from an item, whose caster chooses (``spellcasting.damage_choices``:
+    # Chromatic Orb). Ignored by other intents.
     damage_type: DamageType | None = None
 
     @field_validator("direction")

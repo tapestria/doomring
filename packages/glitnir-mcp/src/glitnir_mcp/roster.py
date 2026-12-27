@@ -31,8 +31,7 @@ from dnd5e_engine.rest import (
 from nat20_bridge.models import BuildRequest
 from nat20_bridge.sheet import derive_sheet as build_member
 
-from glitnir_mcp import gear, grants, lasting, picks, srd
-from glitnir_mcp.actions import spell_cast_by
+from glitnir_mcp import gear, grants, lasting, picks, srd, using
 from glitnir_mcp.campaign import Character
 from glitnir_mcp.dice import roll
 from glitnir_mcp.errors import GameError
@@ -210,6 +209,10 @@ def member_spec(
             "senses": sheet.senses,
             "movement_modes": sheet.movement_modes,
             "damage_resistances": list(sheet.damage_resistances),
+            "chosen_traits": (
+                *member.chosen_traits,
+                *(f"affinity:{kind}" for kind in picks.named(character.picks, "affinity")),
+            ),
             "damage_immunities": list(sheet.damage_immunities),
             "condition_immunities": list(sheet.condition_immunities),
             "is_surprised": is_surprised,
@@ -371,6 +374,38 @@ def check_can_act(character: Character) -> None:
         raise GameError(f"{character.name} has 0 HP and can't act.")
 
 
+def cannot_attune(character: Character, slug: str) -> str:
+    """Why the item doesn't take this character, or "". SRD 5.2 Attunement: "Some magic items
+    require a creature to be Attuned to them ... If the prerequisite is a class ... a
+    Spellcaster"."""
+    entry = srd.lookup("items", slug)
+    wanted = entry.attunement_constraint if entry is not None else None
+    if not wanted:
+        return ""
+    build = character.build
+    names = {word.lower() for word in re.findall(r"[A-Z][a-z]+", wanted)}
+    if (
+        names & set(build.classes or {})
+        or ("spellcaster" in names and castable(character))
+        or ("dwarf" in names and build.species_slug.startswith("dwarf"))
+        or ("belt" in names and "belt-of-dwarvenkind" in build.attuned_items)
+    ):
+        return ""
+    return f"{srd.shown(entry.name)} requires attunement {wanted}, which {character.name} isn't."
+
+
+def barred_by_armor(character: Character) -> str:
+    """The armor that keeps the character from casting, or "". SRD 5.2 Armor Training: "you
+    can't cast spells" in armor worn without training."""
+    armor = gear.body_armor(character.build)
+    if armor is None or armor.armor_category in sheet_of(character).armor_training:
+        return ""
+    return (
+        f"{character.name} wears {srd.shown(armor.name)} without training, and can't cast spells "
+        "in it. Nothing was spent."
+    )
+
+
 def for_oneself(character: Character) -> list[str]:
     """The spells that a feature lets the character cast on nobody else, such as Armor of
     Shadows: "You can cast Mage Armor on yourself without expending a spell slot"."""
@@ -386,6 +421,8 @@ def cast(
         known = ", ".join(castable(character)) or "none"
         name = srd.name_of("spells", slug)
         raise GameError(f"{character.name} doesn't have {name} prepared. Known: {known}.")
+    if why := barred_by_armor(character):
+        raise GameError(why)
     entry = srd.lookup("spells", slug)
     level, slot = entry.level, 0
     own = others and slug in for_oneself(character)
@@ -447,8 +484,9 @@ def _spend_slot(character: Character, spell: Any, wanted: int | None) -> tuple[i
     raise GameError(f"{character.name} has no slot {which} left.")
 
 
-def use_item(character: Character, item: str) -> str:
-    """Use up one potion, or one charge, outside a fight, and give the item's text."""
+def use_item(character: Character, item: str, option: str | None = None) -> str:
+    """Use up one potion, or the charges a use costs, outside a fight, and give the item's
+    text."""
     pool = _LAY_ON_HANDS.fullmatch(srd.key(item))
     if feature := _feature_called(character, "lay on hands" if pool else item):
         if pool:
@@ -456,31 +494,52 @@ def use_item(character: Character, item: str) -> str:
         return _use_feature(character, feature)
     slug = srd.find("items", item)
     copies = character.build.equipment.count(slug)
+    name = srd.name_of("items", slug)
     if not copies:
         carried = counted(character.build.equipment) or "nothing"
-        name = srd.name_of("items", slug)
         raise GameError(f"{character.name} doesn't carry {name}. They carry: {carried}.")
-    uses = srd.lookup("items", slug).uses
-    if uses is None or not uses.max.strip().isdigit():
-        left = "it isn't used up"
-    else:
-        key = ITEM_USE_COUNTER_PREFIX + slug
-        spent = character.counters.get(key, {}).get("spent", 0) + 1
-        remaining = int(uses.max) * (copies if uses.auto_destroy else 1) - spent
-        if remaining < 0:
-            name = srd.name_of("items", slug)
-            raise GameError(f"{name} has no uses left. A rest may bring them back.")
-        character.counters[key] = {"spent": spent}
-        discard_used_up(character)
-        left = f"{remaining} left"
-    text = f"{character.name} uses {srd.marked(slug)}: {left}.\n{srd.text_of('items', slug)}"
     entry = srd.lookup("items", slug)
-    casts = {spell_cast_by(slug, a.id) for a in entry.activities if a.kind == "cast"} - {None}
-    if len(casts) == 1:
-        spell = srd.lookup("spells", str(casts.pop()))
-        text += f"\nIt casts {spell.name}: {srd.text_of('spells', spell.slug)}"
-        text += _not_healed_yet(spell)
+    if entry.requires_attunement and slug not in character.build.attuned_items:
+        raise GameError(
+            f"{character.name} isn't attuned to {name}, so its magic doesn't work for them. "
+            "Attuning takes a Short Rest: take_rest, then change_inventory with `attuned_items`."
+        )
+    offered = using.ways(entry)
+    costs = any(using.cost(entry, w.activity) or using.own_uses(w.activity) for w in offered)
+    way = using.way(entry, option) if option or len(offered) == 1 or costs else None
+    left = _spend_uses(character, entry, copies, way.activity if way else None)
+    called = f" ({way.name})" if way is not None and len(offered) > 1 else ""
+    text = (
+        f"{character.name} uses {srd.marked(slug)}{called}: {left}.\n{srd.text_of('items', slug)}"
+    )
+    if way is not None and way.spell is not None:
+        text += f"\nIt casts {way.spell.name}: {srd.text_of('spells', way.spell.slug)}"
+        text += _not_healed_yet(way.spell)
     return text + _not_healed_yet(entry)
+
+
+def _spend_uses(character: Character, entry: Any, copies: int, activity: Any) -> str:
+    """Take what one use costs off the item's uses and off the activity's own, and say what
+    is left. Refuses a use that nothing is left for."""
+    gone = f"{srd.shown(entry.name)} has no uses left for that. A rest may bring them back."
+    price = [(ITEM_USE_COUNTER_PREFIX + entry.slug, using.cost(entry, activity), 0)]
+    if price[0][1]:
+        most = int(entry.uses.max) * (copies if entry.uses.auto_destroy else 1)
+        price[0] = (*price[0][:2], most)
+    own = using.own_uses(activity) if activity is not None else None
+    if own is not None:
+        price.append((f"{ITEM_USE_COUNTER_PREFIX}{entry.slug}:{activity.id}", 1, own))
+    left = "it isn't used up"
+    spent = {}
+    for key, cost, most in price:
+        if cost:
+            spent[key] = character.counters.get(key, {}).get("spent", 0) + cost
+            if spent[key] > most:
+                raise GameError(gone)
+            left = f"{most - spent[key]} left"
+    character.counters |= {key: {"spent": count} for key, count in spent.items()}
+    discard_used_up(character)
+    return left
 
 
 # The features that heal their user and spend one use for it, as in a fight.
@@ -647,12 +706,16 @@ def _recovery_rules(
     counters: dict[str, dict[str, int]], prefix: str, category: srd.Category
 ) -> dict[str, Any]:
     slugs = [key.removeprefix(prefix) for key in counters if key.startswith(prefix)]
-    entries = {slug: srd.lookup(category, slug) for slug in slugs}
-    return {
-        slug: entry.uses.recovery
-        for slug, entry in entries.items()
-        if entry is not None and entry.uses is not None
-    }
+    rules: dict[str, Any] = {}
+    for counted_as in slugs:
+        # What an item does with uses of its own: "<item>:<activity>".
+        slug, _, own = counted_as.partition(":")
+        entry = srd.lookup(category, slug)
+        if own and entry is not None:
+            entry = next((a for a in entry.activities if a.id == own), None)
+        if entry is not None and entry.uses is not None:
+            rules[counted_as] = entry.uses.recovery
+    return rules
 
 
 def discard_used_up(character: Character) -> list[str]:
@@ -663,7 +726,7 @@ def discard_used_up(character: Character) -> list[str]:
         if not key.startswith(ITEM_USE_COUNTER_PREFIX):
             continue
         slug = key.removeprefix(ITEM_USE_COUNTER_PREFIX)
-        entry = srd.lookup("items", slug)
+        entry = srd.lookup("items", slug) if ":" not in slug else None
         uses = None if entry is None else entry.uses
         if uses is None or not uses.auto_destroy or not uses.max.strip().isdigit():
             continue
@@ -681,6 +744,8 @@ __all__ = [
     "NOT_KEPT",
     "WAKES",
     "always_prepared",
+    "barred_by_armor",
+    "cannot_attune",
     "cast",
     "castable",
     "change_hp",

@@ -249,7 +249,7 @@ async def test_help_can_stabilize(player: Player, dice: Dice) -> None:
 async def test_the_reply_says_when_every_foe_is_fleeing(player: Player, dice: Dice) -> None:
     await player.begin(BROM | {"class_levels": {"fighter": 11}}, MIRA)
     strike = {"action": "attack", "weapon": "longsword", "targets": ["Ogre 1"]}
-    for seed in range(1, 40):
+    for seed in range(1, 60):
         dice(seed)
         text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         while "The fight is over" not in text:

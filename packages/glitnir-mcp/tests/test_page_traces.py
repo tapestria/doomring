@@ -111,7 +111,7 @@ async def end_turns(watched: Watched, turns: int = 2) -> str:
 async def test_a_fireball_scorches_its_squares_and_they_stay(
     database: Path, service: SignInService, dice: Dice, tmp_path: Path
 ) -> None:
-    dice(5)
+    dice(27)
     with page_server(database, service) as site:
         async with watching(site, database, service) as watched:
             await watched.start(

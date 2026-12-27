@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The Net's failed save gives the Restrained condition: its activity named an effect the item
+  doesn't have.
+- Holy Water does nothing on a successful save, and a Potion of Animal Friendship has its save DC
+  of 13.
+- Tying a knot uses no Rope up, and binding somebody uses no Manacles up.
+- Dwarven Plate and Plate Armor of Etherealness are Heavy armor with AC 18 and no Dexterity.
+- Dwarven Thrower deals its extra Force damage when thrown, not in melee.
+- What a successful save leaves of the damage follows the stat block for the Pseudodragon's Sting,
+  the Gelatinous Cube's Engulf, the Solar's Slaying Bow, the Scorching Sands of the Brass Dragons
+  and the Giggling Magic of the Copper Dragons.
+- Color Spray and Divine Word give the Blinded and Deafened conditions, and Ray of Sickness the Poisoned
+  condition: their effects had no condition, or were missing. Sequester affects only a willing creature.
+- A Wand of Polymorph, a Wand of Web, a Cape of the Mountebank and a Potion of Longevity spend a use when
+  they are used. They had their uses counted and none spent.
+- A Potion of Heroism gives the Bless spell besides its Temporary Hit Points, and a Potion of Diminution
+  needs no Concentration.
+
 ## [0.14.0]
 
 Lockstep release with `dnd5e-engine` 0.14.0 and `nat20-bridge` 0.14.0.

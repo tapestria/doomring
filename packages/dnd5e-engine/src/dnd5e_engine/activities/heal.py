@@ -15,6 +15,7 @@ policy is applied where the event is folded into live state.
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING, Final
 
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
@@ -41,6 +42,12 @@ def has_healing(healing: DamagePartBlock) -> bool:
     has_dice = healing.number is not None and healing.denomination is not None
     has_custom = healing.custom.enabled and bool(healing.custom.formula)
     return has_dice or bool(healing.bonus) or has_custom
+
+
+def _grants_each_turn(ctx: ActivityResolutionContext) -> bool:
+    """SRD 5.2 Heroism: "gains Temporary Hit Points equal to your spellcasting ability
+    modifier at the start of each of its turns", so none come with the cast."""
+    return ctx.effect_source is not None and ctx.effect_source.id == "heroism"
 
 
 def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None:
@@ -88,6 +95,7 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
                 roll_damage_part(
                     healing,
                     ctx.rng,
+                    die_floor=sys.maxsize if ctx.heals_at_most else None,
                     slot_level=ctx.slot_level,
                     base_level=ctx.base_spell_level,
                 ),
@@ -100,7 +108,9 @@ def resolve_heal(activity: HealActivity, ctx: ActivityResolutionContext) -> None
             apply_activity_effects(
                 activity, ctx, target, save_succeeded=None, cast_level=cast_level
             )
-        if is_temp_hp:
+        if is_temp_hp and _grants_each_turn(ctx):
+            pass
+        elif is_temp_hp:
             ctx.event_emitter(TempHpApplied(target_id=target.entity_id, amount=amount))
         else:
             amount += ctx.healing_bonus

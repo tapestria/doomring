@@ -9,7 +9,7 @@ from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
 
 if TYPE_CHECKING:
-    from dnd5e_srd_data.schema.common import DamagePartBlock, PassiveEffect
+    from dnd5e_srd_data.schema.common import AttackActivity, DamagePartBlock, PassiveEffect
     from dnd5e_srd_data.schema.spell import Spell
 
     from dnd5e_engine.activities.conjuration import (
@@ -108,6 +108,24 @@ class ActivityResolutionContext:
     # verbatim (bounds-checked) instead of the activity/spell level. None for
     # every non-item cast.
     cast_level_override: int | None = None
+    # Which of ``spellcasting.cast_options`` the spell an item casts does; ``None``
+    # does the first.
+    spell_option_id: str | None = None
+    # The check is the caster's own, made against the target, and what it brings about
+    # comes only of a success (SRD 5.2 Manacles: "bind an unwilling ... creature ... if
+    # you succeed on a DC 13 Dexterity (Sleight of Hand) check").
+    caster_checks: bool = False
+    # Saves that go one way without a die, as the text of the spell or item says of such a
+    # creature, and why (``spell_clauses.save_clause``).
+    settled_saves: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    # The attack whose damage a stat block's hit deals instead, and whether only with
+    # Advantage on the roll: "plus 2 (1d4) Slashing damage if the attack roll had Advantage".
+    other_damage: tuple[AttackActivity, bool] | None = None
+    # What gives a stat block's attack roll Advantage against a creature by its own text, by
+    # the creature: "with Advantage if the target is Grappled by the bugbear".
+    favored_by_text: dict[str, str] = field(default_factory=dict)
+    # What gives every attack roll against a creature Advantage, by the creature.
+    shown_up_by: dict[str, str] = field(default_factory=dict)
     # Player-supplied damage-type choice per activity id, for parts that offer a
     # CHOICE of damage type (``DamagePartBlock.types`` with >1 entry — e.g.
     # Chromatic Orb's [acid, cold, fire, ...]). Keyed by activity id; the chosen
@@ -178,6 +196,8 @@ class ActivityResolutionContext:
     # and consumed in ``attack.py:_apply_on_hit_damage`` gated to a melee weapon.
     # Absent attacker → +0. Empty default keeps the golden corpus identical.
     passive_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
+    # Rage's, which only an attack using Strength adds.
+    passive_strength_damage_bonus: dict[str, str] = field(default_factory=dict)
     # The same for a melee weapon but no Unarmed Strike (Divine Favor's 1d4 Radiant).
     passive_held_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive WEAPON damage bonus, keyed entity_id -> a signed
@@ -223,6 +243,9 @@ class ActivityResolutionContext:
     # What put an ability on those two lists, by name ("Dodge", "Haste"), keyed
     # entity_id -> ability -> list (``SaveRolled.causes``).
     save_mode_causes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # The slugs of the features each creature has in force, by ``entity_id``, for the
+    # ones a resolver reads by name (Evasion, Elusive). Characters only.
+    features: dict[str, frozenset[str]] = field(default_factory=dict)
     # Per-target auto-fail ability-code list (UPPER-case), keyed entity_id ->
     # list[ability]. SRD §Conditions: Paralyzed / Stunned / Petrified /
     # Unconscious creatures auto-fail STR + DEX saves; Restrained does not. When
@@ -555,7 +578,7 @@ class ActivityResolutionContext:
     # one-use pop (mirrors ``target_help_advantage``'s ``_pop_help_grant``) is
     # an orchestrator-side write after resolution.
     # Empty default keeps the golden corpus identical (no mastery geometry).
-    attacker_vex_advantage: dict[str, bool] = field(default_factory=dict)
+    attacker_vex_advantage: dict[str, str] = field(default_factory=dict)
     # SRD 5.2 §Weapon Mastery — Sap: "If you hit a creature with
     # this weapon, that creature has Disadvantage on its next attack roll
     # before the start of your next turn." Per-ATTACKER (the caster
@@ -697,16 +720,29 @@ class ActivityResolutionContext:
     # 1d6 Force damage to the target whenever you hit it with an attack roll",
     # and Hex. Projected by ``combat/effect_projection.py::_on_hit_extra_damage``.
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
+    # The creatures under the caster's own Hunter's Mark.
+    hunted_ids: frozenset[str] = frozenset()
     # SRD 5.2 Potent Cantrip: "When you cast a cantrip at a creature and you miss
     # with the attack roll or the target succeeds on a saving throw against the
     # cantrip, the target takes half the cantrip's damage (if any) but suffers no
     # additional effect from the cantrip." The orchestrator sets it for a cantrip
     # cast by a creature with the feature, and only then.
     potent_cantrip: bool = False
+    # What the caster's features add to every damage roll of this spell (Agonizing Blast,
+    # Potent Spellcasting), and to one of them (Empowered Evocation).
+    spell_damage_bonus: int = 0
+    spell_damage_bonus_once: int = 0
+    # What Elemental Affinity adds to one damage roll of its type, as (type, bonus).
+    affinity: tuple[str, int] | None = None
+    # The dice and the damage type that the first hit adds (Divine Strike, Primal Strike).
+    strike: tuple[str, str] | None = None
     # What each creature this resolution restores Hit Points to regains on top. SRD
     # 5.2 Disciple of Life: "The additional Hit Points equal 2 plus the spell slot's
     # level." The orchestrator sets it for a spell cast with a slot, and only then.
     healing_bonus: int = 0
+    # SRD 5.2 Supreme Healing: "don't roll those dice for the healing; instead use the
+    # highest number possible for each die". Fiendish Vigor says it of False Life.
+    heals_at_most: bool = False
     # Whether the targets share one roll of healing between them, each taking what it
     # lacks in the order named (Mass Heal), instead of each regaining the whole.
     healing_is_shared: bool = False
@@ -735,6 +771,9 @@ class ActivityResolutionContext:
     def ungoverned_spell_modifier(self) -> int | None:
         """``item_spell_modifier`` inside the spell an item casts, else ``None``."""
         return self.item_spell_modifier if self.parent_chain else None
+
+    def has_feature(self, creature: Combatant, slug: str) -> bool:
+        return slug in self.features.get(creature.entity_id, frozenset())
 
     def ability_mod(self, ability: str) -> int:
         return (self.caster_abilities.get(ability, 10) - 10) // 2

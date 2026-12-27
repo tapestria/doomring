@@ -117,7 +117,7 @@ def _foes_turn(handle: CombatHandle, live: _LiveCombat) -> None:
     ],
 )
 def test_a_success_at_the_end_of_a_turn_ends_the_spell(spell: str, ability: str) -> None:
-    handle, live, dice = _cast(spell, foe(ac=11, creature_type="humanoid"))
+    handle, live, dice = _cast(spell, foe(ac=11, creature_type="humanoid", hp_current=150))
     held = _held(live)
     assert held
 

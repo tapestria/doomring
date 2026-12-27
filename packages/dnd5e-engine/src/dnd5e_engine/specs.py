@@ -206,7 +206,8 @@ class PartyMemberSpec(BaseModel):
     chosen_features: tuple[str, ...] = ()
     # SRD 5.2 Dragonborn: the Draconic Ancestry as the Foundry trait key of its
     # damage resistance (``dr:fire``; ``build_party_member`` fills it from the
-    # ``dr:<type>`` choice). Breath Weapon deals that type. Empty by default.
+    # ``dr:<type>`` choice). Breath Weapon deals that type. And ``affinity:fire``, the
+    # damage type of Elemental Affinity, which a host adds. Empty by default.
     chosen_traits: tuple[str, ...] = ()
     # One Fighting Style feat for a hand-built spec; merged with any in ``feats``.
     fighting_style: FightingStyle | None = None

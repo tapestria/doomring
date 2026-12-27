@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fights with the bundled data play out exactly as before, event for event and die for die. They take less
-processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
+A walk through every spell, item, class feature and stat block of the data found rules that fights left out
+or got wrong. What "Fixed" lists plays by the text of SRD 5.2 now, so a fight that meets one of those
+rules can roll other dice than before with the same seed. Fights take less processor time: about 15 percent
+less in the fights of `scripts/fight_check.py`.
 
 ### Added
 
@@ -21,6 +23,12 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
   it more than once.
 - `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
   Reactions.
+- `PlayerIntent.spell_option_id`: which of `spellcasting.cast_options` the spell of a used item does.
+  `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
+- `spell_clauses`: whom a spell or item can affect (`ONLY_ON`, `can_affect`) and whose save against it goes
+  another way (`save_clause`).
+- `start_combat(plays_legendary_actions=True)`: each legendary creature takes its action by itself as
+  another creature's turn ends, before the next turn begins.
 
 ### Changed
 
@@ -54,6 +62,83 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
   `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity`, and the `in_crit`
   variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
   activity still reads `in_crit`.
+
+### Fixed
+
+- Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
+  two names at level 1 got one dart each and the third was lost.
+- Eldritch Blast deals 1d10 for each beam at every level. Before, each beam also grew like the other
+  cantrips: two beams of 2d10 at level 5, four of 4d10 at level 17.
+- Death Saving Throws count what every other save does: Bless and Bane, magic items such as a Cloak of
+  Protection, and a Paladin's Aura of Protection. `DeathSaveRolled.modifier` holds it.
+- Saving throws in a fight count Danger Sense, Gnomish Cunning and a Paladin's Aura of Protection, the
+  Paladin's own saves and those of allies within 10 feet (30 feet from level 18).
+- The Constitution save that keeps Concentration, a repeated save and the save against a Grapple or a Shove
+  count what every other save does: Bless and Bane, magic items, Dodge and features. Before, only the
+  numbers of the sheet counted. Eldritch Mind gives its Advantage on the first.
+- Class and species features that change a roll count in a fight. Halfling Luck rolls a 1 again on every D20
+  Test. Improved and Superior Critical score on 19 and 18. Evasion takes half or nothing. Elusive takes away
+  Advantage. Studied Attacks and Precise Hunter give it, Feral Instinct and Remarkable Athlete give it on
+  Initiative, and Survivor on death saves, where 18 and 19 count as a 20.
+- Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing, with a
+  spell or Divine Spark, and the False Life of Fiendish Vigor take the highest number of every die.
+- Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
+- Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
+- A swing with a magic weapon makes one attack. The Dwarven Thrower, the Mace of Smiting and the Rod of
+  Lordly Might rolled every attack in their data, and powers that cost a charge or a daily use (Staff of
+  Withering, Staff of Thunder and Lightning, Rod of Lordly Might), or that belong to an action of their own
+  (the Earthquake of the Thunderous Greatclub), went with each hit for free. The Mace of Disruption forces
+  its save only on a Fiend or an Undead.
+- A `use_item` reaches as far as the item does and needs sight, and an area in it is aimed within range:
+  Acid, Alchemist's Fire, Holy Water, a Net and the spells of wands reached any distance, through walls. A
+  potion is given to a creature within 5 feet.
+- What an item does to its user alone lands on the user, whoever is named and also when nobody is: a Periapt
+  of Health and a Ring of Regeneration healed nobody and were used up. False Life and other healing with
+  range Self needs no target either.
+- A Potion of Growth or of Diminution asks its drinker for no save, and the Potion of Diminution reduces.
+  Whoever casts a harmless spell on itself alone makes no save against it.
+- A power of an item that has uses of its own, such as "once until the next dawn", keeps count of them,
+  under `item_use:<item>:<activity id>`.
+- Manacles and a Chain: whoever uses them makes the check, not the creature to be bound, and only a creature
+  that is Grappled, Incapacitated or Restrained can be bound.
+- Chromatic Orb, Dragon's Breath and Sorcerous Burst deal the `damage_type` asked for. It was ignored, and
+  the first type of the data dealt.
+- A spell for creatures of one type (Hold Person, Dominate Beast, Animal Friendship and others) and Holy
+  Water are refused on any other creature, before anything is spent, and monsters no longer cast them at
+  such a creature. Animal Shapes, Gaseous Form and Sequester are refused on an enemy, who is not willing.
+- Saves that the text of a spell settles or changes: Sleep never works on an elf or a creature immune to
+  Exhaustion, nor Flesh to Stone on a Construct or Enthrall on whoever is fought; a Plant fails against
+  Blight; a Construct has Disadvantage against Shatter; whoever is fought has Advantage against the charms
+  and dominations.
+- Power Word Kill kills a creature of 100 Hit Points or fewer, and deals its damage only above that. Power
+  Word Stun and Divine Word give what the Hit Points of the target call for, and no longer everything at
+  once. Death Ward negates such a death.
+- Invisibility, the Potion of Invisibility and Dust of Disappearance end once the invisible
+  creature attacks, deals damage or casts a spell, and the Concentration on it ends with it. The trait of an
+  Invisible Stalker has no end.
+- Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage. Such a creature, or one
+  under Starry Wisp, gains nothing from the Invisible condition: neither Advantage on its attacks nor
+  Disadvantage on those against it, and it can be seen.
+- Heroism gives its Temporary Hit Points at the start of each turn of the creature, and none with the cast.
+- An attack whose stat block deals other damage in some case deals it: a Goblin's extra 1d4 and a Chimera's
+  bite with Advantage, the smaller bite of a Bloodied swarm, a Blood Hawk's beak on a Bloodied target, a
+  Mimic's bite on whom it holds, and a Goat's or Giant Seahorse's charge.
+- An attack that has Advantage by its own text has it: a Shark on a creature that is hurt, a Bugbear on a
+  creature it has Grappled, and a Doppelganger in the first round.
+- A monster no longer counts damage that its target is immune to when it chooses what to do.
+- A Potion of Resistance gives the one damage type that is named (`damage_type`), and nothing is drunk
+  without it. It gave Resistance to all ten types.
+- A Potion of Growth only enlarges, and the potions and crystal balls whose text says so need no
+  Concentration for their spell.
+- An item that is used up and has no rule data of its own, such as a Spell Scroll, goes when it is used.
+- Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on anyone but an
+  Elemental, before anything is spent.
+- The damage that a class feature adds by itself is in the hit: `agonizing-blast` with Eldritch Blast,
+  Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal Strike.
+  `PlayerIntent.damage_type` on an attack chooses the type of a strike. A host names the type of Elemental
+  Affinity in `PartyMemberSpec.chosen_traits`, as `affinity:fire`.
+- Relentless Endurance and Relentless Rage keep their bearer up when damage would bring it to 0 Hit Points,
+  and spend their use. The new event `HeldOn` tells it.
 
 ## [0.14.0]
 

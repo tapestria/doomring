@@ -442,7 +442,7 @@ async def test_an_ally_is_played_by_the_server_and_keeps_the_wounds(
 ) -> None:
     await player.begin(BROM)
     await player.play("save_npc", **_VERO)
-    dice(4)
+    dice(1)
     text = await player.play(
         "start_fight",
         monsters=["goblin warrior"],
@@ -484,7 +484,7 @@ async def test_an_ally_can_win_after_the_heroes_fall(
     await player.begin(BROM)
     await player.play("save_npc", **_VERO)
     await _leave_one_hit_point(player)
-    dice(5)
+    dice(1)
     await player.play(
         "start_fight", monsters=["goblin warrior"], allies=["Captain Vero"], map="open-field"
     )

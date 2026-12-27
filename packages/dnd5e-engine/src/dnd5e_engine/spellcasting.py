@@ -39,6 +39,7 @@ from dnd5e_srd_data.schema.common import SaveActivity, UtilityActivity
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import Activity, DamagePartBlock
+    from dnd5e_srd_data.schema.item import Item
     from dnd5e_srd_data.schema.spell import Spell
 
 SpellcastingProgression = Literal["full", "half", "third", "pact", "none", "artificer"]
@@ -410,6 +411,38 @@ _EFFECT_CHOICES = frozenset(
         "resistance",
     }
 )
+
+
+#: The spells whose caster chooses the type of the damage. SRD 5.2 Chromatic Orb:
+#: "Choose Acid, Cold, Fire, Lightning, Poison, or Thunder"; Dragon's Breath, Sorcerous
+#: Burst.
+_DAMAGE_CHOSEN = frozenset({"chromatic-orb", "dragons-breath", "sorcerous-burst"})
+
+
+def damage_choices(spell: Spell) -> tuple[str, ...]:
+    """The damage types the caster of ``spell`` chooses between; empty where there is
+    nothing to choose."""
+    if spell.slug not in _DAMAGE_CHOSEN:
+        return ()
+    parts = [
+        part
+        for activity in spell.activities
+        if activity.kind in ("attack", "damage", "save")
+        for part in activity.damage.parts
+    ]
+    return tuple(str(kind) for kind in max((p.types for p in parts), key=len))
+
+
+def resistance_choices(item: Item) -> dict[str, str]:
+    """The effects of an item that gives Resistance to one damage type of several, by the
+    type; empty for any other. SRD 5.2 Potion of Resistance: "you have Resistance to one type
+    of damage for 1 hour. The GM chooses the type"."""
+    found: dict[str, str] = {}
+    applied = {ref.id for activity in item.activities for ref in getattr(activity, "effects", ())}
+    for effect in item.passive_effects:
+        if effect.id in applied and [c.key for c in effect.changes] == ["system.traits.dr.value"]:
+            found[effect.changes[0].value] = effect.id
+    return found if len(found) > 1 else {}
 
 
 class CastOption(NamedTuple):
@@ -795,6 +828,7 @@ __all__ = [
     "count_scales_with_cast_level",
     "counted_activity",
     "creatures_affected",
+    "damage_choices",
     "derive_pact_slots",
     "derive_spell_slots",
     "effective_caster_level",
@@ -807,6 +841,7 @@ __all__ = [
     "multiclass_caster_level",
     "on_hit_extra_damage",
     "only_on_its_caster",
+    "resistance_choices",
     "resolve_ritual_cast",
     "resolve_target_count",
     "slots_for_caster_level",

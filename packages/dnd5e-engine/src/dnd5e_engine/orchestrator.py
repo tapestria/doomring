@@ -78,6 +78,7 @@ from dnd5e_srd_data.schema.common import (
 )
 from dnd5e_srd_data.schema.item import ArmorCategory, Weapon, WeaponProperty
 from dnd5e_srd_data.schema.monster import (
+    CreatureSize,
     Monster,
     MonsterAction,
     MonsterActionKind,
@@ -101,6 +102,7 @@ from dnd5e_engine.activities.actor_stats import (
 )
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.attack import (
+    STUDIED_ATTACKS,
     expected_weapon_damage,
     is_melee_attack,
     is_monk_weapon,
@@ -130,7 +132,7 @@ from dnd5e_engine.activities.conjuration import (
 from dnd5e_engine.activities.context import (
     ActivityResolutionContext,
 )
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
+from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
 from dnd5e_engine.activities.effects import (
     is_condition_immune,
@@ -139,6 +141,7 @@ from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
     multiattack_count,
+    other_damage,
     resolved_activities,
 )
 from dnd5e_engine.activities.monster_choice import (
@@ -161,6 +164,7 @@ from dnd5e_engine.areas import (
 )
 from dnd5e_engine.combat.area_aiming import (
     _AREA_INTENTS,
+    _activities_affect_self,
     _activities_bear_effects,
     _activities_target_self,
     _area_cover_origin,
@@ -172,16 +176,18 @@ from dnd5e_engine.combat.area_aiming import (
     _delegated_cast,
     _harms_later,
     _is_map_cell,
-    _item_damages_its_user,
     _names_outside,
     _placed_area,
     _sculpts_around,
     _spell_is_self_or_targetless,
 )
 from dnd5e_engine.combat.effect_projection import (
+    _aura_of_protection,
     _build_hydration_payload,
     _fold_active_effect_changes,  # noqa: F401
     _project_target_modifiers,  # noqa: F401
+    _save_entry,
+    _settled_saves,
     unread_changes,
 )
 from dnd5e_engine.combat.event_folding import (
@@ -225,6 +231,12 @@ from dnd5e_engine.combat.event_folding import (
     _roll_plain_save,
     _simultaneous_volley,
     _sync_legendary_resistance,
+)
+from dnd5e_engine.combat.feature_damage import (
+    affinity,
+    spell_damage_bonus,
+    spell_damage_bonus_once,
+    strike,
 )
 from dnd5e_engine.combat.intents import (
     CombatHandle,
@@ -298,6 +310,7 @@ from dnd5e_engine.combat.roster import (
     _escapable_grapple,
     _feature_use_cap,
     _feature_use_spent,
+    _features_in_force,
     _fell,
     _find_combatant,
     _granted_feature_slugs,
@@ -317,6 +330,7 @@ from dnd5e_engine.combat.roster import (
     _rage_effect,
     _remove_from_roster,  # noqa: F401
     _scale_values_of,
+    _size_of,
     _stat_block_magnitudes_of,  # noqa: F401
     _target_kind_for,
     _transform_of,
@@ -433,16 +447,25 @@ from dnd5e_engine.specs import (
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.spell_clauses import (
+    ITEMS_THAT_BIND,
+    NOT_ON_THE_UNWILLING,
+    can_affect,
+    can_be_bound,
+)
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     attack_count,
     cast_activities,
+    cast_options,
     counted_activity,
     creatures_affected,
+    damage_choices,
     follows_a_hit,
     lasting_emanation,
     lasting_ground,
     only_on_its_caster,
+    resistance_choices,
     spell_component_metadata,
 )
 from dnd5e_engine.turn_lifecycle import (
@@ -713,25 +736,21 @@ def _pop_vex_grants(
     grant against, if an ``AttackRolled`` by ``attacker_id`` against that
     target landed in this resolution's event slice, the grant is spent
     (removed) regardless of hit/miss/cancellation — mirrors
-    ``_pop_help_grant``.
+    ``_pop_help_grant``. Studied Attacks' grant goes the same way.
     """
-    grants = live.vex_grants.get(attacker_id)
-    if not grants:
-        return
     recent = live.event_log[pre_event_count:]
-    for target in targets:
-        if target.entity_id not in grants:
-            continue
-        fired = any(
-            isinstance(ev, AttackRolled)
-            and ev.attacker_id == attacker_id
-            and ev.target_id == target.entity_id
-            for ev in recent
-        )
-        if fired:
-            del grants[target.entity_id]
-    if not grants:
-        del live.vex_grants[attacker_id]
+    attacked = {
+        ev.target_id
+        for ev in recent
+        if isinstance(ev, AttackRolled) and ev.attacker_id == attacker_id
+    }
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(attacker_id, {})
+        for target in targets:
+            if target.entity_id in attacked:
+                grants.pop(target.entity_id, None)
+        if not grants:
+            held.pop(attacker_id, None)
 
 
 def _pop_sap_mark(live: _LiveCombat, attacker_id: str, pre_event_count: int) -> None:
@@ -808,11 +827,12 @@ def _fold_mastery_procs(
     """
     attacker_cell = live.actor_zone.get(attacker_id)
     for mastery_slug, target_id in ctx.mastery_procs:
-        if mastery_slug == "vex":
+        if mastery_slug in ("vex", STUDIED_ATTACKS):
             # "before the end of your next turn": on the attacker's own turn
             # that is two of its turn ends; on another creature's turn (an
             # opportunity attack) only its next one.
-            live.vex_grants.setdefault(attacker_id, {})[target_id] = (
+            held = live.vex_grants if mastery_slug == "vex" else live.study_grants
+            held.setdefault(attacker_id, {})[target_id] = (
                 2 if live.current_actor_id == attacker_id else 1
             )
         elif mastery_slug == "sap":
@@ -821,7 +841,13 @@ def _fold_mastery_procs(
             live.slow_marks.setdefault(target_id, set()).add(attacker_id)
             _clamp_movement_budget(live, target_id)
         elif mastery_slug == "push":
-            if attacker_cell is not None:
+            # SRD 5.2 Push: "if it is Large or smaller".
+            target = _find_combatant(live, target_id)
+            if (
+                attacker_cell is not None
+                and target is not None
+                and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
+            ):
                 push_combatant(live, target_id, attacker_cell, 10)
         elif mastery_slug == "cleave":
             _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
@@ -909,6 +935,8 @@ def _record_sneak_attack_spent(
     # Frenzy's one target has been hit, too.
     if "frenzy" in actx.spent_once:
         _update_combatant(live, caster.entity_id, frenzy_ready=False)
+    if "strike" in actx.spent_once:
+        _update_combatant(live, caster.entity_id, strike_spent_this_turn=True)
 
 
 def _record_savage_attacker_spent(
@@ -1807,12 +1835,17 @@ def _resolve_monster_attack_activities(
             activity_source_id=action.slug if action else None,
             save_conditions=_conditions_at_stake(action),
             spared_failure_damage=_too_frail_for_damage(live, action, target_list),
+            other_damage=_other_damage(live, actor, target_list, action),
+            favored_by_text=_favored_by_text(live, actor, target_list, action),
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
         resolve_activity(activity, source, weapon=None)
         if action is not None:
             _apply_action_outcome(live, actor, action, source, since)
+        # What helps or hinders "the next attack roll" is spent on this one, before
+        # the next attack of a Multiattack.
+        _consume_attack_roll_grants(live, actor, target_list, since)
         # The next attack of a Multiattack finds the target as this one left it:
         # Prone, Restrained, or no longer up.
         now = [_find_combatant(live, target.entity_id) for target in target_list]
@@ -1826,14 +1859,6 @@ def _resolve_monster_attack_activities(
         if (not up and cover_origin is None) or _fell(live, actor) or taken == len(parts):
             break
         actx = context([target for target in now if target is not None and target.is_alive])
-    # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap:
-    # one-use pops, shared with the C18 monster-cast
-    # attack-roll branch via ``_consume_attack_roll_grants``. A monster
-    # attack never produces a Vex/Sap proc itself (no ``Weapon``), so
-    # the fold below is a no-op here in practice — wired for symmetry /
-    # future monster weapons.
-    _consume_attack_roll_grants(live, actor, target_list, pre_event_count)
-    _fold_mastery_procs(live, actor.entity_id, actx)
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
     # moment IT makes an attack roll (no monster gambit currently
@@ -1856,6 +1881,70 @@ def _resolve_monster_attack_activities(
 # text: the conditions a hit or a failed save gives with their limits, the save a
 # hit forces, and the sentences no field states. The first two are resolved here;
 # the last are handed to the host at that moment (``ActionOutcomeText``).
+
+
+def _other_damage(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> tuple[AttackActivity, bool] | None:
+    """The attack whose damage a hit of ``action`` deals instead (``other_damage``), and
+    whether the roll's Advantage decides that; ``None`` when what it asks for isn't so."""
+    found = other_damage(action) if action is not None else None
+    target = _find_combatant(live, targets[0].entity_id) if targets else None
+    if found is None or target is None:
+        return None
+    when, other = found
+    now = _find_combatant(live, actor.entity_id) or actor
+    holds = {
+        "advantage": True,
+        "bloodied": now.hp_current * 2 <= now.hp_max,
+        "charge": _charged_ft(live, actor.entity_id, target.entity_id) >= 20,
+        "grappled": _condition_source_entity(live, target, "grappled") == actor.entity_id,
+        "target_bloodied": target.hp_current * 2 <= target.hp_max,
+    }
+    return (other, when == "advantage") if holds[when] else None
+
+
+def _charged_ft(live: _LiveCombat, mover_id: str, target_id: str) -> int:
+    """How far ``mover_id`` has just walked straight toward ``target_id`` this turn."""
+
+    def away(a: str, b: str) -> int:
+        return live.topology.distance_ft(a, b) or 0
+
+    target_zone = live.actor_zone[target_id]
+    feet, there = 0, live.actor_zone[mover_id]
+    for event in reversed(_current_turn_events(live, mover_id)):
+        if isinstance(event, ActorMoved) and event.actor_id == mover_id:
+            start, end = event.from_zone, event.to_zone
+            closer = away(start, target_zone) - away(end, target_zone)
+            straight = away(start, there) == feet + event.distance_ft
+            if closer != event.distance_ft or not straight:
+                break
+            feet += event.distance_ft
+        elif isinstance(event, AttackRolled | CombatantMoved):
+            break
+    return feet
+
+
+def _favored_by_text(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> dict[str, str]:
+    """Per creature that the attack's own text gives it Advantage against, why. SRD 5.2
+    Bugbear Warrior: "with Advantage if the target is Grappled by the bugbear"; Hunter
+    Shark: "if the target doesn't have all its Hit Points"; Doppelganger: "during the first
+    round of each combat"."""
+    conditions = [a.activation.condition for a in action.activities] if action is not None else []
+    said = next((c for c in conditions if c.startswith("with Advantage")), "")
+    favored: dict[str, str] = {}
+    for target in targets:
+        if "Grappled by" in said:
+            if _condition_source_entity(live, target, "grappled") == actor.entity_id:
+                favored[target.entity_id] = "target Grappled by the attacker"
+        elif "have all its Hit Points" in said:
+            if target.hp_current < target.hp_max:
+                favored[target.entity_id] = "target is hurt"
+        elif "first round" in said and live.round_number == 1:
+            favored[target.entity_id] = "first round"
+    return favored
 
 
 def _apply_action_outcome(
@@ -2614,7 +2703,8 @@ def _roll_skill_check(
     # already threads this (mirroring ``_run_end_of_turn_saves``); the
     # escape check must too.
     modifier += d20_test_penalty(current.conditions)
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current))
+    lucky = HALFLING_LUCK in _features_in_force(live, current)
+    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current), lucky=lucky)
     succeeded = roll.total >= dc
     _emit(
         live,
@@ -3288,6 +3378,44 @@ def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
         _expire_effect(live, effect, "duration")
 
 
+def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Heroism: "gains Temporary Hit Points equal to your
+    spellcasting ability modifier at the start of each of its turns"."""
+    for effect in live.active_effects.get(actor_id or "", []):
+        if effect.source is None or effect.source.id != "heroism":
+            continue
+        caster = _find_combatant(live, _origin_entity(effect.origin) or "")
+        ability = _spellcasting_ability_for(caster, "heroism") if caster is not None else None
+        amount = ability_modifier_of(caster, cast(Ability, ability)) if caster and ability else 0
+        if amount > 0:
+            _emit(live, TempHpApplied(target_id=effect.target_id, amount=amount))
+        return
+
+
+_SUPREME_HEALING: Final = "supreme-healing"
+_CHANNEL_DIVINITY_CLERIC: Final = "channel-divinity-cleric"
+
+
+def _heals_at_most(
+    caster: Combatant, spell: Spell | None, slot_spent: int | None, feature_id: str | None
+) -> bool:
+    """Whether the dice of this healing or these Temporary Hit Points all show their highest
+    number: SRD 5.2 Supreme Healing, "with a spell or Channel Divinity", and Fiendish Vigor
+    for the False Life it lets a Warlock cast without a slot."""
+    if spell is None and feature_id != _CHANNEL_DIVINITY_CLERIC:
+        return False
+    vigor = (
+        spell is not None
+        and spell.slug == "false-life"
+        and spell.slug in caster.at_will_casts
+        and not slot_spent
+    )
+    return vigor or _SUPREME_HEALING in _granted_feature_slugs(caster)
+
+
+_SURVIVOR: Final = "survivor"
+
+
 def _maybe_roll_death_save(live: _LiveCombat) -> None:
     """SRD §Dying — when a PC starts their turn at 0 HP, roll a death save.
 
@@ -3316,7 +3444,15 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     if actor.death_saves and actor.death_saves.get("is_stable"):
         return
     # PC is at 0 HP — roll one death save.
-    result = roll_death_save(actor, live.rng)
+    features = _features_in_force(live, actor)
+    result = roll_death_save(
+        actor,
+        live.rng,
+        defies_death=_SURVIVOR in features,
+        lucky=HALFLING_LUCK in features,
+        bonus=_aura_of_protection(live, actor),
+        bonus_dice=_save_entry(live, actor).get("passive_save_bonus"),
+    )
     for ev in result.events:
         _emit(live, ev)
     # Replace the combatant in initiative with the updated copy.
@@ -3680,15 +3816,14 @@ def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
     lapse path. No RNG."""
     if actor_id is None:
         return
-    grants = live.vex_grants.get(actor_id)
-    if not grants:
-        return
-    for target_id in list(grants):
-        grants[target_id] -= 1
-        if grants[target_id] <= 0:
-            del grants[target_id]
-    if not grants:
-        del live.vex_grants[actor_id]
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(actor_id, {})
+        for target_id in list(grants):
+            grants[target_id] -= 1
+            if grants[target_id] <= 0:
+                del grants[target_id]
+        if not grants:
+            held.pop(actor_id, None)
 
 
 _RAGE_FEATURE: Final = "rage"
@@ -3793,6 +3928,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     live.lifecycle.register(
         "turn_start", _hook_expire_at_turn_start, key="engine:turn-start-expiry"
     )
+    live.lifecycle.register("turn_start", _hook_heroism, key="engine:heroism")
     live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
 
 
@@ -4502,8 +4638,17 @@ def _resolve_initiative(
     if spec.initiative is not None:
         return spec.initiative
     disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated
-    sources = AdvantageSources(disadvantage=("condition:attacker",) if disadvantage else ())
-    return roll_d20_test(rng, _initiative_modifier(spec), sources).total
+    features = _granted_feature_slugs(spec) if isinstance(spec, PartyMemberSpec) else set()
+    sources = AdvantageSources(
+        advantage=("trait",) if features & _QUICK_TO_ACT else (),
+        disadvantage=("condition:attacker",) if disadvantage else (),
+    )
+    modifier = _initiative_modifier(spec)
+    return roll_d20_test(rng, modifier, sources, lucky=HALFLING_LUCK in features).total
+
+
+#: SRD 5.2 Feral Instinct, Remarkable Athlete: "you have Advantage on Initiative rolls".
+_QUICK_TO_ACT: Final = frozenset({"feral-instinct", "remarkable-athlete"})
 
 
 # SRD 5.2 feat slugs this module applies (``PartyMemberSpec.feats``).
@@ -4539,6 +4684,7 @@ async def start_combat(
     scene_location_id: str = "loc:unknown",
     active_effects: Sequence[ActiveEffect] = (),
     choose_reaction: ReactionChoice | None = None,
+    plays_legendary_actions: bool = False,
 ) -> StartCombatResult:
     """Open a combat, materialize runtime state, kick off the initiative loop.
 
@@ -4560,6 +4706,10 @@ async def start_combat(
     An exception it raises reaches the caller of the act that asked, and leaves
     the combat in the middle of that act: drop the handle and play the combat
     again from its start, with an answer.
+
+    With ``plays_legendary_actions`` each legendary creature of the encounter side takes a
+    Legendary Action by itself, "immediately after another creature's turn": before the
+    next turn begins, which a host's ``advance_monster_turn(legendary=True)`` comes after.
     """
     if not party:
         raise ValueError("start_combat: party must be non-empty")
@@ -4653,6 +4803,7 @@ async def start_combat(
         spells_known_by_entity=spells_known_by_entity,
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
+        plays_legendary_actions=plays_legendary_actions,
         opportunity_attack_weapons={
             pc.entity_id: slug
             for pc in party
@@ -5100,10 +5251,11 @@ def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
 def _item_charge_cost(item: Any, activity_id: str | None) -> int:
     """Cost of ONE invocation: the selected activity's cost, else the first
     consuming activity's (Foundry activities are alternative invocations,
-    never a batch)."""
+    never a batch). What is used up when it is used (``uses.auto_destroy``: a Spell
+    Scroll) and has no activity goes with its one use."""
     activity = _item_charge_activity(item, activity_id)
     if activity is None:
-        return 0
+        return int(not item.activities and item.uses is not None and item.uses.auto_destroy)
     return _activity_item_use_cost(item.slug, activity)
 
 
@@ -5255,6 +5407,21 @@ def _resolve_charge_request(
     return requested
 
 
+def _own_uses(intent: PlayerIntent) -> tuple[str, int] | None:
+    """The counter and the most uses of what a ``use_item`` does, where that has uses of
+    its own beside the item's. SRD 5.2 Staff of Thunder and Lightning: "Once one of
+    these properties is used, it can't be used again until the next dawn"."""
+    item = get_lib_loader().get_item(intent.item_id or "")
+    used = _item_activities(item, intent.activity_id) if item is not None else []
+    if item is None or len(used) != 1:
+        return None
+    [activity] = used
+    most = _literal_int(activity.uses.max)
+    if most is None or all(t.type != "activityUses" for t in activity.consumption.targets):
+        return None
+    return f"{_item_use_counter_key(item.slug)}:{activity.id}", most
+
+
 def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """True (after emitting ``CastFailed``) when a capped item's remaining
     charges cannot cover this invocation's cost — reject before any budget
@@ -5268,6 +5435,12 @@ def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) ->
     item = get_lib_loader().get_item(intent.item_id)
     if item is None:
         return False  # refused by ``_unknown_content_failure``
+    own = _own_uses(intent)
+    if own is not None:
+        counters = live.custom_counters_by_entity.get(actor_id, {})
+        if counters.get(own[0], {}).get("spent", 0) >= own[1]:
+            _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining"))
+            return True
     cap = _carried_charge_cap(live, actor_id, item)
     requested = intent.charges_to_spend
     if cap is None:
@@ -5341,6 +5514,9 @@ def _record_item_charge_spend(live: _LiveCombat, actor_id: str, intent: PlayerIn
     """
     if intent.intent_type != "use_item" or not intent.item_id:
         return
+    if (own := _own_uses(intent)) is not None:
+        counters = live.custom_counters_by_entity.setdefault(actor_id, {})
+        counters.setdefault(own[0], {"spent": 0})["spent"] += 1
     item = get_lib_loader().get_item(intent.item_id)
     if item is None or _item_charge_cap(item) is None:
         return
@@ -5816,6 +5992,19 @@ def _close_turn(live: _LiveCombat, actor_id: str) -> None:
     # be taken in, BEFORE the caller's round/turn-index bump moves
     # ``live.round_number`` past the round this turn just ended in.
     live.last_ended_turn = (live.round_number, actor_id)
+    _play_legendary_actions(live)
+
+
+def _play_legendary_actions(live: _LiveCombat) -> None:
+    """One Legendary Action of each creature that has one left and somebody to use it on."""
+    if not live.plays_legendary_actions:
+        return
+    for monster_id in [c.entity_id for c in live.initiative if c.legendary_actions_max > 0]:
+        try:
+            _take_legendary_action(live, _eligible_legendary_actor(live, monster_id))
+        except IntentRejectedError as refused:
+            if refused.reason != "no_legendary_action":
+                raise
 
 
 def _hand_off_departed_turn(live: _LiveCombat, *, turn_began: bool = True) -> None:
@@ -7285,6 +7474,60 @@ def _classify_action_cost(
     )
 
 
+def _cast_or_item_activities(intent: PlayerIntent, spell: Spell) -> list[Any]:
+    """The activities of ``spell`` a cast resolves, or the item's that casts it."""
+    if intent.intent_type == "cast_spell":
+        return list(cast_activities(spell, intent.activity_id))
+    item = get_lib_loader().get_item(intent.item_id or "")
+    return _item_activities(item, intent.activity_id) if item is not None else []
+
+
+def _item_reach_ft(item: Any, activity: Any) -> int | None:
+    """How far a use of ``item`` reaches; ``None`` where its data gives no distance. SRD
+    5.2 Potions: "administer it to another creature within 5 feet"; a weapon's further
+    power goes with a hit."""
+    template = getattr(activity.target, "template", None)
+    if activity.range.units == "ft":
+        return _literal_int(str(activity.range.value or ""))
+    if template is not None and template.type:
+        return None
+    used_up = item.uses is not None and item.uses.auto_destroy
+    on_another = activity.range.units == "self" and (used_up or item.item_kind == "weapon")
+    return 5 if activity.range.units == "touch" or on_another else None
+
+
+def _item_out_of_range_failure(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="out_of_range")`` when a ``use_item`` names someone, or a point,
+    beyond the item's range or out of sight: the range of the spell it casts, else its
+    activity's (``_item_reach_ft``). SRD 5.2 Acid: "Target one creature or object you can
+    see within 20 feet of yourself". One of the ``pre_resolution_gates``."""
+    if intent.intent_type != "use_item" or not intent.item_id:
+        return None
+    item = get_lib_loader().get_item(intent.item_id)
+    here = live.actor_zone.get(actor_id)
+    if item is None or here is None:
+        return None
+    activities = _item_activities(item, intent.activity_id)
+    spell = _spell_from_item(intent)
+    if spell is not None and not activities[0].range.override:
+        far = _spell_out_of_range(live, actor_id, intent, spell)
+    else:
+        reaches = [_item_reach_ft(item, activity) for activity in activities]
+        if not reaches or None in reaches:
+            return None
+        named = [i for i in _named_ids(intent) if i != actor_id]
+        aimed_at = [live.actor_zone[i] for i in named if i in live.actor_zone]
+        if intent.target_zone_id is not None:
+            aimed_at = [intent.target_zone_id]
+        reach = max(ft for ft in reaches if ft is not None)
+        far = any(not _in_range_with_los(live.topology, here, cell, reach) for cell in aimed_at)
+    if not far:
+        return None
+    return CastFailed(actor_id=actor_id, spell_id="", reason="out_of_range")
+
+
 def _spell_out_of_range(
     live: _LiveCombat,
     actor_id: str,
@@ -7301,13 +7544,13 @@ def _spell_out_of_range(
     Weapon's force "appears within range", and its target need only be "within 5
     feet of the force". Nor has an area at a named point to the creatures in it."""
     spell = cast_spell_for_timing
-    if intent.intent_type != "cast_spell" or spell is None:
+    if spell is None:
         return False
     range_ft = _spell_reach_ft(spell, _current_actor(live))
     caster_zone = live.actor_zone.get(actor_id)
     if range_ft is None or caster_zone is None:
         return False
-    plan = _area_plan(intent, cast_activities(spell, intent.activity_id))
+    plan = _area_plan(intent, _cast_or_item_activities(intent, spell))
     placed = intent.target_zone_id is not None and (
         spell.slug in CONSTRUCTS or (plan is not None and plan.placed_at_a_point)
     )
@@ -7342,7 +7585,9 @@ def _spell_out_of_range_failure(
     """``CastFailed(reason="out_of_range")`` when ``intent`` is a spell-range-
     gated cast; ``None`` otherwise. One of the ``pre_resolution_gates``
     failure-builders consumed by ``submit_player_intent``."""
-    if not _spell_out_of_range(live, actor_id, intent, cast_spell_for_timing):
+    if intent.intent_type != "cast_spell" or not _spell_out_of_range(
+        live, actor_id, intent, cast_spell_for_timing
+    ):
         return None
     return CastFailed(actor_id=actor_id, spell_id=intent.spell_id or "", reason="out_of_range")
 
@@ -8383,6 +8628,86 @@ def _spell_cast_by(intent: PlayerIntent) -> Spell | None:
     return get_lib_loader().get_spell(intent.spell_id or "")
 
 
+def _spell_from_item(intent: PlayerIntent) -> Spell | None:
+    """The spell a ``use_item`` casts (``_delegated_cast``); ``None`` for any other intent
+    and for an item that casts none."""
+    if intent.intent_type != "use_item" or not intent.item_id:
+        return None
+    item = get_lib_loader().get_item(intent.item_id)
+    if item is None:
+        return None
+    delegated = _delegated_cast(intent, _item_activities(item, intent.activity_id))
+    return delegated[0] if delegated is not None else None
+
+
+# What an item's text leaves of a spell's options, by name. SRD 5.2 Potion of
+# Diminution: "you gain the 'reduce' effect of the Enlarge/Reduce spell".
+_ITEM_SPELL_OPTIONS: Final = {
+    "potion-of-diminution": "Reduced",
+    "potion-of-growth": "Enlarged",
+}
+
+
+def _spell_option_of(intent: PlayerIntent) -> str | None:
+    """Which of ``cast_options`` a cast takes, by the caster or from an item."""
+    if intent.intent_type == "cast_spell":
+        return intent.activity_id
+    fixed = _ITEM_SPELL_OPTIONS.get(intent.item_id or "")
+    spell = _spell_from_item(intent) if fixed else None
+    if spell is None:
+        return intent.spell_option_id
+    return next(option.id for option in cast_options(spell) if option.name == fixed)
+
+
+def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+    """The refusal for a cast, by the caster or from an item, that chooses what the spell
+    doesn't offer: ``invalid_damage_type`` (``damage_choices``, and an item without its
+    ``resistance_choices``), ``unsupported_activity`` (``cast_options``). One of the
+    ``pre_resolution_gates``: nothing is spent."""
+    refused = CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="invalid_damage_type"
+    )
+    resistances = _resistances_offered(intent)
+    if resistances and intent.damage_type not in resistances:
+        return refused
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    if spell is None:
+        return None
+    offered = damage_choices(spell)
+    if offered and intent.damage_type is not None and intent.damage_type not in offered:
+        return refused
+    if intent.spell_option_id is not None and intent.spell_option_id not in {
+        option.id for option in cast_options(spell)
+    }:
+        return refused.model_copy(update={"reason": "unsupported_activity"})
+    return None
+
+
+def _with_the_resistance_chosen(activity: Any, intent: PlayerIntent) -> Any:
+    """The activity without the Resistances that weren't asked for."""
+    resistances = _resistances_offered(intent)
+    others = {effect for kind, effect in resistances.items() if kind != intent.damage_type}
+    if not others:
+        return activity
+    kept = [ref for ref in activity.effects if ref.id not in others]
+    return activity.model_copy(update={"effects": kept})
+
+
+def _resistances_offered(intent: PlayerIntent) -> dict[str, str]:
+    """``resistance_choices`` of the item a ``use_item`` names."""
+    item = get_lib_loader().get_item(intent.item_id or "")
+    return resistance_choices(item) if intent.intent_type == "use_item" and item else {}
+
+
+def _chosen_spell_damage(intent: PlayerIntent) -> dict[str, str]:
+    """``ActivityResolutionContext.damage_type_choices`` for a spell whose caster chooses
+    the type (``damage_choices``)."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    if spell is None or intent.damage_type is None or not damage_choices(spell):
+        return {}
+    return {activity.id: str(intent.damage_type) for activity in spell.activities}
+
+
 def _asked_level(asked: PlayerIntent | _PendingReaction, spell: Spell) -> int:
     """The level to cast ``spell`` at: the one asked for, else its own."""
     return asked.slot_level if asked.slot_level is not None else spell.level
@@ -8707,26 +9032,62 @@ def _item_spell_modifier(user: Combatant) -> int:
     return max((ability_modifier_of(user, cast("Ability", a)) for a in abilities if a), default=0)
 
 
-# The follow-ups of an action of their own that the data ships with no
-# activation, as (weapon, Foundry activity id): a swing never fires them. SRD 5.2
-# Staff of Power and Staff of the Magi, Retributive Strike: "You can take a Magic
-# action to break the staff over your knee or against a solid surface."
+# What the data ships with no activation and a swing never fires, as (weapon, Foundry
+# activity id): follow-ups of an action of their own. SRD 5.2 Staff of Power and Staff
+# of the Magi, Retributive Strike: "You can take a Magic action to break the staff over
+# your knee or against a solid surface"; Thunderous Greatclub, Earthquake: "As a Magic
+# action, you can strike the weapon against the ground".
 _NOT_SWING_RIDERS: Final[frozenset[tuple[str, str]]] = frozenset(
-    {("staff-of-power", "3CrTUVjWDAG17HYK"), ("staff-of-the-magi", "214FXhkTH9yenAGw")}
+    {
+        ("staff-of-power", "3CrTUVjWDAG17HYK"),
+        ("staff-of-the-magi", "214FXhkTH9yenAGw"),
+        ("thunderous-greatclub", "4bCa4M3YWvFBx4Hz"),
+        ("thunderous-greatclub", "hCBV3X0BsH2JPEJr"),
+        ("thunderous-greatclub", "yLcHX3mcjhGVnbPj"),
+    }
 )
+# SRD 5.2 Mace of Disruption: "When you hit a Fiend or an Undead with this magic weapon".
+_RIDES_ON_ONLY: Final = {"mace-of-disruption": frozenset({"fiend", "undead"})}
 
 
-def _rides_the_swing(weapon: Weapon, activity: Any) -> bool:
+def _rides_the_swing(weapon: Weapon, activity: Any, target_type: str | None) -> bool:
     """Whether an ``attack`` with this activity's weapon fires it. SRD 5.2
-    §Making an Attack: the swing fires the weapon's attacks and the riders the
-    hit triggers, which carry no activation of their own (a Mace of
+    §Making an Attack: the swing fires the weapon's attack and what every hit
+    brings about, which carries no activation of its own (a Mace of
     Disruption's save). Any other activity the wielder activates (a Trident of
     Fish Command's Dominate Beast, a Mace of Terror's Wave of Terror) is a use
-    of the item, priced and charged through ``use_item``; so are the
-    ``_NOT_SWING_RIDERS``, which should state one and don't."""
+    of the item, priced and charged through ``use_item``; so is what a hit
+    lets the wielder spend a charge or a daily use on (Staff of Withering: "you
+    can expend 1 charge"), and so are the ``_NOT_SWING_RIDERS``."""
     if (weapon.slug, activity.id) in _NOT_SWING_RIDERS:
         return False
-    return activity.kind == "attack" or not activity.activation.type
+    only = _RIDES_ON_ONLY.get(weapon.slug)
+    if only is not None and activity.kind != "attack" and (target_type or "").lower() not in only:
+        return False
+    return activity.kind == "attack" or not (
+        activity.activation.type or activity.consumption.targets
+    )
+
+
+# Which attack a swing makes with a weapon of several, by name; every other weapon's
+# first. SRD 5.2 Mace of Smiting: "The bonus increases to +3 when you use the weapon to
+# attack a Construct"; Dwarven Thrower: "When you hit with a ranged attack using this
+# weapon".
+_ATTACK_ON_A_CONSTRUCT: Final = {"mace-of-smiting": "Attack Construct"}
+_THROWN_ATTACK: Final = {"dwarven-thrower": "Throw"}
+
+
+def _swung_activities(weapon: Weapon, target_type: str | None, *, thrown: bool) -> list[Any]:
+    """What one swing of ``weapon`` resolves: one attack, since the attacks of a weapon
+    with several are alternatives (the Rod of Lordly Might's buttons), and what rides on
+    it (``_rides_the_swing``)."""
+    riding = [a for a in weapon.activities if _rides_the_swing(weapon, a, target_type)]
+    attacks = [a for a in riding if a.kind == "attack"]
+    wanted = _THROWN_ATTACK.get(weapon.slug) if thrown else None
+    if (target_type or "").lower() == "construct":
+        wanted = _ATTACK_ON_A_CONSTRUCT.get(weapon.slug)
+    chosen = next((a for a in attacks if a.name == wanted), attacks[0] if attacks else None)
+    return [a for a in riding if a.kind != "attack" or a is chosen]
 
 
 def _item_activities(item: Any, activity_id: str | None) -> list[Any]:
@@ -8748,13 +9109,15 @@ def _resolve_intent_activities(
     *,
     stat_block_slug: str | None = None,
     target_type: str | None = None,
+    thrown: bool = False,
 ) -> _ResolvedActivities:
     """Fetch the typed entity for the intent's kind from the lib loader and
     collect the activities the resolver will walk. This is the sole PC
     resolution path.
     ``stat_block_slug`` is the stat block an ``attack`` naming
     ``stat_block_action_id`` swings from (``_current_stat_block_slug``);
-    ``target_type`` the creature type of a cast's target, once it is known."""
+    ``target_type`` the creature type of a cast's or a swing's target, once it is known;
+    ``thrown`` says that the target is beyond a swing's reach."""
     cast_spell: Spell | None = None
     fetched_weapon: Weapon | None = None
     activities: list[Any] = []
@@ -8772,9 +9135,7 @@ def _resolve_intent_activities(
         fetched_weapon = get_lib_loader().get_weapon(intent.weapon_id)
         if fetched_weapon is not None:
             fetched_weapon = _wielded(fetched_weapon, caster)
-            activities = [
-                a for a in fetched_weapon.activities if _rides_the_swing(fetched_weapon, a)
-            ]
+            activities = _swung_activities(fetched_weapon, target_type, thrown=thrown)
             # SRD §Weapon Attacks — most mundane weapons ship the AttackActivity
             # on ``Weapon.activities``; a handful of magic weapons whose attack
             # rides their base weapon ship empty activities. Synthesize one from
@@ -8810,7 +9171,10 @@ def _resolve_intent_activities(
         if fetched_item is not None:
             source_passive_effects = list(fetched_item.passive_effects)
             effect_source = EffectSource(kind="item", id=fetched_item.slug, name=fetched_item.name)
-            activities = _item_activities(fetched_item, intent.activity_id)
+            activities = [
+                _with_the_resistance_chosen(activity, intent)
+                for activity in _item_activities(fetched_item, intent.activity_id)
+            ]
             item_spell_modifier = _item_spell_modifier(caster)
             # SRD 5.2 Spells Cast from Items: a spell the item casts uses the
             # user's spellcasting ability. A monster's or an NPC's item use
@@ -9179,15 +9543,10 @@ def _count_scaled_targets(
         return None
     activity, n = counted
     targets = _named_targets(live, intent)
-    # A single implicit target on a damage-kind count activity (Magic Missile
-    # with a bare ``target_id``, no explicit ``target_ids``) fans every dart at
-    # that one creature: one shared damage roll applied N times.
-    if (
-        intent.target_ids is None
-        and len(targets) == 1
-        and getattr(activity, "kind", None) == "damage"
-    ):
-        targets = targets * n
+    # Magic Missile's darts go round the named creatures in turn until none is left, as
+    # beams do: one shared damage roll, applied once per dart.
+    if targets and activity.kind == "damage":
+        return [targets[i % len(targets)] for i in range(n)]
     return targets
 
 
@@ -9233,9 +9592,10 @@ def _resolve_targets(
         # ``target_id`` names.
         if intent.feature_id and activities and _activities_target_self(activities):
             targets = [current]
-        # So does an item's damage to its own user (Staff of Power's Retributive
-        # Strike: "you take Force damage").
-        if _item_damages_its_user(intent, activities):
+        # So does what an item does to its user alone: a Periapt of Health's Hit Points,
+        # Boots of Levitation, a Staff of Power's Retributive Strike ("you take Force
+        # damage").
+        if intent.intent_type == "use_item" and _activities_affect_self(activities):
             targets = [current]
         # SRD §Range: Self — an effect-bearing self/targetless buff (Shield,
         # Mirror Image, Disguise Self) names no foe, so the named-target filter
@@ -9250,7 +9610,81 @@ def _resolve_targets(
             and _spell_is_self_or_targetless(cast_spell, intent.target_id)
         ):
             targets = [current]
-    return targets
+        # A spell with range Self that has no area heals or guards its caster, from an
+        # item too (False Life, Shield).
+        cast = cast_spell or _spell_from_item(intent)
+        if (
+            not targets
+            and cast is not None
+            and cast.range.units == "self"
+            and not any(a.kind in ("attack", "damage", "save") for a in cast.activities)
+        ):
+            targets = [current]
+    # SRD 5.2 Calm Emotions: "Each Humanoid in a 20-foot-radius Sphere".
+    return [target for target in targets if can_affect(_whose_text(intent), target)]
+
+
+def _binding_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="target_invalid")`` for Manacles or a Chain on nobody, or on a
+    creature that nothing holds yet. One of the ``pre_resolution_gates``."""
+    if (
+        intent.intent_type != "use_item"
+        or (intent.item_id, intent.activity_id) not in ITEMS_THAT_BIND
+    ):
+        return None
+    target = _find_combatant(live, intent.target_id) if intent.target_id else None
+    if target is not None and can_be_bound(target):
+        return None
+    return CastFailed(actor_id=current.entity_id, spell_id="", reason="target_invalid")
+
+
+def _whose_text(intent: PlayerIntent) -> str:
+    """The slug of the spell or item whose text says whom ``intent`` can affect."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    return spell.slug if spell is not None else intent.item_id or ""
+
+
+def _wrong_creature_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="target_invalid")`` for a creature that the spell or item can do
+    nothing to (``spell_clauses.ONLY_ON``), and for an enemy where the spell affects only the
+    willing (SRD 5.2 Sequester). One of the ``pre_resolution_gates``."""
+    if intent.intent_type not in ("cast_spell", "use_item"):
+        return None
+    texts = (
+        _whose_text(intent),
+        intent.item_id or "",
+        f"{intent.item_id}:{intent.activity_id}",
+    )
+    named = [c for c in live.initiative if c.entity_id in _named_ids(intent)]
+    for creature in named:
+        unwilling = NOT_ON_THE_UNWILLING.intersection(texts) and _is_enemy(
+            live, current.entity_id, creature.entity_id
+        )
+        if unwilling or not all(can_affect(slug, creature) for slug in texts):
+            return CastFailed(
+                actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="target_invalid"
+            )
+    return None
+
+
+def _willing_ids(
+    intent: PlayerIntent, current: Combatant, activities: Sequence[Any]
+) -> frozenset[str]:
+    """Who chooses to fail the saves of ``intent``: those it names, and the caster of a
+    spell that hurts nobody on itself alone. SRD 5.2 Potion of Growth: "you gain the
+    'enlarge' effect", no save asked."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    itself = (
+        spell is not None
+        and set(_named_ids(intent)) <= {current.entity_id}
+        and _area_plan(intent, activities) is None
+        and not any(getattr(getattr(a, "damage", None), "parts", None) for a in spell.activities)
+    )
+    return frozenset(intent.willing_target_ids) | ({current.entity_id} if itself else set())
 
 
 # ── pre-armed reaction queue ─────────────────────────────────────
@@ -10147,11 +10581,14 @@ async def _resolve_player_intent(
         lambda: _rider_failure(live, current, intent, rider),
         lambda: _after_quickening_failure(current, intent),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
+        lambda: _item_out_of_range_failure(live, actor_id, intent),
         lambda: _attack_out_of_range_failure(live, actor_id, intent),
         lambda: _loading_weapon_already_fired_failure(current, actor_id, intent, attack_weapon),
         lambda: _charmed_target_failure(live, actor_id, current, intent),
         lambda: _cast_target_invalid_failure(live, current, actor_id, intent),
         lambda: _stabilizing_failure(live, actor_id, intent),
+        lambda: _binding_failure(live, current, intent),
+        lambda: _wrong_creature_failure(live, current, intent),
         lambda: _area_target_failure(live, current, actor_id, intent, feature_invocation),
         lambda: _action_surge_failure(current, intent),
         lambda: _feature_target_failure(live, actor_id, intent, feature_invocation),
@@ -10164,6 +10601,7 @@ async def _resolve_player_intent(
         lambda: _feature_damage_type_failure(current, intent, feature_invocation),
         lambda: _second_exhalation_failure(live, current, intent),
         lambda: _unknown_content_failure(current, intent),
+        lambda: _spell_choice_failure(current, intent),
         lambda: _no_attack_failure(current, intent),
         lambda: _unreadable_bonus_failure(live, current, intent),
         lambda: _unresolvable_formula_failure(live, current, intent),
@@ -10314,6 +10752,8 @@ async def _resolve_player_intent(
         current,
         stat_block_slug=_current_stat_block_slug(live, current.entity_id),
         target_type=aimed_at.creature_type if aimed_at is not None else None,
+        thrown=aimed_at is not None
+        and not _reaches(live, current, aimed_at, current.melee_reach_ft),
     )
     activities = resolved.activities
     cast_spell = resolved.cast_spell
@@ -10402,6 +10842,7 @@ async def _resolve_player_intent(
             fetched_weapon, _primary_distance_ft
         )
         casting = _spell_and_level(intent, activities, cast_spell)
+        source = cast_spell or _spell_from_item(intent)
         actx = build_activity_context(
             current,
             targets,
@@ -10413,6 +10854,13 @@ async def _resolve_player_intent(
             concentration=cast_spell.concentration if cast_spell is not None else False,
             source_passive_effects=resolved.source_passive_effects,
             effect_source=resolved.effect_source,
+            settled_saves=_settled_saves(
+                live,
+                current,
+                source.slug if source is not None else intent.item_id or "",
+                targets,
+                payload["save_modifiers"],
+            ),
             activity_source_id=intent.weapon_id or intent.stat_block_action_id,
             # ``spell_book`` is the Foundry-uuid → Spell map a ``CastActivity``
             # delegates through (scroll/wand casting a referenced spell) — the
@@ -10477,6 +10925,7 @@ async def _resolve_player_intent(
             # that an evil one casts Spirit Guardians.
             damage_type_choices=(
                 _feature_damage_type_choices(current, intent, feature_invocation)
+                | _chosen_spell_damage(intent)
                 | _damage_by_alignment(
                     casting[0] if casting else None, evil=intent.damage_type == "necrotic"
                 )
@@ -10507,13 +10956,20 @@ async def _resolve_player_intent(
         actx = replace(
             actx,
             hit_reaction=_shield_reaction(live, current),
-            willing_ids=frozenset(intent.willing_target_ids),
+            willing_ids=_willing_ids(intent, current, activities),
+            spell_option_id=_spell_option_of(intent),
+            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
             healing_bonus=(
                 _LIFE_HEALING + slot_spent
                 if slot_spent and _DISCIPLE_OF_LIFE in _granted_feature_slugs(current)
                 else 0
             ),
+            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
+            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
+            affinity=affinity(live, current, cast_spell),
+            strike=strike(live, current, intent, fetched_weapon),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
+            heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
                 actx.variables | {"in_crit": 1}
                 if cast_spell is not None

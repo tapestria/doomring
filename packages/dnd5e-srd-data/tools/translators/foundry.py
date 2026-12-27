@@ -1008,11 +1008,85 @@ def translate_weapon_yaml(
         mastery=mastery,
         base_weapon=_BASE_ITEM_SLUGS.get(base_item, base_item) or None,
         uses=_item_uses(system),
-        activities=_apply_affects_corrections(slug_str, _translate_activities(system)),
+        activities=_apply_item_corrections(
+            slug_str, _apply_affects_corrections(slug_str, _translate_activities(system))
+        ),
         passive_effects=_passive_effects(doc),
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+
+
+_SPENDS_ONE: dict[str, Any] = {
+    "consumption": {
+        "targets": [
+            {
+                "type": "itemUses",
+                "target": "",
+                "value": "1",
+                "scaling": {"mode": "", "formula": ""},
+            }
+        ]
+    }
+}
+
+#: What upstream's items have other than the SRD 5.2 text, by item and activity: the
+#: activity's fields to set, nested as they are in the canonical JSON.
+_ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
+    # "The target must succeed on a Dexterity saving throw ... or have the Restrained
+    # condition". Upstream names an effect the item doesn't have.
+    ("net", "3u15g2fvhp6MyN5O"): {"effects": [{"id": "67ofG0FVqrrkAHKa", "on_save": False}]},
+    # "or take 2d8 Radiant damage": nothing on a success.
+    ("holy-water", "ArV3jMOIvfj5c5y9"): {"damage": {"on_save": "none"}},
+    # "the level 3 version of the Animal Friendship spell (save DC 13)".
+    ("potion-of-animal-friendship", "0Ecazu341cv88FXR"): {
+        "spell": {"challenge": {"save": 13, "override": True}}
+    },
+    # A knot and a pair of Manacles use nothing up. Upstream counts what is in use.
+    ("rope", "Y0LvyxjfVHNbp4CG"): {"consumption": {"targets": []}},
+    ("manacles", "LPW3NsIFCn3pYMjY"): {"consumption": {"targets": []}},
+    # "When you hit with a ranged attack using this weapon, it deals an extra 1d8 Force
+    # damage": not in melee.
+    ("dwarven-thrower", "bd1kKOncfoLha8CT"): {"damage": {"parts": []}},
+    # "you can expend 1 charge to cast"; "This property can't be used again until the next
+    # dawn"; and a potion is drunk once. Upstream counts the uses and spends none.
+    ("wand-of-polymorph", "dJ9lbA7B6ysE0Md8"): _SPENDS_ONE,
+    ("wand-of-web", "P7PnWcum8exAm2EG"): _SPENDS_ONE,
+    ("cape-of-the-mountebank", "qsuojT0nn8ZkAY19"): _SPENDS_ONE,
+    ("potion-of-longevity", "niBBHKpYLYlPmSar"): _SPENDS_ONE,
+    # "for 1d4 hours (no Concentration required)". The other potions of the kind have it.
+    ("potion-of-diminution", "d1jV8IcMQtx6uhSU"): {
+        "spell": {"properties": ["vocal", "somatic", "material", "concentration"]}
+    },
+    # "For the same duration, you are under the effect of the Bless spell". Upstream has the
+    # effect and doesn't apply it.
+    ("potion-of-heroism", "gdyQxFAXH5PM9qy5"): {"effects": [{"id": "dHNT1jBXfvYuNH16"}]},
+}
+
+
+def _merged(value: Any, fields: Any) -> Any:
+    if not isinstance(value, dict) or not isinstance(fields, dict):
+        return fields
+    return value | {name: _merged(value.get(name), new) for name, new in fields.items()}
+
+
+def _apply_item_corrections[A: Activity](slug: str, activities: list[A]) -> list[A]:
+    """Set the fields ``_ITEM_CORRECTIONS`` maps."""
+    return [
+        type(act).model_validate(_merged(act.model_dump(mode="json"), fields))
+        if (fields := _ITEM_CORRECTIONS.get((slug, act.id)))
+        else act
+        for act in activities
+    ]
+
+
+#: Armor of which upstream leaves out what it is. SRD 5.2 Dwarven Plate and Plate Armor of
+#: Etherealness: "Armor (Half Plate Armor or Plate Armor)", of which this data has the Plate.
+_PLATE = {"armor_category": ArmorCategory.HEAVY, "base_ac": 18, "dex_bonus_max": 0}
+_ARMOR_CORRECTIONS: dict[str, dict[str, Any]] = {
+    "dwarven-plate": _PLATE,
+    "plate-armor-of-etherealness": _PLATE | {"strength_min": 15},
+}
 
 
 def translate_armor_yaml(
@@ -1034,8 +1108,9 @@ def translate_armor_yaml(
     if isinstance(armor_props, dict):
         armor_props = [k for k, v in armor_props.items() if v]
     armor_magical = "mgc" in armor_props
-    return Armor(
-        slug=_slug(doc, yaml_path),
+    slug = _slug(doc, yaml_path)
+    armor_entry = Armor(
+        slug=slug,
         name=doc["name"],
         description=_description(doc),
         weight=_weight(system),
@@ -1062,6 +1137,7 @@ def translate_armor_yaml(
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+    return armor_entry.model_copy(update=_ARMOR_CORRECTIONS.get(slug, {}))
 
 
 _SIZE_MAP = {
@@ -1765,6 +1841,8 @@ class _ActionCorrection:
     save_dc: Mapping[str, str] = field(default_factory=dict)
     base_dice: tuple[int, int] | None = None
     base_type: str | None = None
+    #: What a success leaves of a save's damage.
+    on_save: str | None = None
 
 
 # SRD 5.2 corrections for monster actions whose pinned Foundry data
@@ -1907,6 +1985,15 @@ _MONSTER_ACTION_CORRECTIONS: dict[tuple[str, str], _ActionCorrection] = {
     ("plesiosaurus", "bite"): _ActionCorrection(attack_range_ft=10),
     ("spirit-naga", "bite"): _ActionCorrection(attack_range_ft=10),
     ("tyrannosaurus-rex", "tail"): _ActionCorrection(attack_range_ft=15),
+    # No "Success:" line, so a success leaves no damage; and the Gelatinous Cube's
+    # "Success: Half damage".
+    ("adult-brass-dragon", "scorching-sands"): _ActionCorrection(on_save="none"),
+    ("adult-copper-dragon", "giggling-magic"): _ActionCorrection(on_save="none"),
+    ("ancient-brass-dragon", "scorching-sands"): _ActionCorrection(on_save="none"),
+    ("ancient-copper-dragon", "giggling-magic"): _ActionCorrection(on_save="none"),
+    ("gelatinous-cube", "engulf"): _ActionCorrection(on_save="half"),
+    ("pseudodragon", "sting"): _ActionCorrection(on_save="none"),
+    ("solar", "slaying-bow"): _ActionCorrection(on_save="none"),
 }
 
 
@@ -1965,6 +2052,9 @@ def _apply_monster_action_corrections(
                 ]
                 damage = act.damage.model_copy(update={"parts": parts})
                 act = act.model_copy(update={"damage": damage})
+            if fix.on_save and isinstance(act, SaveActivity) and act.damage.parts:
+                harm = act.damage.model_copy(update={"on_save": fix.on_save})
+                act = act.model_copy(update={"damage": harm})
             if fix.attack_ability and isinstance(act, AttackActivity):
                 attack = act.attack.model_copy(update={"ability": fix.attack_ability})
                 act = act.model_copy(update={"attack": attack})
@@ -2329,7 +2419,9 @@ def translate_generic_item_yaml(
         rarity=rarity,
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
-        activities=_apply_cast_template_corrections(slug, _translate_activities(system)),
+        activities=_apply_item_corrections(
+            slug, _apply_cast_template_corrections(slug, _translate_activities(system))
+        ),
         passive_effects=_passive_effects(doc),
         requires_attunement=requires_attunement,
         attunement_constraint=attunement_constraint,
@@ -2547,6 +2639,8 @@ _AFFECTS_CORRECTIONS: dict[tuple[str, str], dict[str, bool | str]] = {
     # "Each creature of your choice within 30 feet of you must succeed on a DC
     # 15 Wisdom saving throw"
     ("mace-of-terror", "owojSA2KZWmv61Nj"): {"choice": True},
+    # "you magically sequester an object or a willing creature"
+    ("sequester", "mDRkoRyY7Fj5Wwvu"): {"type": "willing"},
 }
 
 
@@ -2693,6 +2787,42 @@ def _apply_web_correction(spell: Spell) -> Spell:
     return spell.model_copy(update={"activities": [save], "passive_effects": [caught]})
 
 
+#: The conditions that upstream leaves to the name of an effect, by ``(spell slug, effect
+#: _id)``. SRD 5.2 Color Spray: "have the Blinded condition". Divine Word, its table: "The
+#: target has the Blinded and Deafened conditions for 10 minutes". A correction only fills
+#: an effect without statuses. The pins live in ``tests/test_spell_condition_corrections.py``.
+_STATUS_CORRECTIONS: dict[tuple[str, str], list[str]] = {
+    ("color-spray", "DKl58EVNaSX976co"): ["blinded"],
+    ("divine-word", "8O8KymREuOZFi45g"): ["blinded", "deafened"],
+    ("divine-word", "qZvAfjU2H6Fg6y6M"): ["deafened"],
+}
+
+
+def _apply_condition_corrections(spell: Spell) -> Spell:
+    """Give the effects of ``_STATUS_CORRECTIONS`` their conditions, and Ray of Sickness the
+    effect upstream lacks: "On a hit, the target ... has the Poisoned condition until the end
+    of your next turn"."""
+    effects = [
+        effect.model_copy(update={"statuses": statuses})
+        if not effect.statuses
+        and (statuses := _STATUS_CORRECTIONS.get((spell.slug, effect.id))) is not None
+        else effect
+        for effect in spell.passive_effects
+    ]
+    if spell.slug != "ray-of-sickness" or effects:
+        return spell.model_copy(update={"passive_effects": effects})
+    poisoned = PassiveEffect(
+        id="rayPoisoned00000",
+        name="Poisoned",
+        statuses=["poisoned"],
+        duration={"rounds": 1},
+        transfer=False,
+    )
+    [attack] = spell.activities
+    attack = attack.model_copy(update={"effects": [AppliedEffectRef(id=poisoned.id)]})
+    return spell.model_copy(update={"activities": [attack], "passive_effects": [poisoned]})
+
+
 def translate_spell_yaml(
     yaml_path: Path,
     *,
@@ -2743,7 +2873,7 @@ def translate_spell_yaml(
         review=ReviewState(),
         foundry_uuid=_spell_foundry_uuid(yaml_path, doc),
     )
-    return _with_ending(_apply_web_correction(spell))
+    return _with_ending(_apply_condition_corrections(_apply_web_correction(spell)))
 
 
 # --- advancement (shared by class/subclass/race) ---
