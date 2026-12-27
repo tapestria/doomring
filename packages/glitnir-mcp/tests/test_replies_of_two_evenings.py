@@ -34,8 +34,9 @@ async def rule(player: Player, target: str, **decided: Any) -> str:
 # ── spells ───────────────────────────────────────────────────────────────────
 
 
-async def test_a_turn_has_room_for_one_spell_slot(player: Player) -> None:
+async def test_a_turn_has_room_for_one_spell_slot(player: Player, dice: Dice) -> None:
     """SRD 5.2: "On a turn, you can expend only one spell slot to cast a spell." """
+    dice(1)
     await begin(player, ODO)
     text = await cast(player, "healing word", "Odo")
     assert "and no second spell slot this turn" in text

@@ -10,6 +10,7 @@ from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import srd
 from tests.conftest import BROM, Player
 from tests.test_fights import foes, turn
+from tests.test_told_in_a_fight import Dice
 
 MONSTERS = sorted(slug for category, slug, _ in srd.index() if category == "monsters")
 CHAMPION = BROM | {
@@ -52,9 +53,10 @@ OUT_OF_A_FIGHT = re.compile(r"Restoration|Spirit Jar|Bound|Magic Rope|Soul Bag|S
 
 @pytest.mark.parametrize("part", range(4))
 async def test_a_fight_starts_with_the_traits_the_rules_leave_out(
-    player: Player, part: int
+    player: Player, dice: Dice, part: int
 ) -> None:
     """A hero can't know that a Rakshasa shrugs off spells which the engine lets land."""
+    dice(1)
     await player.begin(CHAMPION)
     named = 0
     for slug in MONSTERS[part::4]:
