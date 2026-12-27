@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fights with the bundled data play out exactly as before, event for event and die for die. They take less
-processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
+A walk through every spell, item, class feature and stat block of the data found rules that fights left out
+or got wrong. What "Fixed" lists plays by the text of SRD 5.2 now, so a fight that meets one of those
+rules can roll other dice than before with the same seed. Fights take less processor time: about 15 percent
+less in the fights of `scripts/fight_check.py`.
 
 ### Added
 
@@ -54,6 +56,11 @@ processor time: about 15 percent less in the fights of `scripts/fight_check.py`.
   `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity`, and the `in_crit`
   variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
   activity still reads `in_crit`.
+
+### Fixed
+
+- Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
+  two names at level 1 got one dart each and the third was lost.
 
 ## [0.14.0]
 

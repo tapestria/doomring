@@ -9,6 +9,7 @@ import pytest
 
 from dnd5e_engine.events import (
     CastFailed,
+    DamageApplied,
     EffectApplied,
     HealingApplied,
     SaveRolled,
@@ -122,6 +123,17 @@ def test_more_than_the_spell_affects_are_refused(
         assert {e.target_id for e in events(live, HealingApplied)} <= {names[0]}
         return
     assert _refused(_cast(spell, names, slot_level=level)) == ["target_invalid"]
+
+
+@pytest.mark.parametrize("level", [1, 2, 5])
+@pytest.mark.parametrize("names", [1, 2, 3])
+def test_no_dart_is_lost(level: int, names: int) -> None:
+    """SRD 5.2 Magic Missile: "You create three glowing darts", and "one more dart for each
+    spell slot level above 1", which go round those named."""
+    live = _cast("magic-missile", FOES[:names], slot_level=level)
+    darts = 2 + level
+    struck = [e.target_id for e in events(live, DamageApplied)]
+    assert sorted(struck) == sorted(FOES[i % names] for i in range(darts))
 
 
 def test_a_spell_of_touch_reaches_each_one_it_is_on() -> None:
