@@ -16,6 +16,11 @@ A fight that is open during the update is closed once, because it can't be playe
 - Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
   whom the player doesn't want to push.
 
+### Changed
+
+- Hide spends the action of the turn, so a hero who hides attacks on a later turn. A Rogue's Cunning
+  Action hides with the Bonus Action, as before. The reply no longer asks to leave the action unused.
+
 ### Fixed
 
 - A Frightened monster doesn't come nearer to whom it fears.

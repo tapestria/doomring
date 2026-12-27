@@ -32,9 +32,9 @@ async def _hide(player: Player, **how: Any) -> str:
     return text
 
 
-async def test_a_hide_with_the_bonus_action_leaves_the_action(player: Player, dice: Dice) -> None:
-    """SRD 5.2 Cunning Action: "you can take one of the following actions as a Bonus Action:
-    Dash, Disengage, or Hide"."""
+async def test_a_hide_takes_the_action_or_a_rogues_bonus_action(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Hide: "With the Hide action, you try to hide yourself." Cunning Action: "you can
+    take one of the following actions as a Bonus Action: Dash, Disengage, or Hide"."""
     for seed in range(1, 20):
         dice(seed)
         text = await _hide(player, bonus_action=True)
@@ -43,9 +43,12 @@ async def test_a_hide_with_the_bonus_action_leaves_the_action(player: Player, di
     else:
         pytest.fail("Finn never hid")
     assert "has action, 30 ft of movement, reaction left" in text
-    assert "Hide takes an action" not in text
     dice(seed)
-    assert "leave the action of this turn unused" in await _hide(player)
+    assert "has bonus action, 30 ft of movement, reaction left" in await _hide(player)
+    text = await no_act(player, "attack", weapon="shortbow", targets=["Commoner"])
+    assert "nothing was spent" in text.lower()
+    # What is left of the turn can still try again.
+    assert "(stealth) check" in await act(player, "hide", bonus_action=True)
 
 
 # ── on fire ──────────────────────────────────────────────────────────────────

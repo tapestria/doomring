@@ -129,10 +129,6 @@ MAX_COMMANDS = 300
 # Characters of what happened in one reply. Twelve foes between two heroes' turns take less.
 _MOST_TOLD = 12_000
 
-_HIDE_IS_FREE = (
-    "Hide takes an action by the rules, and the server doesn't count it: leave the action of this "
-    "turn unused."
-)
 _ONLY_A_DASH = "The Dash only added movement: `move` with the same `targets` goes there."
 # The engine's reason for a spell, item or feature it can't resolve at all.
 _NOT_WORKED_OUT = "unsupported_activity"
@@ -668,7 +664,6 @@ async def _take(
     notes = [
         _free_cast(campaign, battle, scene.actor, moving=moving) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
-        _HIDE_IS_FREE if _hid_for_free(command.intent) else "",
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
@@ -686,11 +681,6 @@ async def _take(
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
     )
-
-
-def _hid_for_free(intent: PlayerIntent) -> bool:
-    """Not by Cunning Action, which has paid with the Bonus Action."""
-    return intent.intent_type == "hide" and not intent.use_bonus_action
 
 
 def _ends_the_turn(intent: PlayerIntent, scene: Scene) -> str:

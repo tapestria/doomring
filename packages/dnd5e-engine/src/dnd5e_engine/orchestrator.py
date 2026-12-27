@@ -3063,12 +3063,11 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     you must be out of any enemy's line of sight... On a successful
     check, you have the Invisible condition while hidden."*
 
-    The plain Hide costs NO Action-economy budget at all — the same zero-cost,
-    turn-keeping shape as ``_handle_drop_concentration``. The SRD actually
-    costs an Action; this divergence is deliberately UNENFORCED pending
-    strict Attack-action accounting (an Action-consuming Hide would make a
-    hide-then-attack turn impossible against the hard Action gate the first
-    attack swing enforces) — see BACKLOG.md.
+    The plain Hide keeps the turn and spends the Action where the host asked for it
+    (``start_combat``'s ``hide_takes_action``), as the SRD has it: "With the Hide
+    action, you try to hide yourself." Else it costs nothing, for a host whose
+    players hide and attack in one turn. A host asks, as Hide was free before it
+    could cost anything.
 
     Gate: the hider's own cell must be behind Three-Quarters/Total cover,
     Heavily Obscured, or in Darkness (SRD 5.2 §Vision and Light glossary:
@@ -3102,16 +3101,21 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     Action or with the Bonus Action spent it raises
     ``IntentRejectedError("no_action_economy")`` before any draw.
 
-    One Hide attempt per turn. Zero-cost + turn-
+    Where it is free, one Hide attempt per turn. Zero-cost + turn-
     keeping with no repeat gate would otherwise let a host loop ``hide``
     against the DC 15 check until it lands. A SECOND attempt this turn
     raises ``IntentRejectedError("no_action_economy")`` before the cover
-    gate even runs — zero draws either way.
+    gate even runs — zero draws either way. Where it takes the Action, what
+    is left to pay with is the limit.
     """
     actor_id = current.entity_id
     if intent.use_bonus_action:
         _require_bonus_action_form(current, "Hide")
-    if current.hide_attempted_this_turn:
+    elif live.hide_takes_action and not _action_payment(current, "hide"):
+        raise IntentRejectedError(
+            "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for Hide"
+        )
+    if current.hide_attempted_this_turn and not live.hide_takes_action:
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={actor_id!r} has already attempted Hide this turn",
@@ -3156,6 +3160,8 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     _update_combatant(live, actor_id, hide_attempted_this_turn=True)
     if intent.use_bonus_action:
         _update_combatant(live, actor_id, bonus_action_available=False)
+    elif live.hide_takes_action:
+        _update_combatant(live, actor_id, **_action_payment(current, "hide"))
 
     _emit(
         live,
@@ -4803,6 +4809,7 @@ async def start_combat(
     active_effects: Sequence[ActiveEffect] = (),
     choose_reaction: ReactionChoice | None = None,
     plays_legendary_actions: bool = False,
+    hide_takes_action: bool = False,
 ) -> StartCombatResult:
     """Open a combat, materialize runtime state, kick off the initiative loop.
 
@@ -4828,6 +4835,9 @@ async def start_combat(
     With ``plays_legendary_actions`` each legendary creature of the encounter side takes a
     Legendary Action by itself, "immediately after another creature's turn": before the
     next turn begins, which a host's ``advance_monster_turn(legendary=True)`` comes after.
+
+    With ``hide_takes_action`` the Hide action spends the Action, as the SRD has it. Without
+    it Hide is free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
     """
     if not party:
         raise ValueError("start_combat: party must be non-empty")
@@ -4922,6 +4932,7 @@ async def start_combat(
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
         plays_legendary_actions=plays_legendary_actions,
+        hide_takes_action=hide_takes_action,
         opportunity_attack_weapons={
             pc.entity_id: slug
             for pc in party
@@ -10367,9 +10378,8 @@ async def _dispatch_turn_nonending_intent(
       keeps the actor on turn.
     * ``hide`` — SRD §Actions in Combat, Hide: gate on cover/obscurement,
       roll a DC 15 Dexterity (Stealth) check, grant Invisible on success.
-      Touches NO Action-economy budget (see
-      ``_handle_hide``'s docstring for the divergence from strict SRD
-      cost) and keeps the actor on turn.
+      Spends the Action where the host asked for it (``start_combat``'s
+      ``hide_takes_action``) and keeps the actor on turn.
     * ``stand_up`` — SRD 5.2 Prone, Restricted Movement: spend half Speed
       (rounded down) of movement to end Prone. Touches NO Action/Bonus
       Action budget — movement only — and keeps the actor on turn.

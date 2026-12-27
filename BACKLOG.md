@@ -1338,18 +1338,6 @@ zone + apply logic:
   check-advantage producer exists). Deliberately deferred from C14 in full:
   none of the four has an agreed intent shape or acceptance scenario yet.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
-- **Hide costs no Action** (2026-09-01). SRD 5.2 costs an Action to Hide;
-  `_handle_hide` deliberately charges no Action/Bonus-Action budget (the
-  same turn-keeping shape as Dash/`drop_concentration`) because the
-  approved S02 catalog script requires a hide-then-attack sequence inside
-  one turn, and the first attack swing hard-requires the Action — an
-  Action-consuming Hide would make that script unsatisfiable. Tighten once
-  strict Attack-action accounting lands. Cunning Action's Hide
-  (`use_bonus_action`, or its `use_feature` activity) charges the Bonus Action
-  (amended 2026-12-04), as SRD 5.2 Cunning Action says, so until the plain
-  Hide costs its Action, Cunning Action's Hide costs a Bonus Action that the
-  plain Hide, with the same check, does not.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_hide`)
 - **Help's ability-check flavor is unimplemented.** No check-advantage
   producer exists on the check-resolution path, so a helper cannot grant
   Advantage on an ally's upcoming ability check (only the attack-roll

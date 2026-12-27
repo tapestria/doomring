@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
 - Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
   straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
+- `start_combat(hide_takes_action=True)`: the Hide action spends the Action, as the SRD has it. Without it
+  Hide stays free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
 
 ### Fixed
 

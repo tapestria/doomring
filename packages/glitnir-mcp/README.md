@@ -860,8 +860,6 @@ once it is made anew.
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
 - Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
-- The action that Hide takes: the reply says to leave it unused. Only a Rogue's Cunning Action pays
-  for it, with the Bonus Action.
 - How big a creature is that someone grapples or shoves, and the free hand that a Grapple needs. The SRD's
   limit is one size larger than the attacker.
 - How far Etherealness and Pass without Trace reach, and at what level Etherealness takes others along.
