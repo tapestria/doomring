@@ -12,17 +12,22 @@ from pathlib import Path
 import dnd5e_engine.combat
 
 PACKAGE = Path(dnd5e_engine.combat.__file__).parent
-PARTS = re.findall(r"^\d+\. ``(\w+)``$", dnd5e_engine.combat.__doc__ or "", re.MULTILINE)
+#: The modules in the order the package states, ``dnd5e_engine.views`` among them.
+MODULES = [
+    name if "." in name else f"dnd5e_engine.combat.{name}"
+    for name in re.findall(r"^\d+\. ``([\w.]+)``", dnd5e_engine.combat.__doc__ or "", re.MULTILINE)
+]
 
 
-def _imported(file: Path) -> set[str]:
-    """Every module ``file`` imports from, inside functions too."""
+def _imported(module: str) -> set[str]:
+    """Every module ``module`` imports from, inside functions too."""
+    file = Path(importlib.import_module(module).__file__ or "")
     tree = ast.walk(ast.parse(file.read_text()))
     return {
         name
         for node in tree
         for name in (
-            [node.module or ""]
+            [node.module or "", *(f"{node.module}.{alias.name}" for alias in node.names)]
             if isinstance(node, ast.ImportFrom)
             else [alias.name for alias in node.names]
             if isinstance(node, ast.Import)
@@ -32,30 +37,28 @@ def _imported(file: Path) -> set[str]:
 
 
 def test_the_package_names_all_its_parts() -> None:
-    assert sorted(PARTS) == sorted(p.stem for p in PACKAGE.glob("*.py") if p.stem != "__init__")
+    parts = {f"dnd5e_engine.combat.{p.stem}" for p in PACKAGE.glob("*.py") if p.stem != "__init__"}
+    assert sorted(MODULES) == sorted(parts | {"dnd5e_engine.views"})
 
 
 def test_a_part_imports_only_the_ones_before_it() -> None:
     wrong = {
-        part: later
-        for i, part in enumerate(PARTS)
-        if (
-            later := _imported(PACKAGE / f"{part}.py")
-            & {"dnd5e_engine.orchestrator", *(f"dnd5e_engine.combat.{p}" for p in PARTS[i:])}
-        )
+        module: later
+        for i, module in enumerate(MODULES)
+        if (later := _imported(module) & {"dnd5e_engine.orchestrator", *MODULES[i:]})
     }
     assert wrong == {}
 
 
 def test_the_views_import_nothing_of_the_orchestrator() -> None:
-    assert "dnd5e_engine.orchestrator" not in _imported(PACKAGE.parent / "views.py")
+    assert "dnd5e_engine.orchestrator" not in _imported("dnd5e_engine.views")
 
 
 def test_every_part_logs_as_the_orchestrator() -> None:
     names = {
         logger.name
-        for part in PARTS
-        for logger in vars(importlib.import_module(f"dnd5e_engine.combat.{part}")).values()
+        for module in MODULES
+        for logger in vars(importlib.import_module(module)).values()
         if isinstance(logger, logging.Logger)
     }
     assert names == {"dnd5e_engine.orchestrator"}

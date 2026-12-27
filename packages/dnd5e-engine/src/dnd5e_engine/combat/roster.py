@@ -1,24 +1,28 @@
 """The creatures in the order of turns: found, changed, seated and removed, and what each of
-them has by its class, its stat block and the effects on it."""
+them has by its class, its stat block and the effects on it, ways out of what holds it included."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any, Final, Literal
+from dataclasses import dataclass
+from typing import Any, Final, Literal, NamedTuple, cast
 
 from dnd5e_srd_data.schema.item import Item, Weapon
 from dnd5e_srd_data.schema.monster import CreatureSize
+from dnd5e_srd_data.schema.spell import SpellEnding
 
 from dnd5e_engine.activities.actor_stats import (
     ABILITY_CODES,
     ability_modifier_of,
     ability_scores_of,
+    check_modifier,
     proficiency_bonus_of,
 )
 from dnd5e_engine.activities.conjuration import SUMMONED_STAT_BLOCKS, StatBlockMagnitudes
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.activities.scale import build_scale_values, feature_owners
 from dnd5e_engine.combat.live_state import _LiveCombat, _Transform
+from dnd5e_engine.events import Ability
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX
 from dnd5e_engine.rules.character import extra_attack_count, leveled_feature_slugs, names_weapon
@@ -30,9 +34,11 @@ from dnd5e_engine.rules.conditions import (
 )
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.effects import filter_changes_by_bucket
+from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.rules.uses import UsesRollData, evaluate_uses_formula
 from dnd5e_engine.specs import PartyMemberSpec
 from dnd5e_engine.types.combat import Combatant
+from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import ActiveEffect
 
 #: ``ActiveEffect.origin`` prefixes whose THIRD ``:``-segment is the entity that
@@ -367,6 +373,90 @@ def _endings_of(
             held = live.repeat_save_on_turn_end.get(identity, ())
             if entity_id not in live.dead_ids and any(spec is each for each in held):
                 yield identity, spec
+
+
+@dataclass(frozen=True)
+class WayOut:
+    """An action that frees a creature from what holds it, by the rules of a grapple
+    or in the words of a spell: SRD 5.2 Entangle, "A Restrained target can take an action
+    to make a Strength (Athletics) check against your spell save DC. On a success, it
+    frees itself".
+
+    ``spell_id`` is ``None`` for a grapple. With a ``skill``, the action is an ability
+    check against ``dc``; with an ``ability`` alone, the creature repeats its saving throw
+    against ``dc`` (Irresistible Dance); with neither, the action ends the hold without a
+    roll (somebody shakes a creature awake from Sleep). ``by_itself``: the held creature
+    takes it with ``escape_grapple``. ``by_others``: somebody on its side within 5 feet
+    takes it with ``help``."""
+
+    spell_id: str | None
+    ability: Ability | None
+    skill: str | None
+    dc: int | None
+    by_itself: bool
+    by_others: bool
+
+
+def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
+    """The Grappled entry an escape rolls against: the first one storing an
+    escape DC. Only a Grapple stores one; a Grappled an effect imposes (a
+    seeded one, or one still kept by another effect after the grapple ends)
+    carries none, so it gives an escape nothing to roll against."""
+    return next(
+        (ac for ac in current.conditions if ac.condition == "grappled" and ac.save_dc is not None),
+        None,
+    )
+
+
+class _Hold(NamedTuple):
+    """What an action can free a creature from: the way out, and the entry of
+    ``_LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
+
+    way: WayOut
+    spell: tuple[tuple[str, str, str], dict[str, Any]] | None
+
+
+def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
+    """What an action can free ``held`` from, a grapple first.
+
+    SRD 5.2 "Ending a Grapple": the escaper picks Athletics or Acrobatics, by
+    whichever check modifier is higher (tie -> Athletics). The escape DC is the
+    STORED one, never recomputed: the grappler's Strength may have changed since."""
+    holds: list[_Hold] = []
+    if (grapple := _escapable_grapple(held)) is not None:
+        athletics, acrobatics = (
+            check_modifier(held, "str", "athletics").total,
+            check_modifier(held, "dex", "acrobatics").total,
+        )
+        ability: Ability = "str" if athletics >= acrobatics else "dex"
+        skill = "athletics" if athletics >= acrobatics else "acrobatics"
+        way = WayOut(None, ability, skill, grapple.save_dc, by_itself=True, by_others=False)
+        holds.append(_Hold(way, None))
+    for identity, spec in _endings_of(live, held.entity_id):
+        ending: SpellEnding | None = spec.get("ending")
+        if ending is None:
+            continue
+        check, others = ending.check, ending.by_others
+        repeats = ending.save is not None and "action" in ending.save.when
+        if check is not None:
+            way = WayOut(
+                spec["spell_id"],
+                cast(Ability, check.ability),
+                SKILL_CODE_TO_SLUG[check.skill],
+                check.dc or spec["dc"],
+                by_itself=True,
+                by_others=others,
+            )
+        elif repeats:
+            way = WayOut(
+                spec["spell_id"], spec["ability"], None, spec["dc"], by_itself=True, by_others=False
+            )
+        elif others:
+            way = WayOut(spec["spell_id"], None, None, None, by_itself=False, by_others=True)
+        else:
+            continue
+        holds.append(_Hold(way, (identity, spec)))
+    return holds
 
 
 def _is_proficient_with_weapon(current: Combatant, weapon: Weapon | None) -> bool:

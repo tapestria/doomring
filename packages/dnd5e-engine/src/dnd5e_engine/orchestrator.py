@@ -2,8 +2,9 @@
 
 This module owns the engine's stateful combat loop and the registry of running
 combats. What it stands on is in ``dnd5e_engine.combat``: the live state, targeting,
-the folding of events, a monster's plan. All of that is still importable from here
-where somebody does so (``noqa: F401`` marks what only others need).
+the folding of events, a monster's plan. Of what moved there, this module still has what
+``__all__`` lists, what it uses itself and what the tests ask it for (``noqa: F401``). Any
+other private name is found only in its own part.
 
 Four coroutines are the whole public contract:
 
@@ -238,13 +239,10 @@ from dnd5e_engine.combat.intents import (
 )
 from dnd5e_engine.combat.live_state import (
     _Construct,
-    _LastingArea,  # noqa: F401
     _LiveCombat,
-    _OpenHit,  # noqa: F401
     _PendingReaction,
     _Summon,
     _Transform,
-    _Volley,  # noqa: F401
 )
 from dnd5e_engine.combat.monster_planning import (
     _ONCE_A_ROUND,
@@ -298,12 +296,14 @@ from dnd5e_engine.combat.roster import (
     _dashed_movement,
     _effective_speed,
     _endings_of,
+    _escapable_grapple,
     _feature_use_cap,
     _feature_use_spent,
     _fell,
     _find_combatant,
     _granted_feature_slugs,
     _has_persistent_rage,
+    _Hold,
     _imbued_with,
     _increment_feature_use,
     _insert_into_roster,
@@ -324,6 +324,7 @@ from dnd5e_engine.combat.roster import (
     _turned_by,
     _update_combatant,
     _uses_roll_data,
+    _ways_out,
     can_use_mastery,
 )
 from dnd5e_engine.combat.targeting import (
@@ -463,9 +464,6 @@ from dnd5e_engine.views import (
     BonusAttackKind,
     BonusAttackPayment,
     LiveCombatView,
-    _escapable_grapple,
-    _Hold,
-    _ways_out,
 )
 
 _LOGGER = logging.getLogger(__name__)
