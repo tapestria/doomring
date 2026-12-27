@@ -68,7 +68,7 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import adventures, grants, lasting, leftovers, npcs, picks, srd, using
+from glitnir_mcp import adventures, gear, grants, lasting, leftovers, npcs, picks, srd, using
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
@@ -97,7 +97,6 @@ from glitnir_mcp.campaign import (
     meant,
 )
 from glitnir_mcp.errors import GameError
-from glitnir_mcp.gear import roll_bonuses
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.map_file import map_code, read_map_file
 from glitnir_mcp.maps import MapName, battle_map, draw, level, places, span
@@ -217,7 +216,7 @@ async def start(
         look="" if map_file is not None else adventures.look_of(campaign, map_name),
         map_code=map_code(map_file),
         effects=[
-            *(effect for c in party for effect in roll_bonuses(c.id, c.build)),
+            *(effect for c in party for effect in gear.roll_bonuses(c.id, c.build)),
             *(effect for who in fighting for effect in lasting.into_a_fight(who)),
             *lasting.held_on_others(campaign, fighting),
             *(effect for member in (*foes, *helpers) for effect in _lasting(member)),
@@ -230,7 +229,7 @@ async def start(
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
-        lead += _traits((*foes, *helpers))
+        lead += [*_traits((*foes, *helpers)), *_worn_texts(party)]
         if spells := lasting.told(campaign, battle.names):
             lead.append(f"Spells from before the fight that count in it: {spells}.")
         if map_file is not None:
@@ -305,6 +304,17 @@ def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
                 f"and record what they do with make_ruling. {' '.join(traits)}"
             )
     return told
+
+
+def _worn_texts(party: Sequence[Character]) -> list[str]:
+    """The magic a hero wears that the engine has nothing of."""
+    return [
+        f"The rules engine doesn't play {hero.name}'s {item.name}, so apply it yourself and record "
+        f"what it changes with make_ruling. {' '.join(srd.text_of('items', item.slug).split())}"
+        for hero in party
+        for item in gear.working(hero.build)
+        if gear.only_a_text(item.slug)
+    ]
 
 
 def _stat_block(campaign: Campaign, name: str) -> str:

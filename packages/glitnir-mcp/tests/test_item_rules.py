@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from glitnir_mcp import gear, srd
 from tests.conftest import BROM, MIRA, Player
 from tests.test_told_in_a_fight import Dice, turn_of
 
@@ -143,3 +144,36 @@ async def test_a_homebrew_item_takes_as_long_as_the_spell_in_it(player: Player, 
     assert "is a Reaction" in await _no_use(player, "Ward Ring")
     assert "Brom teleports" in await _use(player, "Step Ring", cell="7,9")
     assert "Brom's turn: has action, " in await player.play("get_campaign")
+
+
+async def test_the_magic_that_is_only_a_text_is_said(player: Player) -> None:
+    """A Cloak of Displacement does nothing in the engine: the table has to know."""
+    texts = [
+        slug
+        for slug in srd.library().list_slugs("items")
+        if srd.lookup("items", slug).item_kind in ("magic_item", "armor") and gear.only_a_text(slug)
+    ]
+    assert {
+        "belt-of-dwarvenkind",
+        "cloak-of-displacement",
+        "mantle-of-spell-resistance",
+        "periapt-of-wound-closure",
+        "ring-of-warmth",
+        "spellguard-shield",
+    } <= set(texts)
+    for slug in texts:
+        name = srd.name_of("items", slug)
+        player.code = ""
+        attuned = [slug] if srd.lookup("items", slug).requires_attunement else []
+        await player.begin(BROM | {"equipment": ["longsword"], "attuned_items": []})
+        text = await player.play("change_inventory", character="Brom", gain={slug: 1})
+        assert "not all of it is applied for you" in text or "no wearing it" in text, slug
+        await player.play("take_rest", kind="short")
+        worn = {"wear": [slug]} if srd.lookup("items", slug).item_kind == "armor" else {}
+        if worn or attuned:
+            await player.play(
+                "change_inventory", character="Brom", **worn, attuned_items=attuned or None
+            )
+        text = await player.play("start_fight", monsters=["shrieker fungus"], map="open-field")
+        assert f"The rules engine doesn't play Brom's {name}, so apply it yourself" in text, slug
+        await player.play("end_fight")

@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their uses.
 - Asking for a part of a class feature the hero doesn't have, such as Flurry of Blows, says whose it is, not
   that the SRD has none.
+- Magic whose effect the rules have only as words, such as a Cloak of Displacement, a Mantle of Spell
+  Resistance or a Ring of Warmth, says so when a hero gets it, and a fight starts with its text.
 
 ## [0.17.0]
 
