@@ -211,6 +211,9 @@ class _LiveCombat:
     pending_reactions: list[_PendingReaction] = field(default_factory=list)
     # The host's answer to a Reaction nobody armed (``start_combat``).
     choose_reaction: ReactionChoice | None = None
+    # Whether each legendary creature takes its action by itself as a turn ends, before the
+    # next one begins (``start_combat``).
+    plays_legendary_actions: bool = False
     # SRD §Reactions / one-round buffs — a reaction-applied effect (Shield)
     # fires DURING another actor's turn, so the generic caster-turn-end
     # duration tick (``_tick_durations_at_turn_end``) won't recur until the

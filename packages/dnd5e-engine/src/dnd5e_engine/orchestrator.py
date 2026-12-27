@@ -4591,6 +4591,7 @@ async def start_combat(
     scene_location_id: str = "loc:unknown",
     active_effects: Sequence[ActiveEffect] = (),
     choose_reaction: ReactionChoice | None = None,
+    plays_legendary_actions: bool = False,
 ) -> StartCombatResult:
     """Open a combat, materialize runtime state, kick off the initiative loop.
 
@@ -4612,6 +4613,10 @@ async def start_combat(
     An exception it raises reaches the caller of the act that asked, and leaves
     the combat in the middle of that act: drop the handle and play the combat
     again from its start, with an answer.
+
+    With ``plays_legendary_actions`` each legendary creature of the encounter side takes a
+    Legendary Action by itself, "immediately after another creature's turn": before the
+    next turn begins, which a host's ``advance_monster_turn(legendary=True)`` comes after.
     """
     if not party:
         raise ValueError("start_combat: party must be non-empty")
@@ -4705,6 +4710,7 @@ async def start_combat(
         spells_known_by_entity=spells_known_by_entity,
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
+        plays_legendary_actions=plays_legendary_actions,
         opportunity_attack_weapons={
             pc.entity_id: slug
             for pc in party
@@ -5892,6 +5898,19 @@ def _close_turn(live: _LiveCombat, actor_id: str) -> None:
     # be taken in, BEFORE the caller's round/turn-index bump moves
     # ``live.round_number`` past the round this turn just ended in.
     live.last_ended_turn = (live.round_number, actor_id)
+    _play_legendary_actions(live)
+
+
+def _play_legendary_actions(live: _LiveCombat) -> None:
+    """One Legendary Action of each creature that has one left and somebody to use it on."""
+    if not live.plays_legendary_actions:
+        return
+    for monster_id in [c.entity_id for c in live.initiative if c.legendary_actions_max > 0]:
+        try:
+            _take_legendary_action(live, _eligible_legendary_actor(live, monster_id))
+        except IntentRejectedError as refused:
+            if refused.reason != "no_legendary_action":
+                raise
 
 
 def _hand_off_departed_turn(live: _LiveCombat, *, turn_began: bool = True) -> None:

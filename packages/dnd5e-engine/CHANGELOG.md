@@ -27,6 +27,8 @@ less in the fights of `scripts/fight_check.py`.
   `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
 - `spell_clauses`: whom a spell or item can affect (`ONLY_ON`, `can_affect`) and whose save against it goes
   another way (`save_clause`).
+- `start_combat(plays_legendary_actions=True)`: each legendary creature takes its action by itself as
+  another creature's turn ends, before the next turn begins.
 
 ### Changed
 

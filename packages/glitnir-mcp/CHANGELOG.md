@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Misty Step and the other teleports no longer lead into a chasm, the open sea or a street below the
   rooftops, from where nobody could walk out and the fight had no end. The refusal says why and spends
   nothing.
+- A Legendary Action comes right after the turn it follows. The next creature's turn had begun before it,
+  with all that its start brings.
 
 ## [0.17.0]
 

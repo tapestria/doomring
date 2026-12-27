@@ -204,7 +204,7 @@ class Battle:
         self.told(len(self.events))
         with self._until_asked():
             await submit_player_intent(self.handle, command.actor, command.intent)
-            await self._after(self.collect())
+            self.collect()
             await self._play_out()
 
     async def rule(self, ruling: Adjudication) -> None:
@@ -213,7 +213,7 @@ class Battle:
         self.told(len(self.events))
         with self._until_asked():
             adjudicate(self.handle, ruling)
-            await self._after(self.collect())
+            self.collect()
             await self._play_out()
 
     @contextmanager
@@ -274,23 +274,8 @@ class Battle:
                 )
             else:
                 await advance_monster_turn(self.handle)
-            await self._after(self.collect())
-        self.stalled = True
-
-    async def _after(self, events: list[CombatEvent]) -> None:
-        """SRD 5.2 Legendary Actions: "Immediately after another creature's
-        turn, the monster can expend a use of its Legendary Actions"."""
-        if not any(event.type == "turn_ended" for event in events):
-            return
-        for monster_id, uses in self.view.legendary_actions_by_entity.items():
-            if not uses or self.decision() is not None:
-                continue
-            try:
-                await advance_monster_turn(self.handle, legendary=True, actor_id=monster_id)
-            except IntentRejectedError as exc:
-                if exc.reason != "no_legendary_action":
-                    raise
             self.collect()
+        self.stalled = True
 
 
 def _can_act(view: LiveCombatView, actor: Combatant) -> bool:
@@ -363,6 +348,7 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
         rng_seed=fight.seed,
         active_effects=[effect.model_copy(deep=True) for effect in fight.effects],
         choose_reaction=answers,
+        plays_legendary_actions=True,
     )
     with _released_on_error(started.handle):
         battle = _seated(fight, started.handle, answers, keeps=keeps)
