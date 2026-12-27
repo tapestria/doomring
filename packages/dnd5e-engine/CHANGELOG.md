@@ -64,6 +64,10 @@ rules can roll other dice than before with the same seed.
   in `SpellCast`, also where the intent named the spell by another id that the loader knows. The range of a
   Counterspell given in miles counts as miles, no longer as feet. One of 0 feet, or in any other unit,
   such as `touch` with a number, has no limit: before, the bare number counted as feet.
+- A Hex or a Hunter's Mark whose creature has dropped to 0 Hit Points can be cast on a new one without a
+  spell slot, at the spell's own level. `LiveCombatView.marks_to_move` names those spells by caster. The new
+  cast still starts the duration over.
+- The refusal of a trait choice that the species doesn't offer names those it does: `dr:acid`, `dr:cold`.
 
 ### Removed
 

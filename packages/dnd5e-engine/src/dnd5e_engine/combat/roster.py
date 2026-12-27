@@ -397,9 +397,9 @@ class WayOut:
     giving yourself the Prone condition and rolling on the ground". With a ``skill``,
     the action is an ability check against ``dc``; with an ``ability`` alone, the
     creature repeats its saving throw against ``dc`` (Irresistible Dance); with neither,
-    the action ends the hold without a roll (somebody shakes a creature awake from Sleep). ``by_itself``: the held creature
-    takes it with ``escape_grapple``. ``by_others``: somebody on its side within 5 feet
-    takes it with ``help``."""
+    the action ends the hold without a roll (somebody shakes a creature
+    awake from Sleep). ``by_itself``: the held creature takes it with ``escape_grapple``.
+    ``by_others``: somebody on its side within 5 feet takes it with ``help``."""
 
     spell_id: str | None
     ability: Ability | None

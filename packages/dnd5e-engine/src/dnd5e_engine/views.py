@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from dnd5e_engine.activities.conjuration import TransformSource
+from dnd5e_engine.combat.effect_projection import _marks_to_move
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
     BURNING,
@@ -260,6 +261,9 @@ class LiveCombatView:
     grounds: tuple[GroundView, ...] = ()
     # C21 — transformed creatures keyed by entity id; empty when none is.
     transformations: dict[str, TransformView] = field(default_factory=dict)
+    # The Hex or Hunter's Mark that a caster can put on a new creature without a slot, as the
+    # one it was on has fallen: spell slugs by caster. Empty when there is none.
+    marks_to_move: dict[str, frozenset[str]] = field(default_factory=dict)
     # C21 — summoned creatures keyed by entity id; empty when none is seated.
     summons: dict[str, SummonView] = field(default_factory=dict)
     # SRD 5.2 Knocking Out a Creature: the creatures a pulled melee blow left
@@ -350,6 +354,11 @@ class LiveCombatView:
             },
             emanations={
                 a.owner_id: _emanation_view(live, a) for a in live.lasting_areas if a.ground is None
+            },
+            marks_to_move={
+                c.entity_id: marks
+                for c in live.initiative
+                if (marks := _marks_to_move(live, c.entity_id))
             },
             grounds=tuple(
                 _ground_view(live, a) for a in live.lasting_areas if a.ground is not None

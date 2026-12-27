@@ -185,6 +185,7 @@ from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
     _fold_active_effect_changes,  # noqa: F401
+    _marks_to_move,
     _project_target_modifiers,  # noqa: F401
     _save_entry,
     _settled_saves,
@@ -8773,10 +8774,13 @@ def _slotless_cast_available(
     you regain the ability to cast it in that way when you finish a Long
     Rest." True when ``spell``, cast at its own level, is one ``caster`` casts
     at will, or one of its slotless casts with a use left in the
-    ``custom_counters`` tally: as many uses as it is named."""
+    ``custom_counters`` tally: as many uses as it is named. A Hex or Hunter's
+    Mark whose creature has fallen moves on without a slot, too."""
     if slot_level != spell.level:
         return False
     if spell.slug in caster.at_will_casts:
+        return True
+    if spell.slug in _marks_to_move(live, caster.entity_id):
         return True
     counters = live.custom_counters_by_entity.get(caster.entity_id, {})
     spent = counters.get(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell.slug}", {}).get("spent", 0)
@@ -8801,6 +8805,8 @@ def _pay_for_cast(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
     using any spell slots you have." The slotless cast goes first because a
     slot can pay for any spell and the slotless cast only for this one.
     Returns ``False`` and spends nothing when neither is available."""
+    if slot_level == spell.level and spell.slug in _marks_to_move(live, caster.entity_id):
+        return True
     if spell.level > 0:
         _update_combatant(live, caster.entity_id, cast_leveled_spell_this_turn=True)
     if _slotless_cast_available(live, caster, spell, slot_level):
