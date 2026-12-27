@@ -1922,7 +1922,10 @@ class _Tools:
         ] = None,
         dice: Annotated[
             _DICE | None,
-            Field(description="For damage and healing: the dice to roll, such as 2d6."),
+            Field(
+                description="For damage and healing: the dice to roll, such as 2d6. With `rule`, "
+                "a plain number too, when that text gives it."
+            ),
         ] = None,
         damage_type: Annotated[_NAME | None, Field(description="For damage, such as fire.")] = None,
         condition: Annotated[
@@ -1932,10 +1935,11 @@ class _Tools:
         """Change a creature in a fight by the game master's own decision: for a rule the server
         says it doesn't apply, or an event no rule covers. Never for damage, healing or a condition
         that a reply has told: that is applied. The server rolls the dice. A fight takes
-        5, besides the end of a condition. Each is marked as a ruling in the reply and kept with
-        the campaign, with its reason. It spends no action: when a hero's own action caused it,
-        end_turn ends their turn. revive, only outside a fight, returns a dead character with 1 HP,
-        for magic that raises the dead or a death that was a mistake."""
+        5, besides the end of a condition and those whose `rule` is in the fight. Each is marked as
+        a ruling in the reply and kept with the campaign, with its reason. It spends no action:
+        when a hero's own action caused it, end_turn ends their turn. revive, only outside a fight,
+        returns a dead character with 1 HP, for magic that raises the dead or a death that was a
+        mistake."""
         return await self._in_the_fight(
             campaign,
             functools.partial(
