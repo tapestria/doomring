@@ -206,7 +206,6 @@ from dnd5e_engine.events import (
     ActionOutcomeText,
     ActorMoved,
     Adjudicated,
-    AdvantageMode,
     AdvantageSource,
     AreaTargeted,
     AttackFailed,
@@ -243,6 +242,7 @@ from dnd5e_engine.events import (
     ReactionTriggered,
     RechargeRolled,
     RoundStarted,
+    SaveCause,
     SaveRolled,
     SpellCast,
     Stabilized,
@@ -6185,89 +6185,84 @@ def _resolve_grapple_save_ability(target: Combatant) -> Ability:
     return "str" if str_total >= dex_total else "dex"
 
 
+def _roll_plain_save(
+    live: _LiveCombat,
+    target: Combatant,
+    ability: Ability,
+    dc: int,
+    *,
+    favor: tuple[AdvantageSource, ...] = (),
+    favor_causes: tuple[str, ...] = (),
+    auto_fail_causes: Sequence[str] = (),
+    source_entity_id: str,
+    source_id: str | None,
+    cause: SaveCause,
+) -> SaveRolled:
+    """One save outside an activity, rolled and reported: ``target``'s ability
+    modifier and proficiency bonus, under the conditions it has now. SRD 5.2
+    Paralyzed and its like fail a Strength or Dexterity save without a die,
+    Restrained rolls Dexterity at Disadvantage.
+
+    ``activities/save_primitive.roll_save`` never sees these saves, so an armed
+    Legendary Resistance is used here: the ``SaveRolled`` carries what it makes
+    of the roll, and ``LegendaryResistanceUsed`` follows it."""
+    projected = project_passive_save_modifiers(_condition_names(target))
+    roll = None
+    if ability.upper() not in projected.get("passive_save_auto_fail", []):
+        hindered = ability.upper() in projected.get("passive_save_dis", [])
+        sources = AdvantageSources(
+            advantage=favor,
+            disadvantage=("condition:target",) if hindered else (),
+            causes=(*(("Restrained",) if hindered else ()), *favor_causes),
+        )
+        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
+        roll = roll_d20_test(live.rng, modifier, sources)
+    succeeded = roll is not None and roll.total >= dc
+    lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
+    save = SaveRolled(
+        target_id=target.entity_id,
+        ability=ability,
+        dc=dc,
+        roll_total=roll.total if roll else 0,
+        succeeded=succeeded or lr_remaining is not None,
+        advantage=roll.mode if roll else "normal",
+        natural=roll.kept if roll else None,
+        modifier=roll.modifier if roll else 0,
+        sources=list(roll.sources) if roll else [],
+        causes=list(roll.causes if roll else auto_fail_causes),
+        dice=list(roll.dice) if roll else [],
+        source_entity_id=source_entity_id,
+        source_id=source_id,
+        cause=cause,
+    )
+    _emit(live, save)
+    if lr_remaining is not None:
+        _emit_legendary_resistance_used(live, target.entity_id, lr_remaining)
+    return save
+
+
 def _roll_unarmed_option_save(
     live: _LiveCombat,
     attacker: Combatant,
     target: Combatant,
     option: Literal["grapple", "shove"],
 ) -> SaveRolled:
-    """SRD 5.2 Unarmed Strike — Grapple/Shove: the shared save roll both
-    options make against ``_unarmed_option_dc(attacker)``. Extracted
-    out of ``_handle_grapple``/``_handle_shove`` (byte-identical
-    behaviour, same draw order, same emitted ``SaveRolled`` fields) so a
-    future save-logic change lands once, not twice.
-
-    Rolls through the same primitives ``_run_end_of_turn_saves`` uses
-    outside the activity walk (auto-fail conditions + exhaustion penalty
-    come free; no advantage source of its own — a plain D20 Test), so
-    Paralyzed/Stunned/Petrified/Unconscious targets auto-fail with zero
-    draws. A deterministic-choice policy, since the engine has no
-    player-facing choice prompt: the target saves with
+    """SRD 5.2 Unarmed Strike — Grapple/Shove: the save both options make against
+    ``_unarmed_option_dc(attacker)``. A deterministic-choice policy, since the
+    engine has no player-facing choice prompt: the target saves with
     whichever of STR/DEX has the higher save modifier (tie -> STR), via
-    ``_resolve_grapple_save_ability``.
-
-    Emits the ``SaveRolled`` event and returns it so callers can branch on
-    ``.succeeded`` (and read back the resolved ``.dc``) without recomputing
-    either.
-
-    This save bypasses ``activities/save_primitive.roll_save``
-    just like the repeat save and concentration check, so it never saw the
-    C18 Legendary Resistance conversion — an armed target would be
-    grappled/shoved on a failed save with its armed use silently leaking
-    into a LATER save. Wired via the shared
-    ``_consume_armed_legendary_resistance`` helper, BEFORE the caller
-    (``_handle_grapple``/``_handle_shove``) branches on the outcome, so
-    ``SaveRolled`` carries the final (possibly converted) result;
-    ``LegendaryResistanceUsed`` follows it."""
-    target_id = target.entity_id
-    dc = _unarmed_option_dc(attacker)
-    ability = _resolve_grapple_save_ability(target)
-    save_proj = project_passive_save_modifiers(_condition_names(target))
-    ability_upper = ability.upper()
-    if ability_upper in save_proj.get("passive_save_auto_fail", []):
-        roll_total, succeeded = 0, False
-        mode: AdvantageMode = "normal"
-        natural: int | None = None
-        roll_modifier = 0
-        roll_sources: list[AdvantageSource] = []
-        held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
-        causes = sorted(condition.capitalize() for condition in held)
-        dice: list[int] = []
-    else:
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        dis: tuple[AdvantageSource, ...] = (
-            ("condition:target",) if ability_upper in save_proj.get("passive_save_dis", []) else ()
-        )
-        sources = AdvantageSources(disadvantage=dis, causes=("Restrained",) if dis else ())
-        roll = roll_d20_test(live.rng, modifier, sources)
-        roll_total, succeeded = roll.total, roll.total >= dc
-        mode, natural, roll_modifier = roll.mode, roll.kept, roll.modifier
-        roll_sources = list(roll.sources)
-        causes = list(roll.causes)
-        dice = list(roll.dice)
-    lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
-    if lr_remaining is not None:
-        succeeded = True
-    event = SaveRolled(
-        target_id=target_id,
-        ability=ability,
-        dc=dc,
-        roll_total=roll_total,
-        succeeded=succeeded,
-        advantage=mode,
-        natural=natural,
-        modifier=roll_modifier,
-        sources=roll_sources,
-        causes=causes,
-        dice=dice,
+    ``_resolve_grapple_save_ability``."""
+    failing = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
+    return _roll_plain_save(
+        live,
+        target,
+        _resolve_grapple_save_ability(target),
+        _unarmed_option_dc(attacker),
+        auto_fail_causes=sorted(condition.capitalize() for condition in failing),
         source_entity_id=attacker.entity_id,
         source_id=f"contest:{option}",
         cause="contest",
     )
-    _emit(live, event)
-    if lr_remaining is not None:
-        _emit_legendary_resistance_used(live, target_id, lr_remaining)
-    return event
 
 
 def _after_unarmed_option(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
@@ -10468,58 +10463,24 @@ def _roll_repeated_save(
     *,
     better: bool,
 ) -> SaveRolled:
-    """The target's real ability modifier and proficiency bonus, under the
-    conditions it has now: SRD 5.2 Paralyzed and its like fail a Strength or
-    Dexterity save without a die, Restrained rolls Dexterity at Disadvantage.
-    Advantage comes from a species trait (``_avoided_with_advantage``), or from
+    """Advantage comes from a species trait (``_avoided_with_advantage``), or from
     the spell when damage asked for the save (``better``)."""
-    ability: Ability = spec["ability"]
-    dc = int(spec["dc"])
     conditions = live.conditions_by_effect.get(identity) or [spec.get("condition", "")]
-    save_proj = project_passive_save_modifiers(_condition_names(target))
-    ability_upper = ability.upper()
-    if ability_upper in save_proj.get("passive_save_auto_fail", []):
-        roll = None
-        succeeded = False
-    else:
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        hindered = ability_upper in save_proj.get("passive_save_dis", [])
-        kept_from = [c for c in conditions if c in _avoided_with_advantage(live, target)]
-        sources = AdvantageSources(
-            advantage=(*(("trait",) if kept_from else ()), *(("effect",) if better else ())),
-            disadvantage=("condition:target",) if hindered else (),
-            causes=(
-                *(("Restrained",) if hindered else ()),
-                *(f"to end {condition.title()}" for condition in kept_from),
-                *(("damaged",) if better else ()),
-            ),
-        )
-        roll = roll_d20_test(live.rng, modifier, sources)
-        succeeded = roll.total >= dc
-    # C18 §Monster action economy — Legendary Resistance: this save bypasses
-    # ``activities/save_primitive.roll_save``, so the conversion is decided here,
-    # BEFORE ``SaveRolled`` is emitted (``LegendaryResistanceUsed`` follows it).
-    lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
-    save = SaveRolled(
-        target_id=target.entity_id,
-        ability=ability,
-        dc=dc,
-        roll_total=roll.total if roll else 0,
-        succeeded=succeeded or lr_remaining is not None,
-        advantage=roll.mode if roll else "normal",
-        natural=roll.kept if roll else None,
-        modifier=roll.modifier if roll else 0,
-        sources=list(roll.sources) if roll else [],
-        causes=list(roll.causes) if roll else [],
-        dice=list(roll.dice) if roll else [],
+    kept_from = [c for c in conditions if c in _avoided_with_advantage(live, target)]
+    return _roll_plain_save(
+        live,
+        target,
+        spec["ability"],
+        int(spec["dc"]),
+        favor=(*(("trait",) if kept_from else ()), *(("effect",) if better else ())),
+        favor_causes=(
+            *(f"to end {condition.title()}" for condition in kept_from),
+            *(("damaged",) if better else ()),
+        ),
         source_entity_id=spec["caster_id"],
         source_id=spec.get("source_id"),
         cause="repeat",
     )
-    _emit(live, save)
-    if lr_remaining is not None:
-        _emit_legendary_resistance_used(live, target.entity_id, lr_remaining)
-    return save
 
 
 def _hurt_again(
