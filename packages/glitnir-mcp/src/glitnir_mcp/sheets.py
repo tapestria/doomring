@@ -57,7 +57,7 @@ def full_sheet(character: Character) -> str:
         "Features": ", ".join(sheet.features),
         "Feats": ", ".join(sheet.feats),
         **_feature_uses(character, sheet),
-        _UNASKED: ", ".join(_unasked_reactions(sheet)),
+        _UNASKED: ", ".join(unasked_reactions(sheet)),
         "Spellcasting": "; ".join(_spellcasting(character, sheet)),
         "Spells": ", ".join(character.spells),
         "Always prepared": ", ".join(always_prepared(character)),
@@ -202,7 +202,7 @@ _UNASKED = (
 )
 
 
-def _unasked_reactions(sheet: DerivedSheet) -> list[str]:
+def unasked_reactions(sheet: DerivedSheet) -> list[str]:
     played = _played()
     return [
         slug
@@ -283,4 +283,11 @@ def belongings(character: Character) -> str:
     return f"{summary(character)}\n{_owned(character)}"
 
 
-__all__ = ["belongings", "full_sheet", "left_to_the_table", "spell_save_dcs", "taken_off"]
+__all__ = [
+    "belongings",
+    "full_sheet",
+    "left_to_the_table",
+    "spell_save_dcs",
+    "taken_off",
+    "unasked_reactions",
+]

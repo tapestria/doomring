@@ -30,6 +30,20 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose cha
 
 - Put pictures of the seven new maps in the folder of `--pictures` together with this version: an older
   one doesn't know the names and doesn't start. Take them out before you go back to one.
+- `make_ruling` takes a plain number of Hit Points when `rule` names what gives it, such as the half that
+  Uncanny Dodge leaves. A ruling that names a creature, a spell, an item or a feature of the fight as its
+  `rule` isn't one of the five that a fight takes, as the server itself asks for those.
+- A fight starts with what it won't ask about: Uncanny Dodge and the other Reactions of the heroes, and the
+  push of Repelling Blast. It no longer says to record Advantage with `make_ruling`, which can't give it.
+- An Opportunity Attack ends a Potion of Invisibility. The replies say so and how to hold the attacks back,
+  when the hero becomes Invisible and when it has happened.
+- Hex and Hunter's Mark move on from a creature at 0 Hit Points without a spell slot: cast it on the next one.
+- Refusals show the way on: how many charges or points `amount` can be, how many feet the way takes over
+  difficult ground or round a wall, which part of Fast Hands a fight plays, which ancestries a Dragonborn can
+  have, and why somebody can't fight and what helps.
+- An item is found in the plural: "potions of healing", "torches".
+- False Life outside a fight says that a fight starts without its Temporary Hit Points, a Long Rest that ends
+  Aid tells one Hit Point total, and Hide says that the action it takes by the rules isn't counted.
 
 ### Fixed
 

@@ -151,6 +151,9 @@ class Fight(BaseModel):
     # How much of each hero's Armor Class lies on top of the base that Mage Armor sets anew. Beside
     # ``party`` for the same reason.
     on_top: dict[str, int] = Field(default_factory=dict)
+    # How many rulings applied the text of something in the fight. Beside ``commands`` for the
+    # same reason.
+    by_a_text: int = 0
     # The battlefield, kept whole: a later change to the map library, or a map
     # from elsewhere, replays the same.
     scene: GridScene

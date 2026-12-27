@@ -12,7 +12,7 @@ from glitnir_mcp import srd
 from glitnir_mcp.items import kind_of
 from tests.conftest import BROM, MIRA, Player
 from tests.test_class_features import FINN, SHRIEKER, crush
-from tests.test_told_in_a_fight import Dice, turn_of
+from tests.test_told_in_a_fight import CLERIC, Dice, turn_of
 
 
 async def act(player: Player, action: str, **rest: Any) -> str:
@@ -241,3 +241,160 @@ async def test_a_hero_on_fire_is_told_how_to_put_it_out(player: Player, dice: Di
     assert "Mira drops to the ground and rolls to put out the flames." in text
     assert "Mira is now prone" in text
     assert "burning" not in await player.play("get_campaign")
+
+
+# ── what the start of a fight says ───────────────────────────────────────────
+
+
+async def test_a_trait_that_gives_advantage_is_no_ruling(player: Player) -> None:
+    await player.begin(BROM)
+    text = await fight(player, "hobgoblin captain")
+    assert "Aura of Authority" in text
+    assert "It can't give Advantage, Disadvantage or a bonus" in text
+
+
+async def test_what_no_fight_asks_about_is_said_as_it_starts(player: Player) -> None:
+    rogue = FINN | {"class_levels": {"rogue": 5}}
+    warlock = MIRA | {
+        "class_levels": {"warlock": 2},
+        "subclass": None,
+        "spells": ["hex", "eldritch blast"],
+        "choices": ["repelling blast"],
+    }
+    await player.begin(rogue, warlock)
+    text = await fight(player, "ogre", feet=60)
+    assert "Finn: no fight stops to ask about Uncanny Dodge" in text
+    assert "the push of Repelling Blast isn't played" in text
+
+
+# ── an Opportunity Attack that nobody wanted ─────────────────────────────────
+
+
+async def test_the_invisible_are_told_how_to_hold_their_opportunity_attack_back(
+    player: Player, dice: Dice
+) -> None:
+    dice(1)
+    await player.begin(TOR | {"equipment": [*TOR["equipment"], "potion of invisibility"]}, MIRA)
+    await fight(player, "ogre", feet=5)
+    await turn_of(player, "Mira")
+    await act(player, "move", cell="5,14")
+    await turn_of(player, "Tor")
+    text = await act(player, "use_item", item="potion of invisibility")
+    assert "Tor stays Invisible until they attack or cast a spell" in text
+    assert "action no_reaction and character Tor" in text
+    for _ in range(6):
+        if "Tor's Opportunity Attack ended their Invisible condition" in text:
+            assert text.count("action no_reaction and character Tor") == 1
+            return
+        assert "ended their Invisible" not in text
+        text = await act(player, "end_turn")
+    pytest.fail("The ogre never walked away")
+
+
+# ── refusals that show the way on ────────────────────────────────────────────
+
+
+async def test_too_many_charges_or_points_are_told_what_there_is(player: Player) -> None:
+    wand = MIRA | {"equipment": ["quarterstaff", "wand of magic missiles"]}
+    paladin = BROM | {"class_levels": {"paladin": 2}, "name": "Pal", "subclass": None}
+    await player.begin(wand, paladin)
+    await fight(player, SHRIEKER)
+    await turn_of(player, "Mira")
+    zap = {"item": "wand of magic missiles", "targets": ["Shrieker Fungus"]}
+    refused = await no_act(player, "use_item", amount=5, **zap)
+    assert "One use takes up to 3 charges, and 7 are left: `amount` 1 to 3." in refused
+    await turn_of(player, "Pal")
+    heal = {"feature": "lay on hands", "option": "Lay on Hands", "targets": ["Pal"]}
+    refused = await no_act(player, "use_feature", amount=15, **heal)
+    assert "Pal has 10 left of Lay on Hands: `amount` 10." in refused
+
+
+async def test_a_move_too_far_is_told_what_the_way_takes(player: Player) -> None:
+    await player.begin(BROM | {"equipment": ["longsword"]})
+    await player.play("start_fight", map="river-crossing", monsters=[SHRIEKER], distance_ft=60)
+    assert "Brom (A): 44/44 HP, at 4,4" in await turn_of(player, "Brom")
+    await act(player, "move", cell="8,4")
+    refused = await no_act(player, "move", cell="10,4")
+    assert "10,4 is 10 ft away" in refused
+    assert "The way there takes 15 ft, as difficult ground on it counts double." in refused
+
+
+async def test_fast_hands_says_what_it_plays_and_names_the_skill(player: Player) -> None:
+    await player.begin(FINN)
+    await fight(player, SHRIEKER)
+    await turn_of(player, "Finn")
+    refused = await no_act(player, "use_feature", feature="fast hands")
+    assert "a fight plays Sleight of Hand, with that as `option`" in refused
+    text = await act(player, "use_feature", feature="fast hands", option="Sleight of Hand")
+    assert "Finn makes a dex (sleight of hand) check" in text
+
+
+async def test_a_wrong_dragonborn_ancestry_is_told_the_right_ones(player: Player) -> None:
+    await player.begin(BROM)
+    drak = BROM | {"name": "Drak", "species": "dragonborn", "choices": ["dr:blue"]}
+    refused = await player.denied("add_character", **drak)
+    assert "dr:acid, dr:cold, dr:fire, dr:lightning, dr:poison" in refused
+
+
+async def test_an_item_is_found_in_the_plural(player: Player) -> None:
+    await player.begin(BROM)
+    many = {"potions of healing": 2, "healing potions": 1, "torches": 3}
+    text = await player.play("change_inventory", character="Brom", gain=many)
+    assert "potion-of-healing x5" in text and "torch x3" in text
+
+
+async def test_who_cannot_fight_is_told_why_and_what_helps(player: Player) -> None:
+    await player.begin(BROM, MIRA)
+    alone = {"monsters": ["ogre"], "characters": ["Mira"], "map": "open-field"}
+    await player.play("change_hp", character="Mira", kind="damage", amount="32")
+    refused = await player.denied("start_fight", **alone)
+    assert "Unconscious at 0 HP: heal them with change_hp" in refused
+    await player.play("change_hp", character="Mira", kind="damage", amount="500")
+    refused = await player.denied("start_fight", **alone)
+    assert "Can't fight: Mira. Dead." in refused and "kind revive" in refused
+
+
+# ── between fights ───────────────────────────────────────────────────────────
+
+
+async def test_temporary_hit_points_from_before_a_fight_are_said_to_be_missing(
+    player: Player,
+) -> None:
+    await player.begin(MIRA | {"spells": ["false life"], "spellbook": ["false life"]})
+    text = await player.play("cast_or_use", character="Mira", spell="false life")
+    assert "a fight starts without them" in text
+
+
+async def test_a_long_rest_that_ends_aid_tells_one_hit_point_total(player: Player) -> None:
+    await player.begin(CLERIC | {"class_levels": {"cleric": 3}, "spells": ["aid"]})
+    name = CLERIC["name"]
+    await player.play("cast_or_use", character=name, spell=f"aid on {name}")
+    await player.play("change_hp", character=name, kind="damage", amount="9")
+    text = await player.play("take_rest", kind="long")
+    totals = re.findall(r"\d+/\d+ HP", text)
+    assert "Aid on" in text and len(totals) == 1
+
+
+async def test_a_curse_moves_on_from_the_fallen_without_a_slot(player: Player) -> None:
+    """SRD 5.2 Hex: "you can take a Bonus Action on a later turn to curse a new creature"."""
+    warlock = {"class_levels": {"warlock": 5}, "subclass": None, "choices": []}
+    await player.begin(MIRA | warlock | {"spells": ["hex", "eldritch blast"]})
+    await fight(player, *[SHRIEKER] * 4)
+    await turn_of(player, "Mira")
+
+    async def curse(number: int) -> str:
+        on = [f"Shrieker Fungus {number}"]
+        return await act(player, "cast_spell", spell="hex", option="Strength", targets=on)
+
+    assert "Mira casts Hex with a level 3 slot." in await curse(1)
+    await crush(player, "Shrieker Fungus 1")
+    await act(player, "end_turn")
+    await turn_of(player, "Mira")
+    text = await curse(2)
+    assert "No slot was spent: Hex moved on from a creature at 0 HP." in text
+    assert "with a level" not in text and "no second spell slot" not in text
+    assert "concentrating on Hex" in text and "loses concentration" not in text
+    # The one it is on stands: a new cast takes a slot.
+    await act(player, "end_turn")
+    await turn_of(player, "Mira")
+    assert "Mira casts Hex with a level 3 slot." in await curse(3)

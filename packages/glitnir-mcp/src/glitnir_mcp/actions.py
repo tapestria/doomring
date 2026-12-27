@@ -218,6 +218,8 @@ class Scene:
     # The spells a feature lets the character cast without a slot on themself alone.
     on_oneself: frozenset[str]
     features: tuple[str, ...]
+    # The most uses, or points, of each feature that has any.
+    uses: Mapping[str, int]
     # How far the actor can still walk, by the cell a step leads on from.
     movement: Callable[[str], int]
     # Why the actor can't cast spells in what they wear, or "".
@@ -229,6 +231,8 @@ class Scene:
         """Whether the one whose turn it is can cast ``spell`` without a slot now."""
         counters = self.view.custom_counters_by_entity.get(self.actor.entity_id, {})
         spent = counters.get(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell}", {}).get("spent", 0)
+        if spell in self.view.marks_to_move.get(self.actor.entity_id, ()):
+            return True
         return spell in self.actor.at_will_casts or spent < self.actor.slotless_casts.count(spell)
 
     def casts_on_oneself(self, spell: str) -> bool:
@@ -866,8 +870,9 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
     feature = srd.lookup("features", slug)
     options = {a.id: a.name or feature.name for a in feature.activities if a.id in usable}
     activity = pick(request.option, options)
-    if slug == "monks-focus" and activity is None:
-        raise GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
+    if activity is None and options and len(feature.activities) > 1:
+        # The engine asks which, even where it plays only one of them.
+        raise _which_way(feature, options)
     aim: dict[str, Any] = {}
     if activity == TURN_UNDEAD and slug in scene.features:
         aim = _turn_undead(request, scene, targets)
@@ -888,6 +893,18 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         **_imbued(slug, request, scene),
         **aim,
     }
+
+
+def _which_way(feature: Any, options: Mapping[str, str]) -> GameError:
+    """The refusal that names the ways to use ``feature`` in a fight."""
+    if len(options) > 1:
+        return GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
+    [(activity, name)] = options.items()
+    others = _listed(a.name for a in feature.activities if a.id != activity)
+    return GameError(
+        f"Of {feature.name}, a fight plays {name}, with that as `option`. It doesn't play "
+        f"{others}: get_srd_entry gives the text. Nothing was spent."
+    )
 
 
 def _turn_undead(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
@@ -1268,6 +1285,19 @@ def over_an_edge(cell: str, scene: Scene) -> str:
     return f"{said} The way there takes {_cost(way, ground, slow)} ft{_steps_on(way, scene)}."
 
 
+def the_long_way(cell: str, scene: Scene) -> str:
+    """What the walk to ``cell`` takes, where that is more than the distance."""
+    ground, here = scene.ground, scene.view.actor_zone[scene.actor.entity_id]
+    enemies, slow = scene.in_the_way()
+    way = ground.shortest_path(here, cell, avoid=enemies, slow=slow)
+    cost = _cost(way, ground, slow)
+    if cost <= (ground.distance_ft(here, cell) or 0):
+        return ""
+    rough = cost > scene.grid.cell_size_ft * (len(way) - 1)
+    why = ", as difficult ground on it counts double" if rough else ""
+    return f"The way there takes {cost} ft{why}."
+
+
 def _edge_on(a: str, b: str, scene: Scene) -> tuple[str, str, int]:
     """The two cells at the edge that keeps a step from ``a`` to ``b``, and how much higher
     the second lies. A diagonal step between two cells of one height can lead past the end of
@@ -1332,6 +1362,7 @@ __all__ = [
     "over_an_edge",
     "spell_cast_by",
     "stat_block_of",
+    "the_long_way",
     "weapons_of",
     "why_not_in_a_fight",
 ]

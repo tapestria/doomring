@@ -274,9 +274,14 @@ def _end(campaign: Campaign, who: Character | Npc, what: str) -> str:
     )
 
 
-def _take_off(campaign: Campaign, is_meant: Callable[[Character | Npc, Lasting], bool]) -> str:
+def _take_off(
+    campaign: Campaign,
+    is_meant: Callable[[Character | Npc, Lasting], bool],
+    *,
+    healed: bool = False,
+) -> str:
     """End the spells that ``is_meant`` picks, and name them. Hit Points above a maximum that
-    Aid no longer raises go with it."""
+    Aid no longer raises go with it. ``healed``: a rest is about to change the others."""
     said = []
     for who in lasting.everyone(campaign):
         gone = [one for one in who.lasting if is_meant(who, one)]
@@ -285,18 +290,20 @@ def _take_off(campaign: Campaign, is_meant: Callable[[Character | Npc, Lasting],
         who.lasting = [one for one in who.lasting if one not in gone]
         left = ""
         if lasting.hp_raise(gone):
-            left = f" ({_below_the_maximum(who)})"
+            left = f" ({_below_the_maximum(who, healed=healed)})"
         said += [f"{lasting.name_of(one)} on {who.name}{left}" for one in gone]
     return ", ".join(said)
 
 
-def _below_the_maximum(who: Character | Npc) -> str:
+def _below_the_maximum(who: Character | Npc, *, healed: bool) -> str:
     if isinstance(who, Npc):
         who.wounds = max(-lasting.hp_raise(who.lasting), who.wounds)
-        return "their Hit Point maximum is back to what it was"
-    top = roster.sheet_of(who).hp_max
-    who.hp = min(who.hp, top)
-    return f"now {who.hp}/{top} HP"
+    else:
+        top = roster.sheet_of(who).hp_max
+        who.hp = min(who.hp, top)
+        if not healed:
+            return f"now {who.hp}/{top} HP"
+    return "their Hit Point maximum is back to what it was"
 
 
 def _let_go(campaign: Campaign, caster: Character | Npc, why: str) -> str:
@@ -311,7 +318,7 @@ def time_passed(campaign: Campaign, *, long: bool) -> str:
     for who in lasting.everyone(campaign):
         for one in who.lasting:
             one.hours = 0 if long else one.hours - 1
-    ended = _take_off(campaign, lambda _, one: one.hours <= 0)
+    ended = _take_off(campaign, lambda _, one: one.hours <= 0, healed=True)
     return f"Their time is over: {ended}." if ended else ""
 
 

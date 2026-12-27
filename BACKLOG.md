@@ -1417,9 +1417,11 @@ zone + apply logic:
   life between combats.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_healing`)
 - **What a spell does on a later turn has no intent, Hunter's Mark's move
-  excepted (2026-12-21; widened 2026-12-24).** A cast leaves out the activities
-  of a later turn (`spellcasting.later_activities`), and only Hunter's Mark has
-  an intent for that turn (`move_mark`). Hex's "Curse New Creature", Eyebite's
+  excepted (2026-12-21; widened 2026-12-24, narrowed 2026-12-27).** A cast leaves
+  out the activities of a later turn (`spellcasting.later_activities`), and only
+  Hunter's Mark has an intent for that turn (`move_mark`). Hex and Hunter's Mark
+  move on with a new cast, which takes no slot once their creature is at 0 Hit
+  Points, but starts the duration over. Eyebite's
   "While Concentrating", Sunbeam's "Create New Sunbeam", Heat Metal's "Reheat",
   Detect Thoughts' "Probe Deeper", Freezing Sphere's held globe and Alter Self's
   natural weapons can't be used. Flame Blade and Dragon's Breath resolve their
@@ -2181,6 +2183,14 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 - **The weaker or older of two casts is gone at once.** SRD 5.2: the most potent one applies "while
   their durations overlap", so an Aid from a lower slot, or the first of two Stoneskins, should
   count again when the other ends (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::with_one_more`).
+- **Each reply draws the whole map again**, also when nobody moved: 42% of the text of a played evening
+  (2026-12-27). The list of who stands where would do then, but the assistant may have lost sight of
+  the last map (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_standing`).
+- **Repelling Blast's push and Uncanny Dodge aren't played.** The start of a fight says so
+  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_ways`).
+- **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
+  a Bonus Action. Only its Sleight of Hand check is played
+  (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).
 - **The chat's map doesn't draw the ground of a spell.** The line below it says which columns and rows
   it covers (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_lying`).
 - **An NPC's armor isn't known.** A stat block has an Armor Class and no armor to read, so Mage Armor on

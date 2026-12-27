@@ -28,6 +28,7 @@ from dnd5e_engine import (
 )
 from dnd5e_engine.activities.attack import is_monk_weapon
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, SUMMONS
+from dnd5e_engine.activities.effects import hides_until_it_acts
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
@@ -52,7 +53,11 @@ from dnd5e_engine.events import (
     TurnStarted,
     Unconscious,
 )
-from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX, SLOTLESS_CAST_COUNTER_PREFIX
+from dnd5e_engine.rest import (
+    FEATURE_USE_COUNTER_PREFIX,
+    ITEM_USE_COUNTER_PREFIX,
+    SLOTLESS_CAST_COUNTER_PREFIX,
+)
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.skills import SKILL_DISPLAY_NAMES
 from dnd5e_engine.spatial import GridTopology
@@ -84,6 +89,7 @@ from glitnir_mcp.actions import (
     find_creature,
     over_an_edge,
     stat_block_of,
+    the_long_way,
     what_a_smite_needs,
 )
 from glitnir_mcp.battle import Battle, Decision, ReplayError, replayed, rules_version
@@ -113,6 +119,7 @@ from glitnir_mcp.roster import (
     member_spec,
     summary,
 )
+from glitnir_mcp.sheets import unasked_reactions
 
 MAX_FOES = 12
 # Heroes and allies together. Every map has as many start cells for the party.
@@ -121,6 +128,10 @@ MAX_COMMANDS = 300
 # Characters of what happened in one reply. Twelve foes between two heroes' turns take less.
 _MOST_TOLD = 12_000
 
+_HIDE_IS_FREE = (
+    "Hide takes an action by the rules, and the server doesn't count it: leave the action of this "
+    "turn unused."
+)
 _ONLY_A_DASH = "The Dash only added movement: `move` with the same `targets` goes there."
 # The engine's reason for a spell, item or feature it can't resolve at all.
 _NOT_WORKED_OUT = "unsupported_activity"
@@ -294,6 +305,9 @@ def _lasting(member: EncounterMemberSpec) -> list[ActiveEffect]:
     return stat_blocks.lasting(member.entity_id, block)
 
 
+_NO_BONUS = "It can't give Advantage, Disadvantage or a bonus: the server's rolls go without them."
+
+
 def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
     """What the engine doesn't play of the stat blocks' traits, once for each."""
     told = []
@@ -301,8 +315,9 @@ def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
         block = srd.lookup("monsters", slug)
         if traits := stat_blocks.traits_to_play(block):
             told.append(
-                f"The rules engine doesn't play these traits of {block.name}, so watch for them "
-                f"and record what they do with make_ruling. {' '.join(traits)}"
+                f"The rules engine doesn't play these traits of {block.name}, so watch for them. "
+                "make_ruling records the Hit Points and conditions they change, with the "
+                f"creature as `rule`. {_NO_BONUS} {' '.join(traits)}"
             )
     return told
 
@@ -310,8 +325,9 @@ def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
 def _worn_texts(party: Sequence[Character]) -> list[str]:
     """The magic a hero wears that the engine has nothing of."""
     return [
-        f"The rules engine doesn't play {hero.name}'s {item.name}, so apply it yourself and record "
-        f"what it changes with make_ruling. {' '.join(srd.text_of('items', item.slug).split())}"
+        f"The rules engine doesn't play {hero.name}'s {item.name}, so apply it yourself. "
+        f"make_ruling records the Hit Points and conditions it changes. {_NO_BONUS} "
+        f"{' '.join(srd.text_of('items', item.slug).split())}"
         for hero in party
         for item in gear.working(hero.build)
         if gear.only_a_text(item.slug)
@@ -375,6 +391,9 @@ _WAYS = {
         "after each hit of Flurry of Blows, Open Hand Technique can Addle, Push or Topple: "
         "`use_feature` with `option` and `targets`"
     ),
+    "repelling-blast": (
+        "the push of Repelling Blast isn't played, so tell it without moving anybody on the map"
+    ),
     "alert": (
         "Alert is counted in the Initiative roll. The swap of Initiative with a willing ally isn't "
         "played"
@@ -388,6 +407,12 @@ def _ways(party: Sequence[Character]) -> list[str]:
         sheet = derive(hero.build)
         has = {*sheet.features, *sheet.feats}
         said += [f"{hero.name}: {how}." for slug, how in _WAYS.items() if slug in has]
+        if unasked := [srd.name_of("features", slug) for slug in unasked_reactions(sheet)]:
+            said.append(
+                f"{hero.name}: no fight stops to ask about {_or(unasked)}. Say when it fits, and "
+                "record what it changes with make_ruling and its name as `rule`: half of the "
+                "damage told, given back, is `kind` healing with the plain number as `dice`."
+            )
         if for_what := _reactions_of(hero):
             said.append(
                 f"{hero.name}: Opportunity Attacks are made at once, and each takes the "
@@ -414,9 +439,18 @@ def _fighters(campaign: Campaign, wanted: Sequence[str] | None) -> list[Characte
             raise GameError("Every character is at 0 HP. Heal one before a fight.")
         return standing
     chosen = {c.id: c for c in map(campaign.character, wanted)}
-    down = [c.name for c in chosen.values() if c.dead or c.hp == 0]
-    if down or not chosen:
-        raise GameError(f"Can't fight: {', '.join(down) or 'nobody was named'}.")
+    if not chosen:
+        raise GameError("Can't fight: nobody was named.")
+    if dead := [c.name for c in chosen.values() if c.dead]:
+        raise GameError(
+            f"Can't fight: {', '.join(dead)}. Dead. What brings back the dead in the story is a "
+            "make_ruling with kind revive."
+        )
+    if down := [c.name for c in chosen.values() if c.hp == 0]:
+        raise GameError(
+            f"Can't fight: {', '.join(down)}. Unconscious at 0 HP: heal them with change_hp, "
+            "cast_or_use or a rest first."
+        )
     return list(chosen.values())
 
 
@@ -525,15 +559,22 @@ def _chosen(request: Request, asked: ReactionOffer, battle: Battle) -> str | Non
     return named[0]
 
 
-async def rule(campaign: Campaign, target: str, decided: dict[str, Any], *, most: int) -> str:
+async def rule(
+    campaign: Campaign, target: str, decided: dict[str, Any], text: str | None, *, most: int
+) -> str:
     """Change the creature called ``target`` as ``decided`` (a ``Adjudication``'s
-    fields). Ending a condition is always open, so that no ruling is for good."""
+    fields). Ending a condition is always open, so that no ruling is for good, and so is
+    what the ``text`` of something in the fight does, which the server left to the
+    assistant."""
     fight = _running(campaign)
     made = [ruling for ruling in _rulings(fight) if ruling.kind != "end_condition"]
-    if decided["kind"] != "end_condition" and len(made) >= most:
+    ends = decided["kind"] == "end_condition"
+    by_a_text = not ends and text is not None and _is_here(text, campaign, fight)
+    if not (ends or by_a_text) and len(made) - fight.by_a_text >= most:
         raise GameError(
             f"This fight has had its {most} rulings. Go on with what the rules give, or close it "
-            "with end_fight."
+            "with end_fight. One that applies the text of a creature, spell, item or feature of "
+            "this fight isn't counted: name that as `rule`."
         )
     if fight.rules != rules_version():
         return _lost(campaign, _UPDATED)
@@ -549,10 +590,25 @@ async def rule(campaign: Campaign, target: str, decided: dict[str, Any], *, most
             except IntentRejectedError as exc:
                 raise GameError(f"This ruling changes nothing: {exc.detail}.") from exc
             fight.commands.append(ruling)
+            fight.by_a_text += by_a_text
             battle.keep(fight, len(fight.commands))
             return _report(campaign, battle)
     except ReplayError:
         return _lost(campaign, _BROKEN)
+
+
+def _is_here(rule: str, campaign: Campaign, fight: Fight) -> bool:
+    """Whether the entry ``rule``, such as "monsters/giant-spider", is a creature of the fight,
+    or a spell, an item or a feature that somebody in it has."""
+    here: set[str] = set()
+    for foe in fight.foes:
+        block = srd.lookup("monsters", foe.monster_template_slug or "")
+        here |= {block.slug, *stat_blocks.spells_of(block)}
+    fighting = {member.entity_id for member in fight.party}
+    for hero in campaign.characters:
+        if hero.id in fighting:
+            here |= {*hero.build.equipment, *castable(hero), *derive(hero.build).features}
+    return rule.partition("/")[2] in here
 
 
 def _rulings(fight: Fight) -> list[Adjudication]:
@@ -595,12 +651,14 @@ async def _take(
             f"{scene.names[scene.actor.entity_id]} {_left(scene.actor)}."
         )
     free = scene.casts_free(command.intent.spell_id or "")
+    moving = scene.view.marks_to_move.get(command.actor, frozenset())
     await _try(command, scene, battle)
     fight.commands.append(command)
     battle.keep(fight, len(fight.commands))
     notes = [
-        _free_cast(campaign, battle, scene.actor) if free else "",
+        _free_cast(campaign, battle, scene.actor, moving=moving) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
+        _HIDE_IS_FREE if command.intent.intent_type == "hide" else "",
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
@@ -688,10 +746,7 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
         if "Behind " in there:
             said = said.replace("out of range", "no clear line to it")
         told = [said + there]
-        if intent.intent_type == "move" and scene.ground.has_heights:
-            told.append(over_an_edge(intent.target_zone_id or "", scene))
-        if intent.intent_type == "move" and "insufficient_movement" in reasons:
-            told.append(_slowed(scene))
+        told += _on_the_way(intent, scene, reasons)
         told += [_what_stands_in_the_way(reason, intent, scene) for reason in sorted(reasons)]
         raise GameError(_refused(scene, " ".join(filter(None, told)), left))
 
@@ -709,6 +764,17 @@ def _why_no_help(intent: PlayerIntent, scene: Scene) -> str:
         f"Help is for a foe who still stands, for somebody dying, or for somebody a spell holds, "
         f"and {scene.names[target]} is none of these."
     )
+
+
+def _on_the_way(intent: PlayerIntent, scene: Scene, reasons: Collection[str]) -> list[str]:
+    """What kept a move from its cell."""
+    if intent.intent_type != "move":
+        return []
+    cell = intent.target_zone_id or ""
+    edge = over_an_edge(cell, scene) if scene.ground.has_heights else ""
+    if "insufficient_movement" not in reasons:
+        return [edge]
+    return [edge or the_long_way(cell, scene), _slowed(scene)]
 
 
 def _slowed(scene: Scene) -> str:
@@ -807,6 +873,33 @@ def _why_the_item_is_gone(reason: str, intent: PlayerIntent, scene: Scene) -> st
     )
 
 
+def _how_much_there_is(reason: str, intent: PlayerIntent, scene: Scene) -> str:
+    """What `amount` can be, once it was more than the pool or the item gives."""
+    if reason != "invalid_charge_spend":
+        return ""
+    who = scene.names[scene.actor.entity_id]
+    counters = scene.view.custom_counters_by_entity.get(scene.actor.entity_id, {})
+    if feature := intent.feature_id:
+        spent = counters.get(FEATURE_USE_COUNTER_PREFIX + feature, {}).get("spent", 0)
+        left = scene.uses.get(feature, 0) - spent
+        if (intent.pool_points or 0) > left:
+            return f"{who} has {left} left of {srd.name_of('features', feature)}: `amount` {left}."
+        return _NO_AMOUNT
+    item = srd.lookup("items", intent.item_id or "")
+    limit = next(
+        (using.most_charges(a) for a in item.activities if a.id == intent.activity_id), None
+    )
+    if limit is None or item.uses is None:
+        return _NO_AMOUNT
+    spent = counters.get(ITEM_USE_COUNTER_PREFIX + item.slug, {}).get("spent", 0)
+    left = int(item.uses.max) * scene.equipment.count(item.slug) - spent
+    most = min(limit or left, left)
+    return f"One use takes up to {most} charges, and {left} are left: `amount` 1 to {most}."
+
+
+_NO_AMOUNT = "`amount` changes nothing about this: leave it out."
+
+
 # Of features played by hand, what no tool can record.
 _BEYOND_A_RULING = {
     "uncanny-metabolism": " No tool gives Focus Points back: only the healing can be recorded.",
@@ -819,6 +912,7 @@ def _what_stands_in_the_way(reason: str, intent: PlayerIntent, scene: Scene) -> 
         _why_not_now(reason, intent, scene)
         or _why_the_rider_failed(reason, intent, scene)
         or _why_the_item_is_gone(reason, intent, scene)
+        or _how_much_there_is(reason, intent, scene)
     ):
         return why
     me = scene.actor.entity_id
@@ -917,9 +1011,12 @@ def _to_spare(intent: PlayerIntent, scene: Scene, caught: str) -> str:
     return " Sculpt Spells can keep friends safe: name them in `spare`."
 
 
-def _free_cast(campaign: Campaign, battle: Battle, actor: Combatant) -> str:
+def _free_cast(
+    campaign: Campaign, battle: Battle, actor: Combatant, *, moving: Collection[str] = ()
+) -> str:
     """The engine reports a spell cast without a slot, as Magic Initiate gives, with
-    the level of a slot. Take that level off the story and say what paid for it."""
+    the level of a slot. Take that level off the story and say what paid for it.
+    ``moving``: the spells that ``actor`` can put on a new creature."""
     for place, event in enumerate(battle.events):
         if not isinstance(event, SpellCast) or event.actor_id != actor.entity_id:
             continue
@@ -927,6 +1024,10 @@ def _free_cast(campaign: Campaign, battle: Battle, actor: Combatant) -> str:
         if event.slot_level != spell.level or spell.level == 0:
             return ""
         battle.events[place] = event.model_copy(update={"slot_level": None})
+        if spell.slug in moving:
+            # The engine tells the old hold's end as Concentration lost, and it goes on.
+            battle.events[:] = [e for e in battle.events if not isinstance(e, ConcentrationDropped)]
+            return f"No slot was spent: {spell.name} moved on from a creature at 0 HP."
         counters = battle.view.custom_counters_by_entity.get(actor.entity_id, {})
         spent = counters.get(SLOTLESS_CAST_COUNTER_PREFIX + spell.slug, {}).get("spent", 0)
         total = 0 if spell.slug in actor.at_will_casts else actor.slotless_casts.count(spell.slug)
@@ -1177,6 +1278,7 @@ def _scene(campaign: Campaign, battle: Battle) -> Scene:
         forms=tuple(picks.named(owner.picks, "form")) if owner else (),
         on_oneself=frozenset(grants.on_oneself(sheet) if sheet else ()),
         features=tuple(sheet.features) if sheet else (),
+        uses=grants.feature_uses(owner.build, sheet) if owner and sheet else {},
         movement=movement_by_cell(battle.handle, actor.entity_id),
         barred=barred_by_armor(owner) if owner else "",
         huge=_huge(campaign, battle),
@@ -1540,6 +1642,7 @@ def _report(
         note,
         *leftovers.of_the_others(battle),
         _reactions_spent(campaign, battle),
+        _unseen(campaign, battle),
     ]
     if battle.question is not None:
         return "\n".join(filter(None, [*story, _question(battle, battle.question)]))
@@ -1572,6 +1675,40 @@ def _reactions_spent(campaign: Campaign, battle: Battle) -> str:
             lines.append(
                 f"{hero.name}'s Reaction went on the Opportunity Attack: until their next turn "
                 f"there {verb} none for {_or(missed)}. {_how_to_hold_back(hero)}"
+            )
+    return "\n".join(lines)
+
+
+def _unseen(campaign: Campaign, battle: Battle) -> str:
+    """Of a hero who has just become Invisible until they attack, or stopped being so by an
+    Opportunity Attack: that the server makes those, and how to hold them back."""
+    struck, now, over = "", set[str](), set[str]()
+    for event in battle.events:
+        match event:
+            case AttackRolled(is_opportunity_attack=True):
+                struck = event.attacker_id
+            case IntentSubmitted() | TurnStarted():
+                struck = ""
+            case ConditionApplied(condition="invisible"):
+                now.add(event.target_id)
+            case ConditionRemoved(condition="invisible"):
+                now.discard(event.target_id)
+                over |= {event.target_id} & {struck}
+    lines = []
+    for hero in campaign.characters:
+        lasts = any(
+            "invisible" in effect.statuses and not hides_until_it_acts(effect)
+            for effect in get_actor_active_effects(battle.handle, hero.id)
+        )
+        if hero.id in over:
+            lines.append(
+                f"{hero.name}'s Opportunity Attack ended their Invisible condition. "
+                f"{_how_to_hold_back(hero)}"
+            )
+        elif hero.id in now and not lasts:
+            lines.append(
+                f"{hero.name} stays Invisible until they attack or cast a spell. An "
+                f"Opportunity Attack counts, and is made at once. {_how_to_hold_back(hero)}"
             )
     return "\n".join(lines)
 

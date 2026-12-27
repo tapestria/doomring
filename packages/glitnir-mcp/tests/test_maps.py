@@ -219,7 +219,8 @@ async def test_a_hero_hides_behind_a_wall(player: Player, dice: Dice) -> None:
         "start_fight", monsters=["commoner"], map="dungeon-rooms", surprised="foes"
     )
     assert "out of sight" in text
-    assert "(stealth) check" in await player.play("fight_action", action="hide")
+    text = await player.play("fight_action", action="hide")
+    assert "(stealth) check" in text and "leave the action of this turn unused" in text
     await player.play("fight_action", action="end_turn")
 
 

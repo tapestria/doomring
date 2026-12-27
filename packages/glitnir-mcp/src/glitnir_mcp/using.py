@@ -238,6 +238,15 @@ def cost(entry: Any, activity: Any) -> int:
     return spent
 
 
+def most_charges(activity: Any) -> int | None:
+    """The most charges that one use can spend, 0 where only those left limit it, or ``None``
+    where nobody chooses how many. The data words it "4" or "min(@item.uses.value,3)"."""
+    scaling = activity.consumption.scaling
+    if activity.kind != "cast" or not scaling.allowed:
+        return None
+    return min(map(int, re.findall(r"\d+", scaling.max)), default=0)
+
+
 def item_counted(counter: str) -> str | None:
     """The item whose uses the counter counts, its own or those of one of its powers
     (``item_use:<item>:<activity>``), or ``None`` for a counter of something else."""
@@ -262,6 +271,7 @@ __all__ = [
     "check_way_on_a_turn",
     "cost",
     "item_counted",
+    "most_charges",
     "own_uses",
     "pick",
     "way",

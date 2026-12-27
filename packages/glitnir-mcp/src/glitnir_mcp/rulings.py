@@ -45,6 +45,7 @@ Condition = Literal[
 ]
 
 _DICE = re.compile(r"(\d{1,2})d(?:4|6|8|10|12)(?:\+\d{1,2})?")
+_NUMBER = re.compile(r"[1-9]\d{0,2}")
 
 
 async def make(
@@ -64,7 +65,9 @@ async def make(
     if kind == "revive":
         text = _revive(campaign, target, why)
     else:
-        amount, rolled = _rolled(dice, rng) if kind in ("damage", "healing") else (0, "")
+        amount, rolled = 0, ""
+        if kind in ("damage", "healing"):
+            amount, rolled = _rolled(dice, rng, exact=missing is not None)
         if kind == "damage" and damage_type not in get_args(DamageType):
             raise GameError(f"Name the damage_type: {', '.join(get_args(DamageType))}.")
         if kind in ("condition", "end_condition") and condition is None:
@@ -76,7 +79,7 @@ async def make(
             "damage_type": damage_type if kind == "damage" else None,
             "condition": condition if kind in ("condition", "end_condition") else None,
         }
-        text = await fights.rule(campaign, target, decided, most=MAX_IN_A_FIGHT)
+        text = await fights.rule(campaign, target, decided, missing, most=MAX_IN_A_FIGHT)
     change = condition if condition and "condition" in kind else dice or ""
     what = " ".join(filter(None, [kind.replace("_", " "), change]))
     keep(campaign, RulingNote(text=f"{target}, {what}: {why}", rule=missing))
@@ -117,11 +120,17 @@ def _entry(name: str) -> str:
     )
 
 
-def _rolled(dice: str | None, rng: random.Random) -> tuple[int, str]:
-    found = _DICE.fullmatch((dice or "").replace(" ", ""))
+def _rolled(dice: str | None, rng: random.Random, *, exact: bool) -> tuple[int, str]:
+    """The amount, and what to say of its roll. A number is no roll: it takes a rule that
+    gives it (``exact``)."""
+    wanted = (dice or "").replace(" ", "")
+    if exact and _NUMBER.fullmatch(wanted):
+        return int(wanted), ""
+    found = _DICE.fullmatch(wanted)
     if dice is None or found is None or not 1 <= int(found[1]) <= MAX_DICE:
         raise GameError(
-            f"Give dice for the server to roll, such as 2d6 or 1d8+3: at most {MAX_DICE} dice."
+            f"Give dice for the server to roll, such as 2d6 or 1d8+3: at most {MAX_DICE} dice. "
+            "A plain number, such as half of what was told, needs the `rule` that gives it."
         )
     result = roll(dice, rng)
     return result.total, f" (rolled {result.total}: {result.working})"

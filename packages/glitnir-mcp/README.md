@@ -799,10 +799,12 @@ Sometimes the rules engine can't decide: a chandelier falls on the ogre, or a sp
 the engine doesn't resolve. `make_ruling` then lets the assistant deal damage, heal, or start or end
 a condition. It is a last resort, and it always shows:
 
-- The server rolls the dice. The assistant can't name a number of Hit Points.
+- The server rolls the dice. The assistant can name a plain number of Hit Points only with the rule
+  that gives it, such as half of the damage that was told.
 - Rulings need a reason, which the players read. The reply marks each one "not from the rules
   engine", the end of the fight lists it, and it stays on the campaign.
-- A fight takes 5. Ending a condition doesn't count.
+- A fight takes 5. Ending a condition doesn't count, nor does a ruling that names a creature, spell,
+  item or feature of the fight as its rule: the server leaves such texts to the assistant.
 - The creature's Resistances and Immunities still apply.
 - Outside a fight, rulings can only bring back a dead character or NPC, with 1 Hit Point.
 
@@ -847,7 +849,8 @@ once it is made anew.
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
 - Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
-- The action that Hide takes. Only a Rogue's Cunning Action pays for it, with the Bonus Action.
+- The action that Hide takes: the reply says to leave it unused. Only a Rogue's Cunning Action pays
+  for it, with the Bonus Action.
 - How big a creature is that someone grapples or shoves, and the free hand that a Grapple needs. The SRD's
   limit is one size larger than the attacker.
 - How far Etherealness and Pass without Trace reach, and at what level Etherealness takes others along.
@@ -858,12 +861,13 @@ once it is made anew.
   attacks, and one with less runs away. Who can heal does so first, but only with a Bonus Action's
   spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, moving a Hunter's Mark, and Reactions other than [the four that a fight asks
-  about](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
-  only waste its slot is refused.
+- Ready actions, and Reactions other than [the four that a fight asks about](#reactions): Feather Fall,
+  Uncanny Dodge, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
+  would only waste its slot is refused.
+- The push of Repelling Blast, which the start of the fight says.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
-  it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,
-  aren't quoted: `find_monsters` shows them.
+  it](#what-a-hit-does-besides-damage). The start of a fight quotes the traits that act by themselves,
+  such as the Ghast's Stench.
 - What some spells do on later turns, such as Call Lightning's next bolts, a Moonbeam that its caster
   moves, a Stinking Cloud or a wall's damage to who enters it, and the explosion of an Ice Knife. The
   reply says so when the spell is cast. A Spiritual Weapon does attack again, and [some

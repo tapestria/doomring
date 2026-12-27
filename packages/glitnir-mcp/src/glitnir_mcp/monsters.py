@@ -776,6 +776,14 @@ def traits_to_play(block: Monster) -> list[str]:
     ]
 
 
+def spells_of(block: Monster) -> set[str]:
+    """The spells that the creature's acts cast."""
+    acts = [*block.actions, *block.special_abilities, *block.legendary_actions]
+    casts = [a.spell.uuid for act in acts for a in act.activities if a.kind == "cast"]
+    found = map(srd.library().get_spell_by_uuid, casts)
+    return {spell.slug for spell in found if spell is not None}
+
+
 def _offensive(activity: Any, kind: str) -> bool:
     if activity.kind == "cast":
         spell = srd.library().get_spell_by_uuid(activity.spell.uuid)
@@ -799,4 +807,6 @@ __all__ = [
     "lasting",
     "looks",
     "sheet",
+    "spells_of",
+    "traits_to_play",
 ]

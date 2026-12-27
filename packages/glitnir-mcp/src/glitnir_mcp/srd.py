@@ -288,13 +288,15 @@ def _written_otherwise(
     category: Category, name: str, wanted: str, entries: Iterable[tuple[str, str]]
 ) -> str | None:
     """The one entry with the words of ``wanted`` split, run together or in another order,
-    or with "armor" after them: "great sword", "high elf", "splint"."""
+    with "armor" after them, or in the plural: "great sword", "high elf", "splint", "potions
+    of healing"."""
     names = [(key(said), slug) for slug, title in entries for said in (slug, title)]
     squeezed, words = wanted.replace(" ", ""), {*wanted.split()} - {"of", "the"}
     for found in (
         {slug for title, slug in names if title.replace(" ", "") == squeezed},
         {slug for title, slug in names if {*title.split()} - {"of", "the"} == words},
         {slug for title, slug in names if title == f"{wanted} armor"},
+        _in_the_plural(wanted, names) if category == "items" else set[str](),
     ):
         if squeezed and len(found) == 1:
             return found.pop()
@@ -309,6 +311,14 @@ def _written_otherwise(
                 f"{base}, `bonus` {plus[1]}."
             )
     return None
+
+
+def _in_the_plural(wanted: str, names: Iterable[tuple[str, str]]) -> set[str]:
+    def one(title: str) -> set[str]:
+        # "The" loses its last letter here, too.
+        return {re.sub(r"(?:es|s|e)$", "", word) for word in title.split()} - {"of", "th"}
+
+    return {slug for title, slug in names if one(title) == one(wanted)}
 
 
 def _worded_in_a_kit(name: str, wanted: str) -> str | None:

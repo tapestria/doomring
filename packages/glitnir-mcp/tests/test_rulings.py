@@ -65,6 +65,31 @@ async def test_a_fight_takes_five_and_a_condition_can_always_end(
     await player.play("make_ruling", kind="end_condition", **poison)
 
 
+async def test_the_text_of_a_creature_in_the_fight_is_not_one_of_the_five(
+    player: Player, dice: Dice
+) -> None:
+    """The server itself asks for a ruling on every web of an Ettercap."""
+    await fight(player, dice, "ettercap")
+    web = BEAM | {"target": "Ettercap 1", "dice": "1d4", "damage_type": "cold"}
+    for _ in range(6):
+        await player.play("make_ruling", rule="ettercap", **web)
+    for _ in range(5):
+        await player.play("make_ruling", rule="fireball", **web)
+    refused = await player.denied("make_ruling", rule="fireball", **web)
+    assert "has had its 5 rulings" in refused and "name that as `rule`" in refused
+    await player.play("make_ruling", rule="ettercap", **web)
+    assert "Ettercap 1" in await player.play("get_campaign")
+
+
+async def test_a_plain_number_needs_the_rule_that_gives_it(player: Player, dice: Dice) -> None:
+    await fight(player, dice)
+    seven = BEAM | {"dice": "7", "damage_type": "force"}
+    refused = await player.denied("make_ruling", **seven)
+    assert "needs the `rule` that gives it" in refused
+    text = await player.play("make_ruling", rule="uncanny dodge", **seven)
+    assert "Ogre 1 takes 7 force damage" in text and "(rolled" not in text
+
+
 @pytest.mark.parametrize(
     ("change", "why"),
     [

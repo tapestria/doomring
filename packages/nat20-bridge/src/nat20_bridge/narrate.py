@@ -16,6 +16,7 @@ from typing import Any
 
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.lib_loader import get_lib_loader
+from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 
 # Dispatch table keyed by the event's discriminator (`type`). Formatters are
 # typed loosely (`Any`) on purpose: each closes over one concrete event
@@ -202,7 +203,9 @@ def _fmt_concentration_check(e: Any, names: dict[str, str]) -> str:
 @_register("check_rolled")
 def _fmt_check_rolled(e: Any, names: dict[str, str]) -> str:
     who = _who(e.actor_id, names)
-    skill = f" ({e.skill})" if e.skill else ""
+    # An item or a feature names the skill by its code, "slt".
+    named = SKILL_CODE_TO_SLUG.get(e.skill, e.skill) or ""
+    skill = f" ({named.replace('_', ' ')})" if named else ""
     if e.succeeded is None:
         outcome = f"rolls {e.roll_total}"
     else:

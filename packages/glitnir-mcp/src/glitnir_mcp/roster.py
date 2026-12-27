@@ -370,6 +370,12 @@ NOT_KEPT = (
 )
 
 
+_TEMPORARY = (
+    "The sheet has no Temporary Hit Points, and a fight starts without them: subtract them from "
+    "damage yourself. To count in a fight, the spell has to be cast there."
+)
+
+
 def check_can_act(character: Character) -> None:
     if character.hp == 0:
         raise GameError(f"{character.name} has 0 HP and can't act.")
@@ -442,6 +448,8 @@ def cast(
         text += _heals_more(character, slot) + unhealed
     if entry.duration.units != "inst":
         text += f"\n{NOT_KEPT}"
+    elif any(a.kind == "heal" and a.healing.types == ["temphp"] for a in entry.activities):
+        text += f"\n{_TEMPORARY}"
     return text, slot or level
 
 
