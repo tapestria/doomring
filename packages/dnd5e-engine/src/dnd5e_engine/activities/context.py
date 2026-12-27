@@ -728,6 +728,14 @@ class ActivityResolutionContext:
     # additional effect from the cantrip." The orchestrator sets it for a cantrip
     # cast by a creature with the feature, and only then.
     potent_cantrip: bool = False
+    # What the caster's features add to every damage roll of this spell (Agonizing Blast,
+    # Potent Spellcasting), and to one of them (Empowered Evocation).
+    spell_damage_bonus: int = 0
+    spell_damage_bonus_once: int = 0
+    # What Elemental Affinity adds to one damage roll of its type, as (type, bonus).
+    affinity: tuple[str, int] | None = None
+    # The dice and the damage type that the first hit adds (Divine Strike, Primal Strike).
+    strike: tuple[str, str] | None = None
     # What each creature this resolution restores Hit Points to regains on top. SRD
     # 5.2 Disciple of Life: "The additional Hit Points equal 2 plus the spell slot's
     # level." The orchestrator sets it for a spell cast with a slot, and only then.

@@ -926,26 +926,28 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Features that ride a hit, a spell or another activity (2026-12-03).**
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
-  Hunter's Prey, Superior Hunter's Prey, Foe Slayer, Frenzy, Brutal Strike and
+  Hunter's Prey, Superior Hunter's Prey, Brutal Strike and
   Improved Brutal Strike, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
-  Elemental Affinity, Empowered Evocation, Overchannel, Improved Blessed Strikes, Dark One's Blessing, Land's
-  Aid's healing, and the picks Blessed Strikes (Divine Strike, Potent
-  Spellcasting), Elemental Fury's Primal Strike, every Metamagic option but
+  Overchannel, Improved Blessed Strikes' Temporary Hit Points, Dark One's Blessing, Land's
+  Aid's healing, and the picks: every Metamagic option but
   Quickened Spell ("When you cast a spell"), Eldritch Smite, Lifedrinker ("when you hit a
   creature with your pact weapon") and the Goliath's Fire's Burn, Frost's
   Chill and Hill's Tumble add to a hit, a spell or another activity. Their corpus
   activities carry no such link, so they are refused rather than resolved on
   their own; several also use formula shapes the activity layer cannot
-  evaluate (see "Feature formula shapes" below). Frenzy counts by itself on the
-  hit, and Quickened Spell is named with the cast in `feature_id` (2026-12-26);
-  `use_feature` refuses both.
+  evaluate (see "Feature formula shapes" below). Frenzy and Foe Slayer count by
+  themselves on the hit, and so do Elemental Affinity, Empowered Evocation, Potent
+  Spellcasting, Divine Strike, Primal Strike and Agonizing Blast (2026-12-27,
+  `combat/feature_damage.py`), the last with Eldritch Blast only, as no token names its
+  cantrip. Quickened Spell is named with the cast in `feature_id` (2026-12-26);
+  `use_feature` refuses all of them.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
   Words, Countercharm, Slow Fall, Uncanny
   Dodge, Retaliation, Superior Hunter's Defense, Multiattack Defense,
-  Relentless Rage, Relentless Endurance, Tactical Mind ("When you fail an
+  Tactical Mind ("When you fail an
   ability check, you can expend a use of your Second Wind"), Indomitable,
   Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor, Disciplined
   Survivor, and the pick Storm's Thunder ("When you
@@ -953,7 +955,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Chain Master's Resistance act on an event (a hit, a failed save or check, a drop
   to 0 Hit Points) that `use_feature` on the user's own turn cannot name. They
   are refused (see "Reactions are not data-driven"). Deflect Attacks, Deflect
-  Energy and Stone's Endurance are asked about through `choose_reaction`.
+  Energy and Stone's Endurance are asked about through `choose_reaction`. Relentless
+  Rage and Relentless Endurance answer a fall to 0 Hit Points by themselves (2026-12-27),
+  whether or not the player would rather save the use.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
 - **What the Reactions to damage leave out (2026-12-26).** `_damage_reaction`
   asks for damage that an attack, a spell or another activity deals. Damage the

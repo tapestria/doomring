@@ -189,9 +189,10 @@ def left_to_the_table(slug: str) -> bool:
 
 
 def _played() -> set[str]:
-    """The features that the fights play: as an action somebody chooses, or as a Reaction
-    they ask about."""
-    return {feature for feature, _ in resolved_feature_activities()} | REACTION_FEATURES
+    """The features that the fights play: as an action somebody chooses, as a Reaction they
+    ask about, or by themselves."""
+    chosen = {feature for feature, _ in resolved_feature_activities()}
+    return chosen | REACTION_FEATURES | {"relentless-endurance"}
 
 
 # Reactions a fight never stops for, so whoever runs it has to think of them.

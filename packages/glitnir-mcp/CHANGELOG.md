@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Iron Bands, Caltrops and others. A Chromatic Orb says when it leaps.
 - A fight starts with the traits of its creatures that the rules engine doesn't play, with their text: a
   Rakshasa that shrugs off spells, a golem that feeds on lightning, a Dust Mephit that bursts.
+- Agonizing Blast, Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal
+  Strike add their damage by themselves. `damage_type` on an attack chooses what a strike deals.
+- Relentless Endurance and Relentless Rage answer a fall to 0 Hit Points by themselves, and the sheet counts
+  their uses.
 
 ## [0.17.0]
 

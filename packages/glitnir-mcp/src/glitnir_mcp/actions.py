@@ -144,7 +144,24 @@ _BY_ITSELF = {
         "It is a Reaction: when it would help, the fight stops and asks the player whether to "
         "take it",
     ),
+    **dict.fromkeys(
+        ("relentless-endurance", "relentless-rage"),
+        "It counts by itself, when damage would bring the hero to 0 Hit Points",
+    ),
     "potent-cantrip": "It counts by itself with every cantrip",
+    "agonizing-blast": "It counts by itself with Eldritch Blast",
+    "empowered-evocation": "It counts by itself, in one damage roll of each Wizard Evocation spell",
+    "elemental-affinity": "It counts by itself, in one damage roll of each spell that deals the "
+    "chosen damage type, and its Resistance does too",
+    **dict.fromkeys(
+        ("blessed-strikes-potent-spellcasting", "elemental-fury-potent-spellcasting"),
+        "It counts by itself with every damaging cantrip of the class",
+    ),
+    **dict.fromkeys(
+        ("blessed-strikes-divine-strike", "elemental-fury-primal-strike"),
+        "It counts by itself, on the first hit of each of the hero's own turns. `damage_type` on "
+        "the attack chooses its damage",
+    ),
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
     "sear-undead": "It counts by itself when Turn Undead is used",
 }

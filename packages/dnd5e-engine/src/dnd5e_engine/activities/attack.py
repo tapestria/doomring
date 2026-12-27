@@ -78,6 +78,7 @@ from dnd5e_engine.activities.dice import (
 )
 from dnd5e_engine.activities.effects import apply_activity_effects
 from dnd5e_engine.activities.formula import (
+    feature_damage,
     part_damage_type,
     resolve_damage_block,
     resolve_roll_data,
@@ -1359,6 +1360,13 @@ def _apply_on_hit_damage(
         by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
         frenzy_type = first_type
         ctx.spent_once.add("frenzy")
+
+    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+        by_type[kind] += more
+    if ctx.strike is not None and not half_on_miss and "strike" not in ctx.spent_once:
+        dice, damage_type = ctx.strike
+        by_type[damage_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
+        ctx.spent_once.add("strike")
 
     on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
     for part in on_hit:

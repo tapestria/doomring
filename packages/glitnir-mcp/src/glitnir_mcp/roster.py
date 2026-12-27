@@ -209,6 +209,10 @@ def member_spec(
             "senses": sheet.senses,
             "movement_modes": sheet.movement_modes,
             "damage_resistances": list(sheet.damage_resistances),
+            "chosen_traits": (
+                *member.chosen_traits,
+                *(f"affinity:{kind}" for kind in picks.named(character.picks, "affinity")),
+            ),
             "damage_immunities": list(sheet.damage_immunities),
             "condition_immunities": list(sheet.condition_immunities),
             "is_surprised": is_surprised,

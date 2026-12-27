@@ -347,6 +347,18 @@ _WAYS = {
         "Reckless Attack goes with the first attack of a turn: `attack` with `feature` 'reckless "
         "attack'"
     ),
+    "blessed-strikes-divine-strike": (
+        "Divine Strike counts by itself, on the first hit with a weapon each turn. `damage_type` "
+        "on `attack` chooses radiant or necrotic, and without it the damage is radiant"
+    ),
+    "elemental-fury-primal-strike": (
+        "Primal Strike counts by itself, on the first hit each turn. `damage_type` on `attack` "
+        "chooses cold, fire, lightning or thunder, and without it the damage is cold"
+    ),
+    "agonizing-blast": (
+        "Agonizing Blast counts by itself with Eldritch Blast. If the player chose another cantrip "
+        "for it, add the damage with make_ruling"
+    ),
     "quickened-spell": "Quickened Spell goes with `cast_spell`, as `feature`",
     OPEN_HAND: (
         "after each hit of Flurry of Blows, Open Hand Technique can Addle, Push or Topple: "

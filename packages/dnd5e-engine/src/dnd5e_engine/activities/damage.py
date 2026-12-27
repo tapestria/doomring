@@ -41,7 +41,12 @@ from typing import TYPE_CHECKING, Final
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, rolled_formula
+from dnd5e_engine.activities.formula import (
+    feature_damage,
+    part_damage_type,
+    resolve_damage_block,
+    rolled_formula,
+)
 from dnd5e_engine.events import Death
 from dnd5e_engine.spellcasting import count_scales_with_cast_level
 
@@ -127,9 +132,15 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
     if is_crit and critical.bonus and first_type is not None:
         by_type[first_type] += rolled_formula(critical.bonus, ctx, ability=ctx.spellcasting_ability)
 
-    shared = {damage_type: rolled.total for damage_type, rolled in by_type.items()}
+    raised = dict(by_type)
+    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+        raised[kind] += more
+
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
-    for target in ctx.targets:
+    for index, target in enumerate(ctx.targets):
+        # Each dart of Magic Missile has its own damage roll, and a feature raises one.
+        rolls = by_type if index and count_scales_via_targets else raised
+        shared = {damage_type: rolled.total for damage_type, rolled in rolls.items()}
         # cast attribution is a C17+ seam — source_id left None here.
-        apply_damage(target, shared, ctx, magical=ctx.base_spell_level is not None, rolls=by_type)
+        apply_damage(target, shared, ctx, magical=ctx.base_spell_level is not None, rolls=rolls)
         apply_activity_effects(activity, ctx, target, save_succeeded=None, cast_level=cast_level)

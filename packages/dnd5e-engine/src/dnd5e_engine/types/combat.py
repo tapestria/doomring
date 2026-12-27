@@ -228,7 +228,8 @@ class Combatant(BaseModel):
     # features. Empty for monsters.
     chosen_features: tuple[str, ...] = ()
     # Trait choices as Foundry trait keys (``PartyMemberSpec.chosen_traits``),
-    # such as the Draconic Ancestry ``dr:fire``. Empty for monsters.
+    # such as the Draconic Ancestry ``dr:fire``, or the damage type of Elemental
+    # Affinity, ``affinity:fire``. Empty for monsters.
     chosen_traits: tuple[str, ...] = ()
     # SRD 5.2 Attunement: the items this creature is attuned to
     # (``PartyMemberSpec.attuned_items``). An item that requires attunement
@@ -278,6 +279,8 @@ class Combatant(BaseModel):
     # creature's turn can deal Sneak Attack again. Defaults False (rider may
     # fire) for every combatant.
     sneak_attack_spent_this_turn: bool = False
+    # SRD 5.2 Divine Strike, Primal Strike: "Once on each of your turns".
+    strike_spent_this_turn: bool = False
     # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
     # turn" and "your Speed is 0 until the end of the current turn". Both are
     # cleared at every TurnStarted; the Advantage also by the roll that uses it.

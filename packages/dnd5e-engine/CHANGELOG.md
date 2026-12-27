@@ -128,6 +128,12 @@ less in the fights of `scripts/fight_check.py`.
 - An item that is used up and has no rule data of its own, such as a Spell Scroll, goes when it is used.
 - Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on anyone but an
   Elemental, before anything is spent.
+- The damage that a class feature adds by itself is in the hit: `agonizing-blast` with Eldritch Blast,
+  Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal Strike.
+  `PlayerIntent.damage_type` on an attack chooses the type of a strike. A host names the type of Elemental
+  Affinity in `PartyMemberSpec.chosen_traits`, as `affinity:fire`.
+- Relentless Endurance and Relentless Rage keep their bearer up when damage would bring it to 0 Hit Points,
+  and spend their use. The new event `HeldOn` tells it.
 
 ## [0.14.0]
 

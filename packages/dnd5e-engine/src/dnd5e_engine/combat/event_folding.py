@@ -63,6 +63,7 @@ from dnd5e_engine.combat.roster import (
     _dodge_benefit_active,
     _effective_speed,
     _endings_of,
+    _feature_use_spent,
     _feature_uses_left,
     _features_in_force,
     _fell,
@@ -133,6 +134,7 @@ from dnd5e_engine.events import (
     EffectExpired,
     EffectExpiryReason,
     HealingApplied,
+    HeldOn,
     KnockedOut,
     LegendaryResistanceUsed,
     ReactionTriggered,
@@ -915,6 +917,8 @@ def _roll_plain_save(
 
 _MONKS_FOCUS: Final = "monks-focus"
 _ELDRITCH_MIND: Final = "eldritch-mind"
+_RELENTLESS_ENDURANCE: Final = "relentless-endurance"
+_RELENTLESS_RAGE: Final = "relentless-rage"
 _RELENTLESS_HUNTER: Final = "relentless-hunter"
 _HUNTERS_MARK: Final = "hunters-mark"
 
@@ -1071,7 +1075,7 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         event = event.model_copy(
             update={
                 "bloodied": _makes_bloodied(live, event),
-                "is_overkill": event.is_overkill and not _is_warded(live, event),
+                "is_overkill": event.is_overkill and not _is_kept_up(live, event),
             }
         )
     _publish(live, event)
@@ -1192,6 +1196,7 @@ _LASTS_THIS_TURN: Final[Mapping[str, Any]] = {
     "steady_aim": False,
     "speed_held": False,
     "frenzy_ready": False,
+    "strike_spent_this_turn": False,
     "stunning_strike_used_this_turn": False,
     "open_hand_on": None,
     "cast_leveled_spell_this_turn": False,
@@ -1353,7 +1358,7 @@ def _emit_apply_damage(
     warded = None
     if new_hp <= 0 < hit.hp_before and not (event.hit_continues or event.knock_out):
         warded = _death_ward_on(live, event.target_id)
-        new_hp = 0 if warded is None else 1
+        new_hp = 1 if warded else _holds_on(live, event.target_id, hit, remaining)
     # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     # Hit Points with a melee attack, you can instead reduce the creature to 1
     # Hit Point." Only a creature that has Hit Points to lose can be reduced
@@ -1490,11 +1495,73 @@ def _hunts_relentlessly(live: _LiveCombat, concentrator: Combatant) -> bool:
     )
 
 
-def _is_warded(live: _LiveCombat, event: DamageApplied) -> bool:
-    """Whether Death Ward keeps this hit from bringing its target to 0 Hit Points."""
+def _is_kept_up(live: _LiveCombat, event: DamageApplied) -> bool:
+    """Whether Death Ward or Relentless Endurance keeps this hit from bringing its target to 0
+    Hit Points."""
     hit = live.open_hit
     before = live.tracked_hp.get(event.target_id, 0) if hit is None else hit.hp_before
-    return before > 0 and not event.knock_out and _death_ward_on(live, event.target_id) is not None
+    if before <= 0 or event.knock_out:
+        return False
+    target = _find_combatant(live, event.target_id)
+    return _death_ward_on(live, event.target_id) is not None or (
+        target is not None
+        and _has_left(live, target, _RELENTLESS_ENDURANCE)
+        and event.amount - before < _hp_max_for(live, event.target_id)
+    )
+
+
+def _has_left(live: _LiveCombat, creature: Combatant, feature_id: str) -> bool:
+    return feature_id in _features_in_force(live, creature) and bool(
+        _feature_uses_left(live, creature, feature_id)
+    )
+
+
+def _holds_on(live: _LiveCombat, target_id: str, hit: _OpenHit, remaining: int) -> int:
+    """The Hit Points a creature has after a hit that leaves it none, once its own features
+    had their say. SRD 5.2 Relentless Rage: "If you drop to 0 Hit Points while your Rage is
+    active and don't die outright, you can make a DC 10 Constitution saving throw. If you
+    succeed, your Hit Points instead change to a number equal to twice your Barbarian level.
+    Each time you use this feature after the first, the DC increases by 5." Relentless
+    Endurance drops its bearer "to 1 Hit Point instead". Nobody would rather fall, so both are
+    used as they can be, first the one that comes back with a Short Rest."""
+    target = _find_combatant(live, target_id)
+    over = hit.damage_after_temp + remaining - hit.hp_before
+    if target is None or over >= _hp_max_for(live, target_id):
+        return 0
+    if _has_left(live, target, _RELENTLESS_RAGE) and _rage_effect(live, target_id):
+        dc = 10 + 5 * _feature_use_spent(live, target_id, _RELENTLESS_RAGE)
+        _increment_feature_use(live, target_id, _RELENTLESS_RAGE)
+        rolled = _roll_save_d20(live, target, "con")
+        assert rolled is not None  # no condition fails a Constitution save
+        roll, total = rolled
+        _publish(
+            live,
+            SaveRolled(
+                target_id=target_id,
+                ability="con",
+                dc=dc,
+                roll_total=total,
+                succeeded=total >= dc,
+                advantage=roll.mode,
+                natural=roll.kept,
+                modifier=roll.modifier,
+                sources=list(roll.sources),
+                causes=list(roll.causes),
+                dice=list(roll.dice),
+                source_entity_id=target_id,
+                source_id=_RELENTLESS_RAGE,
+                cause="trait",
+            ),
+        )
+        if total >= dc:
+            hp = 2 * _class_levels(target).get("barbarian", 0)
+            _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_RAGE, hp=hp))
+            return hp
+    if _has_left(live, target, _RELENTLESS_ENDURANCE):
+        _increment_feature_use(live, target_id, _RELENTLESS_ENDURANCE)
+        _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_ENDURANCE, hp=1))
+        return 1
+    return 0
 
 
 def _death_ward_on(live: _LiveCombat, target_id: str) -> ActiveEffect | None:
@@ -1668,7 +1735,7 @@ def _makes_bloodied(live: _LiveCombat, event: DamageApplied) -> bool:
     """Whether ``event`` takes a creature to half its Hit Points or fewer, and not to 0."""
     before, half = live.tracked_hp.get(event.target_id, 0), _hp_max_for(live, event.target_id) / 2
     left = before - max(0, event.amount - live.tracked_temp_hp.get(event.target_id, 0))
-    left = max(1, left) if _is_warded(live, event) else left
+    left = max(1, left) if _is_kept_up(live, event) else left
     return before > half >= left > 0
 
 

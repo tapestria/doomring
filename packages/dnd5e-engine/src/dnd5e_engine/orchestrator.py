@@ -230,6 +230,12 @@ from dnd5e_engine.combat.event_folding import (
     _simultaneous_volley,
     _sync_legendary_resistance,
 )
+from dnd5e_engine.combat.feature_damage import (
+    affinity,
+    spell_damage_bonus,
+    spell_damage_bonus_once,
+    strike,
+)
 from dnd5e_engine.combat.intents import (
     CombatHandle,
     CombatSeamError,
@@ -927,6 +933,8 @@ def _record_sneak_attack_spent(
     # Frenzy's one target has been hit, too.
     if "frenzy" in actx.spent_once:
         _update_combatant(live, caster.entity_id, frenzy_ready=False)
+    if "strike" in actx.spent_once:
+        _update_combatant(live, caster.entity_id, strike_spent_this_turn=True)
 
 
 def _record_savage_attacker_spent(
@@ -10944,6 +10952,10 @@ async def _resolve_player_intent(
                 if slot_spent and _DISCIPLE_OF_LIFE in _granted_feature_slugs(current)
                 else 0
             ),
+            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
+            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
+            affinity=affinity(live, current, cast_spell),
+            strike=strike(live, current, intent, fetched_weapon),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
             heals_at_most=_heals_at_most(current, cast_spell, slot_spent),
             variables=(

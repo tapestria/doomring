@@ -48,7 +48,12 @@ from typing import TYPE_CHECKING, Final, get_args
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import part_damage_type, resolve_damage_block, stated_dc
+from dnd5e_engine.activities.formula import (
+    feature_damage,
+    part_damage_type,
+    resolve_damage_block,
+    stated_dc,
+)
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.events import Ability, LegendaryResistanceUsed, SaveRolled
 from dnd5e_engine.rules.conditions import conditions_block_actions
@@ -251,6 +256,10 @@ def _roll_shared_damage(
             base_level=ctx.base_spell_level,
         )
         parts.append((damage_type, rolled))
+    first = parts[0][0] if parts else None
+    for kind, more in feature_damage(ctx, first, [damage_type for damage_type, _ in parts]):
+        at = next(index for index, (damage_type, _) in enumerate(parts) if damage_type == kind)
+        parts[at] = (kind, parts[at][1] + more)
     return parts
 
 
