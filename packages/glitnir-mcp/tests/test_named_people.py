@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -352,3 +353,28 @@ async def test_undead_fortitude_does_not_raise_who_lies_at_no_hit_points(
     await player.play("make_ruling", target="Zed", reason="A beam falls on it.", **ruled)
     text = await player.play("fight_action", action="attack", weapon="javelin", targets=["Zed"])
     assert "Zed dies." in text and "Undead Fortitude" not in text
+
+
+async def test_a_wounded_priest_heals_and_fights_on(
+    player: Player, dice: Callable[[int], None]
+) -> None:
+    """Itself first, then the hero who is worst off. It used to run with its healing unspent."""
+    dice(6)
+    await player.begin(BROM)
+    await player.play("change_hp", character="Brom", kind="damage", amount="38")
+    await player.play("save_npc", name="Tomas", stat_block="priest")
+    await player.play("change_hp", character="Tomas", kind="damage", amount="35")
+    post = {"name": "Post", "description": "It stands.", "hit_points": 300}
+    await player.play("create_monster", based_on="shrieker fungus", **post)
+    text = await player.play(
+        "start_fight",
+        monsters=["Post"],
+        allies=["Tomas"],
+        distance_ft=30,
+        map="open-field",
+    )
+    while "-- Round 3 --" not in text:
+        text += await player.play("fight_action", action="end_turn")
+    healed = re.findall(r"(Tomas|Brom) heals \d+ HP", text)
+    assert healed == ["Tomas", "Brom"], text
+    assert "fleeing" not in text

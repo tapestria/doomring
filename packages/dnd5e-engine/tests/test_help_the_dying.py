@@ -1,4 +1,4 @@
-"""An ally the engine plays helps a dying one before it fights.
+"""An ally the engine plays helps a dying one before it fights, and heals the badly hurt.
 
 SRD 5.2 Healing Word: "A creature of your choice that you can see within range regains Hit
 Points", a Bonus Action at 60 feet; Priest, Divine Aid (3/Day): "The priest casts Bless,
@@ -123,8 +123,8 @@ def test_an_ally_walks_to_the_dying() -> None:
         (_ally("wolf", creature_type="beast"), {}),
         # 9 squares away, with 30 feet of movement.
         (_ally("commoner"), {"zone_id": cell_id(9, 9)}),
-        # Wounded, but on their feet.
-        (_ally("priest"), {"hp_current": 1}),
+        # Hurt, but not badly: 11 of 40.
+        (_ally("priest"), {"hp_current": 11}),
     ],
 )
 def test_who_is_not_helped(ally: Any, down: dict[str, Any]) -> None:
@@ -197,3 +197,52 @@ def test_an_ally_goes_to_the_dying_among_a_foes_spirit_guardians(
     monster_turn(handle)
     assert sum(e.distance_ft for e in _of_ally(live, ActorMoved)) == walked
     assert bool(_of_ally(live, CheckRolled)) == helps
+
+
+def _healed(live: _LiveCombat) -> list[str]:
+    return [e.target_id for e in events(live, HealingApplied)]
+
+
+@pytest.mark.parametrize("left", [1, 3, 9])
+def test_a_badly_hurt_priest_heals_itself_and_fights_on(left: int) -> None:
+    """With 3 of 38 Hit Points it used to run away with three uses of Divine Aid left."""
+    live = _ally_turn(_ally("priest", hp_current=left), hp_current=5)
+    assert _healed(live) == [ALLY]
+    assert combatant(live, ALLY).hp_current > left
+    assert [e.intent_type for e in _of_ally(live, IntentSubmitted)] == ["cast_spell"]
+    assert not combatant(live, ALLY).has_fled
+
+
+def test_a_priest_heals_the_worst_hurt_friend_and_still_acts() -> None:
+    hurt = [
+        pc("char:some", initiative=1, hp_current=10, zone_id=cell_id(1, 3)),
+        pc("char:worst", initiative=1, hp_current=2, zone_id=cell_id(2, 3)),
+    ]
+    handle, live = start([pc(), *hurt], seed=1, encounter=[_ally("priest"), foe()])
+    act(handle, "char:hero", intent_type="pass")
+    monster_turn(handle)
+    assert _healed(live) == ["char:worst"]
+    assert _of_ally(live, IntentSubmitted)[0].intent_type == "cast_spell"
+
+
+@pytest.mark.parametrize("left", [38, 3])
+def test_the_dying_come_before_the_healer_itself(left: int) -> None:
+    live = _ally_turn(_ally("priest", hp_current=left))
+    assert _healed(live) == [DOWN]
+    # Its one Bonus Action is spent, and it still wants to get away.
+    assert combatant(live, ALLY).has_fled is (left == 3)
+
+
+def test_who_has_no_healing_left_flees_and_gives_no_first_aid() -> None:
+    live = _ally_turn(_ally("commoner", hp_current=1))
+    assert not _healed(live)
+    assert not _of_ally(live, CheckRolled)
+    assert combatant(live, ALLY).has_fled
+
+
+def test_the_wounded_foes_are_left_to_the_host() -> None:
+    priest = _ally("priest", side="encounter", initiative=30, hp_current=3)
+    handle, live = start([pc()], seed=1, encounter=[priest])
+    monster_turn(handle)
+    assert not _healed(live)
+    assert combatant(live, ALLY).has_fled

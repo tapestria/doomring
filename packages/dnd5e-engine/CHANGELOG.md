@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a healing spell of its stat block's Bonus Action (a Priest's Divine Aid) and then acts as usual.
   Else a Humanoid takes the Help action's first aid instead of attacking. A host that names a
   `target_id` gets the attack. The encounter side is unchanged.
+- With nobody dying that it can help, such an ally casts the healing spell on itself when it has a
+  quarter of its Hit Points or less, else on the worst hurt of its side in range who has, and then
+  acts as usual. Before, it fled with its healing unspent.
 - Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
   the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
   turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it

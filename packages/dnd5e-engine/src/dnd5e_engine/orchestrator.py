@@ -19205,8 +19205,9 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
     """What an ally the engine plays does for its own side before it fights: a creature
     that makes death saves lies dying, and the ally can walk to where it can help. It
     casts a healing spell of a Bonus Action (a Priest's Divine Aid), and acts as usual
-    after that; else, if it is a Humanoid, it tries first aid (``_try_to_stabilize``).
-    Whether that took its Action. The other side's creatures leave theirs to the host."""
+    after that; else, if it is a Humanoid that doesn't want to flee, it tries first aid
+    (``_try_to_stabilize``). Whether that took its Action. The other side's creatures
+    leave theirs to the host."""
     if helper_id not in live.party_ids:
         return False
     for fallen in [c for c in live.initiative if c.entity_id in live.party_ids]:
@@ -19219,13 +19220,13 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
             reach = _spell_reach_ft(spell, helper, touch_ft=5)
             healer = _walk_to_help(live, helper, fallen, reach or 0)
             if healer is not None:
-                _update_combatant(live, helper_id, bonus_action_available=False)
-                _resolve_monster_cast(live, healer, fallen, action, activity, spell)
-                _mark_monster_action_used(live, healer, action)
+                _cast_as_bonus_action(live, healer, fallen, action, activity, spell)
                 break
         else:
-            if helper.creature_type == "humanoid" and (
-                aide := _walk_to_help(live, helper, fallen, 5)
+            if (
+                helper.creature_type == "humanoid"
+                and not _monster_is_fleeing(helper)
+                and (aide := _walk_to_help(live, helper, fallen, 5))
             ):
                 _update_combatant(live, helper_id, action_available=False)
                 _emit(
@@ -19237,6 +19238,47 @@ def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
                 _try_to_stabilize(live, aide, fallen.entity_id)
                 return True
     return False
+
+
+# How much of its Hit Points a creature has left when an ally that can heal thinks of it.
+_BADLY_HURT = 0.25
+
+
+def _heal_the_wounded(live: _LiveCombat, healer_id: str) -> None:
+    """An ally the engine plays casts a healing spell of its Bonus Action, if it still has
+    both, on itself when it is badly hurt, else on the worst hurt of its side that it
+    reaches from where it stands. The dying came first (``_help_the_dying``)."""
+    healer = _still_acting(live, healer_id) if healer_id in live.party_ids else None
+    casts = _healing_casts(live, healer) if healer is not None else []
+    if healer is None or not casts:
+        return
+    hurt = [
+        c
+        for c in live.initiative
+        if c.entity_id in live.party_ids
+        and c.is_alive
+        and c.hp_current <= c.hp_max * _BADLY_HURT
+        and not _is_dying(live, c.entity_id)
+    ]
+    hurt.sort(key=lambda c: (c.entity_id != healer_id, c.hp_current / max(1, c.hp_max)))
+    for wounded in hurt:
+        for action, activity, spell in casts:
+            if _reaches(live, healer, wounded, _spell_reach_ft(spell, healer, touch_ft=5) or 0):
+                _cast_as_bonus_action(live, healer, wounded, action, activity, spell)
+                return
+
+
+def _cast_as_bonus_action(
+    live: _LiveCombat,
+    healer: Combatant,
+    target: Combatant,
+    action: MonsterAction,
+    activity: CastActivity,
+    spell: Spell,
+) -> None:
+    _update_combatant(live, healer.entity_id, bonus_action_available=False)
+    _resolve_monster_cast(live, healer, target, action, activity, spell)
+    _mark_monster_action_used(live, healer, action)
 
 
 def _healing_casts(
@@ -19301,7 +19343,8 @@ async def advance_monster_turn(
     one with the fewest that it can walk to. The pool is the party's members and the
     summons they own, a charmer excepted (``_select_monster_targets``). A creature
     held in a Grapple that can harm nobody from there tries to escape. An ally of the
-    party first helps a dying one (``_help_the_dying``).
+    party first helps a dying one (``_help_the_dying``), or with a healing spell left itself or a
+    badly hurt one (``_heal_the_wounded``), before it thinks of fleeing.
     ``target_id`` names the target instead: the monster walks toward it
     (Dashing when it must) and attacks it, or targets it with a stat-block
     cast. It must be in the same pool; any other id, and any id on a
@@ -19386,12 +19429,10 @@ async def advance_monster_turn(
     # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
     # there is nobody to harm or to help.
     lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
-    helped = (
-        host_target is None
-        and not lost
-        and not _monster_is_fleeing(current)
-        and _help_the_dying(live, current.entity_id)
-    )
+    helped = False
+    if host_target is None and not lost:
+        helped = _help_the_dying(live, current.entity_id)
+        _heal_the_wounded(live, current.entity_id)
     current = _current_actor(live)
 
     # Dead / unconscious monsters skip with a no-op record. A fleeing one joins

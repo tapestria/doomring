@@ -19,7 +19,9 @@ The characters keep the Hit Points, spell slots and items they had after the las
 - `cast_or_use` draws on Lay on Hands outside a fight, with the points in the name: `item` "Lay on
   Hands 10".
 - Allies help the dying before they attack: a Priest casts Healing Word and still acts, and any other
-  Humanoid next to the fallen, or near enough to walk there, tries first aid.
+  Humanoid next to the fallen, or near enough to walk there, tries first aid. With nobody dying, the
+  Priest heals itself, or the friend who is worst off, at a quarter of the Hit Points or less, and
+  fights on instead of running away.
 - Fights play Spirit Guardians for as long as it lasts, for heroes and for the monsters and NPCs the
   server plays: it moves with its caster, halves the Speed of whoever is inside, and forces its save
   on who enters it, whom it reaches and who ends a turn there. It needs no `targets`, and `spare`

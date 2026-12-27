@@ -671,7 +671,9 @@ Points, belongings and money. A campaign keeps 30, the dead included.
   hero. They can catch another ally when that is worth it.
 - An ally helps a hero or an NPC of its side who is dying, when it can walk there: with a healing
   spell of its Bonus Action (Priest, Deva, Unicorn), and it still attacks after that, or else, if it is a
-  Humanoid, with first aid instead of its attack.
+  Humanoid, with first aid instead of its attack. When it can't help anybody dying, it casts that
+  spell on itself once it has a quarter of its Hit Points or less, else on the worst hurt friend in
+  range who has no more than that, and fights on.
 - Nobody changes sides during a fight. Close it with `end_fight` and start it again: wounds stay.
 - The party loses when nobody on its side stands. Allies use no Legendary Actions and no Legendary
   Resistance.
@@ -791,8 +793,8 @@ once it is made anew.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
 - Care for oneself among allies that the server plays: one with a tenth of its Hit Points or more still
-  attacks, and one with less runs away, a Priest with healing left too. They heal the dying, never the
-  wounded, and only with a Bonus Action's spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
+  attacks, and one with less runs away. Who can heal does so first, but only with a Bonus Action's
+  spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
 - Ready actions, moving a Hunter's Mark, and Reactions other than [the four that a fight asks
   about](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would

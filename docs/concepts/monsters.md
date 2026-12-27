@@ -66,13 +66,16 @@ The built-in AI is deliberately simple and predictable:
    `target_id` instead. An area harms those it catches, whoever is weaker elsewhere. A
    legendary action and a Bonus Action are chosen the same way, against those they reach
    from where the monster stands.
-2. **Flee** when badly hurt, unless the creature is `DEFENSIVE`. One that can get no
+2. **Heal**, on the party's side only: an ally casts a healing spell of its Bonus Action on a dying
+   creature of its side, or tries first aid on it. When nobody it can help is dying, the spell is for
+   itself, or else for the worst hurt in range, once they have a quarter of their Hit Points or less.
+3. **Flee** when badly hurt, unless the creature is `DEFENSIVE`. One that can get no
    farther from an enemy beside it turns and fights.
-3. **Take the act worth most** among those it can use this turn, walking into
+4. **Take the act worth most** among those it can use this turn, walking into
    reach first if needed: its Multiattack, another action or a spell. See
    [Monster action economy](#monster-action-economy).
-4. **Dash** when nothing reaches this turn.
-5. **Escape** the grapple or the spell that holds it (*Web*, *Entangle*) when it can harm
+5. **Dash** when nothing reaches this turn.
+6. **Escape** the grapple or the spell that holds it (*Web*, *Entangle*) when it can harm
    nobody from there, or wants to flee: the check costs its action, and what is left of
    its movement takes it on. In a *Maze* it does nothing else.
 

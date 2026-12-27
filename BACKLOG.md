@@ -1694,9 +1694,9 @@ now calls the engine rather than standing in for it. Residual gaps:
   (2026-12-25).** An allied Commoner with 1 Hit Point walks up to its foes, and
   a wounded Priest takes an Opportunity Attack to reach another one: the AI
   weighs what it can harm, and flees only under its profile's threshold, a tenth of its Hit
-  Points for most: a Priest with healing left runs from the fight instead (2026-12-26). It heals the
-  dying alone, with a Bonus Action's spell: a healing spell that takes an action (the
-  Guardian Naga's) is never cast, nor one on somebody who still stands.
+  Points for most. It heals the dying, itself and the badly hurt with a Bonus Action's spell
+  alone (`_heal_the_wounded`): one that takes an action (the Guardian Naga's) is never cast. The
+  encounter's side heals nobody.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_is_fleeing`)
 - **Bridge does not serve the `conditions` / `traits` / `rules` categories**
   (2026-08-27) — `routes_content._CATEGORIES` predates C22.
