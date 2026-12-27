@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Misty Step and the other teleports no longer lead into a chasm, the open sea or a street below the
   rooftops, from where nobody could walk out and the fight had no end. The refusal says why and spends
   nothing.
-- On the page of a fight without a picture, a table on a roof and a stall in the street below it are no
-  longer drawn as one box, which hid the edge between them.
+- On the page of a fight on a map from `make_map`, low things on a ledge and at its foot are no longer
+  drawn as one box, which hid the edge between them.
 
 ## [0.17.0]
 
