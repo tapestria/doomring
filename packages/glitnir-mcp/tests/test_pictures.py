@@ -134,6 +134,9 @@ async def test_a_fight_on_a_map_with_a_picture_shows_it(
         ("red-canyon", ["Trees or rocks", "Chasm, nobody can enter"]),
         ("deep-gate", ["Wall", "Chasm, nobody can enter"]),
         ("castle-courtyard", ["Steps, the arrow points up", "Feet above or below the ground"]),
+        ("oasis-camp", ["Palm, tent, rock or statue", "Slow ground, double movement"]),
+        ("bazaar-street", ["Statue, fountain or palm", "A drop, crossed by steps alone"]),
+        ("mushroom-market", ["Rock or giant mushroom", "Low cover, can be crossed"]),
     ],
 )
 async def test_the_legend_tells_the_marks_over_a_picture(

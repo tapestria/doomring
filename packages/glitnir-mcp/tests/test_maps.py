@@ -161,6 +161,22 @@ async def test_a_gorge_is_seen_across_and_not_entered(player: Player, dice: Dice
     assert "7,5" in await player.denied("fight_action", action="move", cell="7,5")
 
 
+async def test_the_roofs_of_the_bazaar_are_joined_and_have_a_stair(
+    player: Player, dice: Dice
+) -> None:
+    dice(3)
+    await player.begin(MIRA | {"spells": ["misty-step"]})
+    text = await player.play("start_fight", monsters=["shrieker fungus"], map="bazaar-street")
+    assert "Heights: . is 0 ft, 2 is 10 ft up." in text
+    text = await player.play("fight_action", action="cast_spell", spell="misty-step", cell="3,2")
+    assert re.search(r"- Mira \(A\): .*at 3,2, 10 ft up", text), text
+    # Over the planks to the next roof, and by the stair down to the street.
+    for there, height in (("9,0", ", 10 ft up"), ("7,3", "")):
+        text = await player.play("fight_action", action="end_turn")
+        text = await player.play("fight_action", action="move", cell=there)
+        assert re.search(rf"- Mira \(A\): .*at {there}{height}[^t]*$", text, re.M), text
+
+
 @pytest.mark.parametrize("guards", [0, 1, 4, 11])
 async def test_the_foe_named_first_has_the_throne(player: Player, dice: Dice, guards: int) -> None:
     dice(1)

@@ -19,7 +19,7 @@ import pytest
 from glitnir_mcp import fights, pages
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.limits import Viewers
-from glitnir_mcp.maps import MapName
+from glitnir_mcp.maps import MapName, battle_map
 from glitnir_mcp.pages import PATH
 from tests.conftest import BROM, MIRA, Player
 from tests.map_service import map_file
@@ -235,6 +235,9 @@ async def test_every_map_is_drawn(watched: Watched, dice: Dice, name: str) -> No
         ("river-crossing", "Water, double movement"),
         ("buried-temple", "Loose sand, double movement"),
         ("spider-temple", "Water or webs, double movement"),
+        ("oasis-camp", "Water, sand, brush or fire, double movement"),
+        ("bazaar-street", "Rubble, double movement"),
+        ("mushroom-market", "Water, double movement"),
     ],
 )
 async def test_the_legend_tells_the_ground_that_has_no_way_in(
@@ -243,6 +246,28 @@ async def test_the_legend_tells_the_ground_that_has_no_way_in(
     dice(3)
     await watched.start(monsters=["zombie"], map=name)
     assert words in await watched.page()
+
+
+@pytest.mark.parametrize("name", ["rooftops", "bazaar-street"])
+async def test_no_low_thing_is_drawn_across_a_drop(
+    watched: Watched, dice: Dice, name: MapName
+) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map=name)
+    scene = battle_map(name, distance_ft=30).scene
+    drawn: list[str] = []
+    for box in drawing(await watched.page()).iter("rect"):
+        if box.get("rx") != "5":
+            continue
+        x, y, wide, high = (float(box.get(key) or 0) for key in ("x", "y", "width", "height"))
+        cells = [
+            f"{column},{row}"
+            for column in range(int(x) // 40, int(x + wide) // 40 + 1)
+            for row in range(int(y) // 40, int(y + high) // 40 + 1)
+        ]
+        assert len({scene.elevation_ft.get(cell, 0) for cell in cells}) == 1, cells
+        drawn += cells
+    assert sorted(drawn) == sorted(scene.cover_cells)
 
 
 @pytest.mark.parametrize(("column", "named"), [(4, True), (44, False)])

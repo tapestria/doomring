@@ -559,7 +559,12 @@ def _tick(x: int, y: int, drop: int, *, across: bool, calm: bool = False) -> str
 
 
 def _low_things(ground: _Ground, theme: Theme) -> Iterator[str]:
-    yield from (_box(theme, block) for block in _blocks(ground.low))
+    """One box for each group, but none across the edge between two heights, which it would hide."""
+    levels: dict[int, set[_Cell]] = {}
+    for cell in ground.low:
+        levels.setdefault(ground.height(cell), set()).add(cell)
+    for cells in levels.values():
+        yield from (_box(theme, block) for block in _blocks(cells))
 
 
 def _box(theme: Theme, block: tuple[int, int, int, int]) -> str:

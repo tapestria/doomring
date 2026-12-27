@@ -53,6 +53,9 @@ MapName = Literal[
     "red-canyon",
     "deep-gate",
     "spider-temple",
+    "oasis-camp",
+    "bazaar-street",
+    "mushroom-market",
 ]
 # How a place can look other than usual, on the page of a fight. No rule knows of it.
 Look = Literal["snow"]
@@ -83,6 +86,9 @@ _ABOUT: dict[MapName, str] = {
     "red-canyon": "One 10 ft bridge over a deep desert gorge, rocks for cover.",
     "deep-gate": "An underground city's gate: foes hold it behind one 10 ft bridge.",
     "spider-temple": "Webbed temple on a causeway, with slow black water on both sides.",
+    "oasis-camp": "A desert camp behind a slow pool, palms and tents for hiding.",
+    "bazaar-street": "Long market street full of stalls, two stairs to 10 ft roofs.",
+    "mushroom-market": "An underground market: giant mushrooms block sight, stalls give cover.",
 }
 
 # Beside a map with heights stands a second drawing: a digit counts steps of 5 ft up from
@@ -460,6 +466,61 @@ _DRAWN: dict[MapName, str] = {
         ######...PPPP....#######
         ########.PPPP.##########
         ########################
+    """,
+    # A pool that slows whoever wades, with dry ways round it on both sides, and the camp behind
+    # it. The foes have the tents and the palms to step out from.
+    "oasis-camp": """
+        ##...~.....=............
+        #...=...##..~....##.....
+        ..~.....##.=..##.##F.F..
+        .......##.....##..F.F##.
+        .....####=~~~~...F...##.
+        PP...##..~~~~~~=.==.....
+        PP.......~~~~~~~....F...
+        PP..=...~~~~~~~~...~....
+        PP......=~~~~~~...F.==..
+        .~##==....~~~~##....==F.
+        ~~##..........##..==..F.
+        ~~##~.=...=....##.F.##..
+        .=~~..~.~......##.F.##..
+        ...........=......~...F#
+    """,
+    # A street between two rows of flat roofs, with planks from roof to roof. The stair in the
+    # north leads up at the party's end, the one in the south at the foes'.
+    "bazaar-street": """
+        ........=.==..=........F..  22222222222222222222222222
+        ......^^..==F...~..==....=  222222112222222..222222222
+        .==...^^.....==...===.==..  222222..2222222...........
+        =.===...=======...===.....  ..........................
+        ..===.......===........FFF  ..........................
+        PPP.....##......##.....FFF  ..........................
+        PPP.....##..##..##......FF  ..........................
+        PPP.....##..##..##..##..FF  ..........................
+        ...##...............##....  ..........................
+        ...##...===.==........===.  ..........................
+        ........======...===..===.  ..........................
+        .........==....vv.==......  22222..22222222..222222222
+        =....~.........vv...F.==..  22222..2222222211222222222
+        .......=..............==..  22222222222222222222222222
+    """,
+    # A cavern with a mushroom three squares wide in its middle, which hides the two sides from
+    # each other, and water in two corners.
+    "mushroom-market": """
+        ##########################
+        #####......#####..##~~~###
+        ###....##....###..##.~~.##
+        ##.....##===............##
+        ##.=.....====..===.......#
+        #...##.........===..==FF.#
+        #PP.##......###.FF....FF.#
+        #PP.........###...==..FF.#
+        #PP.....=...###...==F.FF.#
+        #PP.............===.F....#
+        ##....##.=====..===##..=.#
+        ##.~~~##.===.......##...##
+        ###.~~~~~..=##.........###
+        #####.~~~~.#####.....#####
+        ##########################
     """,
 }
 
