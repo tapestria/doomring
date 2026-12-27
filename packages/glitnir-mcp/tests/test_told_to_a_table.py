@@ -168,7 +168,7 @@ async def test_the_list_shows_what_lasts(player: Player) -> None:
 
 
 async def test_the_list_shows_who_dodges_and_concentrates(player: Player, dice: Dice) -> None:
-    dice(1)
+    dice(2)
     await player.begin(BROM, CLERIC)
     text = await player.play(
         "start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field"

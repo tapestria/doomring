@@ -666,13 +666,72 @@ def sheet(monster: CustomMonster) -> str:
 
 # The traits the engine applies. It knows more by name, but applies nothing of
 # them, or nothing on these maps.
-_PLAYED_TRAITS = frozenset(
+PLAYED_TRAITS = frozenset(
     {
         "legendary_resistance",
         "magic_resistance",
         "pack_tactics",
         "regeneration",
         "undead_fortitude",
+    }
+)
+
+
+# What neither the engine nor a table needs while a fight lasts. Any other trait is told.
+_NOT_FOR_A_FIGHT = frozenset(
+    {
+        "abduct",
+        "air-form",
+        "amorphous",
+        "amphibious",
+        "beast-of-burden",
+        "bound",
+        "celestial-restoration",
+        "compression",
+        "confer-fire-resistance",
+        "demonic-restoration",
+        "diabolical-restoration",
+        "divine-awareness",
+        "draconic-origin",
+        "earth-glide",
+        "elemental-restoration",
+        "ephemeral",
+        "ethereal-sight",
+        "exalted-restoration",
+        "fiendish-restoration",
+        "hellish-restoration",
+        "hold-breath",
+        "illumination",
+        "inscrutable",
+        "iron-scent",
+        "jumper",
+        "limited-amphibiousness",
+        "magic-rope",
+        "probing-telepathy",
+        "running-leap",
+        "sense-magic",
+        "shared-resistances",
+        "shark-telepathy",
+        "shielded-mind",
+        "siege-monster",
+        "soul-bag",
+        "speak-with-beasts-and-plants",
+        "spell-storing",
+        "spider-climb",
+        "spirit-jar",
+        "standing-leap",
+        "succubus-form",
+        "swarm",
+        "telepathic-bond",
+        "training",
+        "treasure-sense",
+        "troll-spawn",
+        "tunneler",
+        "undead-restoration",
+        "vampiric-connection",
+        "water-breathing",
+        "water-form",
+        "web-walker",
     }
 )
 
@@ -702,10 +761,19 @@ def lasting(creature_id: str, block: Monster) -> list[ActiveEffect]:
 def _by_hand(act: Any) -> bool:
     """Whether the rules play nothing of this trait or action."""
     if act.kind == "special":
-        return act.slug != _INVISIBILITY and act.mechanic not in _PLAYED_TRAITS
+        return act.slug != _INVISIBILITY and act.mechanic not in PLAYED_TRAITS
     if act.slug == _MULTIATTACK:
         return False
     return not any(_offensive(activity, act.kind) for activity in act.activities)
+
+
+def traits_to_play(block: Monster) -> list[str]:
+    """The traits that count in a fight and that the rules leave to the storyteller."""
+    return [
+        f"{trait.name}: {' '.join(srd.act_text(block, trait, trait.description).split())}"
+        for trait in block.special_abilities
+        if _by_hand(trait) and trait.slug not in _NOT_FOR_A_FIGHT
+    ]
 
 
 def _offensive(activity: Any, kind: str) -> bool:

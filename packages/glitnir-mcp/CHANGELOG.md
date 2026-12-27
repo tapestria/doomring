@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - More spells and items say what is left to the table once they take hold: Dominate Person, Charm Person,
   Fear, Dissonant Whispers, Slow, Banishment, Harm, Irresistible Dance, Warding Bond, Fire Shield, a Net,
   Iron Bands, Caltrops and others. A Chromatic Orb says when it leaps.
+- A fight starts with the traits of its creatures that the rules engine doesn't play, with their text: a
+  Rakshasa that shrugs off spells, a golem that feeds on lightning, a Dust Mephit that bursts.
 
 ## [0.17.0]
 

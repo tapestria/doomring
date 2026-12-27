@@ -230,6 +230,7 @@ async def start(
     )
     async with replayed(campaign.fight) as battle:
         lead = [_initiative(battle, surprised), *_allies(battle, helpers), *_ways(party)]
+        lead += _traits((*foes, *helpers))
         if spells := lasting.told(campaign, battle.names):
             lead.append(f"Spells from before the fight that count in it: {spells}.")
         if map_file is not None:
@@ -291,6 +292,19 @@ def _member(
 def _lasting(member: EncounterMemberSpec) -> list[ActiveEffect]:
     block = srd.lookup("monsters", member.monster_template_slug or "")
     return stat_blocks.lasting(member.entity_id, block)
+
+
+def _traits(members: Sequence[EncounterMemberSpec]) -> list[str]:
+    """What the engine doesn't play of the stat blocks' traits, once for each."""
+    told = []
+    for slug in dict.fromkeys(member.monster_template_slug or "" for member in members):
+        block = srd.lookup("monsters", slug)
+        if traits := stat_blocks.traits_to_play(block):
+            told.append(
+                f"The rules engine doesn't play these traits of {block.name}, so watch for them "
+                f"and record what they do with make_ruling. {' '.join(traits)}"
+            )
+    return told
 
 
 def _stat_block(campaign: Campaign, name: str) -> str:
