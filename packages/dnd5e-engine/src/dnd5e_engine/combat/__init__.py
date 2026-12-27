@@ -8,5 +8,6 @@ only from the ones before it:
 5. ``effect_projection``
 6. ``area_aiming``
 7. ``event_folding``
+8. ``monster_planning``
 
 None of this is public: hosts import from ``dnd5e_engine``."""
