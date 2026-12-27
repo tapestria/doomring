@@ -6,6 +6,8 @@ of the kind can't hide."""
 from __future__ import annotations
 
 import re
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,7 +16,9 @@ from dnd5e_srd_data import BundledAssetLoader
 from tools.translators.foundry import (
     _ARMOR_CORRECTIONS,
     _ITEM_CORRECTIONS,
+    _USES_CORRECTIONS,
     _apply_item_corrections,
+    translate_generic_item_yaml,
 )
 
 LOADER = BundledAssetLoader()
@@ -40,6 +44,30 @@ def test_the_data_and_the_translator_hold_each_item_correction(which: tuple[str,
     assert _apply_item_corrections(slug, [activity]) == [activity]
     [bare] = _apply_item_corrections(slug, [activity.model_copy(update=_emptied(activity))])
     assert _holds(bare.model_dump(mode="json"), fields)
+
+
+def test_a_potion_is_used_up_when_it_is_drunk() -> None:
+    """SRD 5.2 Potions: "Once used, a potion takes effect immediately, and it is used up"."""
+    potions = 0
+    for item in map(LOADER.get_item, LOADER.list_slugs("items")):
+        assert item is not None
+        if re.match(r"(Potion|Oil|Elixir|Philter)\b", item.name) and item.activities:
+            assert item.uses is not None, item.slug
+            assert (item.uses.max, item.uses.auto_destroy) == ("1", True), item.slug
+            potions += 1
+    assert potions > 20
+
+
+def test_the_translator_gives_the_uses_that_upstream_lacks(tmp_path: Path) -> None:
+    for slug, uses in _USES_CORRECTIONS.items():
+        source = tmp_path / f"{slug}.yml"
+        source.write_text(f"name: {slug}\nsystem:\n  identifier: {slug}\n")
+        item = translate_generic_item_yaml(
+            source, ingest_date=date(2026, 5, 30), ingest_version="test"
+        )
+        shipped = LOADER.get_item(slug)
+        assert shipped is not None
+        assert item.uses == shipped.uses == uses
 
 
 def _emptied(activity: Any) -> dict[str, Any]:

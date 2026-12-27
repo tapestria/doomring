@@ -29,6 +29,7 @@ Lockstep release with `dnd5e-engine` 0.15.0 and `nat20-bridge` 0.15.0.
   needs no Concentration.
 - Every potion takes the Bonus Action, as the SRD's Magic Item Categories say. The six Potions of Giant
   Strength, the Potions of Longevity and Resistance, and the Elixir of Health had the action.
+- A Potion of Mind Reading has its one use and is used up. It had none, so one potion lasted for ever.
 - The effect of Alchemist's Fire is called "Burning", without a full stop.
 
 ## [0.14.0]

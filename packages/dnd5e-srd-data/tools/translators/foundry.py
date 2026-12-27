@@ -1077,6 +1077,13 @@ _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
 }
 
 
+#: SRD 5.2 Potions: "Once used, a potion takes effect immediately, and it is used up." Upstream
+#: gives this one no uses, and the use it spends (``consumption``) was spent on nothing.
+_USES_CORRECTIONS: dict[str, ItemUses] = {
+    "potion-of-mind-reading": ItemUses(max="1", auto_destroy=True),
+}
+
+
 def _merged(value: Any, fields: Any) -> Any:
     if not isinstance(value, dict) or not isinstance(fields, dict):
         return fields
@@ -2438,7 +2445,7 @@ def translate_generic_item_yaml(
         passive_effects=_passive_effects(doc),
         requires_attunement=requires_attunement,
         attunement_constraint=attunement_constraint,
-        uses=_item_uses(system),
+        uses=_USES_CORRECTIONS.get(slug, _item_uses(system)),
     )
 
     subdir = _pack_subdir(yaml_path)
