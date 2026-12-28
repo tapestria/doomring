@@ -1137,8 +1137,10 @@ The options that lower an account's limits are off by default:
   lines that begin with `#` don't count. The file is read anew each time, so a change counts from the
   next call: write a new file and rename it into place. If it can't be read, nobody is limited and a
   warning is logged.
-- A refusal names the `--limits-page`, and with it gives the last 6 characters of the account's id,
-  so that a player can tell which account a chat uses.
+- A refusal names the `--limits-page`, for what each plan includes, and tells the assistant not to
+  recommend a purchase. Give it a page that only informs: an app in ChatGPT
+  [may not link](https://developers.openai.com/apps-sdk/app-submission-guidelines) to one that
+  starts an upgrade, a subscription or a purchase.
 
 ## License
 

@@ -436,7 +436,7 @@ class _Tools:
             return None
         if not self._allowance.limited(row.owner):
             return None
-        return self._allowance.no_character(row.owner, [c.name for c in living])
+        return self._allowance.no_character([c.name for c in living])
 
     def _room(self, row: Row) -> int:
         """How many more living heroes the campaign can have."""
@@ -2001,7 +2001,7 @@ class _AccountTools(_Tools):
             )
         except FullError as full:
             instead = adventures.instead(title)
-            raise GameError(allowance.no_campaign(account, full.names, instead)) from full
+            raise GameError(allowance.no_campaign(full.names, instead)) from full
         ready = (
             f"Campaign {title!r} is ready and saved to the player's account. Its code is {code}\n"
             f"In a later chat, list_campaigns finds it again. {following}"
