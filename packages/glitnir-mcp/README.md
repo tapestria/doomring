@@ -834,10 +834,12 @@ only for the account that began it. `list_campaigns` shows them, each with its c
 `get_srd_entry` and `roll_dice` need no account. The server keeps nothing about a player but the
 account's id, and until when a browser is signed in to the page of a fight.
 
-An account can have 50 campaigns, each with a name of its own. A campaign holds 6 living and 20
-characters in all. `delete_campaign` removes a campaign for good. The
-[privacy policy](https://glitnir.tapestria.quest/privacy/) says what is kept and how to have it
-deleted.
+Without a plan, an account can have one campaign at a time, with four living characters. With the
+Glitnir plan it can have 50 campaigns, with 6 living characters each. Only a new campaign or a new
+character above that is refused: what is there stays and can be played on. NPCs don't count until they
+join the party. Each campaign has a name of its own and holds 20 characters in all. `delete_campaign`
+removes a campaign for good. The [privacy policy](https://glitnir.tapestria.quest/privacy/) says what
+is kept and how to have it deleted.
 
 A fight that is open while Glitnir is updated may be closed by the next action, because the same
 dice could then give another result. The characters keep what they had after the last one.
@@ -1156,5 +1158,5 @@ affiliated with or endorsed by Wizards of the Coast.
 
 ---
 
-Glitnir and Doomring are free to use. Both come from [Tapestria](https://tapestria.quest), a
-persistent AI RPG by a solo developer.
+Doomring is open source. Glitnir is free for one campaign at a time with four living characters. Both
+come from [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo developer.
