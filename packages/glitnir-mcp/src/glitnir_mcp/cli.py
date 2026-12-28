@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 
 from glitnir_mcp.allowance import Allowance
 from glitnir_mcp.answering import Answering
@@ -37,6 +39,7 @@ _LOGGER = logging.getLogger("glitnir_mcp")
 _MOST_BYTES = 256 * 1024
 # From the environment: other programs can read a command line.
 _MAPS_KEY = "GLITNIR_MCP_MAPS_KEY"
+_OPENAI_CHALLENGE = "/.well-known/openai-apps-challenge"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -105,6 +108,12 @@ def _parser() -> argparse.ArgumentParser:
         help="HTTP with sign-in: the address of a map server on a private network. Its tools are "
         "offered beside this server's, and a fight can take place on its maps. Its key is in "
         "GLITNIR_MCP_MAPS_KEY",
+    )
+    parser.add_argument(
+        "--openai-challenge",
+        metavar="CODE",
+        help="HTTP: the code by which OpenAI checks who owns the address, for ChatGPT's directory. "
+        "It is public. One that begins with a dash is written --openai-challenge=CODE",
     )
     parser.add_argument(
         "--calls-per-minute",
@@ -246,6 +255,9 @@ def _serve(
         transport_security=TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins),
     )
     app.add_middleware(Answering, store=store)
+    if args.openai_challenge:
+        code = PlainTextResponse(args.openai_challenge)
+        app.router.routes.append(Route(_OPENAI_CHALLENGE, code))
     if sign_in:
         issuer = Issuer(args.sign_in_issuer)
         if args.pages_client_id is not None:

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge`, where OpenAI checks who owns
+  the address before an app can be in ChatGPT's directory.
+
 ### Fixed
 
 - Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no
