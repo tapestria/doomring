@@ -117,18 +117,19 @@ async def test_calls_at_once_stay_within_the_limits(tmp_path: Path, unlimited: P
 
 async def test_the_refusals_say_what_stands_in_the_way(tmp_path: Path, unlimited: Path) -> None:
     with _server(tmp_path, *_limits(unlimited)) as glitnir:
-        async with glitnir.player("user_abc7Kq2Zx") as player:
+        async with glitnir.player("user_told") as player:
             await player.begin(BROM, _PIP)
             other = (
-                "If the player says they already have a plan, this chat may use another account: "
-                "its id ends in 7Kq2Zx."
+                "If the player says they already have a plan, this chat may be signed in to "
+                "another Tapestria account."
             )
             assert await player.refused("start_campaign", name="Second") == (
                 "Error executing tool start_campaign: No campaign was begun, and nothing was "
                 "changed. This account can keep 1 campaign at a time and has 'The Sunken Keep'. "
                 "To go on with it, call list_campaigns. What each plan includes is at "
-                f"{_PAGE}. Tell the player this plainly. Delete a campaign only if the player "
-                f"asks for it themselves, and say first that it can't be undone. {other}"
+                f"{_PAGE}. Tell the player this plainly, and don't recommend a purchase. Delete "
+                "a campaign only if the player asks for it themselves, and say first that it "
+                f"can't be undone. {other}"
             )
             # A name that is taken is still answered as that.
             assert "Continue it with get_campaign" in await player.refused(
@@ -138,8 +139,8 @@ async def test_the_refusals_say_what_stands_in_the_way(tmp_path: Path, unlimited
                 "Error executing tool add_character: Nothing was saved. A campaign on this "
                 "account can have 2 living characters, and this one has 2: Brom and Pip. They "
                 f"can be played as before. What each plan includes is at {_PAGE}. Tell the "
-                "player this plainly. Don't replace or delete anything to make room unless the "
-                f"player asks. {other}"
+                "player this plainly, and don't recommend a purchase. Don't replace or delete "
+                f"anything to make room unless the player asks. {other}"
             )
             assert "call add_character again with `replaces`" in await player.denied(
                 "add_character", **_PIP
@@ -304,8 +305,8 @@ async def test_one_limit_alone_without_a_page(tmp_path: Path) -> None:
             assert await player.denied("add_character", **_PIP) == (
                 "Error executing tool add_character: Nothing was saved. A campaign on this "
                 "account can have 1 living character, and this one has 1: Brom. They can be "
-                "played as before. Tell the player this plainly. Don't replace or delete "
-                "anything to make room unless the player asks."
+                "played as before. Tell the player this plainly, and don't recommend a purchase. "
+                "Don't replace or delete anything to make room unless the player asks."
             )
             await player.call("start_campaign", name="Solo again")
 

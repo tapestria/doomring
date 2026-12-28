@@ -67,5 +67,5 @@ demo is a plain ASGI app any host can run.
 
 ---
 
-Glitnir and Doomring are free to use. Both come from [Tapestria](https://tapestria.quest), a
-persistent AI RPG by a solo developer.
+Doomring is open source. Glitnir is free for one campaign at a time with four living characters. Both
+come from [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo developer.

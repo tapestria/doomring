@@ -39,5 +39,5 @@ make check
 ---
 
 [Glitnir](https://glitnir.tapestria.quest/), the game master toolkit for AI chat apps, is built on
-Doomring. Both are free to use
-and come from [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo developer.
+Doomring. Both come from [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo
+developer.

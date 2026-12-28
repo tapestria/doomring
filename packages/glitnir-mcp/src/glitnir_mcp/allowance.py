@@ -40,12 +40,11 @@ class Allowance:
         listed = {line.strip() for line in lines if not line.lstrip().startswith("#")}
         return account not in listed
 
-    def no_campaign(self, account: str, names: Sequence[str], instead: str) -> str:
+    def no_campaign(self, names: Sequence[str], instead: str) -> str:
         """Why no campaign was begun. ``names`` are the account's, the last played first.
         ``instead`` is what the player can do without a new one, if there is anything."""
         has = repr(names[0]) if len(names) == 1 else f"{len(names)}, the last played {names[0]!r}"
         return self._refusal(
-            account,
             "No campaign was begun, and nothing was changed. This account can keep "
             f"{_count(self.campaigns, 'campaign')} at a time and has {has}. To go on with it, "
             f"call list_campaigns.{instead}",
@@ -53,25 +52,24 @@ class Allowance:
             "can't be undone.",
         )
 
-    def no_character(self, account: str, names: Sequence[str]) -> str:
+    def no_character(self, names: Sequence[str]) -> str:
         """Why no character was added. ``names`` are the campaign's living ones."""
         *first, last = names
         together = f"{', '.join(first)} and {last}" if first else last
         return self._refusal(
-            account,
             "Nothing was saved. A campaign on this account can have "
             f"{_count(self.living, 'living character')}, and this one has {len(names)}: "
             f"{together}. They can be played as before.",
             "Don't replace or delete anything to make room unless the player asks.",
         )
 
-    def _refusal(self, account: str, what: str, care: str) -> str:
-        said = [what, "Tell the player this plainly.", care]
+    def _refusal(self, what: str, care: str) -> str:
+        said = [what, "Tell the player this plainly, and don't recommend a purchase.", care]
         if self.page:
             said.insert(1, f"What each plan includes is at {self.page}.")
             said.append(
-                "If the player says they already have a plan, this chat may use another "
-                f"account: its id ends in {account[-6:]}."
+                "If the player says they already have a plan, this chat may be signed in to "
+                "another Tapestria account."
             )
         return " ".join(said)
 

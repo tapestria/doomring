@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge`, where OpenAI checks who owns
   the address before an app can be in ChatGPT's directory.
 
+### Changed
+
+- A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend
+  a purchase, and no longer gives the end of the account's id. With a `--limits-page` it says instead that
+  the chat may be signed in to another account.
+
 ### Fixed
 
 - Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no
