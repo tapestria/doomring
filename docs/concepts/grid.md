@@ -110,7 +110,9 @@ Movement a creature does not choose — Thunderwave's push today — goes throug
 `push_combatant(live, target_id, origin_cell, distance_ft)` and emits
 `CombatantMoved(..., forced=True)` rather than `ActorMoved`, so a renderer can
 distinguish "is pushed 10 feet" from "moves". Forced movement provokes no
-opportunity attack and spends none of the target's budget.
+opportunity attack and spends none of the target's budget. "Straight away" is the line
+from `origin_cell` through the target, cell by cell: whoever stands eleven columns over and
+one row up is pushed along that row.
 
 ### Teleporting
 

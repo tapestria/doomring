@@ -13,6 +13,7 @@ import math
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from functools import lru_cache
+from itertools import count, islice
 from typing import Literal, Protocol, runtime_checkable
 
 from dnd5e_engine.specs import GridScene, LightLevel, Obscurement, WallSegment
@@ -180,6 +181,23 @@ def _bresenham_cells(x0: int, y0: int, x1: int, y1: int) -> tuple[str, ...]:
             y += sy
         cells.append(cell_id(x, y))
     return tuple(cells)
+
+
+def _line(origin: str, target: str, *, beyond: bool = False) -> Iterator[str]:
+    """The cells between two others on the straight line that joins them, or those of the same
+    line ``beyond`` the target, without end. A line that runs just between two cells takes the
+    one farther from the axis: a knight's move away, a push goes diagonally first."""
+    oc, orow = parse_cell(origin)
+    tc, tr = parse_cell(target)
+    dc, dr = tc - oc, tr - orow
+    length = max(abs(dc), abs(dr))
+
+    def at(step: int, whole: int) -> int:
+        part = (2 * step * abs(whole) + length) // (2 * length)
+        return part if whole > 0 else -part
+
+    for step in count(length + 1) if beyond else range(1, length):
+        yield cell_id(oc + at(step, dc), orow + at(step, dr))
 
 
 @runtime_checkable
@@ -775,23 +793,17 @@ class GridTopology:
         """Forced movement "straight away from" ``origin``: the cells a creature
         at ``target`` crosses when pushed ``distance_ft`` (SRD 5.2 Thunderwave
         "pushed 10 feet away from you", Push mastery "straight away from
-        yourself"). Direction is the sign of ``target - origin`` per axis (one
-        of the 8 grid directions). The walk stops early at the grid edge, a
+        yourself"): along the line from ``origin`` through ``target``
+        (``_line``). The walk stops early at the grid edge, a
         blocked cell, a wall, a corner cut, a ledge (``edge_distance`` is
         ``None``) or an occupied cell — the creature is moved as far as it can go
         and never falls. Grid-only; not part of ``SpatialTopology``."""
         if not self._in_bounds(origin) or not self._in_bounds(target) or origin == target:
             return []
-        oc, orow = parse_cell(origin)
-        tc, tr = parse_cell(target)
-        sdc = (tc > oc) - (tc < oc)
-        sdr = (tr > orow) - (tr < orow)
         occupied = set(occupied_cells)
         out: list[str] = []
         current = target
-        for _ in range(distance_ft // self._cell_size_ft):
-            cc, cr = parse_cell(current)
-            nxt = cell_id(cc + sdc, cr + sdr)
+        for nxt in islice(_line(origin, target, beyond=True), distance_ft // self._cell_size_ft):
             if (
                 not self._in_bounds(nxt)
                 or nxt in occupied
@@ -801,6 +813,11 @@ class GridTopology:
             out.append(nxt)
             current = nxt
         return out
+
+    def way_toward(self, origin: str, target: str) -> list[str]:
+        """The cells between ``origin`` and ``target`` for a move "straight toward" it, in
+        order, whatever stands or lies in them."""
+        return [*_line(origin, target)]
 
     def _block(self, left: int, top: int, side: int) -> list[str]:
         cells = (cell_id(left + c, top + r) for c in range(side) for r in range(side))

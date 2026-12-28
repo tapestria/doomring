@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `choose_reaction`, and are in `REACTION_FEATURES`. Uncanny Dodge comes with the trigger
   `"damaged_by_attack"` and halves the whole attack, rounded down and before Resistance. Superior Hunter's
   Defense comes with `"damaged"` and gives Resistance to one type until the current turn ends.
+- `GridTopology.way_toward`: the cells on the straight line between two others.
 - An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
 - Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
   straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
@@ -21,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PlayerIntent.brutal_strike` makes an `attack` a Brutal Strike (Barbarian 9), with Reckless Attack in the
   same intent or in force already: no Advantage, 1d10 more damage on a hit (2d10 at level 17,
   `DamageApplied.brutal_strike`), and the effects it names: `forceful-blow`, with `target_zone_id` for the
-  way after it, `hamstring-blow`, and from level 13 `staggering-blow` and `sundering-blow`. `AttackFailed`
+  way after it, a cell on the straight line to the target, `hamstring-blow`, and from level 13
+  `staggering-blow`, which leaves the effects Staggered and Off Balance, and `sundering-blow`. `AttackFailed`
   has the new reasons `not_reckless`, `no_strength_attack`, `used_this_turn` and `one_effect`.
 
 ### Fixed
@@ -34,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Who ends a turn in the space of another living creature falls Prone, unless it is Tiny or the larger of
   the two, or one of them is a swarm. `ConditionApplied.in_the_space_of` names the other. This happens when
   something stops a creature on its way through an ally's space, as webs do.
+- A push goes along the straight line from the pusher through the creature. It went at 45 degrees for
+  anybody who stood off the row, the column and the diagonal, which Repelling Blast does at range.
+  Cloudkill drifts the same way.
+- A spell with a Verbal component that is cast as a Reaction, such as Shield, ends being hidden.
 
 ### Changed
 

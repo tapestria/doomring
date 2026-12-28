@@ -61,6 +61,13 @@ def test_a_hit_pushes_ten_feet() -> None:
     assert events(live, CombatantMoved)[0].forced
 
 
+def test_it_pushes_along_the_line_of_the_beam() -> None:
+    """Eight columns over and one row down: what lies across the corner is not behind the foe."""
+    scene = GridScene(width=12, height=6, blocked_cells=[cell_id(9, 2)])
+    live = _blast(_foe(zone_id=cell_id(8, 1)), scene=scene)
+    assert _pushed(live) == [(FOE, 10, cell_id(10, 1))]
+
+
 def test_only_with_the_invocation() -> None:
     assert _pushed(_blast(invocation=False)) == []
 

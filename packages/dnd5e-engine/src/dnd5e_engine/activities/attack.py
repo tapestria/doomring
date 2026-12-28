@@ -354,7 +354,8 @@ def resolve_attack(
                 cleave_fired = True
                 _resolve_cleave_chain(
                     activity,
-                    ctx,
+                    # A Brutal Strike was the roll against the creature that was named.
+                    replace(ctx, brutal_dice=None),
                     weapon,
                     ctx.cleave_candidate,
                     governing_ability,
@@ -1104,22 +1105,26 @@ def _is_ranged_spell_attack(activity: AttackActivity, weapon: Weapon | None) -> 
 def _weapon_default_ability(weapon: Weapon, ctx: ActivityResolutionContext) -> str:
     """SRD default attack/damage ability for a weapon with no explicit ability.
 
-    * ranged weapon (``weapon_category`` in the ranged set) → DEX.
     * finesse weapon (the ``finesse`` ``WeaponProperty``) → the better of the
-      caster's STR/DEX modifier (SRD §Finesse: the wielder chooses).
+      caster's STR/DEX modifier (SRD §Finesse: the wielder chooses), a Dart too,
+      which is ranged.
+    * any other ranged weapon (``weapon_category`` in the ranged set) → DEX.
     * otherwise (melee non-finesse) → STR.
-
-    A weapon that is both ranged AND finesse (none in the SRD corpus, but the
-    schema permits it) takes the finesse better-of branch, matching SRD intent
-    that finesse always grants the STR/DEX choice.
     """
-    if WeaponProperty.FINESSE in weapon.properties:
-        if ctx.caster.reckless:
-            return "str"  # SRD 5.2 Reckless Attack's Advantage is for Strength
-        return "str" if ctx.ability_mod("str") >= ctx.ability_mod("dex") else "dex"
-    if weapon.weapon_category in _RANGED_CATEGORIES:
+    if not can_take_strength(weapon):
         return "dex"
+    # SRD 5.2 Reckless Attack's Advantage is for Strength.
+    if WeaponProperty.FINESSE in weapon.properties and not ctx.caster.reckless:
+        return "str" if ctx.ability_mod("str") >= ctx.ability_mod("dex") else "dex"
     return "str"
+
+
+def can_take_strength(weapon: Weapon) -> bool:
+    """Whether an attack with ``weapon`` is Strength-based, or can be by its wielder's choice."""
+    return (
+        WeaponProperty.FINESSE in weapon.properties
+        or weapon.weapon_category not in _RANGED_CATEGORIES
+    )
 
 
 def _attack_bonus(

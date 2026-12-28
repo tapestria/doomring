@@ -119,6 +119,31 @@ def test_shield_turns_the_hit_that_triggered_it() -> None:
     assert live.spell_slots_by_entity[WIZARD][1] == 1
 
 
+@pytest.mark.parametrize(("spell", "seen"), [("shield", True), ("counterspell", False)])
+def test_a_verbal_reaction_ends_being_hidden(spell: str, seen: bool) -> None:
+    """SRD 5.2 Hide: "The condition ends on you immediately after ... you cast a spell with a
+    Verbal component", as Shield is and Counterspell isn't."""
+    corner = GridScene(width=10, height=10, cover_cells={cell_id(0, 0): "three_quarters"})
+    offers, choose = _asked(True)
+    foes = {"shield": "brown-bear", "counterspell": "mage"}
+    with rng_factory(_d20s(15)):
+        handle, live = start(
+            [_wizard(dexterity=20)],
+            seed=1,
+            encounter=[foe(monster_template_slug=foes[spell])],
+            grid_scene=corner,
+            choose_reaction=choose,
+        )
+    act(handle, WIZARD, intent_type="hide")
+    assert "invisible" in live.active_conditions[WIZARD]
+    act(handle, WIZARD, intent_type="pass")
+    monster_turn(handle)
+    assert [offer.spell_id for offer in offers] == [spell]
+    assert ("invisible" not in live.active_conditions[WIZARD]) is seen
+    attacks = [e.advantage for e in events(live, AttackRolled)]
+    assert attacks == (["disadvantage", "normal"] if seen else [])
+
+
 class _Paths(BundledAssetLoader):
     """The bundled data, whose spells answer to ``host/<slug>`` too."""
 

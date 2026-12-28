@@ -203,7 +203,9 @@ one `cell_size_ft` apart in height. A scene without heights takes none of the pa
   its space lies above the line between the middles of the two spaces, which on level
   ground it always does. That is the engine's reading of "covers at least half of the
   target" too.
-- **Pushes.** `push_path` asks `edge_distance`, so a push stops at a ledge, up or down.
+- **Pushes.** `push_path` asks `edge_distance`, so a push stops at a ledge, up or down. Its
+  cells, and those of `way_toward` for a move "straight toward" somebody, are the nearest ones
+  to the straight line between two cells (`_line`), which looks at columns and rows alone.
 - **Areas.** A Sphere follows from the distance. A Cone, Cube and Line have one outline at
   every height, cut off `size_ft` above and below their origin.
 - **The monster AI's walk.** On level ground the way to a target always leads through the

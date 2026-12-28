@@ -103,6 +103,7 @@ from dnd5e_engine.activities.actor_stats import (
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.attack import (
     STUDIED_ATTACKS,
+    can_take_strength,
     expected_weapon_damage,
     is_melee_attack,
     is_monk_weapon,
@@ -184,7 +185,7 @@ from dnd5e_engine.combat.area_aiming import (
 from dnd5e_engine.combat.brutal_strike import (
     FORCEFUL_BLOW,
     HAMSTRUNG,
-    STAGGERED,
+    OFF_BALANCE,
     brutal_strike_choice,
     brutal_strike_dice,
     brutal_strike_refusal,
@@ -9125,10 +9126,11 @@ def _brutal_blows(
     if "brutal_hit" not in actx.spent_once or target is None:
         return
     for blow in intent.brutal_strike:
-        left = left_by(blow, attacker_id, target.entity_id)
         if blow == FORCEFUL_BLOW:
             push_combatant(live, target.entity_id, live.actor_zone[attacker_id], 15)
-        elif left is not None and target.entity_id not in live.dead_ids:
+        for left in left_by(blow, attacker_id, target.entity_id):
+            if target.entity_id in live.dead_ids:
+                break
             # "A target can be affected by only one Hamstring Blow at a time - the most recent
             # one", and the barbarian's own earlier blow of another kind goes on no further.
             for older in list(live.active_effects.get(target.entity_id, [])):
@@ -9146,15 +9148,14 @@ def _follow_the_blow(live: _LiveCombat, mover_id: str, target_id: str, destinati
     here, there = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
     if mover is None or here is None or there is None or _cell_feared(live, mover) == there:
         return
+    way = live.topology.way_toward(here, there)
+    if destination not in way or destination in _occupied_cells(live, exclude=(mover_id,)):
+        return
+    path = [here, *way[: way.index(destination) + 1]]
     barred, slow = _spaces_in_the_way(live, mover_id)
     half = _effective_speed(mover, live) // 2
-    path = live.topology.shortest_path(here, destination, avoid=barred, slow=slow)
-    away = [live.topology.distance_ft(cell, there) or 0 for cell in path]
-    if (
-        destination in _occupied_cells(live, exclude=(mover_id,))
-        or any(later >= earlier for earlier, later in itertools.pairwise(away))
-        or (_path_total_distance(live.topology, path, slow=slow) or 0) > half
-    ):
+    walked = _path_total_distance(live.topology, path, slow=slow)
+    if walked is None or walked > half or not barred.isdisjoint(path):
         return
     _update_combatant(live, mover_id, movement_remaining=half, disengaging_this_turn=True)
     _walk_path(live, mover_id, path)
@@ -10216,6 +10217,8 @@ def _cast_as_reaction(
         ),
     )
     _emit_spell_cast(live, reactor.entity_id, spell, slot_level)
+    if SpellComponent.VOCAL in spell.components:
+        _break_hide(live, reactor.entity_id)
     payload = _build_hydration_payload(live)
     return build_activity_context(
         reactor,
@@ -10652,7 +10655,7 @@ def _brutal_strike_failure(
     reckless = current.reckless or rider == _RECKLESS_ATTACK
     reason = brutal_strike_refusal(live, current, intent, reckless=reckless)
     weapon = get_lib_loader().get_weapon(intent.weapon_id or "")
-    if reason is None and weapon is not None and weapon.weapon_category.endswith("_ranged"):
+    if reason is None and weapon is not None and not can_take_strength(weapon):
         reason = "no_strength_attack"
     if reason is None:
         return None
@@ -11463,7 +11466,7 @@ def _opportunity_attackers(
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
             continue
-        if any(_live_effect(live, reactor_id, e) for e in (_ADDLED_EFFECT_ID, STAGGERED)):
+        if any(_live_effect(live, reactor_id, e) for e in (_ADDLED_EFFECT_ID, OFF_BALANCE)):
             continue
         if _spares_turned(live, reactor_id, mover_id):
             continue

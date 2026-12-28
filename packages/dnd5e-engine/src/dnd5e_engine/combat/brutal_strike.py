@@ -36,22 +36,26 @@ _GIVEN_BY: Final[Mapping[BrutalStrikeEffect, str]] = {
 
 HAMSTRUNG: Final = "effect:hamstrung"
 STAGGERED: Final = "effect:staggered"
+OFF_BALANCE: Final = "effect:off-balance"
 SUNDERED: Final = "effect:sundered"
 
-# What each blow leaves: its id, its name, and the changes it makes. SRD 5.2 Hamstring Blow:
+# What each blow leaves: the id, the name and the changes of each effect. SRD 5.2 Hamstring Blow:
 # "The target's Speed is reduced by 15 feet"; Staggering Blow: "Disadvantage on the next saving
-# throw it makes".
-_LEAVES: Final[Mapping[str, tuple[str, str, tuple[tuple[str, int], ...]]]] = {
-    "hamstring-blow": (HAMSTRUNG, "Hamstrung", (("speed.walk.bonus", -15),)),
+# throw it makes, and it can't make Opportunity Attacks", of which the save ends only the first.
+_LEAVES: Final[Mapping[str, tuple[tuple[str, str, tuple[tuple[str, int], ...]], ...]]] = {
+    "hamstring-blow": ((HAMSTRUNG, "Hamstrung", (("speed.walk.bonus", -15),)),),
     "staggering-blow": (
-        STAGGERED,
-        "Staggered",
-        tuple(
-            (f"system.abilities.{ability}.save.roll.mode", -1)
-            for ability in ("str", "dex", "con", "int", "wis", "cha")
+        (
+            STAGGERED,
+            "Staggered",
+            tuple(
+                (f"system.abilities.{ability}.save.roll.mode", -1)
+                for ability in ("str", "dex", "con", "int", "wis", "cha")
+            ),
         ),
+        (OFF_BALANCE, "Off Balance", ()),
     ),
-    "sundering-blow": (SUNDERED, "Sundered", ()),
+    "sundering-blow": ((SUNDERED, "Sundered", ()),),
 }
 
 BrutalStrikeRefusal = Literal[
@@ -91,30 +95,33 @@ def brutal_strike_dice(attacker: Combatant, intent: PlayerIntent) -> str | None:
     return str(_scale_values_of(attacker)["barbarian.brutal-strike"])
 
 
-def left_by(blow: BrutalStrikeEffect, attacker_id: str, target_id: str) -> ActiveEffect | None:
-    """What ``blow`` leaves on its target "until the start of your next turn", if anything."""
-    if blow not in _LEAVES:
-        return None
-    effect_id, name, changes = _LEAVES[blow]
+def left_by(blow: BrutalStrikeEffect, attacker_id: str, target_id: str) -> list[ActiveEffect]:
+    """What ``blow`` leaves on its target "until the start of your next turn"."""
     feature = _GIVEN_BY[blow]
-    return ActiveEffect(
-        id=effect_id,
-        name=name,
-        origin=f"cast:{name.lower()}:{attacker_id}",
-        target_id=target_id,
-        changes=[ActiveEffectChange(key=key, mode="add", value=value) for key, value in changes],
-        flags={"until_start_of_next_turn_of": attacker_id},
-        source=EffectSource(
-            kind="feature",
-            id=feature,
-            name="Brutal Strike" if feature == _BRUTAL_STRIKE else "Improved Brutal Strike",
-        ),
-    )
+    return [
+        ActiveEffect(
+            id=effect_id,
+            name=name,
+            origin=f"cast:{effect_id.removeprefix('effect:')}:{attacker_id}",
+            target_id=target_id,
+            changes=[
+                ActiveEffectChange(key=key, mode="add", value=value) for key, value in changes
+            ],
+            flags={"until_start_of_next_turn_of": attacker_id},
+            source=EffectSource(
+                kind="feature",
+                id=feature,
+                name="Brutal Strike" if feature == _BRUTAL_STRIKE else "Improved Brutal Strike",
+            ),
+        )
+        for effect_id, name, changes in _LEAVES.get(blow, ())
+    ]
 
 
 __all__ = [
     "FORCEFUL_BLOW",
     "HAMSTRUNG",
+    "OFF_BALANCE",
     "STAGGERED",
     "SUNDERED",
     "BrutalStrikeRefusal",

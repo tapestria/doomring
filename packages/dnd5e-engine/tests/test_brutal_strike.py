@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from dnd5e_engine import Adjudication, adjudicate
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -36,7 +37,7 @@ def barbarian(level: int = 9, entity_id: str = HERO, **fields: Any) -> PartyMemb
         entity_id,
         class_slug="barbarian",
         character_level=level,
-        equipment=["greataxe", "handaxe", "shortbow"],
+        equipment=["greataxe", "handaxe", "shortbow", "dart"],
         **({"strength": 18, "dexterity": 14, "hp_current": 300, "hp_max": 300} | fields),
     )
 
@@ -145,7 +146,7 @@ def test_a_forceful_blow_pushes_15_feet_and_the_barbarian_may_follow() -> None:
     assert not combatant(live).disengaging_this_turn
 
 
-@pytest.mark.parametrize("to", [None, cell_id(0, 2), cell_id(4, 0)])
+@pytest.mark.parametrize("to", [None, cell_id(0, 2), cell_id(2, 1), cell_id(3, 2), cell_id(4, 0)])
 def test_the_barbarian_stays_where_the_way_isnt_toward_the_target(to: str | None) -> None:
     live = _forceful(to)
     assert live.actor_zone[FOE] == cell_id(4, 0)
@@ -211,6 +212,32 @@ def test_a_staggering_blow_hinders_one_save_and_the_opportunity_attacks() -> Non
     assert modes == [("disadvantage", ["Staggered"]), ("normal", [])]
 
 
+def test_a_save_ends_the_disadvantage_alone() -> None:
+    """ "it can't make Opportunity Attacks until the start of your next turn", saved or not."""
+    party = [
+        barbarian(13),
+        wizard(zone_id=cell_id(3, 0), spells_known=["acid-splash"]),
+        wizard("char:near", zone_id=cell_id(2, 0), initiative=10),
+        wizard("char:late", zone_id=cell_id(2, 1), initiative=5),
+    ]
+    handle, live = start(party, seed=2, encounter=[foe(**BRUTE)])
+    strike(handle, "staggering-blow")
+    act(handle, HERO, intent_type="pass")
+    act(handle, "char:wiz", intent_type="cast_spell", spell_id="acid-splash", target_id=FOE)
+    assert [s.causes for s in events(live, SaveRolled) if s.target_id == FOE] == [["Staggered"]]
+    act(handle, "char:near", intent_type="move", target_zone_id=cell_id(4, 0))
+    assert rolls(live, FOE) == []
+    act(handle, "char:near", intent_type="pass")
+    act(handle, "char:late", intent_type="pass")
+    monster_turn(handle)
+    act(handle, HERO, intent_type="pass")
+    act(handle, "char:wiz", intent_type="pass")
+    act(handle, "char:near", intent_type="pass")
+    before = len(rolls(live, FOE))
+    act(handle, "char:late", intent_type="move", target_zone_id=cell_id(4, 1))
+    assert [r.is_opportunity_attack for r in rolls(live, FOE)[before:]] == [True]
+
+
 def test_a_sundering_blow_gives_5_to_the_next_attack_of_somebody_else() -> None:
     friend = pc(
         "char:friend",
@@ -256,3 +283,29 @@ def test_a_cleave_after_it_is_an_ordinary_attack() -> None:
     assert second.causes == ["Reckless Attack"]
     assert [dice(d) for d in events(live, DamageApplied)] == [[10, 12], [12]]
     assert not live.active_effects.get("mon:near")
+
+
+def test_a_cleave_is_none_either_when_the_first_roll_had_disadvantage() -> None:
+    encounter = [foe(), foe(entity_id="mon:near", zone_id=cell_id(1, 1))]
+    handle, live = start([barbarian(weapon_masteries=["greataxe"])], seed=2, encounter=encounter)
+    unseen = Adjudication(kind="condition", target_id=FOE, condition="invisible", reason="A mist.")
+    adjudicate(handle, unseen)
+    strike(handle, "forceful-blow")
+    first, second = rolls(live)
+    assert (first.is_hit, second.is_hit, second.cleave) == (True, True, True)
+    assert not any("Brutal Strike" in roll.causes for roll in (first, second))
+    assert [dice(d) for d in events(live, DamageApplied)] == [[12], [12]]
+    assert events(live, CombatantMoved) == []
+    # The turn's Brutal Strike is still there.
+    strike(handle, "forceful-blow", reckless=False, target_id="mon:near")
+    assert rolls(live)[2].causes == ["Brutal Strike"]
+
+
+def test_a_dart_flies_with_strength() -> None:
+    """A Ranged weapon with Finesse, for which Reckless Attack gives Advantage."""
+    target = foe(zone_id=cell_id(3, 0))
+    handle, live = start([barbarian()], seed=2, encounter=[target])
+    strike(handle, "hamstring-blow", weapon_id="dart")
+    assert events(live, AttackFailed) == []
+    assert [r.causes for r in rolls(live)] == [["Brutal Strike"]]
+    assert dice(events(live, DamageApplied)[0]) == [4, 10]
