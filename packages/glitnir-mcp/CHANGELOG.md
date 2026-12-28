@@ -5,18 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.18.0]
 
-More rules that a fight plays by itself, such as Uncanny Dodge and Brutal Strike. The replies in a fight
-come faster and are shorter: by about a tenth on most maps, and by up to half on large ones with walls.
+Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits
+of a Champion, Evasion, Halfling Luck, a Paladin's aura, Divine Strike, how far an item reaches, and what
+ends Invisibility. What the rules engine leaves out of a spell, an item or a creature's traits is said.
+More features play by themselves, such as Uncanny Dodge and Brutal Strike. The replies in a fight come
+faster and are shorter: by about a tenth on most maps, and by up to half on large ones with walls.
 
 A fight that is open during the update is closed once, because it can't be played on by other rules.
 The characters keep the Hit Points, spell slots and items they had after the last action.
 
+It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose changelogs have the rest.
+
 ### Added
 
-- A fight stops and asks about Uncanny Dodge and Superior Hunter's Defense, as it does about Shield. The
-  start of a fight no longer says how to work them out with rulings.
+- Seven built-in maps, which makes 28: `buried-temple`, `red-canyon`, `deep-gate`, `spider-temple`,
+  `oasis-camp`, `bazaar-street` and `mushroom-market`. `start_fight` without a map names them with the
+  others.
+- The bridge and the ruin of "No Light on Tarrow Pass" lie under snow on the page of a fight, where
+  the server has pictures of them in `DIR/moods` beside those of `--pictures DIR`: see
+  [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
+  the line under a picture says that light and weather are only decoration too.
+- A fight stops and asks about Uncanny Dodge and Superior Hunter's Defense, as it does about Shield.
 - Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
   whom the player doesn't want to push.
 - Brutal Strike and Improved Brutal Strike: `attack` with "brutal strike" as `feature` and Forceful Blow,
@@ -25,8 +36,25 @@ The characters keep the Hit Points, spell slots and items they had after the las
 
 ### Changed
 
+- Put pictures of the seven new maps in the folder of `--pictures` together with this version: an older
+  one doesn't know the names and doesn't start. Take them out before you go back to one.
+- `make_ruling` takes a plain number of Hit Points when `rule` names what gives it. Rulings that name a
+  creature, a spell, an item or a feature of the fight as their `rule`, or a spell that such an item casts,
+  aren't among the five that a fight takes, as the server itself asks for those.
+- A fight starts with the Reactions of the heroes that it won't ask about. It no longer says to
+  record Advantage with `make_ruling`, which can't give it.
+- An Opportunity Attack ends a Potion of Invisibility. The replies say so and how to hold the attacks back,
+  when the hero becomes Invisible and when it has happened.
+- Hex and Hunter's Mark move on from a creature at 0 Hit Points without a spell slot: cast it on the next one,
+  Hex from the caster's next turn on. The turn says when, and a `slot_level` that is named anyway isn't spent.
+- Refusals show the way on: how many charges or points `amount` can be, how many feet the way takes over
+  difficult ground or round a wall, which part of Fast Hands a fight plays, which ancestries a Dragonborn can
+  have, and why somebody can't fight and what helps.
+- An item is found in the plural: "potions of healing", "torches".
+- False Life outside a fight says that a fight starts without its Temporary Hit Points, and a Long Rest that
+  ends Aid tells one Hit Point total.
 - Hide spends the action of the turn, so a hero who hides attacks on a later turn. A Rogue's Cunning
-  Action hides with the Bonus Action, as before. The reply no longer asks to leave the action unused.
+  Action hides with the Bonus Action, as before.
 - A reply in a fight draws the map when somebody moved or joined, and once a round in any case. Otherwise
   it says that nobody's place changed in the action. The lines below still say where everyone stands, in
   every reply.
@@ -43,61 +71,6 @@ The characters keep the Hit Points, spell slots and items they had after the las
   stands. So does `get_campaign` while any question is open.
 - A second summoned creature of the same name gets a number, such as "Draconic Spirit 2", and every
   creature keeps its letter on the map when another one leaves.
-
-### Fixed
-
-- A push goes straight away from whoever pushes, also from far off and at a slant. The reply says when
-  Repelling Blast hits somebody whom it can't push.
-- Shield ends being hidden, as every spell with a Verbal component does.
-- A Frightened monster doesn't come nearer to whom it fears.
-- Great Weapon Fighting lifts the dice of Divine Smite, Searing Smite and Shining Smite too.
-- Whoever is stopped in the space of another, by webs for example, and ends the turn there falls Prone,
-  and the reply says why.
-- A Dragon Orb has 7 charges, which its spells spend, and gets 1d4 + 3 of them back at dawn.
-
-## [0.18.0]
-
-Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits
-of a Champion, Evasion, Halfling Luck, a Paladin's aura, Divine Strike, how far an item reaches, and what
-ends Invisibility. What the rules engine leaves out of a spell, an item or a creature's traits is said.
-
-A fight that is open during the update is closed once, because it can't be played on by other rules.
-The characters keep the Hit Points, spell slots and items they had after the last action.
-
-It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose changelogs have the rest.
-
-### Added
-
-- Seven built-in maps, which makes 28: `buried-temple`, `red-canyon`, `deep-gate`, `spider-temple`,
-  `oasis-camp`, `bazaar-street` and `mushroom-market`. `start_fight` without a map names them with the
-  others.
-- The bridge and the ruin of "No Light on Tarrow Pass" lie under snow on the page of a fight, where
-  the server has pictures of them in `DIR/moods` beside those of `--pictures DIR`: see
-  [Pictures of the maps](README.md#pictures-of-the-maps). A fight keeps the look it began with, and
-  the line under a picture says that light and weather are only decoration too.
-
-### Changed
-
-- Put pictures of the seven new maps in the folder of `--pictures` together with this version: an older
-  one doesn't know the names and doesn't start. Take them out before you go back to one.
-- `make_ruling` takes a plain number of Hit Points when `rule` names what gives it, such as the half that
-  Uncanny Dodge leaves. Rulings that name a creature, a spell, an item or a feature of the fight as their
-  `rule`, or a spell that such an item casts, aren't among the five that a fight takes, as the server itself
-  asks for those.
-- A fight starts with what it won't ask about: Uncanny Dodge and the other Reactions of the heroes, and the
-  push of Repelling Blast. For Uncanny Dodge and Superior Hunter's Defense it says how to give half of the
-  damage back. It no longer says to record Advantage with `make_ruling`, which can't give it.
-- An Opportunity Attack ends a Potion of Invisibility. The replies say so and how to hold the attacks back,
-  when the hero becomes Invisible and when it has happened.
-- Hex and Hunter's Mark move on from a creature at 0 Hit Points without a spell slot: cast it on the next one,
-  Hex from the caster's next turn on. The turn says when, and a `slot_level` that is named anyway isn't spent.
-- Refusals show the way on: how many charges or points `amount` can be, how many feet the way takes over
-  difficult ground or round a wall, which part of Fast Hands a fight plays, which ancestries a Dragonborn can
-  have, and why somebody can't fight and what helps.
-- An item is found in the plural: "potions of healing", "torches".
-- False Life outside a fight says that a fight starts without its Temporary Hit Points, a Long Rest that ends
-  Aid tells one Hit Point total, and Hide says that the action it takes by the rules isn't counted, but for a
-  Rogue's Hide with the Bonus Action.
 
 ### Fixed
 
@@ -165,6 +138,14 @@ It runs on `dnd5e-engine`, `dnd5e-srd-data` and `nat20-bridge` 0.15.0, whose cha
   something else as well says which to end, as `option`: 'grapple', 'flames' or the spell. `help` with `option`
   'flames' saves somebody at 0 Hit Points from a failed death save on each turn.
 - A Potion of Mind Reading is used up.
+- A push goes straight away from whoever pushes, also from far off and at a slant. The reply says when
+  Repelling Blast hits somebody whom it can't push.
+- Shield ends being hidden, as every spell with a Verbal component does.
+- A Frightened monster doesn't come nearer to whom it fears.
+- Great Weapon Fighting lifts the dice of Divine Smite, Searing Smite and Shining Smite too.
+- Whoever is stopped in the space of another, by webs for example, and ends the turn there falls Prone,
+  and the reply says why.
+- A Dragon Orb has 7 charges, which its spells spend, and gets 1d4 + 3 of them back at dawn.
 
 ## [0.17.0]
 

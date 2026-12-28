@@ -1214,12 +1214,12 @@ def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
 
 # What a Brutal Strike leaves on the creature it hit, by the engine's name for it.
 _AFTER_A_BLOW = {
-    "Hamstrung": "Its Speed is 15 ft less until {who}'s next turn.",
-    "Staggered": "It has Disadvantage on its next saving throw.",
-    "Off Balance": "It makes no Opportunity Attacks until {who}'s next turn.",
+    "Hamstrung": "{foe}'s Speed is 15 ft less until {who}'s next turn.",
+    "Staggered": "{foe} has Disadvantage on its next saving throw.",
+    "Off Balance": "{foe} makes no Opportunity Attacks until {who}'s next turn.",
     "Sundered": (
-        "The next attack roll of somebody other than {who} against it gets +5, until {who}'s next "
-        "turn."
+        "The next attack roll of somebody other than {who} against {foe} gets +5, until {who}'s "
+        "next turn."
     ),
 }
 
@@ -1240,12 +1240,13 @@ def _brutal_strike(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
         why = "had Disadvantage" if roll.disadvantage_sources else "didn't use Strength"
         return f"This attack {why}, so it was no Brutal Strike, and this turn's isn't spent."
     left = {e.effect.name for e in battle.events if isinstance(e, EffectApplied)}
-    said = [text.format(who=who) for name, text in _AFTER_A_BLOW.items() if name in left]
+    foe = battle.names[roll.target_id]
+    said = [text.format(who=who, foe=foe) for name, text in _AFTER_A_BLOW.items() if name in left]
     followed = any(isinstance(e, ActorMoved) and e.actor_id == me for e in battle.events)
     if roll.is_hit and intent.target_zone_id and not followed:
         said.append(
             f"{who} doesn't follow: {intent.target_zone_id} isn't free, or is more than half "
-            f"their Speed away, or not straight toward {battle.names[roll.target_id]}."
+            f"their Speed away, or not straight toward {foe}."
         )
     return " ".join(said)
 

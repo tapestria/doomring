@@ -5,13 +5,6 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
-
-### Fixed
-
-- A Dragon Orb has its 7 charges and regains 1d4 + 3 of them at dawn. It had none, so its spells never
-  ran out.
-
 ## [0.15.0]
 
 Lockstep release with `dnd5e-engine` 0.15.0 and `nat20-bridge` 0.15.0.
@@ -38,6 +31,8 @@ Lockstep release with `dnd5e-engine` 0.15.0 and `nat20-bridge` 0.15.0.
   Strength, the Potions of Longevity and Resistance, and the Elixir of Health had the action.
 - A Potion of Mind Reading has its one use and is used up. It had none, so one potion lasted for ever.
 - The effect of Alchemist's Fire is called "Burning", without a full stop.
+- A Dragon Orb has its 7 charges and regains 1d4 + 3 of them at dawn. It had none, so its spells never
+  ran out.
 
 ## [0.14.0]
 

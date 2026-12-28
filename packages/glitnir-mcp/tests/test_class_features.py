@@ -230,7 +230,7 @@ async def test_a_brutal_strike_asks_for_an_effect_that_the_level_has(
         text = await player.denied("fight_action", **brutal(option))
         assert "takes one of these as `option`: Forceful Blow, Hamstring Blow." in text
     text = await player.play("fight_action", **brutal("hamstring blow"))
-    assert "Its Speed is 15 ft less until Greta's next turn." in text
+    assert "Shrieker Fungus 1's Speed is 15 ft less until Greta's next turn." in text
 
 
 async def test_a_brutal_strike_can_be_the_second_attack_of_a_reckless_turn(
@@ -244,7 +244,7 @@ async def test_a_brutal_strike_can_be_the_second_attack_of_a_reckless_turn(
     text = await player.play("fight_action", **both)
     assert "hits (Brutal Strike: Advantage given up)" in text
     assert "Disadvantage on its next saving throw" in text and "no Opportunity Attacks" in text
-    assert "somebody other than Greta against it gets +5" in text
+    assert "somebody other than Greta against Ogre 1 gets +5" in text
 
 
 async def test_a_staggered_foe_makes_no_opportunity_attack_after_a_save_either(
@@ -257,8 +257,8 @@ async def test_a_staggered_foe_makes_no_opportunity_attack_after_a_save_either(
     await turn_of(player, "Greta")
     hit = brutal("staggering blow", weapon="maul", targets=["Ogre 1"])
     text = await player.play("fight_action", **hit)
-    assert "It has Disadvantage on its next saving throw." in text
-    assert "It makes no Opportunity Attacks until Greta's next turn." in text
+    assert "Ogre 1 has Disadvantage on its next saving throw." in text
+    assert "Ogre 1 makes no Opportunity Attacks until Greta's next turn." in text
     text += await player.play("fight_action", **hit | {"feature": None, "option": None})
     assert "Staggered on Ogre 1 ends (expended)." in text
     text = await player.play("fight_action", action="move", cell="1,3")
