@@ -276,6 +276,20 @@ def test_what_the_host_was_told_once_is_no_reason_again() -> None:
     ]
 
 
+def test_what_the_targets_have_already_is_no_reason() -> None:
+    """SRD 5.2 Giant Spider, Web: "The target has the Restrained condition until the web is
+    destroyed", which the host applies."""
+    for slug, web in (("giant-spider", "web"), ("ettercap", "web-strand")):
+        assert _first_turn(slug, 11).saves == [web]
+        handle, live = _fight(slug, 11)
+        held = Adjudication(
+            target_id=HERO, kind="condition", condition="restrained", reason="Another's web."
+        )
+        adjudicate(handle, held)
+        turn = _turn(handle, live)
+        assert (turn.saves, turn.steps > 0) == ([], True)
+
+
 # ── near and far ────────────────────────────────────────────────────────────
 
 
@@ -296,6 +310,30 @@ def test_on_equal_worth_it_stays_where_it_is_and_shoots(slug: str, feet: int) ->
         turn = _turn(handle, live)
         assert (turn.steps, turn.attacks, turn.of(DashTaken)) == (0, 1, [])
         assert turn.damage <= {"piercing"}
+
+
+@pytest.mark.parametrize("weak_at", [8, 11])
+def test_who_all_of_a_multiattack_reaches_comes_before_a_weaker_one_far_off(weak_at: int) -> None:
+    """SRD 5.2 Mummy: "The mummy makes two Rotting Fist attacks and uses Dreadful Glare", and
+    the glare alone reaches 60 feet."""
+    weak = pc("char:weak", **WEAK | {"hp_current": 5}, zone_id=cell_id(weak_at, 0))
+    near = pc(**WEAK, zone_id=cell_id(0, 0))
+    handle, live = start(
+        [near, weak],
+        seed=1,
+        encounter=[foe(monster_template_slug="mummy", base_speed=20)],
+        grid_scene=GridScene(width=40, height=10),
+    )
+    act(handle, HERO, intent_type="pass")
+    act(handle, "char:weak", intent_type="pass")
+    turn = _turn(handle, live)
+    assert (turn.attacks, len(turn.saves)) == (2, 1)
+    assert {e.target_id for e in turn.of(AttackRolled)} == {HERO}
+
+
+def test_with_nobody_near_a_multiattack_uses_what_reaches() -> None:
+    turn = _first_turn("mummy", 10)
+    assert (turn.attacks, turn.saves) == (0, ["dreadful-glare"])
 
 
 def test_a_ranged_creature_shoots_from_where_it_stands() -> None:

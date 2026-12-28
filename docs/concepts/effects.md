@@ -94,8 +94,9 @@ own data, `Spell.ending`, read from its text:
 | Somebody beside it takes an action | *Sleep*, *Eyebite*; *Ensnaring Strike*'s check | The `help` intent, naming the held creature |
 
 `get_live(handle).ways_out_by_entity` lists the last two for each held creature, with the
-check and the DC, so a host can offer them. `escape_grapple` tries a grapple first and
-then the spells in the order they caught the creature; its `IntentSubmitted` names the
+check and the DC, so a host can offer them. `escape_grapple` tries a grapple first,
+then the spells in the order they caught the creature, and the flames of an Alchemist's Fire
+last, unless `spell_id` of the intent names one of them. Its `IntentSubmitted` names the
 spell in `spell_id`. Everything one spell put on a creature ends together, with reason `freed`
 after a save, a check or somebody's help. When the last
 creature is free, the caster's concentration ends too, unless the spell goes on without
@@ -145,7 +146,20 @@ Effects are **combat-scoped and engine-owned**. The engine holds active
 effects in memory during the encounter; concentration and what a spell's `ending`
 says key on `(target_id, id, origin)` identity. You can pass starting effects into
 `start_combat(..., active_effects=...)` and read a combatant's current effects
-during combat with `get_actor_active_effects(handle, entity_id)`.
+during combat with `get_actor_active_effects(handle, entity_id)`. An effect that
+raises the Hit Point maximum (Aid) adds to the `hp_max` of the spec: give that
+without it, and `hp_current` with it. Mage Armor sets the base Armor Class anew: say
+in `PartyMemberSpec.ac_on_top` how much of `ac` lies on top of the base, such as a Cloak of
+Protection's 1. Death Ward is known by its
+`source` (`EffectSource(kind="spell", id="death-ward")`), as its effect has no
+changes.
+
+The same spell counts once. SRD 5.2: "the effects of the same spell cast multiple times
+don't combine". Two casts of *Bless* on one creature add a single 1d4, whoever cast them,
+and a second *Divine Favor* only makes it last longer. Each cast stays among the creature's
+effects and ends by itself. The engine tells by `source` and `id` that two effects are the
+same one, so give what you seed its `source`: without it an effect adds to the others.
+A Potion of Heroism gives *Bless*, as its text says, and counts as a cast of it.
 
 When combat ends, `end_combat` returns the final tuple on
 `EndCombatResult.final_active_effects` — but the engine itself discards them:

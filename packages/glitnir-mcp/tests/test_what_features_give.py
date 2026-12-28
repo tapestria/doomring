@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -171,8 +172,8 @@ async def test_a_species_casts_with_the_ability_chosen(player: Player, dice: Dic
     assert "cast with" not in row(text, "Still to choose")
     assert "hellish-rebuke" in row(text, "Spellcasting")
     assert "Wisdom, spell save DC 12, spell attack +4" in row(text, "Spellcasting")
-    dice(3)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    dice(18)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.play(
         "fight_action", action="cast_spell", spell="hellish-rebuke", targets=["ogre"]
     )
@@ -211,7 +212,7 @@ async def test_casts_without_a_slot_are_counted(player: Player, dice: Dice) -> N
     text = await player.play("cast_or_use", character="Tam", spell="hunters-mark")
     assert "without a slot, 1 of 2 such casts left until a Long Rest" in text
     dice(3)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     mark = {"action": "cast_spell", "spell": "hunters-mark", "targets": ["ogre"]}
     text = await player.play("fight_action", **mark)
     assert "Tam casts Hunter's Mark." in text
@@ -233,7 +234,7 @@ async def test_a_paladin_smites_once_for_free(player: Player, dice: Dice) -> Non
     assert "divine-smite 1/1 until a Long Rest" in row(text, "Cast without a slot")
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["ogre"]}
         if ", hits." in (await player.play("fight_action", **fist)).partition("turn begins")[0]:
@@ -249,7 +250,7 @@ async def test_a_paladin_smites_once_for_free(player: Player, dice: Dice) -> Non
 async def test_a_cast_for_oneself_goes_on_nobody_else(player: Player, dice: Dice) -> None:
     dice(3)
     await made(player, WARLOCK, choices=["armor-of-shadows"])
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     mage_armor = {"action": "cast_spell", "spell": "mage-armor"}
     assert "on themself only" in await player.denied("fight_action", **mage_armor, targets=["ogre"])
     text = await player.play("fight_action", **mage_armor)
@@ -283,8 +284,10 @@ async def test_signature_spells_come_back_after_a_short_rest(player: Player) -> 
 
 
 async def test_what_lasts_after_a_cast_is_left_to_the_table(player: Player) -> None:
-    await made(player, WARLOCK, choices=["armor-of-shadows"], spells=["hellish-rebuke"])
+    await made(player, WARLOCK, choices=["armor-of-shadows"], spells=["hellish-rebuke", "hex"])
     text = await player.play("cast_or_use", character="Vex", spell="mage-armor")
+    assert "counting in fights: Mage Armor on Vex" in text
+    text = await player.play("cast_or_use", character="Vex", spell="hex")
     assert "a fight starts without it" in text
     text = await player.play("cast_or_use", character="Vex", spell="hellish-rebuke")
     assert "a fight starts without it" not in text
@@ -471,10 +474,143 @@ async def test_a_way_to_use_a_feature_is_a_name_for_it(player: Player, dice: Dic
     dice(3)
     monk = {"class_levels": {"monk": 2}, "name": "Ila"}
     await made(player, WARLOCK, **monk)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     why = await player.denied("fight_action", action="use_feature", feature="monks-focus")
     assert "Flurry of Blows" in why
     text = await player.play(
         "fight_action", action="use_feature", feature="flurry of blows", targets=["ogre"]
     )
     assert "A bonus attack is open" in text
+
+
+# ── what a feature adds in a fight by itself ─────────────────────────────────
+
+
+HARD: dict[str, Any] = {
+    "score_method": "rolled",
+    "ability_scores": {"str": 16, "dex": 12, "con": 14, "int": 16, "wis": 16, "cha": 16},
+    "species": "human",
+    "house_rule": "The test's own scores.",
+}
+
+
+@pytest.mark.parametrize(
+    ("classes", "subclass", "level", "choices", "spell", "least"),
+    [
+        # What a spell deals at least: its dice and the +3 of the ability.
+        ("warlock", None, 2, ["agonizing-blast"], "eldritch-blast", 1 + 3),
+        ("cleric", None, 7, ["blessed-strikes-potent-spellcasting"], "sacred-flame", 2 + 3),
+        ("druid", None, 7, ["elemental-fury-potent-spellcasting"], "produce-flame", 2 + 3),
+        ("sorcerer", "draconic", 6, ["affinity:fire"], "fire-bolt", 2 + 3),
+        ("wizard", "evoker", 10, [], "fire-bolt", 2 + 3),
+    ],
+)
+async def test_a_damaging_spell_has_what_the_feature_adds(
+    player: Player,
+    dice: Dice,
+    classes: str,
+    subclass: str | None,
+    level: int,
+    choices: list[str],
+    spell: str,
+    least: int,
+) -> None:
+    who = {
+        **HARD,
+        "class_levels": {classes: level},
+        **({"subclass": subclass} if subclass else {}),
+        "choices": choices,
+        "spells": [spell],
+        "equipment": [],
+    }
+    await made(player, WARLOCK, **who)
+    dealt = []
+    for seed in range(1, 25):
+        dice(seed)
+        await player.play(
+            "start_fight", monsters=["shrieker fungus"], distance_ft=30, map="open-field"
+        )
+        await turn_of(player, "Vex")
+        text = await player.play(
+            "fight_action", action="cast_spell", spell=spell, targets=["shrieker"]
+        )
+        dealt += [int(n) for n in re.findall(r"Shrieker Fungus 1 takes (\d+) \w+ damage", text)]
+        if "The fight is over" not in text:
+            await player.play("end_fight")
+        await player.play("change_hp", character="Vex", kind="healing", amount="200")
+    # A Potent Cantrip deals half of it on a miss.
+    halved = 2 if classes == "wizard" else 1
+    assert dealt
+    assert min(dealt) >= least // halved
+    assert max(dealt) > least
+
+
+@pytest.mark.parametrize(
+    ("classes", "choice", "chosen", "without"),
+    [
+        ("cleric", "blessed-strikes-divine-strike", "necrotic", "radiant"),
+        ("druid", "elemental-fury-primal-strike", "thunder", "cold"),
+    ],
+)
+async def test_a_strike_is_told_and_counts_with_the_type_that_is_named(
+    player: Player, dice: Dice, classes: str, choice: str, chosen: str, without: str
+) -> None:
+    changes = {**HARD, "class_levels": {classes: 7}, "choices": [choice]}
+    await made(player, WARLOCK, **changes, equipment=["quarterstaff"])
+    seen = set()
+    for seed in range(1, 25):
+        dice(seed)
+        text = await player.play(
+            "start_fight", monsters=["shrieker fungus"], distance_ft=5, map="open-field"
+        )
+        assert "Strike counts by itself, on the first hit" in text
+        await turn_of(player, "Vex")
+        named = {"damage_type": chosen} if seed % 2 else {}
+        text = await player.play(
+            "fight_action", action="attack", weapon="quarterstaff", targets=["shrieker"], **named
+        )
+        if "Vex attacks Shrieker Fungus 1: rolls" in text and "Shrieker Fungus 1 takes" in text:
+            kind = chosen if named else without
+            assert re.search(rf"Shrieker Fungus 1 takes \d+ {kind} damage", text), text
+            seen.add(kind)
+        if "The fight is over" not in text:
+            await player.play("end_fight")
+        await player.play("change_hp", character="Vex", kind="healing", amount="200")
+    assert seen == {chosen, without}
+
+
+async def test_an_orc_stays_up_once_until_a_long_rest(player: Player) -> None:
+    who = {**HARD, "species": "orc", "class_levels": {"fighter": 3}, "choices": []}
+    text = await made(player, WARLOCK, **who, equipment=["longsword"])
+    assert "relentless-endurance 1/1" in row(text, "Feature uses left")
+
+    async def fell() -> str:
+        return await player.play(
+            "make_ruling",
+            target="Vex",
+            kind="damage",
+            dice="1d4+31",
+            damage_type="fire",
+            reason="The roof comes down.",
+        )
+
+    await player.play("start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field")
+    text = await fell()
+    assert "Relentless Endurance: Vex stays up with 1 HP." in text
+    assert "falls unconscious" not in text
+    await player.play("end_fight")
+    text = await player.play("get_campaign")
+    assert "relentless-endurance 0/1" in row(text, "Feature uses left")
+    refused = await used_in_a_fight(player, "relentless endurance")
+    assert "It counts by itself" in refused
+    await player.play("take_rest", kind="long")
+    text = await player.play("get_campaign")
+    assert "relentless-endurance 1/1" in row(text, "Feature uses left")
+
+
+async def used_in_a_fight(player: Player, feature: str) -> str:
+    await player.play("start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field")
+    await turn_of(player, "Vex")
+    refused = await player.denied("fight_action", action="use_feature", feature=feature)
+    await player.play("end_fight")
+    return refused

@@ -44,13 +44,17 @@ the roll via the shared ``apply_activity_effects`` (``EffectApplied`` then
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Final, get_args
 
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
-from dnd5e_engine.activities.dice import roll_expr
+from dnd5e_engine.activities.actor_stats import skill_ability
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
 from dnd5e_engine.activities.effects import apply_activity_effects
-from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError, resolve_roll_data
+from dnd5e_engine.activities.formula import stated_dc
 from dnd5e_engine.events import Ability, CheckRolled
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 
@@ -61,42 +65,9 @@ if TYPE_CHECKING:
 
     from .context import ActivityResolutionContext
 
-_LOGGER = logging.getLogger(__name__)
-
 # The closed set of SRD ability codes, sourced from the Ability Literal so the
 # validation and the event field never drift.
 _ABILITIES: Final[frozenset[str]] = frozenset(get_args(Ability))
-
-# Foundry 3-letter skill code → governing SRD ability. Source: CONFIG.DND5E.skills
-# in foundry/module/config.mjs (each skill's ``ability`` field). The canonical
-# ``check.associated`` field carries these codes verbatim.
-_SKILL_TO_ABILITY: Final[dict[str, Ability]] = {
-    "acr": "dex",
-    "ani": "wis",
-    "arc": "int",
-    "ath": "str",
-    "dec": "cha",
-    "his": "int",
-    "ins": "wis",
-    "itm": "cha",
-    "inv": "int",
-    "med": "wis",
-    "nat": "int",
-    "prc": "wis",
-    "prf": "cha",
-    "per": "cha",
-    "rel": "int",
-    "slt": "dex",
-    "ste": "dex",
-    "sur": "wis",
-}
-
-# Foundry 3-letter skill code → canonical SRD skill slug. The translation now
-# lives in ``rules/skills.py`` (``SKILL_CODE_TO_SLUG``), shared with the sheet
-# derivation (``build_spec.py``) — this used to be the single site that read
-# the sidecar by skill; it no longer is, but the sidecar shape it feeds
-# (``ctx.check_modifiers[actor]["skills"]``, keyed by the long-form slug) is
-# unchanged.
 
 # Test-determinism seam for the natural check d20 (otherwise drawn from the
 # seeded ctx.rng).
@@ -114,7 +85,7 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     """
     dc = _resolve_dc(activity, ctx)
     skill, ability = _resolve_skill_ability(activity)
-    actor = ctx.targets[0] if ctx.targets else ctx.caster
+    actor = ctx.targets[0] if ctx.targets and not ctx.caster_checks else ctx.caster
 
     modifier = _check_modifier(ctx, actor, skill=skill, ability=ability)
     roll = _roll_d20(ctx, actor, modifier)
@@ -142,6 +113,10 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     # bound creature). A check carries no save outcome, so the on-save gate is
     # inert (``save_succeeded=None`` applies unconditionally).
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
+    if ctx.caster_checks:
+        if not succeeded or not ctx.targets:
+            return
+        actor = ctx.targets[0]
     apply_activity_effects(activity, ctx, actor, save_succeeded=None, cast_level=cast_level)
 
 
@@ -149,55 +124,17 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
 
 
 def _resolve_dc(activity: CheckActivity, ctx: ActivityResolutionContext) -> int | None:
-    """Resolve ``check.dc`` to a concrete int, or ``None`` for a no-DC check.
-
-    Mirrors Foundry ``check-data.mjs`` prepareFinalData:
-
-    * ``"spellcasting"`` → ``8 + prof + ability_mod(spellcasting_ability)`` (needs
-      a caster spellcasting ability; absent → ``ValueError``).
-    * an ability code (``"str"`` … ``"cha"``) → ``8 + prof + ability_mod(code)``,
-      Foundry's ``abilities.<code>.dc``, as a save's DC reads it: the DC to detach
-      a Cloaker (SRD 5.2: 14, from its STR +3 and PB +3).
-    * ``"flat"`` → the parsed ``check.dc.formula`` (@-tokens resolved off the
-      seeded rng; a flat DC carries no dice in the SRD corpus).
-    * EMPTY calculation → the flat ``formula`` when one is present (Foundry's
-      ``simplifyBonus(formula)`` branch — every canonical check ships
-      ``calculation=""`` + a literal formula); ``None`` only when calculation AND
-      formula are BOTH empty (a no-DC informational check).
-    * any other calculation → ``ValueError`` (loud; never silently default).
-    """
-    calculation = activity.check.dc.calculation
-    formula = activity.check.dc.formula
-
-    if calculation == "spellcasting":
-        if ctx.spellcasting_ability is None:
-            raise MissingSpellcastingAbilityError(
-                "check.dc.calculation == 'spellcasting' requires a caster "
-                "spellcasting ability but the context supplies none"
-            )
-        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(ctx.spellcasting_ability)
-
-    if calculation in _ABILITIES:
-        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(calculation)
-
-    if calculation in ("flat", ""):
-        if not formula:
-            # Empty calculation AND empty formula → a no-DC informational check.
-            return None
-        resolved = resolve_roll_data(formula, ctx, ability=ctx.spellcasting_ability)
-        return roll_expr(resolved, ctx.rng)
-
-    raise ValueError(
-        f"check.dc.calculation {calculation!r} is not resolvable "
-        f"(expected 'spellcasting', an ability code, 'flat', or empty)"
-    )
+    """The check's DC, as ``formula.stated_dc`` reads it, or ``None`` for an
+    informational check that states none. An ability code is the DC to detach a
+    Cloaker (SRD 5.2: 14, from its STR +3 and PB +3)."""
+    return stated_dc(activity.check.dc, ctx, field="check.dc")
 
 
 def _resolve_skill_ability(activity: CheckActivity) -> tuple[str | None, Ability]:
     """The (skill, ability) the check is rolled with.
 
     ``check.associated[0]`` (when present) names the skill — a Foundry 3-letter
-    code whose governing ability comes from ``_SKILL_TO_ABILITY``. With no
+    code whose governing ability the SRD skill table gives. With no
     associated skill (a raw-ability check) the ability is ``check.ability``,
     validated against the closed Ability set. A check naming neither a resolvable
     skill nor an explicit ability cannot be rolled and raises.
@@ -209,8 +146,10 @@ def _resolve_skill_ability(activity: CheckActivity) -> tuple[str | None, Ability
     associated = activity.check.associated
     skill = associated[0] if associated else None
 
-    if skill is not None and skill in _SKILL_TO_ABILITY:
-        return skill, _SKILL_TO_ABILITY[skill]
+    if skill is not None and skill in SKILL_CODE_TO_SLUG:
+        governing = skill_ability(SKILL_CODE_TO_SLUG[skill])
+        if governing is not None:
+            return skill, governing
 
     # Raw-ability check, or a tool slug whose ability is named explicitly.
     ability = activity.check.ability
@@ -250,7 +189,8 @@ def _roll_d20(ctx: ActivityResolutionContext, actor: Combatant, modifier: int) -
     if entry.get("disadvantage"):
         causes = tuple(entry.get("disadvantage_causes", ()))
         sources = AdvantageSources(disadvantage=("condition:attacker",), causes=causes)
-    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural)
+    lucky = ctx.has_feature(actor, HALFLING_LUCK)
+    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
 def _check_modifier(

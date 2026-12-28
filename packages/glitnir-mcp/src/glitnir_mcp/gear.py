@@ -7,7 +7,8 @@ of Ogre Power's Strength) it leaves to its host, which is this module.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
+import re
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any, get_args
 
 from dnd5e_engine import BuildRefusedError, DerivedSheet
@@ -62,11 +63,16 @@ _BY_HAND = frozenset(
         "boots-of-speed",
         "boots-of-striding-and-springing",
         "bracers-of-archery",
+        "brooch-of-shielding",
         "dragon-scale-mail",
         "gloves-of-swimming-and-climbing",
         "onyx-dog-rare",
         "ring-of-resistance",
     }
+)
+_PLAYED = frozenset({"boots-of-elvenkind", "cloak-of-elvenkind", "onyx-dog-rare"})
+_RULES = re.compile(
+    r"\b(Advantage|Disadvantage|Resistance|Immun\w+|damage|condition|Death Saving Throw|Speed)\b"
 )
 _ONLY_UNARMORED = frozenset({"bracers-of-defense"})
 
@@ -114,9 +120,22 @@ def _lasting(entry: Any) -> list[PassiveEffectChange]:
 
 def needs_a_hand(slug: str) -> bool:
     """Whether the item has a lasting effect that isn't applied here."""
+    if only_a_text(slug):
+        return True
     here = (*_ABILITIES, _AC, _HP_PER_LEVEL, *_ROLLS)
     skipped = _traits(_lasting(srd.lookup("items", slug)), base_speed=30).skipped_keys
     return slug in _BY_HAND or any(not key.startswith(here) for key in skipped)
+
+
+def only_a_text(slug: str) -> bool:
+    """Whether a magic item changes the rules for whoever wears it and the data has only the
+    words: a Cloak of Displacement. Elvenkind's boots and cloak have more (``ADVANTAGE_ON``)."""
+    entry = srd.lookup("items", slug)
+    if entry.item_kind == "item" or entry.activities or _lasting(entry):
+        return False
+    if entry.item_kind != "magic_item" and not entry.requires_attunement:
+        return False
+    return slug not in _PLAYED and bool(_RULES.search(srd.text_of("items", slug)))
 
 
 def without_training(slug: str, training: Collection[str]) -> str:
@@ -128,6 +147,28 @@ def without_training(slug: str, training: Collection[str]) -> str:
         return "without training, so it adds no Armor Class"
     return (
         "without training: apply Disadvantage on Strength and Dexterity rolls, and no spellcasting"
+    )
+
+
+def body_armor(build: BuildRequest) -> Any:
+    """The armor worn, a Shield not counted, or ``None``."""
+    pieces = map(srd.library().get_armor, build.equipment)
+    return next((p for p in pieces if p is not None and p.armor_category != "shield"), None)
+
+
+def on_top(sheet: DerivedSheet, build: BuildRequest) -> int:
+    """How much of the Armor Class lies on top of the base one: a Shield they are trained with,
+    and what their magic items add."""
+    return sheet.ac - _base_ac(sheet, build, sheet.ability_modifiers)
+
+
+def _base_ac(sheet: DerivedSheet, build: BuildRequest, using: Mapping[AbilityName, int]) -> int:
+    return armor_class(
+        sheet.ac_calc_mode,
+        using,
+        body_armor=body_armor(build),
+        body_armor_bonus=0,
+        shield_bonus=0,
     )
 
 
@@ -148,19 +189,7 @@ def dressed(sheet: DerivedSheet, build: BuildRequest) -> DerivedSheet:
     scores = {name: _score(name, sheet, changes) for name in _ABILITIES.values()}
     modifiers = {name: ability_modifier(score) for name, score in scores.items()}
     gained = {name: modifiers[name] - sheet.ability_modifiers[name] for name in modifiers}
-    body = next(
-        (
-            armor
-            for armor in map(srd.library().get_armor, build.equipment)
-            if armor is not None and armor.armor_category != "shield"
-        ),
-        None,
-    )
-
-    def base_ac(using: dict[AbilityName, int]) -> int:
-        return armor_class(
-            sheet.ac_calc_mode, using, body_armor=body, body_armor_bonus=0, shield_bonus=0
-        )
+    body = body_armor(build)
 
     traits = _traits(changes, sheet.base_speed)
     return sheet.model_copy(
@@ -170,8 +199,8 @@ def dressed(sheet: DerivedSheet, build: BuildRequest) -> DerivedSheet:
             ),
             "ability_modifiers": modifiers,
             "ac": sheet.ac
-            + base_ac(modifiers)
-            - base_ac(dict(sheet.ability_modifiers))
+            + _base_ac(sheet, build, modifiers)
+            - _base_ac(sheet, build, sheet.ability_modifiers)
             + _total(changes, _AC),
             "hp_max": sheet.hp_max
             + level * (gained["constitution"] + _total(changes, _HP_PER_LEVEL)),
@@ -248,8 +277,11 @@ def roll_bonuses(character_id: str, build: BuildRequest) -> list[ActiveEffect]:
 __all__ = [
     "ADVANTAGE_ON",
     "AGAINST_SPELLS",
+    "body_armor",
     "dressed",
     "needs_a_hand",
+    "on_top",
+    "only_a_text",
     "roll_bonuses",
     "working",
 ]

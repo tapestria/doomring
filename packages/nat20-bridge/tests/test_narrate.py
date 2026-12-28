@@ -9,6 +9,7 @@ from dnd5e_engine.events import (
     AreaTargeted,
     AttackRolled,
     CastFailed,
+    CheckRolled,
     CombatantJoined,
     CombatantLeft,
     CombatantMoved,
@@ -119,6 +120,50 @@ def test_a_roll_tells_what_gave_it_advantage_or_disadvantage() -> None:
     ]
 
 
+def test_a_save_tells_the_cover_that_is_in_it_and_a_roll_the_luck() -> None:
+    save = SaveRolled(
+        target_id="char:elara",
+        ability="dex",
+        dc=14,
+        roll_total=15,
+        succeeded=True,
+        natural=13,
+        dice=[13],
+        target_cover="half",
+    )
+    lucky = save.model_copy(update={"dice": [1, 13], "target_cover": "none"})
+    twice = save.model_copy(update={"advantage": "advantage", "dice": [13, 1, 5]})
+    assert narrate([save, lucky, twice], NAMES).splitlines() == [
+        "Elara rolls a dex save: 15 vs DC 14, succeeds (half cover, +2 to the save).",
+        "Elara rolls a dex save: 15 vs DC 14, succeeds (Luck rerolled a 1).",
+        "Elara rolls a dex save: 15 vs DC 14, succeeds "
+        "(Advantage; Luck rerolled a 1; half cover, +2 to the save).",
+    ]
+
+
+def test_an_extra_attack_and_damage_on_a_miss_say_where_they_come_from() -> None:
+    miss = AttackRolled(
+        attacker_id="char:elara",
+        target_id="mon:gob-1",
+        roll_total=9,
+        advantage="normal",
+        is_crit=False,
+        is_hit=False,
+        cleave=True,
+    )
+    half = DamageApplied(
+        target_id="mon:gob-1",
+        amount=4,
+        damage_type="fire",
+        is_overkill=False,
+        potent_cantrip=True,
+    )
+    assert narrate([miss, half], NAMES).splitlines() == [
+        "Elara attacks Goblin 1 with Cleave: rolls 9, misses.",
+        "Goblin 1 takes 4 fire damage from Potent Cantrip.",
+    ]
+
+
 def test_damage_tells_what_of_the_target_changed_it() -> None:
     hit = DamageApplied(
         target_id="mon:gob-1",
@@ -128,9 +173,11 @@ def test_damage_tells_what_of_the_target_changed_it() -> None:
         adjustments=["resistance", "vulnerability"],
     )
     none = hit.model_copy(update={"amount": 0, "is_overkill": False, "adjustments": ["immunity"]})
-    assert narrate([hit, none], NAMES).splitlines() == [
+    evaded = none.model_copy(update={"adjustments": ["evasion"]})
+    assert narrate([hit, none, evaded], NAMES).splitlines() == [
         "Goblin 1 takes 4 fire damage (Resistance; Vulnerability; overkill).",
         "Goblin 1 takes 0 fire damage (Immunity).",
+        "Goblin 1 takes 0 fire damage (Evasion).",
     ]
 
 
@@ -518,6 +565,8 @@ def test_a_hit_with_sneak_attack_says_so() -> None:
         "Goblin 1 takes 14 piercing damage, Sneak Attack included.",
         "Goblin 1 takes 14 piercing damage.",
     ]
+    both = hit.model_copy(update={"frenzy": True, "brutal_strike": True})
+    assert "damage, Frenzy included, Brutal Strike included." in narrate([both], NAMES)
 
 
 def test_a_dash_is_told_once() -> None:
@@ -574,3 +623,55 @@ def test_a_spell_that_goes_on_is_not_told_as_a_new_one() -> None:
 
     assert told() == "Elara concentrates on Web."
     assert told(concentration_goes_on=True) == "Elara still concentrates on Web."
+
+
+def test_a_save_that_a_condition_fails_names_it() -> None:
+    failed = SaveRolled(
+        target_id="mon:gob-1", ability="str", roll_total=0, dc=14, succeeded=False, modifier=0,
+        causes=["Stunned"],
+    )  # fmt: skip
+    assert narrate([failed], NAMES) == "Goblin 1 fails the str save without rolling: Stunned."
+
+
+def test_undead_fortitude_says_what_it_does() -> None:
+    held = SaveRolled(
+        target_id="mon:gob-1", ability="con", roll_total=15, dc=9, succeeded=True, natural=12,
+        modifier=3, source_id="trait:undead-fortitude",
+    )  # fmt: skip
+    fell = held.model_copy(update={"roll_total": 6, "natural": 3, "succeeded": False})
+    assert narrate([held, fell], NAMES).splitlines() == [
+        "Goblin 1 rolls a con save: 15 vs DC 9 (Undead Fortitude), succeeds and drops to 1 HP "
+        "instead of 0.",
+        "Goblin 1 rolls a con save: 6 vs DC 9 (Undead Fortitude), fails.",
+    ]
+
+
+def test_a_check_says_its_dc_when_it_has_one() -> None:
+    check = CheckRolled(
+        actor_id="char:elara", ability="wis", skill="medicine", dc=10, roll_total=13, succeeded=True
+    )
+    open_ended = check.model_copy(update={"dc": None, "succeeded": None})
+    assert narrate([check, open_ended], NAMES).splitlines() == [
+        "Elara makes a wis (medicine) check: rolls 13 vs DC 10, succeeds.",
+        "Elara makes a wis (medicine) check: rolls 13.",
+    ]
+
+
+def test_help_names_whom_it_is_for_and_a_pass_is_no_attempt() -> None:
+    helps = IntentSubmitted(actor_id="char:elara", intent_type="help", target_id="mon:gob-1")
+    douses = helps.model_copy(update={"spell_id": "burning"})
+    waits = IntentSubmitted(actor_id="char:elara", intent_type="pass")
+    assert narrate([helps, douses, waits], NAMES).splitlines() == [
+        "Elara takes the Help action on Goblin 1.",
+        "Elara smothers the flames on Goblin 1.",
+        "Elara passes the turn.",
+    ]
+
+
+def test_damage_from_graze_says_so() -> None:
+    """A miss that hurts: SRD 5.2 Graze."""
+    grazed = DamageApplied(
+        target_id="mon:gob-1", amount=3, damage_type="slashing", is_overkill=False,
+        source_id="mastery:graze",
+    )  # fmt: skip
+    assert narrate([grazed], NAMES) == "Goblin 1 takes 3 slashing damage from Graze."

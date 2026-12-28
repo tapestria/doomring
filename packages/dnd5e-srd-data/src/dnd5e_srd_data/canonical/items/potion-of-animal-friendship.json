@@ -52,8 +52,8 @@
         "ability": "",
         "challenge": {
           "attack": null,
-          "override": false,
-          "save": null
+          "override": true,
+          "save": 13
         },
         "level": 3,
         "properties": [

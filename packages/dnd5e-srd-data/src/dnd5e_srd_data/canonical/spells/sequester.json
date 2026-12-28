@@ -61,7 +61,7 @@
           "choice": false,
           "count": "1",
           "special": "",
-          "type": "creatureOrObject"
+          "type": "willing"
         },
         "override": false,
         "prompt": true,
@@ -119,6 +119,7 @@
       "DWu3UoqOICFFQA1W"
     ],
     "ends_on_damage": "any",
+    "first_success_ends_spell": false,
     "save": null,
     "spell_goes_on": false
   },

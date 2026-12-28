@@ -40,20 +40,18 @@ from dnd5e_engine.spellcasting import cast_activities
 
 from .attack import (
     _attack_bonus,
-    _passive_damage_exprs,
+    _passive_damage,
     _passive_to_hit_expr,
     _roll_base_weapon_damage,
     _stat_block_damage_parts,
 )
 from .attack import _governing_ability as _attack_ability
-from .attack import _resolve_critical_bonus as _attack_critical_bonus
 from .cast import delegate_cast
 from .check import _resolve_dc as _check_dc
 from .check import _resolve_skill_ability
-from .damage import _resolve_critical_bonus as _damage_critical_bonus
 from .dice import RolledDice, roll_damage_part, roll_expr
 from .effects import passive_effect_to_active_effect
-from .formula import resolve_damage_block
+from .formula import resolve_damage_block, rolled_formula
 from .heal import has_healing
 from .save import _governing_ability as _save_damage_ability
 from .save import _resolve_dc as _save_dc
@@ -116,8 +114,8 @@ class _MiddlingDice(random.Random):
 
 def average_damage(activity: Any, ctx: ActivityResolutionContext) -> int:
     """The damage ``activity`` rolls in ``ctx`` with middling dice, before a hit or
-    a save is asked for. Raises the ``ValueError`` ``unresolvable_formula``
-    returns."""
+    a save is asked for, without a type that none of its targets takes damage of. Raises
+    the ``ValueError`` ``unresolvable_formula`` returns."""
     return _evaluate(activity, dataclasses.replace(ctx, rng=_MiddlingDice()))
 
 
@@ -138,7 +136,7 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
     elif isinstance(activity, DamageActivity):
         damage = _roll_parts(activity.damage.parts, ctx, ctx.spellcasting_ability)
         if activity.damage.critical.bonus:
-            _damage_critical_bonus(activity.damage.critical.bonus, ctx)
+            rolled_formula(activity.damage.critical.bonus, ctx, ability=ctx.spellcasting_ability)
     elif isinstance(activity, AttackActivity):
         damage = _evaluate_attack(activity, ctx, weapon)
     elif isinstance(activity, SaveActivity):
@@ -162,12 +160,12 @@ def _evaluate_attack(
     to_hit = _passive_to_hit_expr(activity, ctx, weapon)
     if to_hit:
         roll_expr(to_hit, ctx.rng)
-    damage = sum(roll_expr(expr, ctx.rng) for expr in _passive_damage_exprs(activity, ctx, weapon))
+    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon, ability))
     if activity.damage.include_base and weapon is not None:
         _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
     if activity.damage.critical.bonus:
-        _attack_critical_bonus(activity.damage.critical.bonus, ctx, ability)
+        rolled_formula(activity.damage.critical.bonus, ctx, ability=ability)
     return damage
 
 
@@ -175,7 +173,17 @@ def _roll_parts(
     parts: Sequence[DamagePartBlock], ctx: ActivityResolutionContext, ability: str | None
 ) -> int:
     # The handlers skip an untyped part.
-    return sum(_roll_part(part, ctx, ability) for part in parts if part.types)
+    rolled = [(part.types[0], _roll_part(part, ctx, ability)) for part in parts if part.types]
+    return sum(amount for kind, amount in rolled if not _all_immune(ctx, kind))
+
+
+def _all_immune(ctx: ActivityResolutionContext, damage_type: str) -> bool:
+    return bool(ctx.targets) and all(
+        damage_type in target.damage_immunities
+        or damage_type
+        in ctx.passive_damage_modifiers.get(target.entity_id, {}).get("immunities", ())
+        for target in ctx.targets
+    )
 
 
 def _roll_part(part: DamagePartBlock, ctx: ActivityResolutionContext, ability: str | None) -> int:

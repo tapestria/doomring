@@ -1,0 +1,76 @@
+# The ready heroes: the arguments of one add_character call each, checked like anybody's.
+# [name.level.N] holds the lists as they are at that level, in place of those of level 1.
+# A story of a higher level needs its table for each hero.
+
+["Hild Stonehand"]
+line = "dwarf fighter. Hard to hurt, and the easiest to play."
+species = "dwarf"
+background = "soldier"
+class = "fighter"
+scores = { str = 15, dex = 13, con = 14, int = 8, wis = 12, cha = 10 }
+gold = 10
+equipment = ["chain mail", "longsword", "shield", "handaxe", "handaxe", "potion of healing"]
+["Hild Stonehand".level.1]
+choices = ["background:strength+2,constitution+1", "defense", "skill:perception", "skill:persuasion", "mastery:longsword", "mastery:handaxe", "mastery:spear"]
+["Hild Stonehand".level.2]
+["Hild Stonehand".level.3]
+subclass = "champion"
+
+
+["Pim Larkfoot"]
+line = "halfling rogue. Quick, quiet, and good with locks."
+species = "halfling"
+background = "criminal"
+class = "rogue"
+scores = { str = 8, dex = 15, con = 14, int = 10, wis = 13, cha = 12 }
+gold = 15
+equipment = ["leather armor", "shortsword", "dagger", "dagger", "shortbow", "arrows", "thieves tools", "potion of healing"]
+["Pim Larkfoot".level.1]
+choices = ["background:dexterity+2,constitution+1", "skill:perception", "skill:insight", "skill:deception", "skill:acrobatics", "expertise:stealth", "expertise:sleight_of_hand", "mastery:shortsword", "mastery:shortbow"]
+["Pim Larkfoot".level.2]
+["Pim Larkfoot".level.3]
+subclass = "thief"
+
+
+["Oda Quill"]
+line = "human cleric. Heals, and wears heavy armor."
+species = "human"
+background = "acolyte"
+class = "cleric"
+scores = { str = 14, dex = 10, con = 13, int = 8, wis = 15, cha = 12 }
+gold = 10
+equipment = ["chain mail", "shield", "mace", "holy symbol", "potion of healing"]
+["Oda Quill".level.1]
+choices = ["background:wisdom+2,charisma+1", "protector", "alert", "skill:medicine", "skill:persuasion", "skill:perception", "magic-initiate:cleric:wis:thaumaturgy,spare-the-dying:sanctuary"]
+spells = ["sacred flame", "guidance", "light", "bless", "healing word", "guiding bolt", "cure wounds"]
+["Oda Quill".level.2]
+spells = ["sacred flame", "guidance", "light", "bless", "healing word", "guiding bolt", "cure wounds", "shield of faith"]
+["Oda Quill".level.3]
+# bless and cure wounds are always prepared by her domain, so they aren't named here.
+subclass = "life"
+spells = ["sacred flame", "guidance", "light", "healing word", "guiding bolt", "shield of faith", "spiritual weapon", "hold person", "prayer of healing"]
+
+
+["Ilven Farrow"]
+line = "high elf wizard. Magic Missile and Sleep, and few Hit Points."
+species = "elf-high"
+background = "sage"
+class = "wizard"
+scores = { str = 8, dex = 14, con = 13, int = 15, wis = 12, cha = 10 }
+gold = 10
+equipment = ["quarterstaff", "dagger", "spellbook", "potion of healing"]
+["Ilven Farrow".level.1]
+choices = ["background:intelligence+2,constitution+1", "skill:investigation", "skill:nature", "skill:perception", "lineage-ability:intelligence", "magic-initiate:wizard:int:minor-illusion,ray-of-frost:find-familiar"]
+spells = ["fire bolt", "mage hand", "light", "magic missile", "mage armor", "sleep", "shield"]
+spellbook = ["magic missile", "mage armor", "sleep", "shield", "detect magic", "thunderwave"]
+["Ilven Farrow".level.2]
+choices = ["background:intelligence+2,constitution+1", "skill:investigation", "skill:nature", "skill:perception", "lineage-ability:intelligence", "magic-initiate:wizard:int:minor-illusion,ray-of-frost:find-familiar", "expertise:arcana"]
+spells = ["fire bolt", "mage hand", "light", "magic missile", "mage armor", "sleep", "shield", "thunderwave"]
+spellbook = ["magic missile", "mage armor", "sleep", "shield", "detect magic", "thunderwave", "feather fall", "grease"]
+["Ilven Farrow".level.3]
+subclass = "evoker"
+choices = ["background:intelligence+2,constitution+1", "skill:investigation", "skill:nature", "skill:perception", "lineage-ability:intelligence", "magic-initiate:wizard:int:minor-illusion,ray-of-frost:find-familiar", "expertise:arcana"]
+spells = ["fire bolt", "mage hand", "light", "magic missile", "mage armor", "sleep", "shield", "scorching ray", "misty step"]
+spellbook = ["magic missile", "mage armor", "sleep", "shield", "detect magic", "thunderwave", "feather fall", "grease", "scorching ray", "misty step", "shatter", "gust of wind"]
+
+

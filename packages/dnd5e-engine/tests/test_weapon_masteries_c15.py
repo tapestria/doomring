@@ -212,7 +212,7 @@ def test_vex_advantage_makes_a_swing_a_sneak_attack() -> None:
             caster_level=5,
             variables={"force_d20": 15},
             scale_values={"rogue.sneak-attack": "1d6"},
-            attacker_vex_advantage={"mon:foe": True} if vex else {},
+            attacker_vex_advantage={"mon:foe": "Vex"} if vex else {},
         )
         resolve_activity(activity, ctx, weapon=shortsword)
         from dnd5e_engine.events import DamageApplied
@@ -787,6 +787,7 @@ def test_c_cleave_chains_one_extra_attack_into_an_adjacent_second_target() -> No
     swings = [e for e in events_of(live, AttackRolled) if e.attacker_id == "char:hero"]
     assert [s.target_id for s in swings] == ["mon:a", "mon:b"]
     assert all(s.is_hit for s in swings)
+    assert [s.cleave for s in swings] == [False, True]
     # Full to-hit on the chain: same modifier as the main swing.
     assert swings[1].modifier == swings[0].modifier
     damage = {e.target_id: e for e in events_of(live, DamageApplied)}

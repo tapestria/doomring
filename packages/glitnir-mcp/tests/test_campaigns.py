@@ -243,9 +243,34 @@ async def test_a_magic_items_charges_run_out_and_come_back(player: Player) -> No
     )
 
 
+async def test_a_dragon_orb_runs_out_and_regains_charges_at_dawn(player: Player) -> None:
+    """SRD 5.2 Dragon Orb: 7 charges, 4 for Cure Wounds and 3 for Scrying, and "regains 1d4 + 3
+    expended charges daily at dawn"."""
+    await player.begin(BROM | {"equipment": ["dragon orb"], "attuned_items": ["dragon orb"]})
+    orb = {"character": "Brom", "item": "dragon orb"}
+    for spell, left in {"cure wounds": 3, "scrying": 0, "detect magic": 0}.items():
+        text = await player.play("cast_or_use", **orb, option=spell)
+        if spell != "detect magic":  # It costs no charge.
+            assert f"{left} left." in text
+    assert "no uses left" in await player.denied("cast_or_use", **orb, option="daylight")
+    await player.play("take_rest", kind="long")
+    text = await player.play("cast_or_use", **orb, option="daylight")
+    left = re.search(r"\(Daylight\): (\d) left", text)
+    assert left is not None and 3 <= int(left[1]) <= 6
+
+
+async def test_a_dragon_orb_runs_out_in_a_fight(player: Player) -> None:
+    await player.begin(BROM | {"equipment": ["dragon orb"], "attuned_items": ["dragon orb"]})
+    await player.play("start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field")
+    heal = {"action": "use_item", "item": "dragon orb", "option": "cure wounds"}
+    await player.play("fight_action", **heal, targets=["Brom"])
+    refused = await player.denied("fight_action", **heal, targets=["Brom"])
+    assert "used up every Dragon Orb" in refused
+
+
 async def test_nobody_casts_out_of_turn_or_unconscious(player: Player) -> None:
     await player.begin(MIRA)
-    await player.play("start_fight", monsters=["zombie"], distance_ft=30)
+    await player.play("start_fight", monsters=["zombie"], distance_ft=30, map="open-field")
     assert "use fight_action" in await player.denied(
         "cast_or_use", character="Mira", spell="fireball"
     )
@@ -273,7 +298,7 @@ async def test_whoever_runs_the_server_can_export_and_delete_a_campaign(
     kept = player.code
     await player.begin(MIRA)
     gone = player.code
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
 
     copy = run("--export", gone)
     assert gone not in copy
@@ -338,7 +363,7 @@ async def test_a_saved_character_the_rules_refuse_is_named_and_can_be_repaired(
     assert "Mira:" in shown
     refusals = [
         shown,
-        await player.denied("start_fight", monsters=["goblin-warrior"]),
+        await player.denied("start_fight", monsters=["goblin-warrior"], map="open-field"),
         await player.denied("take_rest", kind="long"),
         await player.denied("make_check", character="Mira", kind="ability", name="wisdom"),
         await player.denied("change_hp", character="Mira", kind="damage", amount="1"),
@@ -357,13 +382,15 @@ async def test_a_saved_character_the_rules_refuse_is_named_and_can_be_repaired(
 
     # The others play on.
     await player.play("take_rest", kind="long", characters=["Brom"])
-    await player.play("start_fight", monsters=["goblin-warrior"], characters=["Brom"])
+    await player.play(
+        "start_fight", monsters=["goblin-warrior"], characters=["Brom"], map="open-field"
+    )
     await player.play("end_fight")
 
     await player.play("add_character", **GRAPPLING_MIRA, replaces="Mira")
     assert "as saved" not in await player.play("get_campaign")
     await player.play("take_rest", kind="long")
-    await player.play("start_fight", monsters=["goblin-warrior"])
+    await player.play("start_fight", monsters=["goblin-warrior"], map="open-field")
 
 
 @pytest.mark.parametrize(
@@ -382,7 +409,7 @@ async def test_a_saved_spell_the_rules_lost_is_named(
     text = await player.play("get_campaign")
     assert "The rules don't accept Mira as saved: unknown spell: 'tasty-burn'" in text
     assert shown in text
-    text = await player.denied("start_fight", monsters=["goblin-warrior"])
+    text = await player.denied("start_fight", monsters=["goblin-warrior"], map="open-field")
     assert "The rules don't accept Mira as saved: unknown spell: 'tasty-burn'" in text
 
 
@@ -394,7 +421,7 @@ async def test_a_running_fight_closes_with_a_character_the_rules_refuse(
 ) -> None:
     """add_character waits for the fight to end, so the fight must be able to."""
     await player.begin(BROM, GRAPPLING_MIRA)
-    await player.play("start_fight", monsters=["goblin-warrior"])
+    await player.play("start_fight", monsters=["goblin-warrior"], map="open-field")
     _save_as(database, "Mira", build)
     assert "A fight is running" in await player.play("get_campaign")
     text = await player.play("end_fight")
@@ -407,7 +434,7 @@ async def test_a_fight_closes_after_an_item_used_in_it_is_gone(
     player: Player, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["goblin-warrior"])
+    await player.play("start_fight", monsters=["goblin-warrior"], map="open-field")
     await player.play("fight_action", action="use_item", item="potion of healing")
     find = srd.library().get_item
     monkeypatch.setattr(
@@ -445,7 +472,7 @@ async def test_a_broken_data_file_is_the_servers_fault_not_the_characters(
     for tool, arguments in (
         ("get_campaign", {}),
         ("take_rest", {"kind": "long"}),
-        ("start_fight", {"monsters": ["goblin-warrior"]}),
+        ("start_fight", {"monsters": ["goblin-warrior"], "map": "open-field"}),
         ("add_character", MIRA | {"name": "Nim"}),
     ):
         caplog.clear()
@@ -462,7 +489,7 @@ async def test_an_error_of_the_server_during_a_fight_does_not_end_it(
     """Only what the rules refuse is the player's to mend. An error of the server's
     own is no refusal, and no reason to drop the fight."""
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     for _ in range(earlier):
         await player.play("fight_action", action="dodge")
     dodge = {"campaign": player.code, "action": "dodge"}
@@ -481,7 +508,7 @@ async def test_a_fight_of_other_rules_is_not_played_back(
     """The engine may stumble over what an older one recorded, so showing the
     campaign must not try."""
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     monkeypatch.setattr(fights, "rules_version", lambda: "newer")
     monkeypatch.setattr(battle, "start_combat", lambda **_: json.loads("{"))
     assert "the rules were updated since it began. Close it with end_fight" in await player.play(
@@ -540,7 +567,7 @@ async def test_homebrew_whose_base_the_srd_lost_does_not_block_the_campaign(
     shown = await player.play("get_campaign")
     assert "out of use" not in shown
     assert "as saved" not in shown
-    await player.play("start_fight", monsters=["Ash Ogre"])
+    await player.play("start_fight", monsters=["Ash Ogre"], map="open-field")
 
 
 async def test_a_refused_character_does_not_stop_an_item_from_being_corrected(

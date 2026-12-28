@@ -113,10 +113,27 @@ EffectExpiryReason = Literal[
 CastFailedReason = Literal[
     "out_of_range",
     "no_slot",
+    # SRD 5.2 One Spell with a Spell Slot per Turn: "On a turn, you can expend only one
+    # spell slot to cast a spell."
+    "slot_spent_this_turn",
     "target_invalid",
     "concentration_blocked",
     "components_missing",
     "no_action_economy",
+    # SRD 5.2 Steady Aim: "only if you haven't moved during this turn".
+    "already_moved",
+    # SRD 5.2 Sacred Weapon imbues "one Melee weapon that you are holding",
+    # "When you take the Attack action".
+    "invalid_weapon",
+    "no_attack_action",
+    # SRD 5.2 Quickened Spell: only a spell whose casting time is an action, not
+    # after a level 1+ spell this turn, and no level 1+ spell after it.
+    "not_an_action_spell",
+    "leveled_spell_cast",
+    "quickened_this_turn",
+    # SRD 5.2 Stunning Strike: "when you hit a creature with a Monk weapon or an
+    # Unarmed Strike".
+    "no_qualifying_hit",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
     # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,
@@ -324,6 +341,10 @@ class AttackRolled(BaseModel):
     # for a spell attack and a stat block's own. The engine picks the weapon of a
     # character's opportunity attack, so the roll says which.
     weapon_id: str | None = None
+    # Whether that weapon left the hand: a Thrown one, beyond its reach.
+    thrown: bool = False
+    # Whether it is the extra attack of the Cleave mastery, on a second creature.
+    cleave: bool = False
     # F2 — optional D20 Test provenance (``activities.d20.D20Result``).
     # Additive: unset by pre-F2 callers (e.g. the opportunity-attack path);
     # populated by ``activities/attack.py::resolve_attack`` since F2b.
@@ -401,6 +422,8 @@ class SaveRolled(BaseModel):
     sources: list[AdvantageSource] = Field(default_factory=list)
     # As ``AttackRolled.causes``: "Dodge", "Magic Resistance".
     causes: list[str] = Field(default_factory=list)
+    # The cover whose bonus (``cover_bonus``) is in ``modifier``: a Dexterity save's alone.
+    target_cover: Literal["none", "half", "three_quarters", "total"] = "none"
     source_entity_id: str | None = None
     source_id: str | None = None
     cause: SaveCause | None = None
@@ -473,7 +496,7 @@ class DamageRoll(BaseModel):
 
 
 # What the target has against a damage type, or for it.
-DamageAdjustment = Literal["vulnerability", "resistance", "immunity"]
+DamageAdjustment = Literal["vulnerability", "resistance", "immunity", "evasion"]
 
 
 class DamageApplied(BaseModel):
@@ -505,9 +528,21 @@ class DamageApplied(BaseModel):
     # SRD 5.2 Sneak Attack: whether its dice are among this damage's. The engine
     # adds them by itself, once a turn, to a hit that qualifies.
     sneak_attack: bool = False
-    # What of the target's own changed ``amount``, in the order it was applied: halved
-    # by Resistance, doubled by Vulnerability, nothing left by Immunity.
+    # SRD 5.2 Frenzy: whether its dice are among this damage's, added by itself
+    # like Sneak Attack's.
+    frenzy: bool = False
+    # SRD 5.2 Brutal Strike: whether its dice are among this damage's.
+    brutal_strike: bool = False
+    # What of the target's own changed ``amount``, in the order it was applied: a save's
+    # damage halved or avoided by Evasion, halved by Resistance, doubled by Vulnerability,
+    # nothing left by Immunity.
     adjustments: list[DamageAdjustment] = Field(default_factory=list)
+    # SRD 5.2 Potent Cantrip: whether this is the half that a cantrip deals although its
+    # attack missed or its save succeeded.
+    potent_cantrip: bool = False
+    # SRD 5.2 Bloodied: "A creature is Bloodied while it has half its Hit Points or
+    # fewer remaining." Whether this damage made it so, and left it standing.
+    bloodied: bool = False
 
 
 class Adjudicated(BaseModel):
@@ -583,6 +618,8 @@ class ConditionApplied(BaseModel):
     type: Literal["condition_applied"] = "condition_applied"
     target_id: str
     condition: ConditionType
+    # For Prone: the creature in whose space it ended its turn, when that is why.
+    in_the_space_of: str | None = None
 
 
 class ConditionRemoved(BaseModel):
@@ -670,11 +707,14 @@ class DeathSaveRolled(BaseModel):
     running_failures: int
     # The D20 Test breakdown, as on ``SaveRolled``: ``natural`` is the kept d20
     # face and ``modifier`` the sum of everything added to it (the Exhaustion
-    # penalty), so ``roll_total == natural + modifier``. ``dice`` is the one d20
-    # drawn.
+    # penalty, an Aura of Protection, Bless's d4), so
+    # ``roll_total == natural + modifier``. ``dice`` holds the d20s drawn.
     natural: int | None = None
     dice: list[int] = Field(default_factory=list)
     modifier: int | None = None
+    # And what gave it Advantage: "Survivor", an effect such as Beacon of Hope's.
+    advantage: AdvantageMode = "normal"
+    causes: list[str] = Field(default_factory=list)
 
 
 class KnockedOut(BaseModel):
@@ -826,6 +866,17 @@ class AttackFailed(BaseModel):
         # reaction-attack path exists, so action/bonus/reaction collapse
         # to the turn boundary). (C15)
         "weapon_already_fired",
+        # SRD 5.2 Reckless Attack is decided "When you make your first attack
+        # roll on your turn".
+        "not_first_attack",
+        # SRD 5.2 Brutal Strike: "If you use Reckless Attack", "on one Strength-based attack
+        # roll of your choice on your turn", and "one Brutal Strike effect" before Barbarian 17.
+        "not_reckless",
+        "no_strength_attack",
+        "used_this_turn",
+        "one_effect",
+        # The attack named a feature the attacker does not have.
+        "feature_not_granted",
         # SRD 5.2 Bardic Inspiration — the attack asked to redeem a die
         # (``PlayerIntent.redeem_granted_die``) its attacker does not hold, or
         # whose bard is not in this combat. (C20)
@@ -843,7 +894,8 @@ class AttackFailed(BaseModel):
         # The attack has nothing to roll: it names no weapon (an Unarmed Strike
         # is ``unarmed-strike``), one the loaded dataset does not hold, or a
         # magic weapon the dataset states no damage for (a Flame Tongue is
-        # "any Melee weapon" enchanted; name the base weapon).
+        # "any Melee weapon" enchanted; name the base weapon). Or an active
+        # effect gives it a bonus that the engine can't read.
         "no_attack",
     ]
 
@@ -931,6 +983,34 @@ class ReactionTriggered(BaseModel):
     actor_id: str
     reaction_name: str
     trigger_event_uuid: str
+
+
+class DamageReduced(BaseModel):
+    """A Reaction took ``amount`` off damage, before Resistance: ``damage_before`` became
+    ``damage_left``, over all its types. SRD 5.2 Deflect Attacks: "The reduction equals
+    1d10 plus your Dexterity modifier and Monk level." Uncanny Dodge halves, with no
+    ``roll``. The ``DamageApplied`` that follow are of what is left; their ``roll`` is still
+    the whole."""
+
+    type: Literal["damage_reduced"] = "damage_reduced"
+    target_id: str
+    source_id: str
+    amount: int
+    roll: DamageRoll | None = None
+    damage_before: int
+    damage_left: int
+
+
+class HeldOn(BaseModel):
+    """A feature kept its bearer from the 0 Hit Points a hit had brought it to: it has ``hp``
+    instead. SRD 5.2 Relentless Endurance: "When you are reduced to 0 Hit Points but not
+    killed outright, you can drop to 1 Hit Point instead." It follows the hit's
+    ``DamageApplied``, whose amounts are the whole damage."""
+
+    type: Literal["held_on"] = "held_on"
+    target_id: str
+    feature_id: str
+    hp: int
 
 
 # ── roster ──────────────────────────────────────────────────────────────────
@@ -1055,6 +1135,8 @@ CombatEvent = Annotated[
     | CastFailed
     | SpellCast
     | ReactionTriggered
+    | DamageReduced
+    | HeldOn
     | CombatEnded
     | RechargeRolled
     | LegendaryActionUsed
@@ -1105,6 +1187,8 @@ ALL_COMBAT_EVENT_TYPES: tuple[type[BaseModel], ...] = (
     CastFailed,
     SpellCast,
     ReactionTriggered,
+    DamageReduced,
+    HeldOn,
     CombatEnded,
     RechargeRolled,
     LegendaryActionUsed,
@@ -1141,6 +1225,7 @@ __all__ = [
     "ConditionRemoved",
     "ConditionType",
     "DamageApplied",
+    "DamageReduced",
     "DamageRoll",
     "DamageType",
     "DashTaken",
@@ -1153,6 +1238,7 @@ __all__ = [
     "EffectExpired",
     "EffectExpiryReason",
     "HealingApplied",
+    "HeldOn",
     "IntentSubmitted",
     "IntentType",
     "KnockedOut",

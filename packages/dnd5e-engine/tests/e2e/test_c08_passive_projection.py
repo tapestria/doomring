@@ -29,8 +29,8 @@ def test_c08_s01_rage_resistance_never_halves_matching_damage_taken():
     `{"key": "system.traits.dr.value", "mode": 2, "value": "slashing"}` +
     "piercing" + "bludgeoning", alongside
     `{"key": "system.bonuses.mwak.damage", "value": "+@scale.barbarian.rage-damage"}`);
-    engine: packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
-    (`_fold_active_effect_changes`, lines 1372-1497 — folds ONLY
+    engine: packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py
+    (`_fold_active_effect_changes` — folds ONLY
     `_FOUNDRY_MELEE_DAMAGE_KEY = "system.bonuses.mwak.damage"`,
     `_FOUNDRY_ATTACK_BONUS_KEYS`, `"system.bonuses.abilities.save"`,
     `"attack.roll.bonus"`, `"save.bonus"`, `"ac.bonus"`, `"damage.bonus"`

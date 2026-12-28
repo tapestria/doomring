@@ -40,14 +40,15 @@ class Allowance:
         listed = {line.strip() for line in lines if not line.lstrip().startswith("#")}
         return account not in listed
 
-    def no_campaign(self, account: str, names: Sequence[str]) -> str:
-        """Why no campaign was begun. ``names`` are the account's, the last played first."""
+    def no_campaign(self, account: str, names: Sequence[str], instead: str) -> str:
+        """Why no campaign was begun. ``names`` are the account's, the last played first.
+        ``instead`` is what the player can do without a new one, if there is anything."""
         has = repr(names[0]) if len(names) == 1 else f"{len(names)}, the last played {names[0]!r}"
         return self._refusal(
             account,
             "No campaign was begun, and nothing was changed. This account can keep "
             f"{_count(self.campaigns, 'campaign')} at a time and has {has}. To go on with it, "
-            "call list_campaigns.",
+            f"call list_campaigns.{instead}",
             "Delete a campaign only if the player asks for it themselves, and say first that it "
             "can't be undone.",
         )

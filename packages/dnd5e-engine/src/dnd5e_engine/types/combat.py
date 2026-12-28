@@ -17,8 +17,8 @@ from typing import Any, Literal
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 from pydantic import BaseModel, Field, model_validator
 
-from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.types.conditions import ActiveCondition
+from dnd5e_engine.types.senses import CombatantMovementModes, CombatantSenses
 
 # SRD 5.2 Fighting Style feats (``feats24/fighting-style-feats``): the four the
 # SRD ships. Dueling and the other 2024 styles are not SRD 5.2 content.
@@ -75,6 +75,8 @@ class Combatant(BaseModel):
     # Extended combat stats (populated at combat start)
     hp_max: int = 0
     ac: int = 10
+    # What of it lies on top of the base Armor Class (``PartyMemberSpec.ac_on_top``).
+    ac_on_top: int | None = None
     # C15 (2026-09-02) — widened to ``int | None`` (was ``int = 0``). ``None``
     # means the host never explicitly set ``PartyMemberSpec.attack_bonus``;
     # ``activities/build_context.py``'s ``attack_bonus_override`` threads this
@@ -83,10 +85,9 @@ class Combatant(BaseModel):
     # falls through to the real governing-ability-mod + proficiency-bonus
     # computation (SRD §Weapon Proficiency gate) instead of being silently
     # pinned to a 0 to-hit bonus. A foe's unset one takes each attack's to-hit
-    # from its stat block (``orchestrator._own_attack_magnitudes_of``). A
+    # from its stat block (``combat.roster._own_attack_magnitudes_of``). A
     # host-supplied value is used verbatim. Every direct arithmetic reader
-    # (``build_context._caster_mod`` / ``_save_dc``, the two opportunity-
-    # attack fire sites in ``orchestrator.py``) guards with ``or 0``.
+    # (``build_context._caster_mod`` / ``_save_dc``) guards with ``or 0``.
     attack_bonus: int | None = None
     damage_dice: str = "1d4"  # "XdY+Z" format
     damage_type: str = "bludgeoning"
@@ -121,6 +122,8 @@ class Combatant(BaseModel):
     # known class. Only a character can use one, so it says nothing for others.
     weapon_masteries: list[str] | None = None
     death_saves: dict[str, Any] = Field(default_factory=dict)  # serialized DeathSaveState
+    # A monster or NPC that makes death saves too (``EncounterMemberSpec.like_a_character``).
+    like_a_character: bool = False
     # SRD §Creatures — creature_type (e.g. "humanoid", "undead", "construct",
     # "elf"). Drives type-gated spell semantics (Hold Person targets only
     # humanoids; Sleep autopasses undead/elves; etc.). Populated from
@@ -225,7 +228,8 @@ class Combatant(BaseModel):
     # features. Empty for monsters.
     chosen_features: tuple[str, ...] = ()
     # Trait choices as Foundry trait keys (``PartyMemberSpec.chosen_traits``),
-    # such as the Draconic Ancestry ``dr:fire``. Empty for monsters.
+    # such as the Draconic Ancestry ``dr:fire``, or the damage type of Elemental
+    # Affinity, ``affinity:fire``. Empty for monsters.
     chosen_traits: tuple[str, ...] = ()
     # SRD 5.2 Attunement: the items this creature is attuned to
     # (``PartyMemberSpec.attuned_items``). An item that requires attunement
@@ -275,6 +279,46 @@ class Combatant(BaseModel):
     # creature's turn can deal Sneak Attack again. Defaults False (rider may
     # fire) for every combatant.
     sneak_attack_spent_this_turn: bool = False
+    # SRD 5.2 Divine Strike, Primal Strike: "Once on each of your turns".
+    strike_spent_this_turn: bool = False
+    # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
+    # turn" and "your Speed is 0 until the end of the current turn". Both are
+    # cleared at every TurnStarted; the Advantage also by the roll that uses it.
+    steady_aim: bool = False
+    speed_held: bool = False
+    # SRD 5.2 Reckless Attack, "until the start of your next turn": Advantage on
+    # the creature's attack rolls using Strength, and on attack rolls against it.
+    reckless: bool = False
+    # SRD 5.2 Frenzy: Reckless Attack was used while raging, and the first
+    # target hit with a Strength-based attack this turn is still to come.
+    frenzy_ready: bool = False
+    # SRD 5.2 Brutal Strike: "one Strength-based attack roll of your choice on your turn".
+    brutal_strike_used_this_turn: bool = False
+    # SRD 5.2 Quickened Spell: "You can't modify a spell in this way if you've
+    # already cast a level 1+ spell on the current turn, nor can you cast a
+    # level 1+ spell on this turn after modifying a spell in this way." Both are
+    # cleared at every TurnStarted.
+    cast_leveled_spell_this_turn: bool = False
+    quickened_this_turn: bool = False
+    # SRD 5.2 One Spell with a Spell Slot per Turn: a slot of this creature's paid for a
+    # spell on the current turn, whoever's it is; cleared at every TurnStarted.
+    spent_slot_this_turn: bool = False
+    # SRD 5.2 Stunning Strike, "Once per turn"; cleared at every TurnStarted.
+    stunning_strike_used_this_turn: bool = False
+    # What Stunning Strike leaves on a creature that saved, "until the start of
+    # your next turn": the monk whose next turn ends it. The second also ends
+    # with the next attack roll against the creature.
+    speed_halved_by: str | None = None
+    open_to_attack_by: str | None = None
+    # SRD 5.2 Guiding Bolt: "the next attack roll made against it before the end of your next
+    # turn has Advantage." Whether it bears that effect, which the roll ends.
+    lit_by_guiding_bolt: bool = False
+    # SRD 5.2 Sundering Blow: "the next attack roll made by another creature against the
+    # target gains a +5 bonus to the roll". The barbarians whose blow it bears.
+    sundered_by: tuple[str, ...] = ()
+    # SRD 5.2 Opportunity Attacks: "You can make" one. Whether the player has said not to,
+    # which keeps the Reaction for something else (``hold_opportunity_attacks``).
+    holds_opportunity_attacks: bool = False
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into
@@ -311,19 +355,18 @@ class Combatant(BaseModel):
     # SRD §Actions in Combat — Dodge. True for the remainder of
     # this turn and "until the start of your next turn": while active, any
     # attack roll made against this combatant has Disadvantage if the
-    # attacker can see it (C16b: gated via ``orchestrator.py::
+    # attacker can see it (C16b: gated via ``combat.targeting.
     # _combatant_can_see``, see ``activities/attack.py``) and it makes
     # Dexterity saving throws with Advantage. Lost early if Incapacitated or
     # Speed 0 (SRD loss clause;
-    # see ``_dodge_benefit_active`` in orchestrator.py). Reset to False at
+    # see ``combat.roster._dodge_benefit_active``). Reset to False at
     # the actor's own TurnStarted — the exact SRD expiry point.
     dodging: bool = False
-    # SRD 5.2 §Actions in Combat — Hide. Although Hide
-    # touches no Action-economy budget (``_handle_hide``'s docstring), the
-    # SRD frames it as taking "the Hide action" — a single attempt, not a
+    # SRD 5.2 §Actions in Combat — Hide. Where the Hide action costs nothing
+    # (``_handle_hide``'s docstring), it is still a single attempt, not a
     # retry loop against an unresolved DC 15 Dexterity (Stealth) check.
     # True once a gated-through Hide attempt (success OR failure) has been
-    # made this turn; a second attempt is rejected
+    # made this turn; a second free attempt is rejected
     # (``IntentRejectedError("no_action_economy")``) with zero d20 draws.
     # Reset to False at the actor's own TurnStarted, alongside dodging.
     hide_attempted_this_turn: bool = False
@@ -402,6 +445,11 @@ class Combatant(BaseModel):
     # Strike attacks spend them instead of any action. Reset to 0 at the
     # actor's own TurnStarted (unused strikes lapse).
     flurry_strikes_remaining: int = 0
+    # SRD 5.2 Open Hand Technique: "Whenever you hit a creature with an attack
+    # granted by your Flurry of Blows, you can impose one of the following
+    # effects on that target." The creature that the actor's last attack hit so;
+    # cleared by the effect, by the next attack and at every TurnStarted.
+    open_hand_on: str | None = None
     # SRD 5.2 Action Surge: "On your turn, you can take one additional action,
     # except the Magic action." The additional actions a committed surge left
     # unspent this turn, and whether one was used this turn ("only once on a

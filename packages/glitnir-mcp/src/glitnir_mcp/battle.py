@@ -12,10 +12,12 @@ from __future__ import annotations
 import logging
 import pickle  # nosec B403
 import uuid
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from functools import cache
 from importlib.metadata import version
+from itertools import chain, count
 from typing import Literal
 
 from dnd5e_engine import (
@@ -30,17 +32,21 @@ from dnd5e_engine import (
     advance_monster_turn,
     drain_pending_events,
     freeze_combat,
+    get_actor_active_effects,
     get_live,
+    hold_opportunity_attacks,
     release_combat,
     resolve_legendary_resistance,
     start_combat,
     submit_player_intent,
     thaw_combat,
 )
+from dnd5e_engine.activities.effects import takes_invisibility_away
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AreaTargeted,
+    AttackRolled,
     CombatantJoined,
     HealingApplied,
     Unconscious,
@@ -52,6 +58,7 @@ from nat20_bridge.encounter import sanitize_name
 from glitnir_mcp.campaign import Command, Fight
 from glitnir_mcp.kept import SHELF, Kept
 from glitnir_mcp.srd import library
+from glitnir_mcp.trail import Moment, Trail, moment
 
 _LOGGER = logging.getLogger("glitnir_mcp")
 
@@ -79,13 +86,18 @@ class _AskedError(Exception):
 
 # Raise it with any change to how a fight plays that no version number shows, so that
 # a fight recorded before the change is closed and not played on differently.
-_PLAYS = "3"
+_PLAYS = "6"
 
 
 def rules_version() -> str:
     """What a recorded fight depends on. The driver below is part of it."""
-    packages = ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp")
-    return "/".join([*map(version, packages), _PLAYS])
+    return "/".join([*_versions(), _PLAYS])
+
+
+@cache
+def _versions() -> tuple[str, ...]:
+    """Read from files on the disk, and a running server keeps the ones it began with."""
+    return tuple(map(version, ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp")))
 
 
 _REFUSALS = frozenset({"cast_failed", "attack_failed", "move_failed"})
@@ -95,14 +107,19 @@ _REFUSALS = frozenset({"cast_failed", "attack_failed", "move_failed"})
 _LATER = (ActionOutcomeText, AreaTargeted, HealingApplied, Unconscious)
 
 
+def _is_for_later(event: CombatEvent) -> bool:
+    """What somebody threw is told as the fight closes."""
+    return isinstance(event, _LATER) or (isinstance(event, AttackRolled) and event.thrown)
+
+
 @dataclass
 class _Answers:
     """The players' answers to the Reactions the fight asks about, given in order."""
 
-    given: list[bool]
+    given: Sequence[bool | str]
     used: int = 0
 
-    def __call__(self, offer: ReactionOffer) -> bool:
+    def __call__(self, offer: ReactionOffer) -> bool | str:
         if self.used == len(self.given):
             raise _AskedError(offer)
         self.used += 1
@@ -118,6 +135,13 @@ class Battle:
     characters: frozenset[str]
     names: dict[str, str]
     ground: GridTopology
+    # The stat blocks of those whom the server plays.
+    blocks: dict[str, str]
+    # The fight as the last step left it, and what the steps so far left on the ground.
+    moment: Moment
+    trail: Trail = field(default_factory=Trail)
+    # Who summoned each creature that joined, also of those that are gone.
+    summoned_by: dict[str, str] = field(default_factory=dict)
     # Whether a later call may go on from here. Not from a mere look: the campaign it read can
     # be an action behind the one that is saved by now.
     keeps: bool = True
@@ -125,13 +149,23 @@ class Battle:
     events: list[CombatEvent] = field(default_factory=list)
     earlier: list[CombatEvent] = field(default_factory=list)
     stalled: bool = False
+    # The fight as the last reply showed it, or None when no reply did.
+    last: Moment | None = None
     # The Reaction the fight stopped to ask about. Nothing can happen in this
     # battle any more: the answer is given by playing the fight again with it.
     question: ReactionOffer | None = None
+    # A reply asks for the view a hundred times, and nothing moves meanwhile.
+    _seen: LiveCombatView | None = field(default=None, init=False, repr=False)
 
     @property
     def view(self) -> LiveCombatView:
-        return get_live(self.handle)
+        """The fight as it stands. Whatever moves the engine calls ``_moved`` after it."""
+        if self._seen is None:
+            self._seen = get_live(self.handle)
+        return self._seen
+
+    def _moved(self) -> None:
+        self._seen = None
 
     def current(self) -> Combatant:
         view = self.view
@@ -140,61 +174,99 @@ class Battle:
     def controlled(self, view: LiveCombatView, entity_id: str) -> bool:
         """Whether the players decide this creature's turn: a character, or a
         creature a character summoned."""
-        summon = view.summons.get(entity_id)
-        return (summon.owner_id if summon else entity_id) in self.characters
+        return self.summoned_by.get(entity_id, entity_id) in self.characters
 
     def with_the_party(self, view: LiveCombatView, entity_id: str) -> bool:
         """Whether this creature is on the players' side: a character, an ally, or what
         one of them summoned."""
-        summon = view.summons.get(entity_id)
-        return (summon.owner_id if summon else entity_id) in view.party_ids
+        return self.summoned_by.get(entity_id, entity_id) in view.party_ids
+
+    def outlined(self, entity_id: str) -> bool:
+        """Whether a spell such as Faerie Fire is on this creature, so that being Invisible
+        gives it nothing."""
+        return any(map(takes_invisibility_away, get_actor_active_effects(self.handle, entity_id)))
 
     def decision(self) -> Decision | None:
         """How the fight ended, or ``None`` while it goes on."""
         view = self.view
         out = view.dead_ids | view.knocked_out_ids
-        if view.encounter_ids <= out:
+        down = [c for c in view.initiative if view.tracked_hp.get(c.entity_id, 0) <= 0]
+        if view.encounter_ids <= out | {c.entity_id for c in down}:
             return "victory"
-        fallen = {
-            c.entity_id
-            for c in view.initiative
-            if view.tracked_hp.get(c.entity_id, 0) <= 0
-            and DeathSaveState.from_dict(c.death_saves).is_stable
-        }
-        if view.party_ids <= out | fallen:
+        stable = {c.entity_id for c in down if DeathSaveState.from_dict(c.death_saves).is_stable}
+        if view.party_ids <= out | stable:
             return "defeat"
         return "stalled" if self.stalled else None
 
     def collect(self) -> list[CombatEvent]:
         """Take what the engine just reported."""
+        self._moved()
         events = drain_pending_events(self.handle)
         for event in events:
             if isinstance(event, CombatantJoined):
-                self.names[event.entity_id] = sanitize_name(event.name)
+                self.names[event.entity_id] = self._free_name(sanitize_name(event.name))
+                self.summoned_by[event.entity_id] = event.origin_caster_id
+        now = moment(self.view)
+        self.trail.follow(
+            events,
+            self.moment,
+            now,
+            ground=self.ground,
+            heroes=self.characters,
+            blocks=self.blocks,
+        )
+        self.moment = now
         self.events += events
         return events
 
+    def _free_name(self, name: str) -> str:
+        """``name``, with a number when somebody in the fight is called so already."""
+        taken = {self.names.get(creature.entity_id) for creature in self.view.initiative}
+        numbered = (f"{name} {number}" for number in count(2))
+        return next(one for one in chain([name], numbered) if one not in taken)
+
     def told(self, count: int) -> None:
         """The first ``count`` of the ``events`` are no news any more."""
-        self.earlier += [event for event in self.events[:count] if isinstance(event, _LATER)]
+        self.earlier += [event for event in self.events[:count] if _is_for_later(event)]
         del self.events[:count]
+
+    def begin(self) -> None:
+        """A new step of the fight. The last reply told all that came before."""
+        self.told(len(self.events))
+        self.last = self.moment
+
+    def shows_the_same_map(self) -> bool:
+        """Whether everyone who is still there stands where the last reply had them, in the same
+        round. A long chat loses sight of a map that is never drawn again."""
+        last, now = self.last, self.moment
+        return (
+            last is not None
+            and last.round == now.round
+            and now.standing().items() <= last.standing().items()
+        )
+
+    def nobody_fell(self) -> bool:
+        """Whether everyone whom the last reply had standing in the fight still is."""
+        return (
+            self.last is not None and self.last.standing().keys() <= self.moment.standing().keys()
+        )
 
     async def act(self, command: Command) -> None:
         """One action of a character, then every turn nobody has to choose.
         ``events`` holds what this one brought about."""
-        self.told(len(self.events))
+        self.begin()
         with self._until_asked():
             await submit_player_intent(self.handle, command.actor, command.intent)
-            await self._after(self.collect())
+            self.collect()
             await self._play_out()
 
     async def rule(self, ruling: Adjudication) -> None:
         """A change the assistant decided. It takes no turn, but may leave the
         current creature unable to go on with its own."""
-        self.told(len(self.events))
+        self.begin()
         with self._until_asked():
             adjudicate(self.handle, ruling)
-            await self._after(self.collect())
+            self.collect()
             await self._play_out()
 
     @contextmanager
@@ -204,10 +276,21 @@ class Battle:
         except _AskedError as asked:
             self.collect()
             self.question = asked.offer
+        finally:
+            self._moved()
 
-    async def play(self, commands: Sequence[Command | Adjudication]) -> None:
+    def hold_back(self, who: Collection[str] | None) -> None:
+        """Whichever characters make no Opportunity Attacks from here on; ``None`` when
+        nobody said anything here."""
+        for character in self.characters if who is not None else ():
+            hold_opportunity_attacks(self.handle, character, hold=character in (who or ()))
+        self._moved()
+
+    async def play(self, fight: Fight, steps: range) -> None:
         """Steps the engine once accepted."""
-        for command in commands:
+        for place in steps:
+            self.hold_back(fight.holding.get(place))
+            command = fight.commands[place]
             if self.question is not None:
                 raise ReplayError("a Reaction is asked about before the last action")
             if isinstance(command, Adjudication):
@@ -222,7 +305,10 @@ class Battle:
         when it stopped in the middle of one to ask: the answer needs the state before."""
         if self.question is not None or not self.keeps:
             return
-        rest = (self.names, self.events, self.earlier, self.stalled)
+        rest = (
+            *(self.names, self.summoned_by),
+            *(self.events, self.earlier, self.stalled, self.trail),
+        )
         try:
             frozen = pickle.dumps((freeze_combat(self.handle), rest), pickle.HIGHEST_PROTOCOL)
         except Exception as exc:  # noqa: BLE001  # pickling may raise any, and the record is enough
@@ -247,23 +333,8 @@ class Battle:
                 )
             else:
                 await advance_monster_turn(self.handle)
-            await self._after(self.collect())
-        self.stalled = True
-
-    async def _after(self, events: list[CombatEvent]) -> None:
-        """SRD 5.2 Legendary Actions: "Immediately after another creature's
-        turn, the monster can expend a use of its Legendary Actions"."""
-        if not any(event.type == "turn_ended" for event in events):
-            return
-        for monster_id, uses in self.view.legendary_actions_by_entity.items():
-            if not uses or self.decision() is not None:
-                continue
-            try:
-                await advance_monster_turn(self.handle, legendary=True, actor_id=monster_id)
-            except IntentRejectedError as exc:
-                if exc.reason != "no_legendary_action":
-                    raise
             self.collect()
+        self.stalled = True
 
 
 def _can_act(view: LiveCombatView, actor: Combatant) -> bool:
@@ -303,20 +374,41 @@ def _seated(fight: Fight, handle: CombatHandle, answers: _Answers, *, keeps: boo
         names={member.entity_id: member.name for member in fight.party}
         | {foe.entity_id: foe.name for foe in fight.foes},
         ground=GridTopology(fight.scene),
+        blocks={
+            f.entity_id: f.monster_template_slug for f in fight.foes if f.monster_template_slug
+        },
+        moment=moment(get_live(handle)),
         keeps=keeps,
     )
 
 
 async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
-    answers = _Answers(fight.reactions)
+    answers = _Answers(fight.answers)
     started = await start_combat(
         session_id=f"mcp:{uuid.uuid4().hex}",
-        party=[member.model_copy(deep=True) for member in fight.party],
-        encounter=[member.model_copy(deep=True) for member in fight.foes],
+        party=[
+            member.model_copy(
+                update={"ac_on_top": fight.on_top.get(member.entity_id)},
+                deep=True,
+            )
+            for member in fight.party
+        ],
+        encounter=[
+            foe.model_copy(
+                update={
+                    "like_a_character": foe.entity_id in fight.spared,
+                    "uses_spent": fight.used.get(foe.entity_id, {}),
+                },
+                deep=True,
+            )
+            for foe in fight.foes
+        ],
         grid_scene=fight.scene,
         rng_seed=fight.seed,
         active_effects=[effect.model_copy(deep=True) for effect in fight.effects],
         choose_reaction=answers,
+        plays_legendary_actions=True,
+        hide_takes_action=True,
     )
     with _released_on_error(started.handle):
         battle = _seated(fight, started.handle, answers, keeps=keeps)
@@ -327,25 +419,28 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
             await battle._play_out()
         if fight.commands:
             # The last action may stop at a question. Its answer goes on from before it.
-            await battle.play(fight.commands[:-1])
-            battle.keep(fight, len(fight.commands) - 1)
-            await battle.play(fight.commands[-1:])
+            last = len(fight.commands) - 1
+            await battle.play(fight, range(last))
+            battle.keep(fight, last)
+            await battle.play(fight, range(last, last + 1))
         battle.keep(fight, len(fight.commands))
+        battle.hold_back(fight.holding.get(len(fight.commands)))
     return battle
 
 
 async def _from_memory(fight: Fight, kept: Kept, *, keeps: bool) -> Battle:
-    answers = _Answers(fight.reactions, kept.answers)
+    answers = _Answers(fight.answers, kept.answers)
     # Bytes that ``Battle.keep`` made in this very process.
-    combat, (names, events, earlier, stalled) = pickle.loads(kept.battle)  # nosec B301
+    combat, rest = pickle.loads(kept.battle)  # nosec B301
     handle = thaw_combat(combat, choose_reaction=answers)
     with _released_on_error(handle):
         battle = _seated(fight, handle, answers, keeps=keeps)
-        battle.names, battle.events, battle.earlier = names, events, earlier
-        battle.stalled = stalled
+        battle.names, battle.summoned_by, *rest = rest
+        battle.events, battle.earlier, battle.stalled, battle.trail = rest
         if kept.steps < len(fight.commands):
-            await battle.play(fight.commands[kept.steps :])
+            await battle.play(fight, range(kept.steps, len(fight.commands)))
             battle.keep(fight, len(fight.commands))
+        battle.hold_back(fight.holding.get(len(fight.commands)))
     return battle
 
 

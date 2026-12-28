@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from typing import Any, Literal, cast, get_args
 
 from dnd5e_engine import (
+    REACTION_FEATURES,
     CastOption,
     GridScene,
     LiveCombatView,
     PlayerIntent,
+    brutal_strike_choice,
     cast_options,
     cell_id,
     parse_cell,
@@ -24,20 +26,31 @@ from dnd5e_engine.events import DamageType, IntentType
 from dnd5e_engine.rest import SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.rules.conditions import conditions_block_actions
 from dnd5e_engine.spatial import GridTopology
+from dnd5e_engine.spell_clauses import (
+    ITEMS_THAT_BIND,
+    NOT_ON_THE_UNWILLING,
+    ONLY_ON,
+    can_be_bound,
+)
 from dnd5e_engine.spellcasting import (
     attack_count,
     counted_activity,
     creatures_affected,
+    damage_choices,
     follows_a_hit,
+    lasting_emanation,
     only_on_its_caster,
+    resistance_choices,
 )
 from dnd5e_engine.types.combat import Combatant
+from dnd5e_engine.views import BURNING, WayOut
 
-from glitnir_mcp import picks, srd
+from glitnir_mcp import lasting, picks, srd
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.items import kind_of
 from glitnir_mcp.names import matching, several
 from glitnir_mcp.srd import key
+from glitnir_mcp.using import SHAPES, Way, check_on_a_turn, check_way_on_a_turn, pick, way
 
 Action = Literal[
     "attack",
@@ -64,19 +77,6 @@ UNARMED = "unarmed-strike"
 _TOO_LONG = frozenset({"minute", "hour", "day"})
 # Reactions the engine resolves as the action of the caster's next turn.
 _ANSWERS = frozenset({"hellish-rebuke"})
-# Spells whose choice is the shape of the area alone: the numbers are the same,
-# and the first will do when the player says nothing.
-_SHAPES = frozenset(
-    {
-        "blade-barrier",
-        "freezing-sphere",
-        "prismatic-wall",
-        "wall-of-fire",
-        "wall-of-ice",
-        "wall-of-thorns",
-        "wind-wall",
-    }
-)
 _ENCHANTS_A_WEAPON = "magic-weapon"
 _AIMED_KINDS = frozenset({"attack", "damage", "heal", "save"})
 _ON_THE_MAP = frozenset({"cast_spell", "move", "use_feature", "use_item"})
@@ -86,22 +86,12 @@ NOT_PLAYED = (
     "The rules engine can't work out {}. Tell what happens from its text, which get_srd_entry "
     "gives, and record Hit Points and conditions with make_ruling."
 )
-# SRD 5.2: the spells whose text names the types of creature they affect.
-_ONLY_ON = {
-    "animal-friendship": ("beast",),
-    "calm-emotions": ("humanoid",),
-    "charm-person": ("humanoid",),
-    "dominate-beast": ("beast",),
-    "dominate-person": ("humanoid",),
-    "hold-person": ("humanoid",),
-}
 # Spells that fill an area, of which the engine plays the save of one creature.
 ONE_OF_ITS_AREA = frozenset(
     {
         "blade-barrier",
         "confusion",
         "conjure-celestial",
-        "spirit-guardians",
         "stinking-cloud",
         "wall-of-fire",
         "wall-of-thorns",
@@ -111,24 +101,33 @@ ONE_OF_ITS_AREA = frozenset(
 _NAMES_ITS_TARGET = {
     "grapple": "who to grapple",
     "help": "the foe next to the hero that an ally will attack, or who is dying there, to "
-    "stabilize them, or whom a spell holds there, to free them",
+    "stabilize them, or whom a spell holds there, to free them, or who is burning there, to put "
+    "the flames out",
     "shove": "who to shove",
 }
-# Features that change a roll, an attack or the turn itself, for which the engine has no rule
-# and no other tool a place.
-_NO_PLACE = frozenset(
-    {
-        "brutal-strike",
-        "frenzy",
-        "patient-defense",
-        "quickened-spell",
-        "reckless-attack",
-        "sacred-weapon",
-        "steady-aim",
-        "step-of-the-wind",
-        "stunning-strike",
-    }
+# The features that go with an attack or a cast, and with which. The same call carries
+# the targets and the weapon, or the spell.
+_RIDERS = {"reckless-attack": "attack", "quickened-spell": "cast_spell"}
+# The two ways to use a Monk's Focus that are also free. The plain name is the free one,
+# so that no Focus Point is spent unasked: the action it is, and the engine's name for
+# the way that costs a point.
+_MONK_FORMS = {
+    "patient defense": ("disengage", "Patient Defense (Focus Point)"),
+    "step of the wind": ("dash", "Step of the Wind"),
+}
+# What says that one of them is to cost a Focus Point, or is not. Any other words are
+# asked about, so that neither the point nor the Bonus Action goes on a guess.
+_WITH_POINT_SAID = frozenset(
+    f"{lead}focus point"
+    for lead in ("", "1 ", "a ", "one ", "with ", "with a ", "spend a ", "spend 1 ", "use a ")
 )
+_FREE_SAID = frozenset(
+    {"", "free", "no point", "no focus point", "without focus point", "without a focus point"}
+)
+# What a Brutal Strike is called, or an effect of one.
+_BRUTAL = frozenset({"brutal", "forceful", "hamstring", "staggering", "sundering"})
+# What players call the features that go with an attack or a cast.
+_SHORT_FOR = {"reckless": "reckless-attack", "quickened": "quickened-spell"}
 # What the engine does by itself with a feature that a player may want to use.
 _BY_ITSELF = {
     "sneak-attack": "It counts by itself, once a turn, on a hit that qualifies: with a Finesse or "
@@ -138,10 +137,46 @@ _BY_ITSELF = {
         ("extra-attack", "two-extra-attacks", "three-extra-attacks"),
         "It counts by itself: use attack again while the Attack action has attacks left",
     ),
+    "frenzy": "It counts by itself, on the first hit with Strength after Reckless Attack made "
+    "while raging. The story says when it did, so never add its dice again",
+    "martial-arts": "It counts by itself with an Unarmed Strike or a Monk weapon. Its extra "
+    "strike is an `attack` with `bonus_action`",
+    **dict.fromkeys(
+        REACTION_FEATURES,
+        "It is a Reaction: when it would help, the fight stops and asks the player whether to "
+        "take it",
+    ),
+    **dict.fromkeys(
+        ("relentless-endurance", "relentless-rage"),
+        "It counts by itself, when damage would bring the hero to 0 Hit Points",
+    ),
     "potent-cantrip": "It counts by itself with every cantrip",
+    **dict.fromkeys(
+        ("agonizing-blast", "repelling-blast"), "It counts by itself with Eldritch Blast"
+    ),
+    "empowered-evocation": "It counts by itself, in one damage roll of each Wizard Evocation spell",
+    "elemental-affinity": "It counts by itself, in one damage roll of each spell that deals the "
+    "chosen damage type, and its Resistance does too",
+    **dict.fromkeys(
+        ("blessed-strikes-potent-spellcasting", "elemental-fury-potent-spellcasting"),
+        "It counts by itself with every damaging cantrip of the class",
+    ),
+    **dict.fromkeys(
+        ("blessed-strikes-divine-strike", "elemental-fury-primal-strike"),
+        "It counts by itself, on the first hit of each of the hero's own turns. `damage_type` on "
+        "the attack chooses its damage",
+    ),
     "sculpt-spells": "Name whom it protects in `spare` as the spell is cast",
+    "sear-undead": "It counts by itself when Turn Undead is used",
 }
+_SCULPTS = "sculpt-spells"
+OPEN_HAND = "open-hand-technique"
+# The way to use a Cleric's Channel Divinity that is Turn Undead.
+TURN_UNDEAD = "aOptL5pMaj3WtR8S"
+_TURNS_FT = 30
 _STRIKES = frozenset({"attack", "grapple", "shove"})
+# What no Bonus Action pays for.
+_TAKES_THE_ACTION = frozenset({"dodge", "escape_grapple", "grapple", "help", "shove"})
 _CREATURES = frozenset({"ally", "any", "creature", "creatureOrObject", "enemy", "willing"})
 
 
@@ -187,11 +222,21 @@ class Scene:
     # The spells a feature lets the character cast without a slot on themself alone.
     on_oneself: frozenset[str]
     features: tuple[str, ...]
+    # The most uses, or points, of each feature that has any.
+    uses: Mapping[str, int]
+    # How far the actor can still walk, by the cell a step leads on from.
+    movement: Callable[[str], int]
+    # Why the actor can't cast spells in what they wear, or "".
+    barred: str = ""
+    # The foes and allies that are Huge or larger.
+    huge: frozenset[str] = frozenset()
 
     def casts_free(self, spell: str) -> bool:
         """Whether the one whose turn it is can cast ``spell`` without a slot now."""
         counters = self.view.custom_counters_by_entity.get(self.actor.entity_id, {})
         spent = counters.get(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell}", {}).get("spent", 0)
+        if spell in self.view.marks_to_move.get(self.actor.entity_id, ()):
+            return True
         return spell in self.actor.at_will_casts or spent < self.actor.slotless_casts.count(spell)
 
     def casts_on_oneself(self, spell: str) -> bool:
@@ -221,12 +266,13 @@ class Scene:
         return by
 
     def in_the_way(self) -> tuple[set[str], set[str]]:
-        """The cells of enemies, which the engine walks round, and of those who can't act,
-        which it walks over as over rough ground. It walks through friends."""
+        """The cells of enemies, which the engine walks round, and what it walks over as over
+        rough ground: those of who can't act, and what a spell has made so. It walks through
+        friends."""
         view, me = self.view, self.actor.entity_id
         side = view.party_ids if me in view.party_ids else view.encounter_ids
         enemies: set[str] = set()
-        slow: set[str] = set()
+        slow = {cell for area in view.grounds if area.difficult for cell in area.cells}
         for other in view.initiative:
             if other.is_alive and other.entity_id not in side:
                 down = conditions_block_actions([c.condition for c in other.conditions])
@@ -237,13 +283,16 @@ class Scene:
 def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     """The engine's intent. Raises ``GameError`` for a request that names
     something that isn't there; the rules themselves stay the engine's."""
-    if (request.cell or request.preview) and request.action not in _ON_THE_MAP:
+    request, blows = _brutal_strike(request, scene)
+    request, rider = _riding(_monk_form(request, scene), scene)
+    follows = "forceful-blow" in blows and not request.preview
+    if (request.cell or request.preview) and request.action not in _ON_THE_MAP and not follows:
         raise GameError(f"{request.action} takes no `cell` and no `preview`. Leave them out.")
     if (request.spare or request.willing) and request.action not in _WITH_A_SAVE:
         raise GameError(f"{request.action} takes no `spare` and no `willing`. Leave them out.")
     targets = _called(request.targets, scene)
     if dead := [scene.names[i] for i in targets if i in scene.view.dead_ids]:
-        _check_wanted_dead(request, dead)
+        _check_wanted_dead(request, dead, scene)
     if not targets and request.action in _NAMES_ITS_TARGET:
         raise GameError(f"Name in `targets` {_NAMES_ITS_TARGET[request.action]}.")
     fields: dict[str, Any] = {
@@ -253,15 +302,143 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
         "damage_type": _damage_type(request.damage_type),
         "excluded_target_ids": None if request.spare is None else _called(request.spare, scene),
         "willing_target_ids": _willing(request, scene),
+        "brutal_strike": blows,
     }
     write = _FIELDS.get(request.action)
     if write is not None:
         fields |= write(request, scene, targets)
+    if follows and request.cell:
+        fields["target_zone_id"] = _named_cell(request.cell, scene.grid)
+    if rider is not None:
+        fields["feature_id"] = rider
+    elif request.bonus_action:
+        _check_bonus_action(request.action, fields)
     kind = "pass" if request.action == "end_turn" else request.action
     return PlayerIntent(intent_type=cast(IntentType, kind), **fields)
 
 
-def _check_wanted_dead(request: Request, dead: list[str]) -> None:
+def _check_bonus_action(action: str, fields: dict[str, Any]) -> None:
+    """Refuse the Bonus Action for what takes the action: the engine would take the action,
+    and the turn with it. It judges an attack and Cunning Action itself."""
+    takes = [action.replace("_", " ").capitalize()] if action in _TAKES_THE_ACTION else []
+    if action == "cast_spell":
+        spell = srd.lookup("spells", fields["spell_id"])
+        takes += [spell.name] if spell.casting_time.unit == "action" else []
+    elif action in ("use_item", "use_feature"):
+        category: srd.Category = "items" if action == "use_item" else "features"
+        entry = srd.lookup(category, fields["item_id" if category == "items" else "feature_id"])
+        ways = [a for a in entry.activities if fields.get("activity_id") in (None, a.id)]
+        if ways and all(a.activation.type == "action" for a in ways):
+            takes.append(entry.name)
+    if takes:
+        raise GameError(
+            f"{takes[0]} takes the action, not the Bonus Action. Nothing was spent: leave "
+            "`bonus_action` out to use the action for it."
+        )
+
+
+def _monk_form(request: Request, scene: Scene) -> Request:
+    """``request`` for Patient Defense or Step of the Wind as what the engine takes: the
+    Bonus Action Disengage or Dash, or with a Focus Point the way of Monk's Focus."""
+    if request.action != "use_feature":
+        return request
+    said, option = (
+        (words or "").casefold().replace("-", " ") for words in (request.feature, request.option)
+    )
+    way, _, aside = said.partition(" (")
+    if way not in _MONK_FORMS:
+        way, _, aside = option.partition(" (")
+        option = ""
+        if way not in _MONK_FORMS or key(said) != "monks focus":
+            return request
+    if "monks-focus" not in scene.features:
+        raise GameError(
+            f"{way.capitalize()} comes with Monk's Focus, at Monk level 2: "
+            f"{scene.actor.name} doesn't have it. Nothing was spent."
+        )
+    action, with_point = _MONK_FORMS[way]
+    words = key(f"{aside} {option}")
+    if words in _WITH_POINT_SAID:
+        return replace(request, feature="monks-focus", option=with_point)
+    if words not in _FREE_SAID and words != action:
+        raise GameError(
+            f"Nothing was spent. For {way.capitalize()} with a Focus Point, `option` is "
+            "'Focus Point'; without one, leave `option` out."
+        )
+    plain = replace(request, feature=None, option=None, bonus_action=True)
+    return replace(plain, action=cast(Action, action))
+
+
+def _brutal_strike(request: Request, scene: Scene) -> tuple[Request, tuple[str, ...]]:
+    """``request`` for a Brutal Strike as the attack it is, with Reckless Attack where that
+    isn't in force yet, and the effects it names."""
+    said = f"{key(request.feature or '')} {key(request.option or '')}".split()
+    if request.action not in ("attack", "use_feature") or _BRUTAL.isdisjoint(said):
+        return request, ()
+    if "brutal-strike" not in scene.features:
+        raise GameError(
+            f"Brutal Strike comes at Barbarian level 9: {scene.actor.name} doesn't have it. "
+            "Nothing was spent."
+        )
+    has, most = brutal_strike_choice(scene.features)
+    blows = tuple(blow for blow in has if blow.partition("-")[0] in said)
+    if not blows or len(blows) > most:
+        names = ", ".join(blow.replace("-", " ").title() for blow in has)
+        raise GameError(
+            f"Nothing was spent. A Brutal Strike takes {'one or two' if most > 1 else 'one'} of "
+            f"these as `option`: {names}."
+        )
+    reckless = None if scene.actor.reckless else "reckless attack"
+    return replace(request, action="attack", feature=reckless, option=None), blows
+
+
+def _riding(request: Request, scene: Scene) -> tuple[Request, str | None]:
+    """``request`` as the attack or the cast it is, and the feature that goes with it:
+    said as a use of the feature, or named beside the attack or cast."""
+    if request.feature is None or request.action not in ("use_feature", *_RIDERS.values()):
+        return request, None
+    said, option = key(request.feature), key(request.option or "")
+    if said == "metamagic" and option == "quickened spell":
+        said, request = option, replace(request, option=None)
+    slug = said.replace(" ", "-")
+    slug = _SHORT_FOR.get(slug, slug)
+    with_what = _RIDERS.get(slug)
+    if with_what is None:
+        if request.action == "use_feature":
+            return request, None
+        _check_beside(request, scene)
+        return replace(request, feature=None), None
+    if request.action not in ("use_feature", with_what):
+        raise GameError(f"{srd.name_of('features', slug)} goes with `{with_what}`.")
+    return replace(request, action=cast(Action, with_what), feature=None), slug
+
+
+def _check_beside(request: Request, scene: Scene) -> None:
+    """A feature named beside an attack or a cast that it doesn't go with. It passes where
+    it counts there anyway, so that leaving `feature` out would change nothing."""
+    slug, option = _feature_named(request.feature or "", scene)
+    name, who = srd.name_of("features", slug), scene.actor.name
+    if slug not in scene.features:
+        raise GameError(f"{who} doesn't have {name}. Leave `feature` out: nothing was spent.")
+    # Sculpt Spells does nothing for a friend who isn't named in `spare`.
+    if slug in _BY_ITSELF and (slug != _SCULPTS or request.spare is not None):
+        return
+    flurry = option is not None and "flurry" in srd.key(option)
+    if flurry and request.action == "attack" and scene.actor.flurry_strikes_remaining:
+        return
+    if slug == _SCULPTS:
+        raise GameError(f"{name}: {_BY_ITSELF[slug]}. Nothing was spent.")
+    as_use = replace(request, action="use_feature", feature=option or name, option=None)
+    _check_usable(slug, as_use, scene)
+    after = " after a hit" if slug in ("stunning-strike", OPEN_HAND) else " before or after"
+    raise GameError(
+        f"{request.action} takes no `feature` {name}: nothing was spent. Leave `feature` out, "
+        f"and use {option or name} by itself,{after}, as `use_feature` (unless it is in force "
+        "already)."
+    )
+
+
+def _check_wanted_dead(request: Request, dead: list[str], scene: Scene) -> None:
     """Refuse to strike the dead, which the engine would spend the turn on. A spell such
     as Gentle Repose is for them, and an area may be aimed at where one lies."""
     if request.action == "cast_spell":
@@ -270,11 +447,26 @@ def _check_wanted_dead(request: Request, dead: list[str]) -> None:
             return
         if not {a.kind for a in spell.activities} & {"attack", "damage", "save"}:
             return
-    elif request.action not in _STRIKES and "flurry" not in srd.key(
-        f"{request.feature} {request.option}"
-    ):
+    elif request.action == "use_feature":
+        if not _harms_a_creature(request, scene):
+            return
+    elif request.action not in _STRIKES:
         return
     raise GameError(f"{_listed(dead)}: dead already. Name someone who still stands.")
+
+
+def _harms_a_creature(request: Request, scene: Scene) -> bool:
+    """Whether the use of a feature is against the creatures it names."""
+    slug, option = _feature_named(request.feature or "", scene)
+    option = srd.key(option or request.option or "")
+    if slug == OPEN_HAND or "flurry" in option:
+        return True
+    return any(
+        activity.kind in ("attack", "damage", "save")
+        and not _lands_on_a_cell("features", slug, activity.id)
+        for activity in srd.lookup("features", slug).activities
+        if option in srd.key(activity.name)
+    )
 
 
 def _called(names: tuple[str, ...], scene: Scene) -> tuple[str, ...]:
@@ -317,8 +509,15 @@ def _damage_type(name: str | None) -> str | None:
 
 
 def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    if request.option:
+        raise GameError(
+            "attack takes no `option`. Nothing was spent. A feature that goes with an attack, such "
+            "as Reckless Attack, is named in `feature`."
+        )
     if not targets:
         raise GameError("Name the target of the attack.")
+    if request.knock_out:
+        _can_be_knocked_out(targets[0], scene)
     if request.spell is not None:
         return _strike_again(request.spell, scene, targets[0])
     fields: dict[str, Any] = {"two_handed": request.two_handed, "knock_out": request.knock_out}
@@ -326,6 +525,18 @@ def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[st
     if block is not None:
         return fields | {"stat_block_action_id": _block_attack(request.weapon, block)}
     return fields | {"weapon_id": _carried_weapon(request.weapon, scene)}
+
+
+def _can_be_knocked_out(target: str, scene: Scene) -> None:
+    """SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0 Hit Points"."""
+    if scene.view.tracked_hp.get(target, 1) > 0 or target in scene.view.dead_ids:
+        return
+    name = scene.names[target]
+    raise GameError(
+        f"{name} lies at 0 HP already. Only a blow that brings a creature to 0 HP can knock it "
+        f"out: this one could kill. Nothing was spent. To spare {name}, leave them be, or make "
+        "them stable."
+    )
 
 
 def _strike_again(spell: str, scene: Scene, target: str) -> dict[str, Any]:
@@ -381,6 +592,11 @@ def weapons_of(equipment: tuple[str, ...]) -> list[str]:
     return [slug for slug in dict.fromkeys(equipment) if srd.library().get_weapon(slug)]
 
 
+# SRD 5.2 Net and the others: "When you take the Attack action, you can replace one of your
+# attacks with throwing a Net."
+THROWN = ("acid", "alchemists-fire", "holy-water", "net", "oil")
+
+
 def _carried_weapon(weapon: str | None, scene: Scene) -> str:
     carried = weapons_of(scene.equipment)
     if weapon is None:
@@ -388,6 +604,12 @@ def _carried_weapon(weapon: str | None, scene: Scene) -> str:
             return _with_dice(carried[0])
     elif (slug := srd.find("items", weapon)) in (*carried, UNARMED):
         return _with_dice(slug)
+    elif slug in scene.equipment:
+        how = " It takes the place of one attack of the Attack action." if slug in THROWN else ""
+        raise GameError(
+            f"{srd.name_of('items', slug)} is no weapon: use_item uses it, with it as `item`."
+            f"{how} Nothing was spent."
+        )
     raise GameError(
         f"{scene.actor.name} can attack with: {_listed(map(srd.marked, [*carried, UNARMED]))}. "
         "Name one as `weapon`."
@@ -410,6 +632,8 @@ def _cast(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str,
             f"{scene.actor.name} doesn't have {srd.name_of('spells', slug)} prepared. "
             f"Known: {_listed(scene.spells)}."
         )
+    if scene.barred:
+        raise GameError(scene.barred)
     spell = srd.lookup("spells", slug)
     _check_castable(spell)
     fields: dict[str, Any] = {"form_id": _form(request)}
@@ -419,9 +643,9 @@ def _cast(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str,
     if slug in CONSTRUCTS and not targets:
         raise GameError(f"Name in `targets` who {spell.name} attacks as it appears.")
     options = cast_options(spell)
-    choice = _choice(request, options) if options and slug not in _SHAPES else request.option
+    choice = _choice(request, options) if options and slug not in SHAPES else request.option
     if choice is not None and options:
-        fields |= {"activity_id": _option(choice, {o.id: o.name for o in options})}
+        fields |= {"activity_id": pick(choice, {o.id: o.name for o in options})}
     slot = _slot(request, spell.level, slug, scene)
     freely = slot in (None, spell.level) and scene.casts_on_oneself(slug)
     if freely or only_on_its_caster(spell):
@@ -438,7 +662,10 @@ def _cast(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str,
     done = fields.get("activity_id") or next((o.id for o in options), None)
     activity = done if done in {a.id for a in spell.activities} else None
     aim = _aim("spells", slug, request, scene, targets, activity)
+    _ask_damage_type(damage_choices(spell), request)
     _check_types(slug, scene, targets)
+    if slug == lasting.MAGE_ARMOR:
+        _check_unarmored(scene, targets or (scene.actor.entity_id,))
     _check_count(spell, slot or spell.level, scene, targets, activity)
     return fields | aim | {"spell_id": slug, "slot_level": slot}
 
@@ -458,6 +685,8 @@ def why_not_in_a_fight(spell: Any) -> str:
         return f"{spell.name} is a Reaction: on one's own turn it would only be wasted."
     if spell.slug == "true-strike":
         return "The rules engine doesn't play True Strike."
+    if spell.slug == "sorcerous-burst":
+        return NOT_PLAYED.format(spell.name)
     return ""
 
 
@@ -484,19 +713,34 @@ def _instead_of(spell: Any) -> str:
     return "These fights don't play it."
 
 
-def _check_types(spell: str, scene: Scene, targets: tuple[str, ...]) -> None:
-    allowed = _ONLY_ON.get(spell)
-    if allowed is None:
-        return
+def _check_types(slug: str, scene: Scene, targets: tuple[str, ...], power: str = "") -> None:
+    """Refuse a target that the text of the spell or item leaves out (``can_affect``), or
+    that of the item's ``power``."""
+    allowed = ONLY_ON.get(slug) or ONLY_ON.get(f"{slug}:{power}")
+    name = srd.shown((srd.library().get_spell(slug) or srd.lookup("items", slug)).name)
     for creature in scene.view.initiative:
+        if creature.entity_id not in targets:
+            continue
+        who = scene.names[creature.entity_id]
         # A character has none here: every species of the SRD is Humanoid.
         kind = creature.creature_type or "humanoid"
-        if creature.entity_id in targets and kind not in allowed:
+        if allowed is not None and kind not in allowed:
+            types = " or ".join(one.title() for one in sorted(allowed))
+            article = "an" if types[0] in "AEIOU" else "a"
             raise GameError(
-                f"{srd.name_of('spells', spell)} affects only a {allowed[0].title()}, and "
-                f"{scene.names[creature.entity_id]} is of the type {kind.title()}. Nothing was "
-                "spent."
+                f"{name} affects only {article} {types}, and {who} is of the type {kind.title()}. "
+                "Nothing was spent."
             )
+        if slug in NOT_ON_THE_UNWILLING and creature.entity_id not in scene.friends:
+            raise GameError(
+                f"{name} affects only a willing creature, and {who} is a foe. Nothing was spent."
+            )
+
+
+def _check_unarmored(scene: Scene, targets: tuple[str, ...]) -> None:
+    for creature in scene.view.initiative:
+        if creature.entity_id in targets and creature.worn_armor is not None:
+            raise GameError(lasting.for_the_unarmored(scene.names[creature.entity_id]))
 
 
 def _check_count(
@@ -557,8 +801,11 @@ def _choice(request: Request, options: tuple[CastOption, ...]) -> str:
 
 def _slot(request: Request, level: int, slug: str, scene: Scene) -> int | None:
     """The slot to spend: the one asked for, else the lowest that will do. A
-    Warlock's slots are all of one level, above most spells' own."""
+    Warlock's slots are all of one level, above most spells' own. A mark that moves on
+    from the fallen takes none, whichever was asked for."""
     me = scene.actor.entity_id
+    if slug in scene.view.marks_to_move.get(me, ()):
+        return None
     if request.slot_level is not None or level == 0 or scene.casts_free(slug):
         return request.slot_level
     pools = (scene.view.spell_slots_by_entity, scene.view.pact_slots_by_entity)
@@ -580,18 +827,72 @@ def _use_item(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[
             f"{_belongings(scene)}."
         )
     entry = srd.lookup("items", slug)
-    # Swinging a weapon is an attack, not a use of it.
-    uses = [a for a in entry.activities if entry.item_kind != "weapon" or a.kind != "attack"]
-    options = {a.id: a.name for a in uses}
-    activity = _option(request.option, options)
-    if cast := spell_cast_by(slug, activity):
-        if why := why_not_in_a_fight(srd.lookup("spells", cast)):
-            raise GameError(f"{why} Nothing was spent.")
-        _check_types(cast, scene, targets)
-    fields = {"item_id": slug, "charges_to_spend": request.amount, "activity_id": activity}
-    if not targets and not request.cell and kind_of(entry) == "potion":
-        return fields | {"target_id": scene.actor.entity_id}  # they drink it
-    return fields | _aim("items", slug, request, scene, targets, activity)
+    check_on_a_turn(entry, request.option)
+    fields: dict[str, Any] = {"item_id": slug, "charges_to_spend": request.amount}
+    resisted = tuple(resistance_choices(entry))
+    named = key(request.option or "").removesuffix(" damage")
+    if named in resisted:
+        request = replace(request, option=None, damage_type=request.damage_type or named)
+        fields["damage_type"] = _damage_type(request.damage_type)
+    used = way(entry, request.option)
+    if used is None:
+        return fields | _aim("items", slug, request, scene, targets)
+    check_way_on_a_turn(used, entry)
+    drinks = kind_of(entry) == "potion"
+    me = scene.actor.entity_id
+    alone = used.activity.target.affects.type == "self" and not drinks
+    if alone and set(targets) - {me}:
+        raise GameError(
+            f"{entry.name} works on whoever uses it alone. Leave `targets` out. Nothing was spent."
+        )
+    if (alone or drinks) and not targets and not request.cell:
+        targets = (me,)
+        fields |= {"target_id": me}
+    if used.spell is not None:
+        _check_cast_from(used, request, scene, targets)
+    _ask_damage_type(resisted, request)
+    _check_types(slug, scene, targets, power=used.activity.id)
+    _check_hold(used, slug, scene, targets)
+    if used.spell is not None and (drinks or targets == (me,)):
+        # Whoever drinks, or turns it on themself, wants what the spell does.
+        friends = [i for i in targets if i in scene.friends]
+        willing = dict.fromkeys((*_willing(request, scene), *friends))
+        fields |= {"willing_target_ids": tuple(willing)}
+    fields |= {
+        "activity_id": used.activity.id,
+        "spell_option_id": used.option.id if used.option else None,
+    }
+    if fields.get("target_id") == me and not request.cell:
+        return fields
+    return fields | _aim("items", slug, request, scene, targets, used.activity.id)
+
+
+def _check_cast_from(used: Way, request: Request, scene: Scene, targets: tuple[str, ...]) -> None:
+    if why := why_not_in_a_fight(used.spell):
+        raise GameError(f"{why} Nothing was spent.")
+    _ask_damage_type(damage_choices(used.spell), request)
+    _check_types(used.spell.slug, scene, targets)
+
+
+def _check_hold(used: Way, slug: str, scene: Scene, targets: tuple[str, ...]) -> None:
+    """Refuse a Net on somebody too large for it, and Manacles or a Chain on somebody that
+    nothing holds yet."""
+    if (slug, used.activity.id) in ITEMS_THAT_BIND:
+        for creature in scene.view.initiative:
+            if creature.entity_id in targets and not can_be_bound(creature):
+                raise GameError(
+                    f"{srd.name_of('items', slug)} binds only a creature that is Grappled, "
+                    f"Incapacitated or Restrained already, and "
+                    f"{scene.names[creature.entity_id]} is not. Nothing was spent."
+                )
+    if slug != "net":
+        return
+    for target in targets:
+        if target in scene.huge:
+            raise GameError(
+                f"{scene.names[target]} is too large: a Net never holds anyone Huge or larger. "
+                "Nothing was spent."
+            )
 
 
 def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
@@ -603,11 +904,14 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
     usable = {activity for feature, activity in resolved_feature_activities() if feature == slug}
     feature = srd.lookup("features", slug)
     options = {a.id: a.name or feature.name for a in feature.activities if a.id in usable}
-    activity = _option(request.option, options)
-    if slug == "monks-focus" and activity is None:
-        raise GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
+    activity = pick(request.option, options)
+    if activity is None and options and len(feature.activities) > 1:
+        # The engine asks which, even where it plays only one of them.
+        raise _which_way(feature, options)
     aim: dict[str, Any] = {}
-    if used := activity or next(iter(options), None):
+    if activity == TURN_UNDEAD and slug in scene.features:
+        aim = _turn_undead(request, scene, targets)
+    elif used := activity or next(iter(options), None):
         _check_damage_type(slug, used, request)
         aim = _aim("features", slug, request, scene, targets, used, called=options[used])
     form = _form(request)
@@ -621,8 +925,56 @@ def _use_feature(request: Request, scene: Scene, targets: tuple[str, ...]) -> di
         "activity_id": activity,
         "pool_points": request.amount,
         "form_id": form,
+        **_imbued(slug, request, scene),
         **aim,
     }
+
+
+def _which_way(feature: Any, options: Mapping[str, str]) -> GameError:
+    """The refusal that names the ways to use ``feature`` in a fight."""
+    if len(options) > 1:
+        return GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
+    [(activity, name)] = options.items()
+    others = _listed(a.name for a in feature.activities if a.id != activity)
+    return GameError(
+        f"Of {feature.name}, a fight plays {name}, with that as `option`. It doesn't play "
+        f"{others}: get_srd_entry gives the text. Nothing was spent."
+    )
+
+
+def _turn_undead(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    """SRD 5.2 Turn Undead: "Each Undead of your choice within 30 feet of you". Those named
+    in ``targets``, or every Undead foe that `spare` doesn't name. The engine takes the
+    choice as who is left out."""
+    if request.cell:
+        raise GameError("Turn Undead surrounds the Cleric: leave `cell` out.")
+    here = scene.view.actor_zone[scene.actor.entity_id]
+    present = {c.entity_id: c for c in scene.view.initiative if c.is_alive}
+    if living := [scene.names[i] for i in targets if present[i].creature_type != "undead"]:
+        raise GameError(f"Turn Undead affects Undead alone, and not {_listed(living)}.")
+    spared = _called(request.spare or (), scene)
+    chosen = set(targets) or {
+        i
+        for i, c in present.items()
+        if c.creature_type == "undead" and i not in scene.friends and i not in spared
+    }
+    away = {i: scene.ground.distance_ft(here, scene.view.actor_zone[i]) or 0 for i in chosen}
+    if not away:
+        raise GameError("No Undead stands against the party here. Nothing was spent.")
+    if min(away.values()) > _TURNS_FT:
+        nearest = min(away, key=away.__getitem__)
+        raise GameError(
+            f"Turn Undead reaches {_TURNS_FT} ft: {scene.names[nearest]} is {away[nearest]} ft "
+            "away. Nothing was spent."
+        )
+    return {"excluded_target_ids": tuple(i for i in present if i not in chosen)}
+
+
+def _imbued(slug: str, request: Request, scene: Scene) -> dict[str, str]:
+    """SRD 5.2 Sacred Weapon is a choice of weapon."""
+    if slug != "sacred-weapon":
+        return {}
+    return {"weapon_id": _carried_weapon(request.weapon, scene)}
 
 
 def _check_usable(slug: str, request: Request, scene: Scene) -> None:
@@ -631,14 +983,6 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
     if slug not in scene.features:
         return  # the engine says that the character doesn't have it
     feature = srd.lookup("features", slug)
-    called = feature.name
-    if len(feature.activities) > 1 and request.option:
-        called = request.option.partition(" (")[0]
-    if srd.key(called).replace(" ", "-") in _NO_PLACE:
-        raise GameError(
-            f"These fights don't play {called}, and no other tool can. Nothing was spent: say so, "
-            "and let the player choose something else."
-        )
     if slug in _BY_ITSELF:
         raise GameError(f"{feature.name} is no action. {_BY_ITSELF[slug]}.")
     if not feature.activities:
@@ -647,6 +991,9 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
             f"counted, apply its text yourself: {srd.text_of('features', slug)}"
         )
     usable = {activity for name, activity in resolved_feature_activities() if name == slug}
+    if not usable and len(feature.activities) > 1:
+        # Asked to name a way, the player would hear only then that none is played.
+        raise GameError(f"{NOT_PLAYED.format(feature.name)} Nothing was spent.")
     wanted = srd.key(request.option or "")
     unplayed = [a.name for a in feature.activities if usable and a.id not in usable]
     if wanted and wanted in map(srd.key, unplayed):
@@ -664,9 +1011,14 @@ def _check_damage_type(slug: str, activity_id: str, request: Request) -> None:
     parts = activity.damage.parts if activity.kind in ("damage", "save") else []
     for part in parts:
         if len(part.types) > 1:
-            raise GameError(
-                f"The player chooses the damage: name it as `damage_type`, {_listed(part.types)}."
-            )
+            _ask_damage_type(part.types, request)
+
+
+def _ask_damage_type(offered: Sequence[str], request: Request) -> None:
+    if offered and request.damage_type is None:
+        raise GameError(
+            f"The player chooses the damage: name it as `damage_type`, {_listed(offered)}."
+        )
 
 
 def _feature_named(name: str, scene: Scene) -> tuple[str, str | None]:
@@ -683,26 +1035,19 @@ def _feature_named(name: str, scene: Scene) -> tuple[str, str | None]:
             for activity in srd.lookup("features", slug).activities:
                 if wanted and wanted == srd.key(activity.name):
                     return slug, activity.name
-        if inside := [slug for slug in srd.features_with(name) if slug in scene.features]:
-            return inside[0], None
+        inside = srd.features_with(name)
+        if own_parts := [slug for slug in inside if slug in scene.features]:
+            return own_parts[0], None
+        if inside:
+            # Heightened Focus changes the Flurry of Blows that Monk's Focus gives.
+            played = {feature for feature, _ in resolved_feature_activities()}
+            part_of = min(inside, key=lambda slug: slug not in played)
+            raise GameError(
+                f"{scene.actor.name} doesn't have {name}: it is a part of "
+                f"{srd.name_of('features', part_of)} ({part_of}), which they don't have. Nothing "
+                "was spent."
+            ) from None
         raise
-
-
-def _option(option: str | None, options: dict[str, str]) -> str | None:
-    """The id behind an option's name. With one way to use it there is nothing
-    to choose; with several the assistant must say which."""
-    if option is None:
-        if len(options) <= 1:
-            return None
-        raise GameError(f"Say which way to use it, as `option`: {_listed(options.values())}.")
-    wanted = option.strip().casefold()
-    exact = [i for i, name in options.items() if wanted == name.casefold()]
-    close = exact or [i for i, name in options.items() if wanted in name.casefold()]
-    if not options:
-        raise GameError("There is only one way to use it. Leave `option` out.")
-    if len(close) != 1:
-        raise GameError(f"The ways to use it are: {_listed(options.values())}.")
-    return close[0]
 
 
 def _aim(
@@ -779,6 +1124,16 @@ def _check_teleport(
             f"{' and '.join(scene.names[other] for other in others)} can't come along: {what} "
             f"takes one living friend within 5 ft of {who}. Name one such in `targets`, or nobody."
         )
+    # In a chasm, open water or a street below the roofs the fight would have no end: nobody
+    # comes there or away on foot.
+    down = scene.ground.elevation_ft(here) - scene.ground.elevation_ft(cell)
+    if down > 0 and not any(
+        scene.ground.shortest_path(there, cell) for there in view.actor_zone.values()
+    ):
+        raise GameError(
+            f"{cell} is {down} ft down, and no steps lead there: {who} could never walk out again. "
+            "Name another `cell`."
+        )
 
 
 def _spell_or_own(
@@ -828,13 +1183,14 @@ def _lands_on_a_cell(category: srd.Category, slug: str, activity_id: str | None)
 
 def _needs_target(category: srd.Category, slug: str, activity_id: str | None) -> bool:
     entry = srd.lookup(category, slug)
-    if slug == "monks-focus":
-        return False  # Its strikes come after, each an attack of its own.
+    # The strikes of Monk's Focus come after, each an attack of its own. Spirit Guardians
+    # stays around its caster and waits for whom it harms.
+    if slug == "monks-focus" or (category == "spells" and lasting_emanation(entry)):
+        return False
     if entry.activities and entry.activities[0].kind == "attack":
         return True
     on_the_user = category == "spells" and str(entry.range.units) == "self"
-    # A harmful spell with range Self still needs its victims: Burning Hands,
-    # Spirit Guardians.
+    # A harmful spell with range Self still needs its victims: Burning Hands.
     for activity in entry.activities:
         if activity_id not in (None, activity.id):
             continue
@@ -905,11 +1261,16 @@ def _cell_toward(target: str, scene: Scene) -> str:
         for cell in around
         if ground.is_adjacent(there, cell) and ground.has_line_of_sight(there, cell)
     ]
-    ways = [
-        ground.shortest_path(here, cell, avoid=enemies, slow=slow)
-        for cell in beside
-        if cell not in taken
+    free = [cell for cell in beside if cell not in taken]
+    walks = [
+        ground.shortest_path(here, cell, avoid=enemies, slow=slow, budget_at=scene.movement)
+        for cell in free
     ]
+    ways = (
+        walks
+        if any(walks)
+        else [ground.shortest_path(here, cell, avoid=enemies, slow=slow) for cell in free]
+    )
     found = list(filter(None, ways)) or [
         ground.shortest_path(here, there, avoid=enemies - {there}, slow=slow)
     ]
@@ -917,14 +1278,14 @@ def _cell_toward(target: str, scene: Scene) -> str:
     if not route:
         steps = _no_steps_to(there, scene) if ground.has_heights else ""
         raise GameError(f"No way leads to {scene.names[target]} now.{steps}")
-    budget = scene.actor.movement_remaining
-    reached = [
-        cell
-        for steps, cell in enumerate(route[1:], start=2)
-        if cell not in taken and _cost(route[:steps], ground, slow) <= budget
-    ]
+    affordable = takewhile(
+        lambda steps: _cost(route[:steps], ground, slow) <= scene.movement(route[steps - 2]),
+        range(2, len(route) + 1),
+    )
+    reached = [route[steps - 1] for steps in affordable if route[steps - 1] not in taken]
     if not reached:
-        raise GameError(f"{scene.actor.name} can't get closer: {budget} ft of movement left.")
+        left = scene.actor.movement_remaining
+        raise GameError(f"{scene.actor.name} can't get closer: {left} ft of movement left.")
     return reached[-1]
 
 
@@ -948,6 +1309,19 @@ def over_an_edge(cell: str, scene: Scene) -> str:
     if not way:
         return said + _no_steps_to(cell, scene)
     return f"{said} The way there takes {_cost(way, ground, slow)} ft{_steps_on(way, scene)}."
+
+
+def the_long_way(cell: str, scene: Scene) -> str:
+    """What the walk to ``cell`` takes, where that is more than the distance."""
+    ground, here = scene.ground, scene.view.actor_zone[scene.actor.entity_id]
+    enemies, slow = scene.in_the_way()
+    way = ground.shortest_path(here, cell, avoid=enemies, slow=slow)
+    cost = _cost(way, ground, slow)
+    if cost <= (ground.distance_ft(here, cell) or 0):
+        return ""
+    rough = cost > scene.grid.cell_size_ft * (len(way) - 1)
+    why = ", as difficult ground on it counts double" if rough else ""
+    return f"The way there takes {cost} ft{why}."
 
 
 def _edge_on(a: str, b: str, scene: Scene) -> tuple[str, str, int]:
@@ -990,6 +1364,38 @@ def _cost(way: list[str], ground: GridTopology, slow: set[str]) -> int:
     return sum(ground.edge_distance(a, b, slow=slow) or 0 for a, b in pairwise(way))
 
 
+def called(way: WayOut) -> str:
+    """How `option` names what an action frees somebody from."""
+    if way.spell_id is None:
+        return "grapple"
+    return "flames" if way.spell_id == BURNING else srd.name_of("spells", way.spell_id)
+
+
+def _escape(request: Request, scene: Scene, _targets: tuple[str, ...]) -> dict[str, Any]:
+    held = scene.view.ways_out_by_entity.get(scene.actor.entity_id, [])
+    return _which_hold(request, scene.actor.name, [way for way in held if way.by_itself])
+
+
+def _help(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[str, Any]:
+    held = scene.view.ways_out_by_entity.get(targets[0], [])
+    return _which_hold(request, scene.names[targets[0]], [way for way in held if way.by_others])
+
+
+def _which_hold(request: Request, who: str, ways: list[WayOut]) -> dict[str, Any]:
+    """The one of ``ways`` that `option` names. Without it the engine takes the first."""
+    if request.option is None:
+        return {}
+    for hold in ways:
+        if key(request.option) == key(called(hold)):
+            return {"spell_id": hold.spell_id}
+    names = " or ".join(repr(name) for name in dict.fromkeys(map(called, ways)))
+    if names:
+        raise GameError(f"`option` names what to end: {names}. Nothing was spent.")
+    raise GameError(
+        f"Nothing holds {who} that `{request.action}` ends: leave `option` out. Nothing was spent."
+    )
+
+
 _FIELDS = {
     "attack": _attack,
     "cast_spell": _cast,
@@ -997,22 +1403,27 @@ _FIELDS = {
     "use_feature": _use_feature,
     "move": _move,
     "shove": _shove,
+    "escape_grapple": _escape,
+    "help": _help,
 }
 
 
 __all__ = [
     "NOT_PLAYED",
     "ONE_OF_ITS_AREA",
+    "THROWN",
     "UNARMED",
     "Action",
     "Request",
     "Scene",
     "block_attacks",
     "build_intent",
+    "called",
     "find_creature",
     "over_an_edge",
     "spell_cast_by",
     "stat_block_of",
+    "the_long_way",
     "weapons_of",
     "why_not_in_a_fight",
 ]

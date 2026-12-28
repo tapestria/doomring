@@ -572,10 +572,12 @@ def _trait_choices(tokens: Sequence[str], species: Species) -> tuple[str, ...]:
         if entry.type == "Trait"
         for choice in entry.configuration.get("choices", ())
     ]
+    offered = ", ".join(sorted(set[str]().union(*(pool for _, pool in pools))))
     for token in tokens:
         if not any(token in pool for _, pool in pools):
             raise BuildRefusedError(
                 f"selected_choices token {token!r} is not a trait choice of the species"
+                + (f", which are {offered}" if offered else "")
             )
     for count, pool in pools:
         picked = [t for t in tokens if t in pool]

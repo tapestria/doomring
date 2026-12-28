@@ -37,6 +37,13 @@ snowflake-arctic-embed-m-v1.5 by Snowflake Inc. (Apache-2.0). Servers can downlo
 mdbr-leaf-ir by MongoDB (Apache-2.0) to search with them. Neither model is part of this
 repository.
 
+glitnir-mcp also ships tokens.png, small pictures of creatures, from two sources. Most of its
+tiles are token art from the Dungeon Crawl Stone Soup tiles (https://github.com/crawl/tiles), by
+the Crawl Stone Soup artists and the rltiles project, released under CC0. Recoloured and combined
+by us. The tiles named painted/... are the project's own pictures, painted before release with an
+image model and reduced by code, with a few small overlays drawn by code alone. CC0 doesn't cover
+them: they are distributed under the MIT License of glitnir-mcp.
+
 See each package's NOTICE and LICENSE for the license texts. The pinned upstream
 sources are recorded in packages/dnd5e-srd-data/raw_sources/PINS.json and
 raw_sources/README.md; the raw upstream snapshots themselves are regenerated locally

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import Final
 
-if TYPE_CHECKING:
-    from dnd5e_engine.types.conditions import ActiveCondition, ConditionScope
+from dnd5e_engine.types.conditions import ActiveCondition, ConditionScope
 
 
 class Condition(StrEnum):
@@ -27,6 +26,10 @@ class Condition(StrEnum):
     STUNNED = "stunned"
     UNCONSCIOUS = "unconscious"
 
+
+#: SRD 5.2, in each of these: "You automatically fail Strength and Dexterity saving
+#: throws."
+AUTO_FAIL_STR_DEX = frozenset({"paralyzed", "petrified", "stunned", "unconscious"})
 
 # Conditions that automatically include other conditions
 CONDITION_IMPLIES: dict[Condition, list[Condition]] = {
@@ -69,8 +72,6 @@ CONDITION_EFFECTS: dict[Condition, list[str]] = {
         "Automatically fails ability checks requiring hearing",
     ],
     # SRD 5.2 replaced the 2014 six-tier ladder with two scaling penalties.
-    # NOT ENFORCED by the engine today: the level is tracked but applies no
-    # penalty (see BACKLOG.md).
     Condition.EXHAUSTION: [
         "D20 Tests are reduced by 2 times the creature's Exhaustion level",
         "Speed is reduced by 5 feet times the creature's Exhaustion level",
@@ -140,19 +141,21 @@ CONDITION_EFFECTS: dict[Condition, list[str]] = {
 }
 
 
+# The names that make each condition active: its own, and each that implies it.
+_ACTIVE_BY: Final = {
+    condition: frozenset(
+        {condition.value}
+        | {other.value for other, implied in CONDITION_IMPLIES.items() if condition in implied}
+    )
+    for condition in Condition
+}
+
+
 def is_condition_active(condition: Condition, active_conditions: list[str]) -> bool:
     """Check if a condition (or one that implies it) is active."""
-    active_set = {c.lower() for c in active_conditions}
-
-    if condition.value in active_set:
-        return True
-
-    # Check implied conditions
-    for cond, implied in CONDITION_IMPLIES.items():
-        if cond.value in active_set and condition in implied:
-            return True
-
-    return False
+    if not active_conditions:
+        return False
+    return not _ACTIVE_BY[condition].isdisjoint(c.lower() for c in active_conditions)
 
 
 def apply_condition(
@@ -180,10 +183,6 @@ def get_condition_effects(condition: Condition) -> list[str]:
 
 def active_condition_names(conditions: list[ActiveCondition]) -> list[str]:
     """Extract string condition names from list[ActiveCondition] for legacy helper compatibility."""
-    from dnd5e_engine.types.conditions import (
-        ActiveCondition as _ActiveCondition,  # noqa: F401 (runtime import)
-    )
-
     return [c.condition for c in conditions]
 
 
@@ -207,8 +206,6 @@ def apply_condition_with_implies(
     effect (FX-05). Set on the root condition only; implied conditions inherit
     source_entity_id="implied:{condition}" with no effect link.
     """
-    from dnd5e_engine.types.conditions import ActiveCondition
-
     existing_names = {c.condition for c in current_conditions}
     result = list(current_conditions)
 
@@ -560,8 +557,7 @@ def project_passive_save_modifiers(conditions: list[str]) -> dict[str, list[str]
     active = {c.lower() for c in conditions}
     if "restrained" in active:
         out["passive_save_dis"].append("DEX")
-    auto_fail_str_dex = {"paralyzed", "stunned", "petrified", "unconscious"}
-    if active & auto_fail_str_dex:
+    if active & AUTO_FAIL_STR_DEX:
         out["passive_save_auto_fail"].extend(("STR", "DEX"))
         # Defensive: keep the disadvantage entries so a save handler
         # without the auto-fail short-circuit still resolves the save

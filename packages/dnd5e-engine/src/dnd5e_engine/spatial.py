@@ -11,12 +11,13 @@ from __future__ import annotations
 import heapq
 import math
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from functools import lru_cache
+from itertools import count, islice
 from typing import Literal, Protocol, runtime_checkable
 
-from dnd5e_engine.activities.passive_stats import CombatantSenses
 from dnd5e_engine.specs import GridScene, LightLevel, Obscurement, WallSegment
+from dnd5e_engine.types.senses import CombatantSenses
 
 CoverDegree = Literal["none", "half", "three_quarters", "total"]
 
@@ -180,6 +181,23 @@ def _bresenham_cells(x0: int, y0: int, x1: int, y1: int) -> tuple[str, ...]:
             y += sy
         cells.append(cell_id(x, y))
     return tuple(cells)
+
+
+def _line(origin: str, target: str, *, beyond: bool = False) -> Iterator[str]:
+    """The cells between two others on the straight line that joins them, or those of the same
+    line ``beyond`` the target, without end. A line that runs just between two cells takes the
+    one farther from the axis: a knight's move away, a push goes diagonally first."""
+    oc, orow = parse_cell(origin)
+    tc, tr = parse_cell(target)
+    dc, dr = tc - oc, tr - orow
+    length = max(abs(dc), abs(dr))
+
+    def at(step: int, whole: int) -> int:
+        part = (2 * step * abs(whole) + length) // (2 * length)
+        return part if whole > 0 else -part
+
+    for step in count(length + 1) if beyond else range(1, length):
+        yield cell_id(oc + at(step, dc), orow + at(step, dr))
 
 
 @runtime_checkable
@@ -775,23 +793,17 @@ class GridTopology:
         """Forced movement "straight away from" ``origin``: the cells a creature
         at ``target`` crosses when pushed ``distance_ft`` (SRD 5.2 Thunderwave
         "pushed 10 feet away from you", Push mastery "straight away from
-        yourself"). Direction is the sign of ``target - origin`` per axis (one
-        of the 8 grid directions). The walk stops early at the grid edge, a
+        yourself"): along the line from ``origin`` through ``target``
+        (``_line``). The walk stops early at the grid edge, a
         blocked cell, a wall, a corner cut, a ledge (``edge_distance`` is
         ``None``) or an occupied cell — the creature is moved as far as it can go
         and never falls. Grid-only; not part of ``SpatialTopology``."""
         if not self._in_bounds(origin) or not self._in_bounds(target) or origin == target:
             return []
-        oc, orow = parse_cell(origin)
-        tc, tr = parse_cell(target)
-        sdc = (tc > oc) - (tc < oc)
-        sdr = (tr > orow) - (tr < orow)
         occupied = set(occupied_cells)
         out: list[str] = []
         current = target
-        for _ in range(distance_ft // self._cell_size_ft):
-            cc, cr = parse_cell(current)
-            nxt = cell_id(cc + sdc, cr + sdr)
+        for nxt in islice(_line(origin, target, beyond=True), distance_ft // self._cell_size_ft):
             if (
                 not self._in_bounds(nxt)
                 or nxt in occupied
@@ -801,6 +813,11 @@ class GridTopology:
             out.append(nxt)
             current = nxt
         return out
+
+    def way_toward(self, origin: str, target: str) -> list[str]:
+        """The cells between ``origin`` and ``target`` for a move "straight toward" it, in
+        order, whatever stands or lies in them."""
+        return [*_line(origin, target)]
 
     def _block(self, left: int, top: int, side: int) -> list[str]:
         cells = (cell_id(left + c, top + r) for c in range(side) for r in range(side))
@@ -854,6 +871,7 @@ class GridTopology:
         avoid: Collection[str] = (),
         slow: Collection[str] = (),
         never_nearer_to: str | None = None,
+        budget_at: Callable[[str], int] | None = None,
     ) -> list[str]:
         """The cheapest path from ``a`` to ``b`` over LEGAL steps, by the sum of
         ``edge_distance`` (difficult terrain costs double). Between paths of one
@@ -863,7 +881,9 @@ class GridTopology:
         §Moving Around Other Creatures), ``slow`` cells are Difficult Terrain (the
         space of one it may pass); ``b`` in ``avoid`` ⇒ ``[]``. No step
         shortens the distance to ``never_nearer_to`` (a Frightened creature's
-        source of fear)."""
+        source of fear). With ``budget_at``, only a path the mover can pay for counts:
+        no step leads on from a cell once more than ``budget_at(cell)`` feet would be
+        spent, where the movement left depends on where it stands."""
         if not self._in_bounds(a) or not self._in_bounds(b):
             return []
         if a == b:
@@ -885,19 +905,23 @@ class GridTopology:
             if found is not best[here]:
                 continue
             for nb, step in self._neighbors(here):
-                if nb in avoid_set or (
-                    never_nearer_to is not None
-                    and (self._chebyshev(nb, never_nearer_to) or 0)
-                    < (self._chebyshev(here, never_nearer_to) or 0)
-                ):
+                if nb in avoid_set or self._nears(here, nb, never_nearer_to):
                     continue
                 if nb in slow:
                     step = 2 * self._cell_size_ft
+                if budget_at is not None and cost + step > budget_at(here):
+                    continue
                 onward = (cost + step, cells + 1, [*path, parse_cell(nb)])
                 if nb not in best or onward < best[nb]:
                     best[nb] = onward
                     heapq.heappush(frontier, onward)
         return []
+
+    def _nears(self, here: str, there: str, dreaded: str | None) -> bool:
+        """Whether the step from ``here`` to ``there`` shortens the distance to ``dreaded``."""
+        return dreaded is not None and (self._chebyshev(there, dreaded) or 0) < (
+            self._chebyshev(here, dreaded) or 0
+        )
 
     def reachable_cells(
         self,
@@ -906,6 +930,8 @@ class GridTopology:
         *,
         avoid: Collection[str] = (),
         slow: Collection[str] = (),
+        away_from: Collection[str] = (),
+        budget_at: Callable[[str], int] | None = None,
     ) -> dict[str, tuple[int, str | None]]:
         """Every cell a creature standing on ``start`` can walk to for at most
         ``budget_ft`` of movement, mapped to ``(cost_ft, previous_cell)``:
@@ -917,12 +943,14 @@ class GridTopology:
         Dijkstra over the same legal steps as ``shortest_path`` (walls, blocked
         cells, cut corners); ``avoid`` cells are never entered (an enemy's
         space, SRD 5.2 §Moving Around Other Creatures), ``slow`` cells are
-        Difficult Terrain. Ties keep the route
+        Difficult Terrain, and no step shortens the distance to a cell of
+        ``away_from`` (``never_nearer_to`` of ``shortest_path``). Ties keep the route
         found first, popping equal costs in ``(column, row)`` order, so the
         result is deterministic. Bounded by the budget: at most
         ``(2 * budget_ft // cell_size_ft + 1) ** 2`` cells, whatever the grid
-        size. ``{}`` for an out-of-bounds ``start``. Grid-only; not part of
-        ``SpatialTopology``."""
+        size. ``budget_at`` takes the place of ``budget_ft`` where the movement left
+        depends on the cell a step leads on from. ``{}`` for an out-of-bounds
+        ``start``. Grid-only; not part of ``SpatialTopology``."""
         if not self._in_bounds(start):
             return {}
         avoid_set = set(avoid)
@@ -933,10 +961,13 @@ class GridTopology:
             cost, _, _, cid = heapq.heappop(frontier)
             if cost > reached[cid][0]:
                 continue
+            limit = budget_ft if budget_at is None else budget_at(cid)
             for nb, step in self._neighbors(cid):
                 if nb in slow:
                     step = 2 * self._cell_size_ft
-                if nb in avoid_set or cost + step > budget_ft:
+                if nb in avoid_set or cost + step > limit:
+                    continue
+                if any(self._nears(cid, nb, c) for c in away_from):
                     continue
                 known = reached.get(nb)
                 if known is None or cost + step < known[0]:
@@ -945,10 +976,13 @@ class GridTopology:
                     heapq.heappush(frontier, (cost + step, nb_col, nb_row, nb))
         return reached
 
-    def cells_from(self, start: str, *, avoid: Collection[str] = ()) -> Iterator[str]:
+    def cells_from(
+        self, start: str, *, avoid: Collection[str] = (), never_nearer_to: str | None = None
+    ) -> Iterator[str]:
         """Every cell a creature on ``start`` can walk to with movement enough, ``start``
         first, then by the fewest steps: ``reachable_cells`` for a question that ends at
-        the first cell that answers it. ``avoid`` cells are never entered."""
+        the first cell that answers it. ``avoid`` cells are never entered, and no step
+        shortens the distance to ``never_nearer_to``."""
         if not self._in_bounds(start):
             return
         seen = {start, *avoid}
@@ -957,7 +991,7 @@ class GridTopology:
             cell = queue.popleft()
             yield cell
             for onward, _ in self._neighbors(cell):
-                if onward not in seen:
+                if onward not in seen and not self._nears(cell, onward, never_nearer_to):
                     seen.add(onward)
                     queue.append(onward)
 

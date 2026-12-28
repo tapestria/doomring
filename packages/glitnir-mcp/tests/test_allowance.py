@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import BROM, MIRA, Player, code_in
+from tests.conftest import BROM, MIRA, Player, campaigns_in, code_in
 from tests.test_accounts import Glitnir, _cli, _free_port, _sign_in_service
 
 _PAGE = "https://rules.example.com/limits"
@@ -105,7 +105,7 @@ async def test_calls_at_once_stay_within_the_limits(tmp_path: Path, unlimited: P
         assert _PLAN in begun
 
         async with glitnir.player("user_rush") as player:
-            [listed] = (await player.call("list_campaigns")).splitlines()
+            [listed] = campaigns_in(await player.call("list_campaigns"))
             player.code = code_in(begun)
             heroes = [BROM | {"campaign": player.code, "name": f"Hero {n}"} for n in range(5)]
             added = await _texts(glitnir, "add_character", "user_rush", heroes)
@@ -344,7 +344,7 @@ async def test_npcs_do_not_count_and_joining_the_party_does(
             for name in ("Vero", "Maren", "Tomas"):
                 await player.play("save_npc", name=name, stat_block="commoner")
             # A foe that hurts nobody: a commoner would fall to most others.
-            harmless = {"monsters": ["shrieker fungus"], "distance_ft": 60}
+            harmless = {"monsters": ["shrieker fungus"], "distance_ft": 60, "map": "open-field"}
             await player.play("start_fight", **harmless, allies=["Vero"])
             await player.play("end_fight")
             joining = BROM | {"name": "Vero", "replaces": "Vero"}

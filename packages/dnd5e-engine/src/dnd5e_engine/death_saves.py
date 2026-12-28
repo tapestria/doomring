@@ -1,7 +1,7 @@
 """Death-save loop helper for the combat orchestrator.
 
 SRD 5.1 §Dying — when a PC drops to 0 HP, at the start of each of their turns
-they roll a d20 (no modifiers):
+they roll a d20 (no ability modifier, but what counts on every saving throw):
 - 10+ → 1 success; <10 → 1 failure
 - nat-20 → regain 1 HP (conscious), counters reset
 - nat-1  → 2 failures
@@ -20,10 +20,12 @@ are the event-producing wrapper around it.
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import (
     CombatEvent,
     Death,
@@ -161,22 +163,37 @@ class DeathSaveResult:
     outcome: DeathSaveOutcome
 
 
-def _roll_d20(rng: random.Random, modifier: int = 0) -> D20Result:
+def _roll_d20(
+    rng: random.Random, modifier: int, *, helped_by: Sequence[str], lucky: bool
+) -> D20Result:
     """The death save's D20 Test through the shared primitive (F2c).
 
-    SRD §Dying — a death saving throw draws one d20 with no advantage source
-    the engine models today, so ``activities/d20.py::roll_d20_test`` is called
-    with an empty ``AdvantageSources``: exactly one ``rng.randint(1, 20)``
-    draw, identical to the pre-F2c stream. ``modifier`` is the SRD 5.2
-    Exhaustion penalty (a death save is a saving throw, hence a D20 Test); a
-    flat modifier never adds a draw, so an unexhausted PC's stream is unmoved.
+    ``modifier`` is the SRD 5.2 Exhaustion penalty and what is added to any saving
+    throw (a death save is one, hence a D20 Test); a flat modifier never adds a draw.
     """
-    return roll_d20_test(rng, modifier, AdvantageSources())
+    sources = AdvantageSources(advantage=("effect",) if helped_by else (), causes=tuple(helped_by))
+    return roll_d20_test(rng, modifier, sources, lucky=lucky)
 
 
-def roll_death_save(combatant: Combatant, rng: random.Random) -> DeathSaveResult:
+def roll_death_save(
+    combatant: Combatant,
+    rng: random.Random,
+    *,
+    defies_death: bool = False,
+    lucky: bool = False,
+    bonus: int = 0,
+    bonus_dice: str | None = None,
+    helped_by: Sequence[str] = (),
+) -> DeathSaveResult:
     """Roll a single death save for ``combatant`` and return the resulting
     events + updated combatant state.
+
+    ``defies_death`` is SRD 5.2 Survivor: "You have Advantage on Death Saving
+    Throws. Moreover, when you roll 18-20 on a Death Saving Throw, you gain the
+    benefit of rolling a 20 on it." ``lucky`` is Halfling Luck. ``bonus`` and
+    ``bonus_dice`` are what counts on any saving throw: an Aura of Protection, Bless.
+    ``helped_by`` names the effects that give Advantage (SRD 5.2 Beacon of Hope: "each
+    target has Advantage on Wisdom saving throws and Death Saving Throws").
 
     Caller-owned preconditions:
     - ``combatant`` is a Character at 0 HP and not yet stable / not yet dead.
@@ -192,12 +209,16 @@ def roll_death_save(combatant: Combatant, rng: random.Random) -> DeathSaveResult
         prior_state.successes == 0 and prior_state.failures == 0 and not prior_state.is_stable
     )
 
-    # The Exhaustion penalty reduces the TOTAL; the nat-1 / nat-20 special
+    # What is added changes the TOTAL; the nat-1 / nat-20 special
     # outcomes still read the KEPT die (SRD 5.2 Exhaustion + §Dying).
-    roll = _roll_d20(rng, d20_test_penalty(combatant.conditions))
+    modifier = d20_test_penalty(combatant.conditions) + bonus
+    helpers = [*(("Survivor",) if defies_death else ()), *helped_by]
+    roll = _roll_d20(rng, modifier, helped_by=helpers, lucky=lucky)
+    total = roll.total + (roll_expr(bonus_dice, rng) if bonus_dice else 0)
     natural = roll.kept
-    is_critical = natural in (1, 20)
-    success = natural == 20 or (natural != 1 and roll.total >= 10)
+    as_a_20 = natural >= (18 if defies_death else 20)
+    is_critical = natural == 1 or as_a_20
+    success = as_a_20 or (natural != 1 and total >= 10)
 
     # Mutate the state machine (in-place on a fresh copy via from_dict above).
     outcome = prior_state.apply_save(success, is_critical)
@@ -219,13 +240,15 @@ def roll_death_save(combatant: Combatant, rng: random.Random) -> DeathSaveResult
     events.append(
         DeathSaveRolled(
             target_id=combatant.entity_id,
-            roll_total=roll.total,
+            roll_total=total,
             outcome=roll_outcome,
             running_successes=prior_state.successes,
             running_failures=prior_state.failures,
             natural=natural,
-            modifier=roll.modifier,
+            modifier=total - natural,
             dice=list(roll.dice),
+            advantage=roll.mode,
+            causes=list(roll.causes),
         )
     )
 

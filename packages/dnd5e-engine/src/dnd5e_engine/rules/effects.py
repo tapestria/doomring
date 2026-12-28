@@ -7,8 +7,8 @@ Replacements:
                               into a check bucket's running total.
   - filter_changes_by_bucket  selects ActiveEffectChange entries whose
                               key matches a target bucket.
-  - dedupe_by_identity        dedupes effects by (target_id, id, origin)
-                              — the Foundry-shaped identity tuple.
+  - once_per_spell            leaves out what a second cast of a spell
+                              would add to the first.
 
 Pure functions, zero I/O.
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Iterable
+from typing import Final
 
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 
@@ -68,6 +69,29 @@ def filter_changes_by_bucket(
             if ch.key == bucket:
                 out.append(ch)
     return out
+
+
+# Potion of Heroism: "you are under the effect of the Bless spell".
+_SPELL_OF_AN_ITEM: Final = {"potion-of-heroism": "bless"}
+
+
+def once_per_spell(effects: Iterable[ActiveEffect]) -> list[ActiveEffect]:
+    """The ``effects`` on one creature that count: of the same effect of the same spell only
+    the first, however many casts of it lie on the creature and whoever cast them.
+
+    SRD 5.2 Combining Spell Effects: "the effects of the same spell cast multiple times don't
+    combine. Instead, the most potent effect [...] from those castings applies". In the dataset
+    an effect of a spell has the same numbers in every cast, and a stronger one (Aid with a
+    higher slot) is an effect with a name of its own. An effect without a ``source`` counts
+    by itself, since nothing says which spell it is of."""
+    counted: dict[object, ActiveEffect] = {}
+    for effect in effects:
+        source = effect.source
+        spell = None
+        if source is not None:
+            spell = source.id if source.kind == "spell" else _SPELL_OF_AN_ITEM.get(source.id)
+        counted.setdefault((spell, effect.id) if spell else id(effect), effect)
+    return list(counted.values())
 
 
 def _numeric_value(value: bool | int | str) -> int | None:
@@ -187,17 +211,9 @@ def apply_changes_to_check(
     return base_total + contribution, breakdown
 
 
-def dedupe_by_identity(
-    effects: Iterable[ActiveEffect],
-) -> list[ActiveEffect]:
-    """Dedupe by (target_id, id, origin) — Foundry-shaped identity tuple.
-    Keeps the FIRST instance per identity."""
-    seen: set[tuple[str, str, str]] = set()
-    out: list[ActiveEffect] = []
-    for eff in effects:
-        key = (eff.target_id, eff.id, eff.origin)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(eff)
-    return out
+__all__ = [
+    "apply_changes_to_check",
+    "filter_changes_by_bucket",
+    "once_per_spell",
+    "roll_dice_str",
+]

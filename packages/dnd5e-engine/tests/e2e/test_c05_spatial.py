@@ -26,8 +26,8 @@ def test_c05_s01_wall_segment_blocks_line_of_sight_gating_ranged_attack():
     journal page `On6Sg3vUokAkXBB5`, "Area of Effect"); engine:
     packages/dnd5e-engine/src/dnd5e_engine/spatial.py
     (`GridTopology.has_line_of_sight` — v1 always returns `True`),
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
-    (`_in_range_with_los`, line ~433 — `within_range(a, b, range_ft) and
+    packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py
+    (`_in_range_with_los` — `within_range(a, b, range_ft) and
     has_line_of_sight(a, b)`; the false-LoS gate is already proven wired by
     `test_false_line_of_sight_gates_pc_attack` in
     packages/dnd5e-engine/tests/test_orchestrator_grid_combat.py — only the
@@ -174,8 +174,8 @@ def test_c05_s03_total_cover_makes_target_untargetable():
     cover can't be targeted directly."*); engine: same gap as C05-S02 —
     packages/dnd5e-engine/src/dnd5e_engine/activities/attack.py has no
     cover consumer at all, and
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_in_range_with_los
-    (line ~433) has only two conjuncts (`within_range`,
+    packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_in_range_with_los
+    has only two conjuncts (`within_range`,
     `has_line_of_sight`) — no cover-derived third conjunct exists.
     """
     set_lib_loader_for_tests(

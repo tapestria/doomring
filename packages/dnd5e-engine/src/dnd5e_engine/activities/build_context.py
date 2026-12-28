@@ -21,7 +21,7 @@ from dnd5e_engine.activities.actor_stats import (
     ability_scores_of,
     proficiency_bonus_of,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import Ability, CombatEvent
 from dnd5e_engine.rules.conditions import active_condition_names
@@ -262,7 +262,7 @@ def build_activity_context(
     is_proficient_attack: bool = True,
     target_beyond_normal_range: dict[str, bool] | None = None,
     attacker_ranged_in_melee: bool = False,
-    attacker_vex_advantage: dict[str, bool] | None = None,
+    attacker_vex_advantage: dict[str, str] | None = None,
     attacker_sapped: bool = False,
     cleave_available: bool = False,
     cleave_candidate: Combatant | None = None,
@@ -272,16 +272,19 @@ def build_activity_context(
     target_grappled_by_attacker: dict[str, bool] | None = None,
     attacker_in_sunlight: bool = False,
     undead_fortitude_holds: dict[str, bool] | None = None,
+    damage_reaction: DamageReaction | None = None,
     scaling_value: int | None = None,
     martial_arts: bool = False,
     potent_cantrip: bool = False,
     granted_die: str | None = None,
     conjuration: ConjurationCarrier | None = None,
     weapon_enchantment_to_hit: int = 0,
+    weapon_damage_type: str | None = None,
     stat_block_magnitudes: StatBlockMagnitudes | None = None,
     is_opportunity_attack: bool = False,
     knock_out: bool = False,
     knock_out_exempt_ids: frozenset[str] = frozenset(),
+    knock_out_ids: frozenset[str] = frozenset(),
     damage_type_choices: Mapping[str, str] | None = None,
     healing_minimums: Mapping[str, int] | None = None,
     item_user_abilities: Sequence[str] | None = None,
@@ -291,6 +294,9 @@ def build_activity_context(
     activity_source_id: str | None = None,
     summon_roll_data: SummonRollData | None = None,
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] | None = None,
+    hunted_ids: frozenset[str] = frozenset(),
+    shown_up_by: dict[str, str] | None = None,
+    settled_saves: dict[str, tuple[bool, str]] | None = None,
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
     ``ActivityResolutionContext`` the new resolver consumes.
@@ -423,6 +429,8 @@ def build_activity_context(
     # (a signed numeric/dice string); lift it into its own typed sidecar so
     # attack.py adds it to a melee weapon swing only.
     passive_melee_damage_bonus: dict[str, str] = {}
+    # The same for a melee weapon but no Unarmed Strike (Divine Favor).
+    passive_held_melee_damage_bonus: dict[str, str] = {}
     # Per-attacker WEAPON-ONLY damage bonus (a +N weapon / weapon-tagged
     # ``damage.bonus`` change). The orchestrator fold lands it on
     # ``passive_damage_modifiers[id]["passive_weapon_damage_bonus"]`` (a
@@ -465,6 +473,9 @@ def build_activity_context(
         melee_dmg: object = dmg_entry.get("passive_melee_damage_bonus")
         if isinstance(melee_dmg, str) and melee_dmg:
             passive_melee_damage_bonus[entity_id] = melee_dmg
+        held_dmg: object = dmg_entry.get("passive_held_melee_damage_bonus")
+        if isinstance(held_dmg, str) and held_dmg:
+            passive_held_melee_damage_bonus[entity_id] = held_dmg
         weapon_dmg: object = dmg_entry.get("passive_weapon_damage_bonus")
         if isinstance(weapon_dmg, str) and weapon_dmg:
             passive_weapon_damage_bonus[entity_id] = weapon_dmg
@@ -579,6 +590,12 @@ def build_activity_context(
         passive_melee_spell_attack_bonus=passive_melee_spell_attack_bonus,
         passive_ranged_spell_attack_bonus=passive_ranged_spell_attack_bonus,
         passive_melee_damage_bonus=passive_melee_damage_bonus,
+        passive_held_melee_damage_bonus=passive_held_melee_damage_bonus,
+        passive_strength_damage_bonus={
+            entity_id: str(dmg_entry["passive_strength_damage_bonus"])
+            for entity_id, dmg_entry in passive_damage_modifiers.items()
+            if "passive_strength_damage_bonus" in dmg_entry
+        },
         passive_weapon_damage_bonus=passive_weapon_damage_bonus,
         passive_ranged_damage_bonus=passive_ranged_damage_bonus,
         passive_melee_spell_damage_bonus=passive_melee_spell_damage_bonus,
@@ -588,6 +605,10 @@ def build_activity_context(
         passive_save_auto_fail=passive_save_auto_fail,
         save_adv_against=save_adv_against,
         save_mode_causes=save_mode_causes,
+        features={
+            entity_id: entry.get("features", frozenset())
+            for entity_id, entry in save_modifiers.items()
+        },
         passive_ac_bonus=passive_ac_bonus,
         target_cover=target_cover or {},
         # C16b — SRD 5.2 "Unseen Attackers and Targets": the two PRE-RESOLVED
@@ -645,6 +666,9 @@ def build_activity_context(
         activity_source_id=activity_source_id,
         summon_roll_data=summon_roll_data,
         on_hit_extra_damage=on_hit_extra_damage or {},
+        hunted_ids=hunted_ids,
+        shown_up_by=shown_up_by or {},
+        settled_saves=settled_saves or {},
         spell_book=spell_book,
         scale_values=scale_values or {},
         class_levels=class_levels or {},
@@ -700,14 +724,17 @@ def build_activity_context(
         undead_fortitude_holds=(
             undead_fortitude_holds if undead_fortitude_holds is not None else {}
         ),
+        damage_reaction=damage_reaction,
         scaling_value=scaling_value,
         martial_arts=martial_arts,
         potent_cantrip=potent_cantrip,
         granted_die=granted_die,
         conjuration=conjuration,
         weapon_enchantment_to_hit=weapon_enchantment_to_hit,
+        weapon_damage_type=weapon_damage_type,
         stat_block_magnitudes=stat_block_magnitudes,
         is_opportunity_attack=is_opportunity_attack,
         knock_out=knock_out,
         knock_out_exempt_ids=knock_out_exempt_ids,
+        knock_out_ids=knock_out_ids,
     )

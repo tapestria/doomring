@@ -1,8 +1,10 @@
 """Did a change to the engine change how a fight plays?
 
-Plays 60 seeded fights with the public API and prints a fingerprint of each: of its events, of
-where everybody ends up and of the state of its dice. Heroes of every class, all spells of their
-lists and all monsters come up by chance, with refused intents, Reactions and rulings among them.
+Plays 120 seeded fights with the public API and prints a fingerprint of each: of its events, of
+where everybody ends up and of the state of its dice. In fights 0 to 59 heroes of every class, all
+spells of their lists and all monsters come up by chance, with refused intents, Reactions and
+rulings among them. From 200 on the heroes use what their class and species teach them, cast the
+spells that stay on the ground, and meet Undead and spellcasters more often.
 
     python scripts/fight_check.py --save before.json       # without the change
     python scripts/fight_check.py --against before.json    # with it: exit code 1 if a fight differs
@@ -47,6 +49,7 @@ from dnd5e_engine import (
     drain_pending_events,
     end_combat,
     get_live,
+    hold_opportunity_attacks,
     make_build_spec,
     parse_cell,
     preview_area,
@@ -58,6 +61,8 @@ from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.testing import registry
 
 FIGHTS = 60
+#: The fights of heroes who know their trade.
+TRAINED = range(200, 260)
 MOST_ACTS = 160
 WIDTH, HEIGHT = 16, 10
 
@@ -88,6 +93,75 @@ USUAL = (
     *("misty-step", "haste", "sleep", "scorching-ray", "moonbeam", "thunderwave", "ice-storm"),
 )
 ITEMS = ("potion-of-healing", "alchemists-fire", "wand-of-magic-missiles", "wand-of-fireballs")
+GROUNDS = (
+    *("black-tentacles", "cloudkill", "entangle", "grease", "ice-storm", "insect-plague"),
+    *("moonbeam", "sleet-storm", "spike-growth", "web"),
+)
+# What heroes who know their trade cast, whatever the list of their class says.
+TRAINED_SPELLS = (
+    *GROUNDS,
+    *("spirit-guardians", "conjure-woodland-beings", "guiding-bolt", "aid", "death-ward"),
+    *("mage-armor", "vicious-mockery", "eldritch-blast", "ray-of-frost", "banishment"),
+)
+TRAINED_FOES = (
+    *("zombie", "skeleton", "ghoul", "wight", "vampire-spawn", "mage", "priest", "druid"),
+    *("archmage", "giant-spider", "young-red-dragon", "troll", "werewolf", "medusa"),
+)
+# What each class does on its turns: fields of an intent. The target is a foe, if it names none.
+ROUTINES: dict[str, tuple[dict[str, Any], ...]] = {
+    "barbarian": (
+        {"intent_type": "use_feature", "feature_id": "rage"},
+        *[{"intent_type": "attack", "feature_id": "reckless-attack"}] * 3,
+    ),
+    "bard": ({"intent_type": "use_feature", "feature_id": "bardic-inspiration"},),
+    "cleric": (
+        *[{"intent_type": "use_feature", "feature_id": "channel-divinity-cleric"}] * 2,
+        {"intent_type": "cast_spell", "spell_id": "spirit-guardians"},
+        {"intent_type": "cast_spell", "spell_id": "guiding-bolt"},
+    ),
+    "druid": (
+        {"intent_type": "use_feature", "feature_id": "wild-shape", "form_id": "brown-bear"},
+        {"intent_type": "attack", "stat_block_action_id": "bite"},
+    ),
+    "fighter": (
+        {"intent_type": "use_feature", "feature_id": "second-wind"},
+        {"intent_type": "use_feature", "feature_id": "action-surge"},
+    ),
+    "monk": (
+        *[{"intent_type": "attack", "weapon_id": "unarmed-strike"}] * 3,
+        {"intent_type": "attack", "weapon_id": "unarmed-strike", "use_bonus_action": True},
+        *[{"intent_type": "use_feature", "feature_id": "monks-focus"}] * 2,
+        *[{"intent_type": "use_feature", "feature_id": "stunning-strike"}] * 2,
+        *[{"intent_type": "use_feature", "feature_id": "open-hand-technique"}] * 2,
+        {"intent_type": "use_feature", "feature_id": "wholeness-of-body"},
+        {"intent_type": "dash", "use_bonus_action": True},
+    ),
+    "paladin": (
+        {"intent_type": "use_feature", "feature_id": "sacred-weapon"},
+        {"intent_type": "use_feature", "feature_id": "lay-on-hands", "pool_points": 7},
+        *[{"intent_type": "attack", "damage_type": "radiant"}] * 2,
+    ),
+    "ranger": (
+        {"intent_type": "cast_spell", "spell_id": "hunters-mark"},
+        {"intent_type": "move_mark"},
+    ),
+    "rogue": (
+        {"intent_type": "use_feature", "feature_id": "steady-aim"},
+        {"intent_type": "use_feature", "feature_id": "cunning-action"},
+        {"intent_type": "hide", "use_bonus_action": True},
+        *[{"intent_type": "attack"}] * 2,
+    ),
+    "sorcerer": tuple(
+        {"intent_type": "cast_spell", "spell_id": spell, "feature_id": "quickened-spell"}
+        for spell in ("fireball", "ray-of-frost", "hold-person")
+    ),
+    "warlock": (
+        {"intent_type": "cast_spell", "spell_id": "hex"},
+        {"intent_type": "cast_spell", "spell_id": "eldritch-blast"},
+    ),
+    "wizard": ({"intent_type": "cast_spell", "spell_id": "shield"},),
+}
+OF_A_SPECIES = {"dragonborn": "breath-weapon", "goliath": "clouds-jaunt"}
 PLAIN_ACTS = (
     *("dodge", "dash", "disengage", "hide", "help", "stand_up", "escape_grapple"),
     *("grapple", "shove", "drop_concentration", "ready", "move_mark"),
@@ -145,10 +219,30 @@ def _hero(dice: random.Random, number: int, level: int) -> PartyMemberSpec:
     )
 
 
+def _trained(dice: random.Random, member: PartyMemberSpec) -> PartyMemberSpec:
+    """``member`` with the spells and the choices that its routine asks for."""
+    spells = [*member.spells_known, *TRAINED_SPELLS] if member.spells_known else []
+    traits = ("stones-endurance", "clouds-jaunt") if member.species_slug == "goliath" else ()
+    return member.model_copy(
+        update={
+            "spells_known": list(dict.fromkeys(spells)),
+            "chosen_features": (*member.chosen_features, *traits),
+            "strength": 18,
+            "dexterity": 18,
+        }
+    )
+
+
 def _foe(
     dice: random.Random, number: int, toughest: float, *, least: float = 0, ally: bool = False
 ) -> EncounterMemberSpec:
-    block = dice.choice([m for m in _monsters() if least <= m.cr <= toughest])
+    blocks = [m for m in _monsters() if least <= m.cr <= toughest]
+    return _member(dice, number, dice.choice(blocks), ally=ally)
+
+
+def _member(
+    dice: random.Random, number: int, block: Monster, *, ally: bool = False
+) -> EncounterMemberSpec:
     return EncounterMemberSpec(
         entity_id=f"foe:{number}",
         entity_type="Monster",
@@ -248,6 +342,43 @@ def _intent(dice: random.Random, view: LiveCombatView, hero: PartyMemberSpec) ->
     )
 
 
+def _routine(dice: random.Random, view: LiveCombatView, hero: PartyMemberSpec) -> PlayerIntent:
+    """Something the class or the species of ``hero`` is good at, or a spell that stays."""
+    away = view.dead_ids | view.knocked_out_ids
+    foe = dice.choice(sorted(view.encounter_ids - away))
+    friend = dice.choice(sorted(view.party_ids - view.dead_ids))
+    acts = [*ROUTINES[hero.class_slug or ""]]
+    if hero.species_slug in OF_A_SPECIES:
+        acts.append({"intent_type": "use_feature", "feature_id": OF_A_SPECIES[hero.species_slug]})
+    if hero.spells_known:
+        acts += [{"intent_type": "cast_spell", "spell_id": s} for s in dice.sample(GROUNDS, 2)]
+        acts.append({"intent_type": "cast_spell", "spell_id": dice.choice(TRAINED_SPELLS)})
+    act = {"target_id": foe} | dice.choice(acts)
+    if act["intent_type"] == "attack" and "stat_block_action_id" not in act:
+        act |= (
+            {"redeem_granted_die": "feature_grant:bardic-inspiration"}
+            if (dice.random() < 0.1)
+            else {}
+        )
+        act.setdefault("weapon_id", dice.choice(hero.equipment[:3]))
+    elif act["intent_type"] == "cast_spell":
+        spell = get_lib_loader().get_spell(act["spell_id"])
+        helps = act["spell_id"] in ("aid", "death-ward", "mage-armor", "shield")
+        act["target_id"] = friend if helps else foe
+        act["slot_level"] = spell.level if spell and spell.level else None
+        if act["spell_id"] in GROUNDS or dice.random() < 0.3:
+            act["target_zone_id"] = view.actor_zone.get(foe)
+    elif act["intent_type"] == "use_feature":
+        feature = act["feature_id"]
+        ways = sorted(pair[1] for pair in resolved_feature_activities() if pair[0] == feature)
+        act["activity_id"] = dice.choice(ways)
+        if feature in ("lay-on-hands", "bardic-inspiration"):
+            act["target_id"] = friend
+        if feature == "clouds-jaunt":
+            act["target_zone_id"] = _towards(dice, view, hero, foe, 6)
+    return PlayerIntent.model_validate(act)
+
+
 def _towards(
     dice: random.Random, view: LiveCombatView, hero: PartyMemberSpec, foe: str, steps: int
 ) -> str:
@@ -273,7 +404,10 @@ def _ruling(dice: random.Random, view: LiveCombatView) -> Adjudication:
 
 
 async def _act(
-    handle: CombatHandle, dice: random.Random, heroes: dict[str, PartyMemberSpec]
+    handle: CombatHandle,
+    dice: random.Random,
+    heroes: dict[str, PartyMemberSpec],
+    trained: bool,
 ) -> None:
     """One thing that whoever's turn it is does, or a ruling about somebody."""
     view = get_live(handle)
@@ -294,7 +428,10 @@ async def _act(
     if helpless or summon or not can_act or dice.random() < 0.15:
         await submit_player_intent(handle, who, PlayerIntent(intent_type="pass"))
         return
-    intent = _intent(dice, view, played_by)
+    if trained and dice.random() < 0.05:
+        hold_opportunity_attacks(handle, who, hold=dice.random() < 0.5)
+    routine = trained and dice.random() < 0.65
+    intent = (_routine if routine else _intent)(dice, view, played_by)
     preview_area(handle, who, intent)
     await submit_player_intent(handle, who, intent)
 
@@ -322,7 +459,7 @@ async def play(
 ) -> dict[str, list[str]]:
     """Fight ``number``: its events and refusals, where everybody ends up, and the state of its
     dice. ``between`` is called after each act and gives the handle to go on with."""
-    dice = random.Random(number)
+    dice, trained = random.Random(number), number in TRAINED
     level = dice.choice((1, 3, 5, 7, 9, 11, 13, 17, 20))
     party = [_hero(dice, n, level) for n in range(dice.randint(1, 4))]
     foes = [_foe(dice, n, level / 2) for n in range(dice.randint(1, 5))]
@@ -330,6 +467,10 @@ async def play(
         foes = [_foe(dice, 0, level + 5, least=level)]
     if dice.random() < 0.3:
         foes.append(_foe(dice, len(foes), level / 2, ally=True))
+    if trained:
+        party = [_trained(dice, hero) for hero in party]
+        usual = [m for m in _monsters() if m.slug in TRAINED_FOES and m.cr <= level]
+        foes += [_member(dice, len(foes) + n, dice.choice(usual)) for n in range(2)]
     started = await start_combat(
         session_id=f"check-{number}",
         party=party,
@@ -342,7 +483,7 @@ async def play(
     events: list[str] = []
     for _ in range(MOST_ACTS):
         try:
-            await _act(handle, dice, heroes)
+            await _act(handle, dice, heroes, trained)
         except IntentRejectedError as exc:
             events.append(f"refused: {exc.reason} {exc.detail}")
         events += [event.model_dump_json() for event in drain_pending_events(handle)]
@@ -395,7 +536,7 @@ def main(arguments: Iterable[str]) -> int:
         for part, lines in asyncio.run(play(options.show)).items():
             print(f"== {part}", *lines, sep="\n")
         return 0
-    now = {str(n): fingerprint(asyncio.run(play(n))) for n in range(FIGHTS)}
+    now = {str(n): fingerprint(asyncio.run(play(n))) for n in (*range(FIGHTS), *TRAINED)}
     if options.save:
         options.save.write_text(json.dumps(now, indent=1))
     if options.against:

@@ -345,7 +345,7 @@ def test_c06_s03_prearmed_shield_raises_ac_by_5_expires_next_turn():
     Magic Missile."); engine:
     packages/dnd5e-engine/src/dnd5e_engine/activities/attack.py
     (_resolve_hit_outcome reads target.ac raw, zero active-effect
-    consultation); orchestrator.py::_fold_active_effect_changes's existing
+    consultation); combat/effect_projection.py::_fold_active_effect_changes's existing
     "ac.bonus" branch never matches Shield's own
     "system.attributes.ac.bonus" key; ActivityResolutionContext has no
     passive_ac_bonus field at all — three independent, compounding drop

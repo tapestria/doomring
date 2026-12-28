@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -96,6 +96,12 @@ def plain(text: str, speaker: Speaker | None = None) -> str:
     text = text.replace("\u00ad", "").replace("\u2019", "'")
     text = re.sub(r"[ \t]+", " ", text).replace("ft..", "ft.")
     return re.sub(r"\n\s*\n\s*", "\n", text).strip()
+
+
+def joined(names: Iterable[str]) -> str:
+    """ "Brom, Mira and Odo"."""
+    *most, last = names
+    return f"{', '.join(most)} and {last}" if most else last
 
 
 def signed(number: int) -> str:

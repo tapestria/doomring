@@ -600,3 +600,11 @@ def test_web_restrains_whom_it_catches():
     assert caught.statuses == ["restrained"]
     assert [(effect.id, effect.on_save) for effect in save.effects] == [(caught.id, False)]
     assert save.damage.parts == []
+
+
+def test_spare_the_dying_has_its_range():
+    """SRD 5.2 Spare the Dying: "Range: 15 feet". Upstream ships a formula of the caster's
+    level, for "The range doubles when you reach levels 5 (30 feet), 11 (60 feet)"."""
+    spell = BundledAssetLoader().get_spell("spare-the-dying")
+    assert spell is not None
+    assert (spell.range.value, spell.range.units) == (15, "ft")

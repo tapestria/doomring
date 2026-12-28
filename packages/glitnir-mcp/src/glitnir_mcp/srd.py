@@ -288,13 +288,15 @@ def _written_otherwise(
     category: Category, name: str, wanted: str, entries: Iterable[tuple[str, str]]
 ) -> str | None:
     """The one entry with the words of ``wanted`` split, run together or in another order,
-    or with "armor" after them: "great sword", "high elf", "splint"."""
+    with "armor" after them, or in the plural: "great sword", "high elf", "splint", "potions
+    of healing"."""
     names = [(key(said), slug) for slug, title in entries for said in (slug, title)]
     squeezed, words = wanted.replace(" ", ""), {*wanted.split()} - {"of", "the"}
     for found in (
         {slug for title, slug in names if title.replace(" ", "") == squeezed},
         {slug for title, slug in names if {*title.split()} - {"of", "the"} == words},
         {slug for title, slug in names if title == f"{wanted} armor"},
+        _in_the_plural(wanted, names) if category == "items" else set[str](),
     ):
         if squeezed and len(found) == 1:
             return found.pop()
@@ -309,6 +311,14 @@ def _written_otherwise(
                 f"{base}, `bonus` {plus[1]}."
             )
     return None
+
+
+def _in_the_plural(wanted: str, names: Iterable[tuple[str, str]]) -> set[str]:
+    def one(title: str) -> set[str]:
+        # "The" loses its last letter here, too.
+        return {re.sub(r"(?:es|s|e)$", "", word) for word in title.split()} - {"of", "th"}
+
+    return {slug for title, slug in names if one(title) == one(wanted)}
 
 
 def _worded_in_a_kit(name: str, wanted: str) -> str | None:
@@ -434,13 +444,21 @@ def _beside(kind: Category, slug: str, name: str, category: Category | None) -> 
     ]
 
 
+# What the data has for an armor or Shield that its entry leaves open: no armor adds nothing.
+_OPEN_AC = 10
+
+
 def without_a_base(slug: str) -> str:
-    """What to do with a magic weapon whose entry is the magic alone, or ""."""
+    """What to do with a magic weapon or armor whose entry is the magic alone, or ""."""
     item = lookup("items", slug)
-    if item.item_kind != "weapon" or item.damage_parts:
+    if item.item_kind == "weapon" and not item.damage_parts:
+        lacks, kind = "no damage dice", "weapon"
+    elif item.item_kind == "armor" and item.base_ac == _OPEN_AC:
+        lacks, kind = "no Armor Class of its own", "armor or Shield"
+    else:
         return ""
     return (
-        f"{shown(item.name)} has no damage dice, because its entry leaves open which weapon it "
+        f"{shown(item.name)} has {lacks}, because its entry leaves open which {kind} it "
         "is. Choose one, make it with create_item on that `base`, and give that one."
     )
 
@@ -489,10 +507,32 @@ def _write_plain(entry: Any) -> list[str]:
 
 
 def _text(entry: Any) -> str:
-    return plain(
+    text = plain(
         entry.description,
         Speaker(name=entry.name, activities=getattr(entry, "activities", ())),
     )
+    return text + _resistances(entry) if "rolling on the following table" in text else text
+
+
+def _resistances(entry: Any) -> str:
+    """The table of a Potion, a Ring or an Armor of Resistance, of which the SRD text here has
+    only the name. SRD 5.2: 1d10 for the damage types in the order of the alphabet, and for the
+    ring the gemstone of each."""
+    effects = getattr(entry, "passive_effects", ())
+    kinds = {c.value for e in effects for c in e.changes if c.key == "system.traits.dr.value"}
+    if len(kinds) != 10:
+        return ""
+    gems = {
+        e.name.partition("(")[2].rstrip(")").lower(): c.value.partition("(")[2].rstrip(")")
+        for e in effects
+        for c in e.changes
+        if c.key == "name" and "(" in c.value
+    }
+    rows = [
+        f"{number} {kind}{f' ({gems[kind]})' if kind in gems else ''}"
+        for number, kind in enumerate(sorted(kinds), 1)
+    ]
+    return f"\n1d10: {', '.join(rows)}."
 
 
 def challenge(cr: float) -> str:

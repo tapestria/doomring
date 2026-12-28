@@ -1,4 +1,4 @@
-"""The MCP server: twenty-two tools over the campaign store and the rules, two more
+"""The MCP server: twenty-four tools over the campaign store and the rules, two more
 for a server with accounts, and those of a map server beside it."""
 
 from __future__ import annotations
@@ -34,14 +34,17 @@ from pydantic import BeforeValidator, Field
 
 from glitnir_mcp import (
     __version__,
+    adventures,
     asking,
     browsing,
+    casting,
     checks,
     creation,
     fights,
     homebrew,
     inventory,
     items,
+    lasting,
     levels,
     monsters,
     npcs,
@@ -51,6 +54,7 @@ from glitnir_mcp import (
     search,
     srd,
 )
+from glitnir_mcp import story as plot
 from glitnir_mcp.actions import Action, Request, why_not_in_a_fight
 from glitnir_mcp.allowance import Allowance
 from glitnir_mcp.arguments import CheckedServer, only_known
@@ -59,8 +63,9 @@ from glitnir_mcp.dice import new_rng, roll
 from glitnir_mcp.errors import GameError, where
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import MAP_TOOLS, MapRefusedError, MapServer
-from glitnir_mcp.maps import MapName
+from glitnir_mcp.maps import MapName, list_maps
 from glitnir_mcp.sheets import belongings, full_sheet
+from glitnir_mcp.signin import security_schemes
 from glitnir_mcp.store import (
     ChangedMeanwhileError,
     FullError,
@@ -85,6 +90,8 @@ money and belongings change only through its tools, and the replies hold the res
 
 - Rules and dice: search_srd, get_srd_entry and roll_dice need no campaign.
 {start}
+- Story: plan_story keeps what a campaign is about, its acts and scenes, and gives each scene its
+  notes when it begins. get_story shows the plan in a later chat.
 - Characters: add_character makes one, level_up gives it a level. Their replies say what is left
   for the player to choose: add_character asks one question at a time.
 - NPCs: save_npc keeps a guard, a merchant or a villain with a stat block, an attitude and secrets
@@ -170,7 +177,7 @@ _DISTANCE = Annotated[
 _SURPRISED = Annotated[
     Literal["party", "foes"] | None, Field(description="The side caught off guard.")
 ]
-_LOOK = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+_LOOK = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 _ADD = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 _CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
@@ -302,8 +309,19 @@ def _brought(saved: Saved) -> str:
     )
 
 
+def _begun(title: str, room: int | None) -> tuple[Campaign, str]:
+    """A new campaign, with the ready adventure whose title is its name, and what comes next."""
+    campaign = Campaign(name=title)
+    slug = adventures.titled(title)
+    if slug is not None:
+        return campaign, adventures.begin(campaign, slug, room)
+    return campaign, adventures.ask()
+
+
 class _Tools:
     """The tools. A method's docstring is the description the assistant reads."""
+
+    _other_maps = ""  # what else start_fight's `map` takes on this server
 
     def __init__(
         self,
@@ -411,6 +429,13 @@ class _Tools:
             return None
         return self._allowance.no_character(row.owner, [c.name for c in living])
 
+    def _room(self, row: Row) -> int:
+        """How many more living heroes the campaign can have."""
+        most = self._allowance.living
+        if row.owner is None or most is None or not self._allowance.limited(row.owner):
+            most = MAX_LIVING
+        return max(0, min(most, MAX_LIVING) - len(row.campaign.living()))
+
     # ── campaigns ────────────────────────────────────────────────────────────
 
     async def start_campaign(
@@ -423,11 +448,12 @@ class _Tools:
         in progress. The code can't be recovered: the player needs to keep it."""
         self._limits.new_campaign()
         title = sanitize_name(name) or "Untitled campaign"
-        code = self._store.create(Campaign(name=title))
+        campaign, following = _begun(title, None)
+        code = self._store.create(campaign)
         return (
             f"Campaign {title!r} is ready. Its code is {code}\n"
             "Give this code to the player to keep: with it, the campaign continues in any later "
-            "chat, and anyone who has it can play. Next: add_character for each hero."
+            f"chat, and anyone who has it can play. {following}"
         )
 
     async def get_campaign(
@@ -444,13 +470,16 @@ class _Tools:
         row = self._open(campaign)
         state = row.campaign
         if npc is not None:
-            return npcs.in_full(state.some_npc(npc))
-        parts = [f"Campaign {state.name!r}."]
+            found = state.npc(npc) or plot.waiting(state, npc) or state.some_npc(npc)
+            return npcs.in_full(found, lies=state.lies(found))
+        parts = list(filter(None, [f"Campaign {state.name!r}.", plot.told(state)]))
         parts += [full_sheet(c) for c in state.characters] or [
             "No characters yet. Add one with add_character."
         ]
         if state.npcs:
-            parts.append(npcs.listed(state.npcs))
+            parts.append(npcs.listed(state))
+        if spells := lasting.listed(state):
+            parts.append(spells)
         if state.items:
             names = ", ".join(_named(i.name, items.lost(i), "create_item") for i in state.items)
             parts.append(f"Homebrew items (read one with find_items): {names}.")
@@ -465,6 +494,121 @@ class _Tools:
             shown = await self._aside(row.owner or row.key, functools.partial(fights.show, state))
             parts.append(f"A fight is running.\n{shown}")
         return "\n\n".join(parts) + self._link(row)
+
+    async def plan_story(
+        self,
+        campaign: _CODE,
+        premise: Annotated[
+            str | None,
+            Field(
+                description="What the players may know: the place, the trouble, the mood, what "
+                "stays out. Or the title of a ready adventure.",
+                max_length=plot.PREMISE,
+            ),
+        ] = None,
+        truth: Annotated[
+            str | None,
+            Field(
+                description="For the game master alone, whole each time: what is really going on, "
+                "who wants what, and what they do next if nobody stops them.",
+                max_length=plot.TRUTH,
+            ),
+        ] = None,
+        palette: Annotated[
+            str | None,
+            Field(
+                description="The kinds of foes, people, places and rewards that belong here, and "
+                "a sign that keeps coming back.",
+                max_length=plot.PALETTE,
+            ),
+        ] = None,
+        ties: Annotated[
+            str | None, Field(description="What ties each hero to it.", max_length=plot.TIES)
+        ] = None,
+        acts: Annotated[
+            list[Annotated[str, Field(max_length=plot.ACT)]] | None,
+            Field(
+                description="All acts from the present one on: the question each answers, and how "
+                'it can end. `[""]` takes them all out.',
+                max_length=plot.MOST_ACTS,
+            ),
+        ] = None,
+        scenes: Annotated[
+            dict[_NAME, Annotated[str, Field(max_length=plot.SCENE)]] | None,
+            Field(
+                description="Scenes to add or change, by name: the place, who wants what, what "
+                "can be found, foes and map, what follows. An empty text takes one out.",
+                max_length=plot.MOST_SCENES,
+            ),
+        ] = None,
+        now: Annotated[
+            _NEW_NAME | None,
+            Field(description="The scene that begins, planned or not. The reply has its notes."),
+        ] = None,
+        happened: Annotated[
+            str | None,
+            Field(
+                description="What came of the scene that is over, for the players to read.",
+                max_length=plot.HAPPENED,
+            ),
+        ] = None,
+        act_ends: Annotated[
+            str | None,
+            Field(
+                description="The present act is over: what changed for good, for the players to "
+                "read; secrets that are still open go in `truth`. Takes the place of the notes on "
+                "its scenes, but for a `happened` in the same call.",
+                max_length=plot.ENDED,
+            ),
+        ] = None,
+    ) -> str:
+        """Keep the story of a campaign, for the game master: its premise when it is new, later
+        its acts and scenes, and what came of them. Changes what is given and leaves the rest.
+        With `now` the reply hands over what the scene that begins draws on: its notes, the
+        secrets of its people, the premise, the act and the truth."""
+        row = self._open(campaign)
+        slug = adventures.is_title(premise) if premise else None
+        if slug is None:
+            text = plot.plan(
+                row.campaign,
+                premise=premise,
+                truth=truth,
+                palette=palette,
+                ties=ties,
+                acts=acts,
+                scenes=scenes,
+                now=now,
+                happened=happened,
+                act_ends=act_ends,
+            )
+        else:
+            # What else the call gives counts too: first what is over, then the adventure, then
+            # the changes to it.
+            closed = plot.close(row.campaign, happened=happened, act_ends=act_ends, now=None)
+            text = "\n".join([adventures.begin(row.campaign, slug, self._room(row)), *closed])
+            if ties and (story := row.campaign.story):
+                # Beside the ready heroes' ties, not in their place.
+                story.ties = sanitize_name(ties, plot.TIES)
+            if any((truth, palette, acts, scenes, now)):
+                text += "\n" + plot.plan(
+                    row.campaign,
+                    premise=None,
+                    truth=truth,
+                    palette=palette,
+                    ties=None,
+                    acts=acts,
+                    scenes=scenes,
+                    now=now,
+                    happened=None,
+                    act_ends=None,
+                )
+        self._store.save(row)
+        return text
+
+    async def get_story(self, campaign: _CODE) -> str:
+        """Show the game master's whole plan of the story, secrets included: to go on in a later
+        chat, or before changing it. get_campaign shows what the players may read."""
+        return plot.in_full(self._open(campaign).campaign)
 
     async def add_character(
         self,
@@ -626,6 +770,32 @@ class _Tools:
                 "has none."
             )
         engine_choices, own_picks = picks.split(choices or [])
+        # Anything of the player's own, and it is their character, made as usual.
+        given = (
+            replaces,
+            new_name,
+            drop,
+            subclass,
+            score_method,
+            ability_scores,
+            equipment,
+            gold,
+            choices,
+            spells,
+            spellbook,
+            attuned_items,
+            house_rule,
+        )
+        ready = adventures.hero(
+            row.campaign,
+            place.name,
+            species=species,
+            class_levels=class_levels,
+            background=background,
+            bare=all(value is None for value in given),
+        )
+        if ready is not None:
+            return await self.add_character(campaign, hit_points=hit_points, **ready)
         held: tuple[str, ...] = ()
         if (old := place.old) is not None:
             held = old.build.selected_choices
@@ -686,6 +856,7 @@ class _Tools:
                     f"\nThe campaign's code is {campaign}, the player's only way back to it in a "
                     "later chat."
                 )
+            text += plot.first_scene(row.campaign)
         return f"{text}{_brought(self._store.save(row))}"
 
     async def level_up(
@@ -813,6 +984,9 @@ class _Tools:
         make_check, change_hp, change_inventory and take_rest. Only get_campaign with `npc` shows
         the secrets."""
         row = self._open(campaign)
+        # A person of a ready adventure whom no scene has brought yet is that person, not a new one.
+        plot.meet(row.campaign, [name])
+        new = row.campaign.npc(name) is None
         text = npcs.save(
             row.campaign,
             name,
@@ -822,6 +996,8 @@ class _Tools:
             secrets=secrets,
             new_name=new_name,
         )
+        if new:
+            text += plot.of_somebody_new(row.campaign, secrets=secrets)
         return f"{text}{_brought(self._store.save(row))}"
 
     # ── rules ────────────────────────────────────────────────────────────────
@@ -998,41 +1174,63 @@ class _Tools:
         who = row.campaign.someone(character)
         harm = damage_type.strip().lower() if damage_type else None
         if isinstance(who, Npc):
-            text = npcs.change_hp(
+            text, taken = npcs.change_hp(
                 who, healing=kind == "healing", amount=amount, damage_type=harm, rng=new_rng()
             )
         else:
-            text = roster.change_hp(who, kind=kind, amount=amount, damage_type=harm, rng=new_rng())
+            text, taken = roster.change_hp(
+                who, kind=kind, amount=amount, damage_type=harm, rng=new_rng()
+            )
+        spells = casting.hurt(row.campaign, who, taken) if taken else ""
         self._store.save(row)
-        return text
+        return "\n".join(filter(None, [text, spells]))
 
     async def cast_or_use(
         self,
         campaign: _CODE,
         character: _NAME,
-        spell: Annotated[str | None, Field(description="The spell to cast.", max_length=80)] = None,
+        spell: Annotated[
+            str | None,
+            Field(
+                description="The spell to cast. One that lasts can name whom: Aid on Brom, Mira.",
+                max_length=80,
+            ),
+        ] = None,
         slot_level: Annotated[
             int | None, Field(description="Cast with a higher slot than needed.", ge=1, le=9)
         ] = None,
         item: Annotated[_NAME | None, Field(description="Or the carried item to use.")] = None,
+        option: Annotated[
+            _NAME | None, Field(description="Which of an item's powers, where it has several.")
+        ] = None,
     ) -> str:
         """Cast a spell or use an item outside a fight: a heal, a potion, Detect Magic, a scroll.
         Takes the spell slot, the charge or the used-up item off the sheet and returns the rules
-        text, not yet applied: change_hp records the healing or damage it gives. What lasts, such
-        as Bless, doesn't count in a later fight. A spell cast as a Ritual spends nothing and needs
-        no call."""
+        text, not yet applied: change_hp records the healing or damage it gives. Mage Armor,
+        Aid and others that last for hours count in the next fights; Bless doesn't. A spell cast as
+        a Ritual spends nothing and needs no call."""
         row = self._open(campaign)
         if row.campaign.fight is not None:
-            raise GameError("A fight is running: use fight_action for spells and items there.")
+            raise GameError(
+                "A fight is running: use fight_action for spells and items there."
+                + (casting.NO_END_IN_A_FIGHT if casting.is_an_ending(spell or "") else "")
+            )
         if (spell is None) == (item is None):
             raise GameError("Give either a spell or an item.")
-        who = row.campaign.character(character)
-        if who.hp == 0:
-            raise GameError(f"{who.name} has 0 HP and can't act.")
         if spell is not None:
-            text = roster.cast(who, spell, slot_level)
+            if option is not None:
+                raise GameError("`option` is for an item. The reply gives the spell's whole text.")
+            text = casting.cast(row.campaign, character, spell, slot_level)
         else:
-            text = roster.use_item(who, item or "")
+            user = row.campaign.someone(character)
+            if isinstance(user, Npc):
+                raise GameError(
+                    f"No sheet counts what {user.name}, an NPC, uses. Take it from them with "
+                    "change_inventory and `lose`, then record what it does, such as healing with "
+                    "change_hp. With `spell` they cast what their stat block has."
+                )
+            roster.check_can_act(user)
+            text = roster.use_item(user, item or "", option)
         self._store.save(row)
         return text
 
@@ -1104,6 +1302,8 @@ class _Tools:
             take_off=take_off or [],
             attuned_items=attuned_items,
         )
+        if ended := casting.armor_put_on(row.campaign, who):
+            text += f" {ended}"
         saved = self._store.save(row)
         return f"{text}\n{belongings(who)}{_brought(saved)}"
 
@@ -1466,12 +1666,8 @@ class _Tools:
             named = {state.someone(name).id for name in characters}
             resting = [c for c in state.characters if c.id in named]
             guests = [n for n in state.npcs if n.id in named]
-        if guests and kind == "short":
-            raise GameError(
-                "The server doesn't count an NPC's Hit Point Dice. Leave "
-                f"{', '.join(n.name for n in guests)} out of the Short Rest, and use change_hp "
-                "for what they regain."
-            )
+        if kind == "short":
+            npcs.check_no_hit_dice([*guests, *filter(None, map(state.called_npc, hit_dice or ()))])
         if not resting and not guests:
             stable = f" {roster.WAKES}" if state.living() else ""
             raise GameError(
@@ -1485,23 +1681,18 @@ class _Tools:
                 roster.too_hurt_to_rest(idle) or f"{idle.name} is in hit_dice and not resting."
             )
         rng = new_rng()
+        # An NPC may rest in a call of its own after the heroes, and that is the same night.
+        asleep = [c.id for c in resting]
+        ended = casting.time_passed(state, asleep, long=kind == "long") if resting else ""
         lines = [roster.rest(c, kind=kind, dice=spend.get(c.id, 0), rng=rng) for c in resting]
         lines += map(npcs.long_rest, guests)
+        lines += filter(None, [ended])
         self._store.save(row)
         if characters is None:
             lines += filter(None, map(roster.too_hurt_to_rest, state.living()))
-            # Who was there is the story's: the reply asks, and doesn't assume.
-            friends = [
-                n.name
-                for n in state.npcs
-                if kind == "long" and n.attitude == "friendly" and n.wounds and not n.dead
-            ]
-            if friends:
-                quoted = ", ".join(f'"{name}"' for name in friends)
-                lines.append(
-                    f"Not rested: {', '.join(friends)}. If they rested too, call take_rest again "
-                    f"with characters [{quoted}]."
-                )
+            lines += filter(None, [npcs.not_rested(state.npcs, kind)])
+        if kind == "long":
+            lines += filter(None, [plot.scene_may_end(state)])
         return "\n".join([f"{kind.title()} Rest.", *lines])
 
     # ── fights ───────────────────────────────────────────────────────────────
@@ -1513,12 +1704,12 @@ class _Tools:
         characters: _FIGHTERS = None,
         allies: _ALLIES = None,
         map: Annotated[
-            MapName,
+            MapName | None,
             Field(
-                description="The battlefield closest to the scene. All but open-field have walls, "
-                "cover or rough ground, and their own places to start."
+                description="The battlefield closest to the scene. Leave it out to see the maps, "
+                "with a line on each."
             ),
-        ] = "open-field",
+        ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
     ) -> str:
@@ -1535,11 +1726,15 @@ class _Tools:
         monsters: list[str],
         characters: list[str] | None,
         allies: list[str] | None,
-        map_name: str,
+        map_name: str | None,
         distance: int,
         surprised: Literal["party", "foes"] | None,
         map_file: Any = None,
     ) -> str:
+        if map_name is None:
+            # Opened and not saved: asking for a map changes nothing.
+            fights.check_no_fight(self._open(campaign).campaign)
+            return f"{fights.CHOOSE_MAP}{self._other_maps}\n{list_maps()}"
         return await self._in_the_fight(
             campaign,
             functools.partial(
@@ -1727,7 +1922,10 @@ class _Tools:
         ] = None,
         dice: Annotated[
             _DICE | None,
-            Field(description="For damage and healing: the dice to roll, such as 2d6."),
+            Field(
+                description="For damage and healing: the dice to roll, such as 2d6. With `rule`, "
+                "a plain number too, when that text gives it."
+            ),
         ] = None,
         damage_type: Annotated[_NAME | None, Field(description="For damage, such as fire.")] = None,
         condition: Annotated[
@@ -1737,10 +1935,11 @@ class _Tools:
         """Change a creature in a fight by the game master's own decision: for a rule the server
         says it doesn't apply, or an event no rule covers. Never for damage, healing or a condition
         that a reply has told: that is applied. The server rolls the dice. A fight takes
-        5, besides the end of a condition. Each is marked as a ruling in the reply and kept with
-        the campaign, with its reason. It spends no action: when a hero's own action caused it,
-        end_turn ends their turn. revive, only outside a fight, returns a dead character with 1 HP,
-        for magic that raises the dead or a death that was a mistake."""
+        5, besides the end of a condition and those whose `rule` is in the fight. Each is marked as
+        a ruling in the reply and kept with the campaign, with its reason. It spends no action:
+        when a hero's own action caused it, end_turn ends their turn. revive, only outside a fight,
+        returns a dead character with 1 HP, for magic that raises the dead or a death that was a
+        mistake."""
         return await self._in_the_fight(
             campaign,
             functools.partial(
@@ -1787,19 +1986,21 @@ class _AccountTools(_Tools):
             account
         )
         try:
+            campaign, following = _begun(title, allowance.living if limited else None)
             code = self._store.create(
-                Campaign(name=title), account, most=allowance.campaigns if limited else None
+                campaign, account, most=allowance.campaigns if limited else None
             )
         except FullError as full:
-            raise GameError(allowance.no_campaign(account, full.names)) from full
+            instead = adventures.instead(title)
+            raise GameError(allowance.no_campaign(account, full.names, instead)) from full
         ready = (
             f"Campaign {title!r} is ready and saved to the player's account. Its code is {code}\n"
-            "In a later chat, list_campaigns finds it again. Next: add_character for each hero."
+            f"In a later chat, list_campaigns finds it again. {following}"
         )
         if limited and allowance.living is not None:
             characters = "character" if allowance.living == 1 else "characters"
             ready += (
-                f" This campaign can have {allowance.living} living {characters} played by the "
+                f"\nThis campaign can have {allowance.living} living {characters} played by the "
                 "players, so plan the party with them first. NPCs don't count."
             )
         return ready
@@ -1807,14 +2008,16 @@ class _AccountTools(_Tools):
     async def list_campaigns(self) -> str:
         """List the campaigns on the player's account, the last played first: name, code, heroes
         and whether a fight is running."""
-        saved = self._store.listed(self._account())
+        account = self._account()
+        saved = self._store.listed(account)
         if not saved:
             return (
                 "This account has no campaigns. Begin one with start_campaign. If the player "
                 "expected to find one, it may be on another account: they disconnect this "
-                "server in their app's settings, connect it again and sign in with that one."
+                "server in their app's settings, connect it again and sign in with that one.\n"
+                f"{adventures.menu()}"
             )
-        return "\n".join(_campaign_line(campaign) for campaign in saved)
+        return "\n".join(map(_campaign_line, saved))
 
     async def delete_campaign(
         self,
@@ -1829,8 +2032,25 @@ class _AccountTools(_Tools):
         return f"Campaign {gone!r} is deleted. Homebrew stays on the player's account."
 
 
+def _sign_in_meta(tool: str) -> dict[str, Any]:
+    return {"securitySchemes": security_schemes(tool)}
+
+
+def _as_listed(tool: Tool) -> Tool:
+    """A map server's tool, with what our list says of every tool."""
+    hints = tool.annotations or ToolAnnotations()
+    if hints.destructive_hint is None:
+        # Apps' directories want it said. A tool that only reads destroys nothing, and MCP
+        # already takes any other one that says nothing for one that may.
+        hints = hints.model_copy(update={"destructive_hint": not hints.read_only_hint})
+    meta = (tool.meta or {}) | _sign_in_meta(tool.name)
+    return tool.model_copy(update={"annotations": hints, "meta": meta})
+
+
 class _MapTools(_AccountTools):
     """The tools of a server with a map server beside it."""
+
+    _other_maps = " A map from make_map goes there too, by its code, link or saved name."
 
     def __init__(
         self,
@@ -1845,8 +2065,9 @@ class _MapTools(_AccountTools):
         self._maps = maps
 
     async def listed(self) -> list[Tool]:
-        """The map server's tools, as it describes them."""
-        return await self._maps.tools()
+        """The map server's tools, as it describes them, with our word on signing in and,
+        where it has none, on whether they destroy anything."""
+        return [_as_listed(tool) for tool in await self._maps.tools()]
 
     async def pass_on(
         self, name: str, arguments: dict[str, Any]
@@ -1872,24 +2093,23 @@ class _MapTools(_AccountTools):
         characters: _FIGHTERS = None,
         allies: _ALLIES = None,
         map: Annotated[
-            MapName | Annotated[str, Field(max_length=300)],
+            MapName | Annotated[str, Field(max_length=300)] | None,
             Field(
                 description="The battlefield: the built-in one closest to the scene, or a map "
-                "from make_map by its code, link or saved name. All but open-field have walls, "
-                "cover or rough ground, and their own places to start."
+                "from make_map by its code, link or saved name. Leave it out to see the built-in "
+                "ones, with a line on each."
             ),
-        ] = "open-field",
+        ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
     ) -> str:
         file = None
-        if map not in get_args(MapName):
+        if map is not None and map not in get_args(MapName):
             # Before the campaign is opened: a slow answer leaves no save waiting on it.
             try:
                 file = await self._maps.file(map, self._account())
             except MapRefusedError as refused:
-                built_in = ", ".join(get_args(MapName))
-                raise GameError(f"{refused}\nBuilt-in maps: {built_in}.") from refused
+                raise GameError(f"{refused}\nBuilt-in maps:\n{list_maps()}") from refused
         return await self._start(
             campaign, monsters, characters, allies, map, distance_ft, surprised, file
         )
@@ -1913,6 +2133,8 @@ def _campaign_line(campaign: Listed) -> str:
 _TOOLS: tuple[tuple[str, str, ToolAnnotations], ...] = (
     ("start_campaign", "Start a campaign", _ADD),
     ("get_campaign", "Show a campaign", _LOOK),
+    ("plan_story", "Plan the story", _CHANGE),
+    ("get_story", "Show the story plan", _LOOK),
     ("add_character", "Add a character", _CHANGE),
     ("level_up", "Gain a level", _CHANGE),
     ("search_srd", "Search the rules", _LOOK),
@@ -1973,7 +2195,20 @@ class _Server(CheckedServer):
                 "doesn't offer it, its list of tools is old: a new chat brings the new one, or "
                 "connecting this server again."
             )
-        return await super().call_tool(name, arguments, context)
+        # Some apps fill in a text they leave out with an empty one: no map is named by it.
+        wanted = arguments.get("map")
+        if name == "start_fight" and isinstance(wanted, str) and not wanted.strip():
+            arguments = {key: value for key, value in arguments.items() if key != "map"}
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            # A map that isn't there: the refusal says what each one is, as the question does.
+            # With a map server the tool itself does, after that server was asked.
+            said = str(exc).removesuffix("Nothing was done.")
+            here = self._map_tools is None and name == "start_fight"
+            if here and any(line.startswith("`map`") for line in said.splitlines()):
+                raise ToolError(f"{said}The maps:\n{list_maps()}\nNothing was done.") from None
+            raise
 
 
 def _short(schema: Any) -> Any:
@@ -2034,6 +2269,7 @@ def create_server(
             title=title,
             description=" ".join((inspect.getdoc(method) or "").split()),
             annotations=hints,
+            meta=_sign_in_meta(name) if accounts else None,
             structured_output=False,
         )(_logged(method))
     return server

@@ -28,11 +28,11 @@ from dnd5e_engine.rest import (
     ITEM_USE_COUNTER_PREFIX,
     SLOTLESS_CAST_COUNTER_PREFIX,
 )
+from dnd5e_engine.spellcasting import resistance_choices
 from nat20_bridge.models import BuildRequest
 from nat20_bridge.sheet import derive_sheet as build_member
 
-from glitnir_mcp import gear, grants, picks, srd
-from glitnir_mcp.actions import spell_cast_by
+from glitnir_mcp import gear, grants, lasting, picks, srd, using
 from glitnir_mcp.campaign import Character
 from glitnir_mcp.dice import roll
 from glitnir_mcp.errors import GameError
@@ -64,7 +64,17 @@ def derive(build: BuildRequest) -> DerivedSheet:
 
 
 def sheet_of(character: Character) -> DerivedSheet:
-    """The numbers the rules derive from the character's choices and gear."""
+    """The numbers the rules derive from the character's choices and gear, and from the spells
+    that are still on them."""
+    return lasting.on_the_sheet(_own_sheet(character), character.build, character.lasting)
+
+
+def ac_on_top(character: Character) -> int:
+    """``gear.on_top`` of what they wear as a fight starts."""
+    return gear.on_top(_own_sheet(character), character.build)
+
+
+def _own_sheet(character: Character) -> DerivedSheet:
     with _explained(character):
         for spell in (
             *character.spells,
@@ -189,7 +199,8 @@ def member_spec(
             zone_id=zone_id,
             initiative=None,
         )
-    sheet = sheet_of(character)
+    # The engine adds what the spells change, as they come into the fight.
+    sheet = _own_sheet(character)
     return member.model_copy(
         update={
             **sheet.ability_scores.model_dump(),
@@ -199,6 +210,10 @@ def member_spec(
             "senses": sheet.senses,
             "movement_modes": sheet.movement_modes,
             "damage_resistances": list(sheet.damage_resistances),
+            "chosen_traits": (
+                *member.chosen_traits,
+                *(f"affinity:{kind}" for kind in picks.named(character.picks, "affinity")),
+            ),
             "damage_immunities": list(sheet.damage_immunities),
             "condition_immunities": list(sheet.condition_immunities),
             "is_surprised": is_surprised,
@@ -294,7 +309,8 @@ def change_hp(
     amount: str,
     damage_type: str | None,
     rng: random.Random,
-) -> str:
+) -> tuple[str, int]:
+    """What came of it, and how much damage they took."""
     if character.dead:
         raise GameError(
             f"{character.name} is dead. Healing doesn't bring back the dead. If "
@@ -310,11 +326,11 @@ def change_hp(
         return (
             f"{character.name} regains {character.hp - before} HP (rolled {total}: "
             f"{rolled.working}). Now {character.hp}/{top} HP."
-        )
+        ), 0
     taken, why = _after_defenses(character, total, damage_type)
     text = f"{character.name} takes {taken} {damage_type or ''}".rstrip()
     text += f" damage (rolled {total}: {rolled.working}{why})."
-    return f"{text} {_take(character, taken, top)}"
+    return f"{text} {_take(character, taken, top)}", taken
 
 
 def _after_defenses(character: Character, amount: int, damage_type: str | None) -> tuple[int, str]:
@@ -331,6 +347,9 @@ def _take(character: Character, taken: int, top: int) -> str:
     character.hp = max(0, before - taken)
     if character.hp:
         return f"Now {character.hp}/{top} HP."
+    if before and lasting.death_warded(character):
+        character.hp = 1
+        return f"Death Ward keeps {character.name} at 1 HP, and ends. Now 1/{top} HP."
     if taken - before >= top:
         character.dead = True
         return f"The damage left over reaches their {top} HP maximum: {character.name} dies."
@@ -345,30 +364,93 @@ def _take(character: Character, taken: int, top: int) -> str:
 # ── spells and items between fights ──────────────────────────────────────────
 
 
-def cast(character: Character, spell: str, slot_level: int | None) -> str:
-    """Spend the slot of a spell cast outside a fight, and give its text."""
-    slug = srd.find("spells", spell)
+NOT_KEPT = (
+    "The sheet doesn't show how long this lasts, and a fight starts without it: keep track of it "
+    "yourself. To count in a fight, the spell has to be cast there."
+)
+
+
+_TEMPORARY = (
+    "The sheet has no Temporary Hit Points, and a fight starts without them: subtract them from "
+    "damage yourself. To count in a fight, the spell has to be cast there."
+)
+
+
+def check_can_act(character: Character) -> None:
+    if character.hp == 0:
+        raise GameError(f"{character.name} has 0 HP and can't act.")
+
+
+def cannot_attune(character: Character, slug: str) -> str:
+    """Why the item doesn't take this character, or "". SRD 5.2 Attunement: "Some magic items
+    require a creature to be Attuned to them ... If the prerequisite is a class ... a
+    Spellcaster"."""
+    entry = srd.lookup("items", slug)
+    wanted = entry.attunement_constraint if entry is not None else None
+    if not wanted:
+        return ""
+    build = character.build
+    names = {word.lower() for word in re.findall(r"[A-Z][a-z]+", wanted)}
+    if (
+        names & set(build.classes or {})
+        or ("spellcaster" in names and castable(character))
+        or ("dwarf" in names and build.species_slug.startswith("dwarf"))
+        or ("belt" in names and "belt-of-dwarvenkind" in build.attuned_items)
+    ):
+        return ""
+    return f"{srd.shown(entry.name)} requires attunement {wanted}, which {character.name} isn't."
+
+
+def barred_by_armor(character: Character) -> str:
+    """The armor that keeps the character from casting, or "". SRD 5.2 Armor Training: "you
+    can't cast spells" in armor worn without training."""
+    armor = gear.body_armor(character.build)
+    if armor is None or armor.armor_category in sheet_of(character).armor_training:
+        return ""
+    return (
+        f"{character.name} wears {srd.shown(armor.name)} without training, and can't cast spells "
+        "in it. Nothing was spent."
+    )
+
+
+def for_oneself(character: Character) -> list[str]:
+    """The spells that a feature lets the character cast on nobody else, such as Armor of
+    Shadows: "You can cast Mage Armor on yourself without expending a spell slot"."""
+    return grants.on_oneself(sheet_of(character))
+
+
+def cast(
+    character: Character, slug: str, slot_level: int | None, *, others: bool = False
+) -> tuple[str, int]:
+    """Spend the slot of a spell cast outside a fight. Its text, and the level it is cast at.
+    ``others``: whether it is on anybody besides its caster."""
     if slug not in castable(character):
         known = ", ".join(castable(character)) or "none"
         name = srd.name_of("spells", slug)
         raise GameError(f"{character.name} doesn't have {name} prepared. Known: {known}.")
+    if why := barred_by_armor(character):
+        raise GameError(why)
     entry = srd.lookup("spells", slug)
     level, slot = entry.level, 0
+    own = others and slug in for_oneself(character)
+    if own and slug not in character.spells:
+        raise GameError(f"{character.name} can cast {entry.name} on themself alone.")
     if level == 0:
         spent = "a cantrip, so no slot is spent"
-    elif slot_level in (None, level) and (free := _cast_free(character, slug)):
+    elif not own and slot_level in (None, level) and (free := _cast_free(character, slug)):
         spent = free
     else:
         slot, spent = _spend_slot(character, entry, slot_level)
     text = f"{character.name} casts {entry.name}: {spent}.\n{srd.text_of('spells', slug)}"
+    if slug in lasting.SPELLS:
+        return text, slot or level
     if unhealed := _not_healed_yet(entry):
         text += _heals_more(character, slot) + unhealed
-    if entry.duration.units == "inst":
-        return text
-    return (
-        f"{text}\nThe sheet doesn't show what lasts, and a fight starts without it: keep track of "
-        "it yourself. To count in a fight, the spell has to be cast there."
-    )
+    if entry.duration.units != "inst":
+        text += f"\n{NOT_KEPT}"
+    elif any(a.kind == "heal" and a.healing.types == ["temphp"] for a in entry.activities):
+        text += f"\n{_TEMPORARY}"
+    return text, slot or level
 
 
 def _cast_free(character: Character, slug: str) -> str:
@@ -411,35 +493,159 @@ def _spend_slot(character: Character, spell: Any, wanted: int | None) -> tuple[i
     raise GameError(f"{character.name} has no slot {which} left.")
 
 
-def use_item(character: Character, item: str) -> str:
-    """Use up one potion, or one charge, outside a fight, and give the item's text."""
+def use_item(character: Character, item: str, option: str | None = None) -> str:
+    """Use up one potion, or the charges a use costs, outside a fight, and give the item's
+    text."""
+    pool = _LAY_ON_HANDS.fullmatch(srd.key(item))
+    if feature := _feature_called(character, "lay on hands" if pool else item):
+        if pool:
+            return _lay_on_hands(character, int(pool["before"] or pool["after"] or 0))
+        return _use_feature(character, feature)
     slug = srd.find("items", item)
     copies = character.build.equipment.count(slug)
+    name = srd.name_of("items", slug)
     if not copies:
         carried = counted(character.build.equipment) or "nothing"
-        name = srd.name_of("items", slug)
         raise GameError(f"{character.name} doesn't carry {name}. They carry: {carried}.")
-    uses = srd.lookup("items", slug).uses
-    if uses is None or not uses.max.strip().isdigit():
-        left = "it isn't used up"
-    else:
-        key = ITEM_USE_COUNTER_PREFIX + slug
-        spent = character.counters.get(key, {}).get("spent", 0) + 1
-        remaining = int(uses.max) * (copies if uses.auto_destroy else 1) - spent
-        if remaining < 0:
-            name = srd.name_of("items", slug)
-            raise GameError(f"{name} has no uses left. A rest may bring them back.")
-        character.counters[key] = {"spent": spent}
-        discard_used_up(character)
-        left = f"{remaining} left"
-    text = f"{character.name} uses {srd.marked(slug)}: {left}.\n{srd.text_of('items', slug)}"
     entry = srd.lookup("items", slug)
-    casts = {spell_cast_by(slug, a.id) for a in entry.activities if a.kind == "cast"} - {None}
-    if len(casts) == 1:
-        spell = srd.lookup("spells", str(casts.pop()))
-        text += f"\nIt casts {spell.name}: {srd.text_of('spells', spell.slug)}"
-        text += _not_healed_yet(spell)
-    return text + _not_healed_yet(entry)
+    if entry.requires_attunement and slug not in character.build.attuned_items:
+        raise GameError(
+            f"{character.name} isn't attuned to {name}, so its magic doesn't work for them. "
+            "Attuning takes a Short Rest: take_rest, then change_inventory with `attuned_items`."
+        )
+    offered = using.ways(entry)
+    against, option = _resisted(entry, option)
+    costs = any(using.cost(entry, w.activity) or using.own_uses(w.activity) for w in offered)
+    way = using.way(entry, option) if option or len(offered) == 1 or costs else None
+    left = _spend_uses(character, entry, copies, way.activity if way else None)
+    called = f" ({way.name})" if way is not None and len(offered) > 1 else against
+    text = (
+        f"{character.name} uses {srd.marked(slug)}{called}: {left}.\n{srd.text_of('items', slug)}"
+    )
+    if way is not None and way.spell is not None:
+        text += f"\nIt casts {way.spell.name}: {srd.text_of('spells', way.spell.slug)}"
+        text += _not_healed_yet(way.spell)
+    text += _not_healed_yet(entry)
+    if way is None or not _goes_on(way):
+        return text
+    there = f" {_USED_THERE}" if using.fits_a_turn(way, entry) else ""
+    return f"{text}\n{_NOT_ON_THE_SHEET}{there}"
+
+
+_NOT_ON_THE_SHEET = (
+    "The sheet doesn't show this, nor how long it lasts, and a fight starts without it: keep track "
+    "of it yourself."
+)
+_USED_THERE = "To count in a fight, the item has to be used there."
+
+
+def _goes_on(way: using.Way) -> bool:
+    """Whether what a use of the item gives lasts for a while."""
+    if way.spell is not None:
+        return bool(way.spell.duration.units != "inst")
+    return way.activity.kind in ("utility", "heal") and bool(way.activity.effects)
+
+
+def _resisted(entry: Any, option: str | None) -> tuple[str, str | None]:
+    """The damage type that ``option`` names for a Potion of Resistance, as the reply says it,
+    and the ``option`` left over. SRD 5.2: "The GM chooses the type or determines it randomly"."""
+    offered = resistance_choices(entry)
+    if not offered:
+        return "", option
+    named = [kind for kind in offered if kind in srd.key(option or "").split()]
+    if len(named) != 1:
+        raise GameError(
+            f"Say against which damage, as `option`: {', '.join(sorted(offered))}. The game "
+            "master chooses it, or rolls 1d10 for it. Nothing was spent."
+        )
+    return f" against {named[0]} damage", None
+
+
+def _spend_uses(character: Character, entry: Any, copies: int, activity: Any) -> str:
+    """Take what one use costs off the item's uses and off the activity's own, and say what
+    is left. Refuses a use that nothing is left for."""
+    gone = f"{srd.shown(entry.name)} has no uses left for that. A rest may bring them back."
+    price = [(ITEM_USE_COUNTER_PREFIX + entry.slug, using.cost(entry, activity), 0)]
+    if price[0][1]:
+        most = int(entry.uses.max) * (copies if entry.uses.auto_destroy else 1)
+        price[0] = (*price[0][:2], most)
+    own = using.own_uses(activity) if activity is not None else None
+    if own is not None:
+        price.append((f"{ITEM_USE_COUNTER_PREFIX}{entry.slug}:{activity.id}", 1, own))
+    left = "it isn't used up"
+    spent = {}
+    for key, cost, most in price:
+        if cost:
+            spent[key] = character.counters.get(key, {}).get("spent", 0) + cost
+            if spent[key] > most:
+                raise GameError(gone)
+            left = f"{most - spent[key]} left"
+    character.counters |= {key: {"spent": count} for key, count in spent.items()}
+    discard_used_up(character)
+    return left
+
+
+# The features that heal their user and spend one use for it, as in a fight.
+_HEAL_ONESELF = ("second-wind", "wholeness-of-body")
+# Lay on Hands, with the points to draw from its pool: "Lay on Hands 10".
+_LAY_ON_HANDS = re.compile(
+    r"((?P<before>\d{1,3}) )?((hit )?points? |hp )?((of|from) )?lay on hands"
+    r"( (?P<after>\d{1,3}))?( (hit )?points?| hp)?"
+)
+
+
+def _feature_called(character: Character, name: str) -> str | None:
+    """The feature of the character with this name, and no item's."""
+    wanted = srd.key(name)
+    if any(wanted in (srd.key(slug), srd.key(item.name)) for slug, item in srd.own_items().items()):
+        return None
+    for slug in sheet_of(character).features:
+        if wanted in (srd.key(slug), srd.key(srd.name_of("features", slug))):
+            return slug
+    if srd.has("features", name) and not srd.has("items", name):
+        title = srd.name_of("features", srd.find("features", name))
+        raise GameError(f"{character.name} doesn't have {title}.")
+    return None
+
+
+def _use_feature(character: Character, slug: str) -> str:
+    """Spend a use of a feature outside a fight, and give its text."""
+    name = srd.name_of("features", slug)
+    if slug not in _HEAL_ONESELF:
+        raise GameError(
+            f"No tool plays {name} outside a fight, and nothing was spent. Tell what it does "
+            "(get_srd_entry has the text), record any healing with change_hp and kind healing, "
+            "and keep count of its uses yourself."
+        )
+    key = FEATURE_USE_COUNTER_PREFIX + slug
+    most = grants.feature_uses(character.build, sheet_of(character))[slug]
+    spent = character.counters.get(key, {}).get("spent", 0) + 1
+    if spent > most:
+        raise GameError(f"{character.name} has no use of {name} left. A rest brings them back.")
+    character.counters[key] = {"spent": spent}
+    text = f"{character.name} uses {name}: {most - spent} left.\n{srd.text_of('features', slug)}"
+    level = (character.build.classes or {}).get("fighter")
+    dice = f", healing 1d10+{level}" if slug == "second-wind" else ""
+    return f"{text}\nNobody is healed yet: call change_hp for that{dice}."
+
+
+def _lay_on_hands(character: Character, points: int) -> str:
+    """Draw ``points`` from a Paladin's pool outside a fight, as many as a fight would."""
+    slug = "lay-on-hands"
+    key = FEATURE_USE_COUNTER_PREFIX + slug
+    spent = character.counters.get(key, {}).get("spent", 0)
+    left = grants.feature_uses(character.build, sheet_of(character))[slug] - spent
+    if not 0 < points <= left:
+        raise GameError(
+            f"{character.name} has {left} Hit Points left in the pool of Lay on Hands, and nothing "
+            "was spent. Say how many to draw with the name, such as `item` 'Lay on Hands 5'."
+        )
+    character.counters[key] = {"spent": spent + points}
+    return (
+        f"{character.name} uses Lay on Hands: {points} drawn from the pool, {left - points} left.\n"
+        f"{srd.text_of('features', slug)}\nNobody is healed yet: call change_hp for whom "
+        f"{character.name} touches, healing {points}."
+    )
 
 
 def _not_healed_yet(entry: Any) -> str:
@@ -543,12 +749,16 @@ def _recovery_rules(
     counters: dict[str, dict[str, int]], prefix: str, category: srd.Category
 ) -> dict[str, Any]:
     slugs = [key.removeprefix(prefix) for key in counters if key.startswith(prefix)]
-    entries = {slug: srd.lookup(category, slug) for slug in slugs}
-    return {
-        slug: entry.uses.recovery
-        for slug, entry in entries.items()
-        if entry is not None and entry.uses is not None
-    }
+    rules: dict[str, Any] = {}
+    for counted_as in slugs:
+        # What an item does with uses of its own: "<item>:<activity>".
+        slug, _, own = counted_as.partition(":")
+        entry = srd.lookup(category, slug)
+        if own and entry is not None:
+            entry = next((a for a in entry.activities if a.id == own), None)
+        if entry is not None and entry.uses is not None:
+            rules[counted_as] = entry.uses.recovery
+    return rules
 
 
 def discard_used_up(character: Character) -> list[str]:
@@ -559,7 +769,7 @@ def discard_used_up(character: Character) -> list[str]:
         if not key.startswith(ITEM_USE_COUNTER_PREFIX):
             continue
         slug = key.removeprefix(ITEM_USE_COUNTER_PREFIX)
-        entry = srd.lookup("items", slug)
+        entry = srd.lookup("items", slug) if ":" not in slug else None
         uses = None if entry is None else entry.uses
         if uses is None or not uses.auto_destroy or not uses.max.strip().isdigit():
             continue
@@ -574,15 +784,20 @@ def discard_used_up(character: Character) -> list[str]:
 
 
 __all__ = [
+    "NOT_KEPT",
     "WAKES",
     "always_prepared",
+    "barred_by_armor",
+    "cannot_attune",
     "cast",
     "castable",
     "change_hp",
+    "check_can_act",
     "check_damage_type",
     "counted",
     "derive",
     "discard_used_up",
+    "for_oneself",
     "leveled",
     "member_spec",
     "refusal",

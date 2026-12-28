@@ -44,7 +44,8 @@ ENDINGS: dict[str, tuple[set[str], dict[str, Any]]] = {
     ),
     "phantasmal-killer": (
         {"Fears Manifested"},
-        _each_turn("wis", failure_damage_activity="dnd5eactivity000"),
+        _each_turn("wis", failure_damage_activity="dnd5eactivity000")
+        | {"first_success_ends_spell": True},
     ),
     # "At the end of each of its turns and each time it takes damage, it makes another
     # Wisdom saving throw. The target has Advantage on the save if the save is triggered
@@ -113,7 +114,11 @@ ENDINGS: dict[str, tuple[set[str], dict[str, Any]]] = {
     "web": ({"Restrained"}, {"check": ATHLETICS, "spell_goes_on": True}),
     "freezing-sphere": ({"Trapped in Ice"}, {"check": ATHLETICS}),
     # "The target or a creature within reach of it can take an action to make a ... check".
-    "ensnaring-strike": ({"Ensnared"}, {"check": ATHLETICS, "by_others": True}),
+    # "On a successful save, the vines shrivel away, and the spell ends."
+    "ensnaring-strike": (
+        {"Ensnared"},
+        {"check": ATHLETICS, "by_others": True, "first_success_ends_spell": True},
+    ),
     # "requiring a DC 20 Strength (Athletics) check as an action to escape".
     "earthquake": (
         {"Buried in Rubble"},

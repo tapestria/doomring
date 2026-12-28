@@ -32,6 +32,15 @@ class Theme:
     laid_planks: bool = True
     # Whether what blocks the way are trees or rocks, and no walls.
     round: bool = False
+    # What the legend calls what blocks the way, where neither of the two says it.
+    solid_is: str = ""
+    # What it calls the slow ground, where that is more than it looks like.
+    slow_called: str = ""
+    # Where the slow ground is water in some places alone: these, and the color and the name of
+    # the rest, which is drawn as brush.
+    water_at: tuple[Patch, ...] = ()
+    dry: str = ""
+    dry_called: str = ""
 
 
 _WOOD = "#a87c4f"
@@ -72,7 +81,36 @@ _THEMES: dict[MapName, Theme] = {
         laid="#97504f", laid_at=((8, 5, 3, 9),), laid_planks=False,
     ),
     "tower-stairs": Theme("#aba59b", "#878074", "#3d3934", "#866845"),
-    "hilltop-ruin": Theme("#9dae6d", "#7a8c50", "#5c5852", "#83796a", "brush"),
+    "hilltop-ruin": Theme(
+        "#9dae6d", "#7a8c50", "#5c5852", "#83796a", "brush", solid_is="Wall or tree"
+    ),
+    "buried-temple": Theme(
+        "#c9aa74", "#a98a55", "#5a4a34", "#a8823c", slow_called="Loose sand"
+    ),
+    "red-canyon": Theme(
+        "#cf9a66", "#5b3a34", "#7a3f30", "#a3805a", "chasm",
+        laid=_WOOD, laid_at=((11, 5, 7, 2),), round=True,
+    ),
+    "deep-gate": Theme(
+        "#8d8a99", "#5d5878", "#34313f", "#7a6a94", "chasm",
+        laid="#a3a0ad", laid_at=((8, 5, 6, 2),), laid_planks=False,
+    ),
+    "spider-temple": Theme(
+        "#928e9c", "#3f6f86", "#35313f", "#736a80", "water", slow_called="Water or webs"
+    ),
+    "oasis-camp": Theme(
+        "#cfa46c", "#3f9088", "#6f5a35", "#8f6238", "water",
+        round=True, solid_is="Palm, tent, rock or statue",
+        water_at=((8, 4, 8, 6),), dry="#ad8748", dry_called="Sand, brush or fire",
+    ),
+    "bazaar-street": Theme(
+        "#b98468", "#91674f", "#5e4a35", "#8a5a34",
+        laid=_WOOD, laid_at=((6, 0, 2, 3), (15, 0, 2, 1), (5, 13, 2, 1), (15, 11, 2, 3)),
+        solid_is="Statue, fountain or palm",
+    ),
+    "mushroom-market": Theme(
+        "#8b8598", "#34608c", "#3b2f4c", "#7d5a3c", "water", solid_is="Rock or giant mushroom"
+    ),
 }  # fmt: skip
 
 

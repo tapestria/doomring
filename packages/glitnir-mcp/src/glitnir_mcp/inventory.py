@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from dnd5e_engine.rest import ITEM_USE_COUNTER_PREFIX
-
-from glitnir_mcp import gear, srd
+from glitnir_mcp import gear, srd, using
 from glitnir_mcp.campaign import Character, Npc
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.prose import coins
-from glitnir_mcp.roster import counted, refusal, sheet_of, why
+from glitnir_mcp.roster import cannot_attune, counted, refusal, sheet_of, why
 
 MAX_CARRIED = 300
 
@@ -95,10 +93,14 @@ def _commit(
     else:
         attuned = [srd.find("items", name) for name in attuned_items]
     refused_before = refusal(character) is not None
+    before = character.build.attuned_items
     character.stowed = stowed
     character.build = character.build.model_copy(
         update={"equipment": tuple(worn), "attuned_items": tuple(attuned)}
     )
+    for slug in attuned if attuned_items is not None else ():
+        if slug not in before and (why := cannot_attune(character, slug)):
+            raise GameError(why)
     recheck(character, refused_before=refused_before)
 
 
@@ -120,7 +122,8 @@ def _lose(character: Character, worn: list[str], stowed: list[str], slug: str, c
     for _ in range(count):
         (stowed if slug in stowed else worn).remove(slug)
     if owned == count:
-        character.counters.pop(ITEM_USE_COUNTER_PREFIX + slug, None)
+        for counter in [c for c in character.counters if using.item_counted(c) == slug]:
+            del character.counters[counter]
     return f"loses {counted([slug] * count)}"
 
 
@@ -138,7 +141,8 @@ def _gain(
     if entry.requires_attunement:
         note += " (its magic needs attunement: a Short Rest, then attuned_items)"
     if why := srd.without_a_base(slug):
-        note += f" (no attack with it: {why.rstrip('.')})"
+        use = "attack with it" if entry.item_kind == "weapon" else "wearing it"
+        note += f" (no {use}: {why.rstrip('.')})"
     elif gear.needs_a_hand(slug):
         note += (
             " (not all of it is applied for you: read its text, or make the exact version "
@@ -163,6 +167,12 @@ def _take_off(character: Character, worn: list[str], stowed: list[str], slug: st
     return f"takes off {srd.marked(slug)}"
 
 
+def check_wearable(slug: str) -> None:
+    """Refuse to put on an armor that is only its magic."""
+    if _slot(slug) is not None and (why := srd.without_a_base(slug)):
+        raise GameError(f"Nobody can wear that. {why}")
+
+
 def _wear(character: Character, worn: list[str], stowed: list[str], slug: str) -> str:
     if slug in worn:
         raise GameError(f"{character.name} already has {srd.shown(slug)} on or at hand.")
@@ -170,6 +180,7 @@ def _wear(character: Character, worn: list[str], stowed: list[str], slug: str) -
         raise GameError(
             f"{character.name} doesn't have {srd.shown(slug)}. Add it with `gain` first."
         )
+    check_wearable(slug)
     note = f"puts on {srd.marked(slug)}"
     for other in [other for other in worn if _slot(other) == _slot(slug)]:
         worn.remove(other)
@@ -192,4 +203,4 @@ def _pay(character: Character | Npc, gold: float) -> str:
     return f"{'gains' if copper > 0 else 'pays'} {coins(abs(copper))}"
 
 
-__all__ = ["change", "change_npc", "recheck"]
+__all__ = ["change", "change_npc", "check_wearable", "recheck"]

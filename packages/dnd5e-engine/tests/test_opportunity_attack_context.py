@@ -144,6 +144,25 @@ def test_a_hard_to_hit_foe_is_struck_with_the_weapon_that_hits() -> None:
     assert (aoo.modifier, aoo.weapon_id) == (9, "mace")
 
 
+@pytest.mark.parametrize(
+    ("foe", "weapon"),
+    [
+        ({}, "longsword"),
+        ({"damage_vulnerabilities": ["bludgeoning"]}, "mace"),
+        ({"damage_resistances": ["slashing"]}, "mace"),
+        ({"damage_immunities": ["slashing"]}, "mace"),
+    ],
+)
+def test_the_best_weapon_is_the_one_that_hurts_the_foe_most(
+    foe: dict[str, Any], weapon: str
+) -> None:
+    """A Longsword deals 1d8 Slashing damage and a Mace 1d6 Bludgeoning."""
+    handle, live = _start([_hero(equipment=("longsword", "mace"))], [_monster(**foe)])
+    _act(handle, "mon:foe", intent_type="move", target_zone_id=cell_id(3, 0))
+    [attack] = [e for e in live.event_log if isinstance(e, AttackRolled)]
+    assert attack.weapon_id == weapon
+
+
 def test_a_heavy_weapon_too_heavy_for_its_wielder_is_not_the_best() -> None:
     """SRD 5.2 Heavy: "You have Disadvantage on attack rolls with a Heavy weapon if
     it's a Melee weapon and your Strength score isn't at least 13"."""

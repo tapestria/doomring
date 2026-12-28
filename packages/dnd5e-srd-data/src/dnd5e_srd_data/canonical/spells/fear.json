@@ -130,6 +130,7 @@
       "ijiWLu6EJZmEJPOZ"
     ],
     "ends_on_damage": null,
+    "first_success_ends_spell": false,
     "save": {
       "ability": "wis",
       "advantage_on_damage": false,

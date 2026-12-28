@@ -1,7 +1,7 @@
 """C08-S01 unit — an ACTIVE effect's ``system.traits.dr.value`` change folds
 into the per-target ``resistances`` sidecar list.
 
-``orchestrator._fold_active_effect_changes`` gained a top-of-loop branch for
+``combat.effect_projection._fold_active_effect_changes`` gained a top-of-loop branch for
 ``system.traits.dr.value`` (Rage's activation-gated resistance). Foundry
 ``mode=2`` on this key means "add the damage-type to the resistance SET" — the
 value is a damage-type STRING, so the branch must bypass the numeric ``mode !=
@@ -42,8 +42,8 @@ def test_dr_value_change_folds_into_resistances_list():
 
     assert dirty is True
     assert set(per_target_dmg["resistances"]) == {"bludgeoning", "piercing", "slashing"}
-    # The sibling melee-damage bonus is unaffected by the new branch.
-    assert per_target_dmg["passive_melee_damage_bonus"] == "2"
+    # The sibling damage bonus is unaffected by the new branch.
+    assert per_target_dmg["passive_strength_damage_bonus"] == "2"
 
 
 def test_dr_value_merges_with_preexisting_resistances_without_duplicating():

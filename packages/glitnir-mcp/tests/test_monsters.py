@@ -48,7 +48,7 @@ async def rounds(player: Player, count: int) -> str:
 
 
 async def test_a_made_monster_fights_with_its_own_numbers(player: Player, dice: Dice) -> None:
-    dice(25)
+    dice(22)
     await player.begin(BROM)
     made = await player.play(
         "create_monster",
@@ -70,7 +70,9 @@ async def test_a_made_monster_fights_with_its_own_numbers(player: Player, dice: 
     assert "Hit: 12 (2d6 + 5) Piercing damage plus 3 (1d6) Cold damage" in made
     assert "\n- Bite:" not in made  # the wolf's own is gone
 
-    text = await player.play("start_fight", monsters=["frost wolf", "wolf"], distance_ft=60)
+    text = await player.play(
+        "start_fight", monsters=["frost wolf", "wolf"], distance_ft=60, map="open-field"
+    )
     assert re.search(r"Frost Wolf 1.*: unhurt.*, homebrew", text)
     assert not re.search(r"- Wolf 2.*homebrew", text)
     text += await rounds(player, 2)
@@ -95,7 +97,7 @@ async def test_a_breath_weapon_rolls_the_save_and_recharges(player: Player, dice
     # 8, Constitution 6 and Proficiency Bonus 2.
     assert "Cold Breath (Recharge 4-6): Constitution Saving Throw: DC 16" in made
     assert "15-foot Cone" in made
-    await player.play("start_fight", monsters=["frost wolf"], distance_ft=10)
+    await player.play("start_fight", monsters=["frost wolf"], distance_ft=10, map="open-field")
     text = await rounds(player, 6)
     assert "Cold Breath fills a 15-ft cone" in text
     assert re.search(r"Brom rolls a con save: \d+ vs DC 16", text)
@@ -120,7 +122,9 @@ async def test_every_shape_reaches_the_hero(
     await player.begin(BROM)
     effect = {"name": "Howl", "save": "wisdom", "damage": ["8d4 thunder"], "half_on_save": False}
     await player.play("create_monster", **FROST_WOLF, save_effects=[effect | reach])
-    text = await player.play("start_fight", monsters=["frost wolf"], distance_ft=20)
+    text = await player.play(
+        "start_fight", monsters=["frost wolf"], distance_ft=20, map="open-field"
+    )
     text += await rounds(player, 2)
     assert re.search(r"Brom rolls a wis save: \d+ vs DC 11", text)
 
@@ -139,7 +143,9 @@ async def test_melee_and_ranged_attacks_go_by_distance(player: Player, dice: Dic
         speeds={"walk": 0},
         attacks=[BITE, SPIT],
     )
-    text = await player.play("start_fight", monsters=["rooted wolf"], distance_ft=30)
+    text = await player.play(
+        "start_fight", monsters=["rooted wolf"], distance_ft=30, map="open-field"
+    )
     text += await rounds(player, 3)
     assert "Rooted Wolf 1 moves" not in text
     assert "Rooted Wolf 1 attacks Brom" in text
@@ -168,7 +174,9 @@ async def test_speed_defenses_and_traits_work_in_a_fight(player: Player, dice: D
     assert "Resistant to: cold" in made
     assert "regains 7 Hit Points" in made
 
-    await player.play("start_fight", monsters=["frost wolf"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["frost wolf"], distance_ft=60, surprised="foes", map="open-field"
+    )
     fireball = {"action": "cast_spell", "spell": "fireball", "targets": ["Frost Wolf 1"]}
     text = await player.play("fight_action", **fireball)
     assert "Frost Wolf 1 uses Legendary Resistance to succeed instead" in text
@@ -192,7 +200,9 @@ async def test_magic_resistance_rolls_twice(player: Player, dice: Dice) -> None:
         for wolf, seen in rolls.items():
             foe = [f"{wolf} 1"]
             dice(seed)
-            await player.play("start_fight", monsters=[wolf], distance_ft=60, surprised="foes")
+            await player.play(
+                "start_fight", monsters=[wolf], distance_ft=60, surprised="foes", map="open-field"
+            )
             text = await player.play(
                 "fight_action", action="cast_spell", spell="fireball", targets=foe
             )
@@ -218,7 +228,7 @@ async def test_a_monster_made_from_an_invisible_one_is_invisible(
         without=without,
     )
     assert ("- Invisibility:" in made) == (not without), made
-    text = await player.play("start_fight", monsters=["gale"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["gale"], distance_ft=60, map="open-field")
     assert bool(re.search(r"^- Gale 1: .*, invisible", text, re.M)) == (not without), text
 
 
@@ -313,7 +323,7 @@ async def test_monsters_survive_a_restart_in_the_middle_of_a_fight(
     dice(1)
     await player.begin(BROM)
     await player.play("create_monster", **FROST_WOLF, hit_points=50)
-    await player.play("start_fight", monsters=["frost wolf"])
+    await player.play("start_fight", monsters=["frost wolf"], map="open-field")
     SHELF.clear()
     async with Client(create_server(Store(database))) as client:
         later = Player(client)
@@ -342,7 +352,11 @@ async def test_campaigns_served_at_once_keep_their_monsters_apart(
             ability_scores={"strength": strength},
             attacks=[{"name": "Bite", "damage": [f"1d4 {kind}"]}],
         )
-        texts = [await player.play("start_fight", monsters=["frost wolf"], distance_ft=5)]
+        texts = [
+            await player.play(
+                "start_fight", monsters=["frost wolf"], distance_ft=5, map="open-field"
+            )
+        ]
         for _ in range(4):
             texts.append(await player.play("fight_action", action="end_turn"))
             texts.append(await player.play("find_monsters", query="frost wolf"))
@@ -352,7 +366,9 @@ async def test_campaigns_served_at_once_keep_their_monsters_apart(
         played = await asyncio.gather(*(campaign(client, *each) for each in kinds.items()))
         outsider = Player(client)
         await outsider.begin(BROM)
-        assert "no monster called" in await outsider.denied("start_fight", monsters=["frost wolf"])
+        assert "no monster called" in await outsider.denied(
+            "start_fight", monsters=["frost wolf"], map="open-field"
+        )
     for (kind, strength), text in zip(kinds.items(), played, strict=True):
         assert text.count(f"STR {strength}") == 4
         dealt = set(re.findall(r"Brom takes \d+ (\w+) damage", text))
@@ -368,7 +384,7 @@ async def test_a_monster_is_corrected_and_removed_between_fights(player: Player)
     assert "Regeneration" not in changed  # made anew
 
     await player.play("create_monster", **FROST_WOLF | {"name": "Spare Wolf"})
-    await player.play("start_fight", monsters=["frost wolf"])
+    await player.play("start_fight", monsters=["frost wolf"], map="open-field")
     assert "in the fight" in await player.denied("create_monster", **FROST_WOLF)
     assert "in the fight" in await player.denied(
         "remove_creation", kind="monster", name="frost wolf"
@@ -382,7 +398,9 @@ async def test_a_monster_is_corrected_and_removed_between_fights(player: Player)
         "remove_creation", kind="monster", name="Frost Wolf"
     )
     assert "Homebrew" not in await player.play("get_campaign")
-    assert "no monster called" in await player.denied("start_fight", monsters=["frost wolf"])
+    assert "no monster called" in await player.denied(
+        "start_fight", monsters=["frost wolf"], map="open-field"
+    )
     assert "SRD monster" in await player.denied("remove_creation", kind="monster", name="wolf")
 
 
@@ -406,7 +424,9 @@ async def test_homebrew_items_are_marked_wherever_they_show(player: Player, dice
     assert "red-tonic (homebrew)" in await player.play("get_campaign")
     shown = await player.play("find_items", kind="potion")
     assert shown.startswith("- Red Tonic (homebrew): potion, common")
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     text = await player.play("fight_action", action="use_item", item="red tonic", targets=["Brom"])
     assert "Brom uses Red Tonic (homebrew)." in text
 
@@ -416,7 +436,7 @@ async def test_a_ruling_about_homebrew_is_not_filed_under_the_srd(
 ) -> None:
     await player.begin(BROM)
     await player.play("create_monster", **FROST_WOLF)
-    await player.play("start_fight", monsters=["frost wolf"], surprised="foes")
+    await player.play("start_fight", monsters=["frost wolf"], surprised="foes", map="open-field")
     await player.play(
         "make_ruling",
         target="Brom",
@@ -443,7 +463,9 @@ async def test_a_list_of_wrong_damage_gets_a_short_answer(
         assert len(await player.denied("create_monster", **FROST_WOLF, **wrong)) < 1000
 
 
-async def test_nobody_takes_the_form_of_a_homebrew_beast(player: Player) -> None:
+async def test_nobody_takes_the_form_of_a_homebrew_beast(player: Player, dice: Dice) -> None:
+    # An ogre that moves first can end the fight before the druid does anything.
+    dice(1)
     druid = {
         "name": "Ivy",
         "species": "human",
@@ -454,7 +476,9 @@ async def test_nobody_takes_the_form_of_a_homebrew_beast(player: Player) -> None
     }
     await player.begin(druid)
     await player.play("create_monster", **FROST_WOLF)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     wild_shape = {"action": "use_feature", "feature": "wild shape", "form": "frost wolf"}
     assert "Choose an SRD Beast" in await player.denied("fight_action", **wild_shape)
 
@@ -476,7 +500,7 @@ async def test_save_effects_replace_the_legendary_ones_too(player: Player, dice:
     assert "Cloud of Insects" not in made
     assert "Acid Breath" not in made
     assert "- Frightful Presence:" in made
-    await player.play("start_fight", monsters=["quiet wyrm"], surprised="foes")
+    await player.play("start_fight", monsters=["quiet wyrm"], surprised="foes", map="open-field")
     text = await player.play("fight_action", action="end_turn")
     assert "Quiet Wyrm 1 uses legendary action Frightful Presence" in text
     assert "cloud of insects" not in text.lower()
@@ -514,7 +538,9 @@ async def test_a_swarm_regains_hit_points_only_without_its_trait(
     reason = await player.denied("create_monster", **bats, **healing)
     assert "Swarm of Bats has the Swarm trait, so it never regains Hit Points" in reason
     await player.play("create_monster", **bats, **healing, without=["swarm"])
-    await player.play("start_fight", monsters=["red bats"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["red bats"], distance_ft=60, surprised="foes", map="open-field"
+    )
     fireball = {"action": "cast_spell", "spell": "fireball", "targets": ["Red Bats 1"]}
     text = await player.play("fight_action", **fireball)
     text += await player.play("fight_action", action="end_turn")
@@ -523,7 +549,7 @@ async def test_a_swarm_regains_hit_points_only_without_its_trait(
 
 @pytest.mark.parametrize("name", ["Lobo Avó", "Lobo Avô", "霜狼", "हिम भेड़िया"])
 async def test_names_in_any_language(player: Player, dice: Dice, name: str) -> None:
-    dice(1)
+    dice(2)
     await player.begin(BROM)
     for other in ("Lobo Avo", "Lobo Avõ", "霜虎", "हिम भेड़ियो"):
         await player.play("create_monster", **FROST_WOLF | {"name": other})
@@ -535,7 +561,9 @@ async def test_names_in_any_language(player: Player, dice: Dice, name: str) -> N
     assert made.startswith(f"Made: {name} (monsters, ")
     assert "- Mordida Gélida: Melee Attack Roll" in made
     assert made == "Made: " + await player.play("find_monsters", query=name.upper())
-    text = await player.play("start_fight", monsters=[name], distance_ft=5)  # it goes first
+    text = await player.play(
+        "start_fight", monsters=[name], distance_ft=5, map="open-field"
+    )  # it goes first
     assert text.count(f"{name} 1 attacks Brom") == 3
     text = await player.play(
         "fight_action", action="attack", targets=[f"{name} 1"], weapon="longsword"
@@ -552,7 +580,9 @@ async def test_the_longest_name_still_has_its_number_in_a_fight(player: Player, 
     longest = "W" * 60
     await player.play("create_monster", **FROST_WOLF | {"name": longest})
     foes = [f"{longest} (homebrew)", longest]
-    text = await player.play("start_fight", monsters=foes, distance_ft=5, surprised="foes")
+    text = await player.play(
+        "start_fight", monsters=foes, distance_ft=5, surprised="foes", map="open-field"
+    )
     assert f"{longest} 1:" in text
     assert f"{longest} 2:" in text
     text = await player.play(

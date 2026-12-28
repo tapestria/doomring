@@ -77,13 +77,30 @@ async def test_the_map_tools_are_listed_beside_the_others(
     with beside(server, maps):
         async with server.player("user_lists") as player:
             tools = {tool.name: tool for tool in (await player.client.list_tools()).tools}
-    assert len(tools) == 30
+    assert len(tools) == 32
     assert tools.keys() > _MAP_TOOLS
     assert not {"get_map_file", "empty_the_store"} & tools.keys()
     for name in _MAP_TOOLS:
         assert tools[name].title
         assert tools[name].description == f"The stand-in's {name}."
         assert tools[name].annotations is not None
+        assert tools[name].meta == {
+            "securitySchemes": [{"type": "oauth2", "scopes": ["openid"]}]
+        }, name
+    destroys = {
+        name: tool.annotations.destructive_hint for name, tool in tools.items() if tool.annotations
+    }
+    assert len(destroys) == 32 and None not in destroys.values()
+    # What the map server says stands. Where it says nothing, a tool that only reads
+    # destroys nothing, and any other one may.
+    assert {name: destroys[name] for name in _MAP_TOOLS} == {
+        "make_map": False,
+        "get_map": False,
+        "find_maps": False,
+        "change_map": True,
+        "save_map": True,
+        "delete_map": True,
+    }
     wanted = tools["start_fight"].input_schema["properties"]["map"]
     assert {"type": "string", "maxLength": 300} in wanted["anyOf"]
     assert '"default": null' not in str(tools["start_fight"].input_schema)
@@ -93,7 +110,7 @@ async def test_the_map_tools_are_listed_beside_the_others(
             listed = await player.client.list_tools()
             instructions = player.client.instructions or ""
     plain = {tool.name: tool for tool in listed.tools}
-    assert len(plain) == 24
+    assert len(plain) == 26
     assert set(plain["start_fight"].input_schema["properties"]["map"]["enum"]) == set(
         get_args(MapName)
     )
@@ -129,6 +146,8 @@ async def test_nobody_reaches_the_map_server_without_an_account(
         for tool in _MAP_TOOLS:
             assert (await server.post(tool, map=CODE)).status_code == 401
             assert (await server.post(tool, "junk", map=CODE)).status_code == 401
+            asked = await server.post(tool, meta={"openai/session": "v1/c"}, map=CODE)
+            assert "mcp/www_authenticate" in asked.json()["result"]["_meta"], tool
     assert maps.tool_calls() == []
 
 
@@ -480,8 +499,11 @@ async def test_a_big_map_is_shown_whole_once_and_then_around_everyone(
                 row = f"{high - 5:2} {'.' * (wide - 2)}a."
                 assert row in whole
                 assert "Shown is the part" not in whole
-                text = await player.play("fight_action", action="dodge")
-                assert f"{high - 5:2} {'.' * 10}a." in text and row not in text
+                await player.play("fight_action", action="dodge")
+                text = await player.play(
+                    "fight_action", action="move", cell=f"{wide - 1},{high - 2}"
+                )
+                assert f"{high - 5:2} {'.' * 6}a." in text and row not in text
                 assert f"of {wide} columns and {high} rows. get_campaign shows the whole" in text
                 assert len(text) < len(whole) / 2
                 assert row in await player.play("get_campaign")
@@ -584,14 +606,29 @@ async def test_a_mistyped_built_in_map_names_the_built_in_ones(
             await player.begin(BROM)
             said = await _no_fight(player, monsters=["commoner"], map="tavren")
     assert said.startswith("No map has this code")
-    assert "\nBuilt-in maps: open-field, forest-road, " in said
+    assert "\nBuilt-in maps:\n- open-field: " in said
+    assert re.findall(r"^- ([a-z-]+): \S", said, re.M) == list(get_args(MapName))
+
+
+async def test_without_a_map_the_built_in_ones_are_shown(server: Glitnir, maps: MapService) -> None:
+    with beside(server, maps):
+        async with server.player("user_asks") as player:
+            await player.begin(BROM)
+            text = await player.play("start_fight", monsters=["commoner"])
+            assert text.startswith("No fight yet: nothing was started or rolled.")
+            assert "A map from make_map goes there too, by its code, link or saved name." in text
+            assert re.findall(r"^- ([a-z-]+): \S", text, re.M) == list(get_args(MapName))
+            assert await player.play("start_fight", monsters=["commoner"], map=" ") == text
+            assert maps.tool_calls() == []
+            assert "No fight is running" in await player.denied("fight_action", action="dodge")
+            assert "Initiative" in await player.play("start_fight", monsters=["commoner"], map=CODE)
 
 
 async def test_without_the_map_server_the_rest_goes_on(server: Glitnir, maps: MapService) -> None:
     with beside(server, maps):
         async with server.player("user_alone") as player:
             await player.begin(BROM)
-            assert len((await player.client.list_tools()).tools) == 30
+            assert len((await player.client.list_tools()).tools) == 32
             maps.stop()
             began = time.monotonic()
             assert (await player.refused("make_map", setting="crypt")).startswith(_AWAY)
@@ -601,7 +638,7 @@ async def test_without_the_map_server_the_rest_goes_on(server: Glitnir, maps: Ma
             assert "Initiative" in await player.play(
                 "start_fight", monsters=["commoner"], map="tavern"
             )
-            assert len((await player.client.list_tools()).tools) == 30
+            assert len((await player.client.list_tools()).tools) == 32
             maps.start()
             assert CODE in await player.call("make_map", setting="crypt")
 
@@ -610,10 +647,10 @@ async def test_a_map_server_that_comes_later_is_found(server: Glitnir, maps: Map
     maps.stop()
     with beside(server, maps, run=_IMPATIENT):
         async with server.player("user_early") as player:
-            assert len((await player.client.list_tools()).tools) == 24
+            assert len((await player.client.list_tools()).tools) == 26
             maps.start()
             async with server.player("user_early") as later:
-                assert len((await later.client.list_tools()).tools) == 30
+                assert len((await later.client.list_tools()).tools) == 32
 
 
 @pytest.mark.parametrize(
@@ -677,13 +714,13 @@ async def test_a_broken_list_of_map_tools_costs_nobody_the_others(
     maps.says["tools/list"] = {"result": {"tools": tools}}
     with beside(server, maps, run=_IMPATIENT):
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 24
+            assert len((await player.client.list_tools()).tools) == 26
         del maps.says["tools/list"]
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 30
+            assert len((await player.client.list_tools()).tools) == 32
         maps.says["tools/list"] = {"result": {"tools": tools}}
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 30
+            assert len((await player.client.list_tools()).tools) == 32
             assert CODE in await player.call("make_map", setting="crypt")
     assert "in its list of tools" in (server.data / "log").read_text()
 

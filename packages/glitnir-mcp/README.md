@@ -6,8 +6,8 @@ It is built on [Doomring](https://doomring.tapestria.quest/), the 5e rules engin
 The assistant tells the story. This server rolls the dice, does the arithmetic, runs the
 fights and remembers the characters between chats.
 
-Today it holds rules lookup, dice, characters, campaigns, items, monsters, NPCs, battle maps and
-fights. More tools are planned.
+Today it holds rules lookup, dice, characters, campaigns, items, monsters, NPCs, battle maps,
+fights, and the [story](#the-story) of a campaign. More tools are planned.
 
 Glitnir is a hosted service, so there is nothing to install. The
 [Play page](https://glitnir.tapestria.quest/play/) shows how to connect Claude and start a game.
@@ -21,7 +21,9 @@ Notes on working on the code are under [Development](#development).
 
 | Tool | What it does |
 |------|--------------|
-| `start_campaign` | Begins a campaign and returns its code |
+| `start_campaign` | Begins a campaign and returns its code. With the title of a [ready adventure](#ready-adventures) as the name, the adventure is in it |
+| `plan_story` | Keeps a campaign's premise, acts and scenes, and gives each scene its notes when it begins: see [The story](#the-story) |
+| `get_story` | Shows the game master's whole plan of the story |
 | `list_campaigns` | Lists the campaigns of the player's account, the last played first |
 | `get_campaign` | Shows the characters, the [NPCs](#npcs) and any fight in progress |
 | `delete_campaign` | Deletes a campaign for good, after its exact name is given as a check |
@@ -32,7 +34,7 @@ Notes on working on the code are under [Development](#development).
 | `roll_dice` | Rolls any dice |
 | `make_check` | Rolls a skill check, an ability check or a saving throw for heroes, NPCs and monsters, against a DC or another creature: see [Checks](#checks) |
 | `change_hp` | Damages or heals a character or an NPC outside a fight |
-| `cast_or_use` | Spends a spell slot, a charge or a potion outside a fight, and gives the rules text to apply |
+| `cast_or_use` | Spends a spell slot, a charge, a potion, a use of Second Wind or points of Lay on Hands (`item` "Lay on Hands 10") outside a fight, and gives the rules text to apply. [Spells that last](#spells-that-last) go on the sheet, and `spell` "end Mage Armor" ends one |
 | `change_inventory` | Adds and removes items and gold of characters and NPCs, puts on armor, attunes to magic items |
 | `find_items` | Finds the SRD's items and [homebrew](#homebrew) by name or by what they do, and lists them by kind, rarity and price |
 | `create_item` | Makes a new item |
@@ -62,24 +64,123 @@ Anyone with a map's link can look at it.
 The server plays the monsters, their Legendary Actions and death saves. It asks for an
 action only when a player has something to choose.
 
+## The story
+
+A campaign can keep what it is about, so that each new scene is drawn from the same ground, also in a
+later chat. The server writes none of it: the assistant does, and the server keeps it, checks its
+length and hands it back when it is needed.
+
+| Part | What it holds | Who may read it |
+|---|---|---|
+| Premise | The place, the trouble, the mood, what stays out | players |
+| Truth | What is really going on, who wants what, and what they do next if nobody stops them | game master |
+| Palette | The kinds of foes, people, places and rewards that belong here | game master |
+| Ties | What ties each hero to it | game master |
+| Acts | From the present one on: the question each answers, and how it can end | game master |
+| Scenes | The ones planned ahead, by name, six at most, with notes of up to 1,200 characters each | game master |
+| What happened | What came of each scene, and what an ended act changed for good | players |
+
+`plan_story` writes. It changes what is given and leaves the rest. With `now` it begins a scene and
+replies with all that the scene draws on: its notes, the secrets of the people named in it, the
+premise, the act, the truth, the palette, the ties and the last things that happened. A scene that
+nobody planned gets the same. A scene that was left or played keeps its notes, and `now` with its name
+brings it back. `act_ends` closes an act and hands over what the next one is drawn from. The players
+read what it says. `acts` with one empty text takes all acts out.
+
+`get_story` only reads: the whole plan, for a chat that goes on with the game. `get_campaign` shows
+the players' part alone.
+
+A reply that holds secrets says first that it is for the game master alone. Nothing is locked:
+whoever unfolds a tool call in their chat app can read what was sent and what came back.
+
+### Ready adventures
+
+A ready adventure is a premise that comes filled in, with its act, its scenes, people with secrets,
+fights on the built-in maps sized to the party, and four finished heroes, for one evening. There are
+three:
+
+| Title | Level | Mood | About |
+|---|---|---|---|
+| No Rings at Pennyford | 1 | light | The rings are gone an hour before a wedding |
+| The Quiet Guests of Eelwick | 2 | eerie | The drowned walk home at dusk and sit down to supper |
+| No Light on Tarrow Pass | 3 | bold | Two hundred travellers on a snowy pass, and the guiding fire is out |
+
+`start_campaign` with the title as `name` begins it, and so does `plan_story` with the title as
+`premise` in a campaign that exists, once no other story has a scene, an act or scenes ahead there.
+It is copied into the campaign, and from then on every part of it can change. Its people join the
+campaign when a scene of theirs begins, or sooner when `save_npc`, `start_fight` or a scene of the
+table's own names them. `get_story` shows those still to come, with their secrets. Should somebody
+who would fight be dead or gone, another of their kind stands in their place, and a helper stays away.
+While the story lasts and its palette says that nobody dies for good, a fight that ends with a hero
+or one of its people dead says how to bring them back.
+
+In such a campaign, `add_character` with only the name or first name of a ready hero brings the
+finished sheet: Hild Stonehand (fighter), Pim Larkfoot (rogue), Oda Quill (cleric) or Ilven Farrow
+(wizard). After its last scene the adventure goes on as an ordinary story.
+
+### An example of a premise
+
+Part of "No Rings at Pennyford", as `plan_story` would take it. It gives the whole secret away.
+
+> `premise`: A wedding at the inn of Pennyford, between two families who can't stand each other.
+> The priest is due before dark, and the ring box is empty.
+>
+> `truth`: Hobart Vane, the groom's uncle, pawned the two family rings in spring to pay his debts,
+> and had copies made of brass. A goldsmith is among the guests and would know them. So he paid
+> Corvin Pell to make the copies vanish, and Corvin sent kobolds up through the drains. Their
+> chief, Button, has seen that the rings are brass and feels cheated. Corvin has bought the real
+> ones from the pawnbroker and means to sell them to Hobart a second time. The groom is Wilm Vane,
+> and he knows nothing. Hobart isn't the only one who has bought brass from Corvin.
+>
+> `palette`: Small people with small sins, wet boots, goose, brass that passes for gold. Foes give
+> up when half of them are down. Nobody dies for good. Every scene can be won by talking, by a
+> trick or by a fight. Rewards: favors, a good meal, 25 GP. Rings, slip and goose need no tool:
+> tell them.
+>
+> `acts`: Do two families become one today? It ends with a wedding, with whatever rings there are.
+>
+> `scenes, "The drains"`: Two ledges, foul water, and Button on a barrel with the brass rings on
+> his claws. He bites one and shows the dent. He is more insulted than dangerous, and he has
+> noticed the smell of goose. In a fight, the heroes can use knock_out to take Button alive. Talked
+> round, or knocked out and woken, he tells that Corvin Pell sent him and waits on the roofs. If he
+> is dead, a note in his waistcoat says: the tannery roof, bring them all, C. If the heroes lose,
+> the kobolds take 10 GP and leave them tied up badly, the brass rings in the water and wet claw
+> prints up to the roofs.
+
+The stories are TOML files in `src/glitnir_mcp/stories/`. After a release, a story's file, title,
+people and heroes keep their names. A corrected sentence reaches only stories begun later.
+`scripts/play_adventures.py` plays an adventure's fights many times over and counts how often it is
+finished and how often a hero dies.
+
 ## Reactions
 
-A character who has Shield or Counterspell ready is asked at the moment it matters, in the middle of
-a monster's turn if need be. The fight stops there, and the reply says what happens, what the spell
-would do and which slot it takes. The player decides, and `fight_action` with `react` or
-`no_reaction` goes on from exactly that point.
+A character who has one of these ready is asked at the moment it matters, in the middle of
+a monster's turn if need be. The fight stops there, and the reply says what happens, what the
+Reaction would do and what it costs. The player decides, and `fight_action` with `react` or
+`no_reaction` goes on from exactly that point. Where everyone stands is in the reply before, or in this
+one when the fight begins with it, and `get_campaign` shows it at any time.
 
-| Spell | When the fight asks |
-|-------|---------------------|
+| Reaction | When the fight asks |
+|----------|---------------------|
 | Shield | An attack roll has hit, and 5 more Armor Class would make it a miss. Not for a natural 20, or a roll that hits anyway. Also when Magic Missile is cast at the character |
 | Counterspell | A foe within 60 feet that the character can see casts a spell, on its turn or as a Legendary Action. The question names the spell |
+| Deflect Attacks (Monk 3) | An attack has hit, and part of its damage is Bludgeoning, Piercing or Slashing. From level 13 (Deflect Energy) of any type. When nothing is left of the damage, the fight asks again whether to throw it back for a Focus Point: `react` alone means the attacker, and `targets` can name another creature the question lists |
+| Uncanny Dodge (Rogue 5) | An attack of somebody the character can see has hit. `react` halves its damage, rounded down |
+| Superior Hunter's Defense (Hunter 15) | Damage is about to land that the character has no Resistance to. `react` gives the Resistance until the turn ends, for one type: the one that deals the most |
+| Stone's Endurance (Goliath) | Damage of any kind is about to land, and a use is left. Not for damage dealt with [`make_ruling`](#rulings) |
 
-Nobody is asked who has no slot or free cast left, has used the Reaction, is Incapacitated or has
-another shape, or is raging. Nor does anyone counter a cast that takes "no spell components", such as a
-Vampire's Charm. While a question is open the fight takes no other action and no
-[rulings](#rulings), but `end_fight` can close it. The question is part of the saved fight, so it can wait for days.
+Nobody is asked who has no slot, free cast or use left, has used the Reaction or is Incapacitated,
+nor about a spell in another shape or while raging. Nor does anyone counter a cast that takes "no
+spell components", such as a Vampire's Charm. While a question is open the fight takes no other
+action and no [rulings](#rulings), but `end_fight` can close it. The question is part of the saved
+fight, so it can wait for days.
 
-Opportunity Attacks are taken for you when a foe leaves a character's reach, and use up the Reaction.
+Opportunity Attacks are made for you when a foe leaves a character's reach, and use up the Reaction. To
+keep it for one of the above, say `no_reaction` while no question is open: that character makes no
+Opportunity Attacks until `react` allows them again. Both cost nothing, at any time and on anybody's
+turn, with the character's name in `character`. The start of a fight says so for a character who has
+one of these Reactions, and so does the reply in which an Opportunity Attack took it.
+
 Hellish Rebuke is cast on the caster's own next turn instead of at once.
 
 ## Held by a grapple or a spell
@@ -87,8 +188,80 @@ Hellish Rebuke is cast on the caster's own next turn instead of at once.
 `fight_action` with `escape_grapple` takes the action against a grapple, and against a spell whose
 text gives one: Web, Entangle, Black Tentacles, Ensnaring Strike, Maze and a few more. The reply names
 what holds the character, the check and its DC. `help` next to a companion wakes them from Sleep,
-Eyebite or Hypnotic Pattern. A spell's saves come by themselves when its text asks for them: at the
+Eyebite or Hypnotic Pattern. Who is on fire puts the flames out with `escape_grapple` too, and ends up
+Prone, or somebody beside them does it with `help`. Where there are several to choose from, `option` says
+which to end: "grapple", "flames" or the spell. On somebody dying `help` stabilizes, and with "flames" it
+puts the fire out, as the flames cost them a failed death save on each of their turns.
+
+A spell's saves come by themselves when its text asks for them: at the
 end of each turn for Hold Person, after damage for Dominate Person.
+
+## Class features in a fight
+
+A class feature is used with `use_feature`, or counts by itself, such as Sneak Attack. A few have
+their own way:
+
+| Feature | How |
+|---|---|
+| Patient Defense, Step of the Wind | `use_feature`. Free, or with `option` "Focus Point" for the stronger form |
+| Steady Aim | `use_feature`, before moving. Advantage on the next attack roll, and no movement this turn |
+| Reckless Attack | `attack` with it as `feature`, for the first attack of the turn |
+| Brutal Strike | `attack` with it as `feature` and its effect as `option`: with the first attack, which is then a Reckless Attack too, or a later one of that turn. From level 17 `option` can name two effects. `cell` is where to follow a Forceful Blow, on the straight line to whom it pushed |
+| Frenzy | By itself, after a Reckless Attack while raging |
+| Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
+| Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
+| Stunning Strike | `use_feature` on the creature just hit |
+| Open Hand Technique | `use_feature` with `option` Addle, Push or Topple, on the creature that a strike of Flurry of Blows just hit |
+| Divine Strike, Primal Strike | By itself, once a turn. `damage_type` with the attack chooses what it deals |
+| Relentless Endurance, Relentless Rage | By itself, when a fall to 0 Hit Points comes and a use is left |
+| Turn Undead | `use_feature`. Every Undead foe within 30 ft, or those in `targets`, or all but those in `spare`. Sear Undead's damage comes with it |
+
+The replies say what each gave and what it left to spend, and after a hit that Stunning Strike or Open
+Hand Technique is open. Any later damage ends Turn Undead, so allies that the server plays leave the
+turned alone, and nobody on the Cleric's side takes an Opportunity Attack on one. The damage of Spirit
+Guardians ends it too: name the turned in `spare` when it is cast, together with the friends it should
+spare, or keep away from them. What isn't played of these features is under [What isn't
+covered](#what-isnt-covered).
+
+## Spells that last
+
+A spell of an hour or longer can be cast before a fight, or in one, and counts in every fight after it
+until it ends:
+
+| Spell | What counts |
+| --- | --- |
+| Aid | the higher Hit Point maximum, and as many Hit Points at once |
+| Barkskin | an Armor Class of 17 at least |
+| Death Ward | the first drop to 0 Hit Points leaves 1, and the spell ends, in a fight and with `change_hp` |
+| Longstrider | 10 feet more Speed |
+| Mage Armor | Armor Class 13 plus Dexterity, and on top of it a Shield, for those trained with one, and magic such as a Cloak of Protection |
+| Protection from Energy | Resistance to the damage type that was chosen |
+| Protection from Poison | Resistance to Poison damage. The Advantage on saves against being Poisoned is the table's to count |
+| Stoneskin | Resistance to Bludgeoning, Piercing and Slashing damage |
+
+- `cast_or_use` takes whom it is on with the name: `spell` "Aid on Brom, Mira and Mother Hild", or
+  "Protection from Energy (fire) on Brom". Without a name it is on everybody when it is enough for
+  all, and else the server asks and spends nothing. NPCs can have these spells too.
+- The sheet shows the numbers, `get_campaign` lists what is on whom, and the start of a fight says
+  what came in.
+- The server keeps no clock. A Short Rest of the heroes takes one hour off every such spell, and a
+  Long Rest ends them all. `spell` "end Aid", or "end Aid on Brom", ends one before, for any reason in
+  the story. Putting on armor ends Mage Armor. Cast again, also in a fight, a spell has its hours anew.
+- The same spell twice on somebody counts once. The better one stays, and of two alike the newer. The
+  other is gone and doesn't come back when the first ends.
+- In a fight a caster lets go of a spell they concentrate on, with `drop_concentration`. Nothing ends
+  the others there: for a Dispel Magic call `end_fight`, then "end Aid on Brom", and `start_fight`
+  with those who are left.
+- Stoneskin and Protection from Energy need Concentration. Another such spell of the same caster ends
+  them, and so does falling to 0 Hit Points. A fight rolls the saves after damage, also when the
+  creature that has the spell isn't there. After damage outside one, `change_hp` says which save to
+  roll, and "end concentration" records that it failed.
+- Hex and Hunter's Mark move to a new creature when theirs falls to 0 Hit Points: `cast_spell` on the next
+  one takes the Bonus Action and no slot. Hunter's Mark moves at once, Hex from the caster's next turn on.
+  The line of the turn says so.
+- Every other spell ends with the fight it was cast in, or is the table's to remember. Hex and Hunter's
+  Mark need a creature of the fight, [`make_ruling`](#rulings) can make somebody Invisible, and of
+  Foresight and Warding Bond the rules engine plays only a part.
 
 ## What a hit does besides damage
 
@@ -180,36 +353,46 @@ making a new item or monster.
 
 ## Maps
 
-`start_fight` takes the map closest to the scene:
+`start_fight` takes the map closest to the scene. Called without `map`, it starts nothing and
+rolls nothing: it answers with the maps and a line on each, for the assistant to choose from and call
+again. A name that no map has is refused with the same lines.
 
-| Map | What it offers |
+| Map | The place |
 |---|---|
-| `open-field` | Nothing in the way. `distance_ft` says how far apart the sides start |
-| `forest-road` | Trees and brush, with foes on both sides of a road |
-| `river-crossing` | A river to wade through, or a narrow bridge to hold |
-| `cave` | Two chambers, a gap between them and a long way round |
-| `dungeon-rooms` | Two rooms, doorways and a corridor |
-| `temple-hall` | Pillars, rubble and an altar |
-| `tavern` | Tables, a counter and a kitchen |
-| `town-street` | Houses, alleys, a cart and a stall |
-| `camp` | Tents and a palisade with a gate |
-| `crypt` | A nave between burial cells, with foes on both sides |
-| `castle-courtyard` | A gate to force, and archers on a wall 10 ft up with two stairs |
-| `ship-deck` | A main deck, a quarterdeck with two ladders to hold, and the sea around |
-| `gorge-bridge` | A gorge nobody can climb into, a broad bridge and a narrow one |
-| `mine` | A pit with a ramp at each end, and two tunnels round it |
-| `swamp` | Mud, dry islands and a winding firm path in plain view |
-| `rooftops` | Four roofs joined by planks, with the streets 15 ft below |
-| `sewer` | Two narrow ledges, foul water between them and side tunnels |
-| `arena` | Open sand with foes on every side |
-| `throne-room` | A hall with guards behind pillars and a throne 10 ft up, for the foe named first |
-| `tower-stairs` | A stair along the walls of a tower, up to a gallery 20 ft up |
-| `hilltop-ruin` | Broken walls on a hill for the party to hold, with three ways up |
+| `open-field` | Flat and empty, no cover. `distance_ft` sets how far apart. |
+| `forest-road` | A road between trees and brush, foes waiting on both sides. |
+| `river-crossing` | A slow river to wade, or a 10 ft bridge to hold. |
+| `cave` | Two cave chambers, a narrow way between, a slow way round. |
+| `dungeon-rooms` | Two stone rooms, a narrow corridor and two doorways to hold. |
+| `temple-hall` | A wide hall with pillars, a low altar and some rubble. |
+| `tavern` | Tables and a counter for cover, a kitchen with two doorways. |
+| `town-street` | A street between houses, 10 ft alleys, a cart and a stall. |
+| `camp` | A palisaded camp: a narrow gate, then tents that block sight. |
+| `crypt` | A long nave with low tombs; foes come from narrow side cells. |
+| `castle-courtyard` | A gate to force, two stairs up to a 10 ft wall. |
+| `ship-deck` | At sea, the party holds a 10 ft deck with two ladders. |
+| `gorge-bridge` | Uncrossable gorge, bridges 5 and 10 ft wide, clear lines of fire. |
+| `mine` | Tight tunnels round a 10 ft pit with a ramp each end. |
+| `swamp` | Mostly slow mud, dry islands, low cover, one winding path. |
+| `rooftops` | Four roofs joined by planks, streets 15 ft below, one stair. |
+| `sewer` | Two 5 ft wide ledges, a slow sunken channel, side tunnels. |
+| `arena` | Large open sand ringed by foes, only pillars and low barriers. |
+| `throne-room` | Pillared hall, throne 10 ft up for the first monster named. |
+| `tower-stairs` | Stairs round a tower's walls, up to a gallery 20 ft high. |
+| `hilltop-ruin` | The party holds broken walls 10 ft up, three ways in. |
+| `buried-temple` | Under desert sand: an antechamber, then a hall of pillars and tombs. |
+| `red-canyon` | One 10 ft bridge over a deep desert gorge, rocks for cover. |
+| `deep-gate` | An underground city's gate: foes hold it behind one 10 ft bridge. |
+| `spider-temple` | Webbed temple on a causeway, with slow black water on both sides. |
+| `oasis-camp` | A desert camp behind a slow pool, palms and tents for hiding. |
+| `bazaar-street` | Long market street full of stalls, two stairs to 10 ft roofs. |
+| `mushroom-market` | An underground market: giant mushrooms block sight, stalls give cover. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
-double movement. Monsters find their way round. Every reply in a fight draws the map, with a
-capital letter for each hero and ally and a small one for each foe. The list below the map says who
-stands on rough ground, because the letter hides it.
+double movement. Monsters find their way round. A reply in a fight draws the map when somebody moved or
+joined and as a round begins, with a capital letter for each hero and ally and a small one for each
+foe. The list below it says in every reply where everyone stands, and who is on rough ground, because
+the letter hides it. `get_campaign` always draws the whole map.
 
 `start_fight` also takes the code or link of a map from `make_map`. Then:
 
@@ -234,8 +417,8 @@ a tower, a gallery or a canal:
 - Climbing, jumping down, falling and flying aren't played. `make_ruling` can deal the damage of a
   fall.
 
-A map can have 2,500 squares, and 60 on a side. One of more than 1,600 is drawn whole when the fight
-starts and in `get_campaign`, and otherwise only around the creatures.
+A map can have 2,500 squares, and 60 on a side. One of more than 600 is drawn whole when the fight
+starts and in `get_campaign`, and otherwise only 30 feet around the creatures.
 
 Everyone starts where the map's picture shows their letter. A fight keeps its map even when the map is
 deleted later.
@@ -247,17 +430,79 @@ behind it draws the map in color and follows the fight by itself, on a phone too
 
 - It shows the campaign's name, the round, whose turn it is, and everyone with the letter the chat
   uses, their place, health and conditions. Heroes and allies have their Hit Points as a number, foes
-  only words such as "hurt" and "Bloodied". The ground under Web, Entangle and Black Tentacles is
-  marked while the caster concentrates on the spell, and a Spiritual Weapon on its square.
+  only words such as "hurt" and "Bloodied". The ground that a spell such as Web, Entangle or
+  Moonbeam has changed is marked for as long as it lasts, the ground around a caster of Spirit
+  Guardians too, and a Spiritual Weapon on its square.
 - A foe that no hero can see isn't there at all: one behind a wall, one that is Invisible, or any while
   the heroes are Blinded or down. What only an ally sees doesn't count. The engine decides that, as it
   does for spells.
   The assistant's replies still name every foe, so whoever plays and wants a surprise looks at the
   page and not at the list in the chat.
+- Squares that no hero can see now lie under a light shade with fine dots, and the ground still shows
+  through. It follows the heroes with each action, and the legend says what it is. It comes from the
+  heroes and the ground alone, so it tells nothing of who stands there. The ground itself is no
+  secret: the chat has the whole map. A bright square isn't always a safe one, as an Invisible foe can
+  stand on it. The page doesn't know of a Fog Cloud or a Darkness, which the table plays, so those
+  squares stay bright.
 - Of a bigger map than 26 squares on a side, and of the open field, it shows the part around the
   creatures and spells it shows.
+- Where the server has a picture for it, a ready adventure can show its maps in another look: the
+  bridge and the ruin of "No Light on Tarrow Pass" lie under snow. It is only for the eye: no snow,
+  light or weather on a picture changes a rule, and the page says so.
 - A campaign keeps its link. After a fight the page says that it is over, and shows the next one when
   that starts.
+- In a narrow window the map keeps its squares large enough to see and scrolls sideways in its own
+  box. It starts at whoever has the turn and goes along with the turns. After you scroll it, it
+  stays where you put it until the first turn that begins some seconds after you stop. The numbers
+  of the rows stay in view.
+
+**Each creature is a token**, on the map and in the list beside it: round and blue for the heroes'
+side, square and red for the foes, with its picture and, in the corner, the letter the chat uses. A
+large creature is drawn larger, upward, though it takes one square. A bar shows who is hurt, for
+foes in two steps only. Whoever is down lies and has an empty bar with a red edge, and the dead are
+gray and struck through. The corners of the square of whoever acts are yellow, and a "?" marks
+whoever is asked about a Reaction. No picture hides a letter, a bar or these marks.
+
+**Creatures have small pictures**, put together by the server from small tiles that come with it:
+public-domain game tiles, and the project's own pictures where those have nothing that fits. The
+project's own were painted before release with an image model and reduced to tiles by code. The
+running server calls no image model, and sends nothing to any other service to make a picture. A
+creature that has no honest picture keeps its letter.
+
+- Every monster of the SRD has a picture, always the same one. Some are only close: an Ankheg is
+  drawn as a beetle.
+- A homebrew monster gets one when it is made, from its name, its type and the SRD monster it starts
+  from, and keeps it: a Lava Toad is a toad, washed red.
+- A hero is drawn from the sheet: species, class, the armor worn, a Shield and the first weapon.
+  A Druid in bear form is a bear, and a summoned creature looks like its stat block.
+- An NPC who isn't a humanoid has a picture only when the name or the description that the party knows
+  says what the creature is. "Old Tom" with the stat block of a vampire stays a letter, so a bare
+  letter tells that he is no ordinary person. A humanoid NPC is drawn by the stat block, so a spy
+  or a cultist looks like one.
+- A homebrew monster that isn't a humanoid is likewise drawn as the SRD monster it starts from only
+  when its name or description names that monster. Else its name, type and size decide, or it keeps
+  its letter.
+
+**A fight leaves traces on the map.** A creature that is Bloodied by a hit, or falls, leaves some
+blood where it stands. Whoever doesn't bleed leaves something else, by its type: bone chips, dust,
+rubble, embers, a puddle, slime or leaves. An area of Fire damage, such as a Fireball or a dragon's
+breath, leaves the squares it filled scorched, as one patch. Cold leaves frost, Acid pits, Lightning
+one jagged burn along its line and Necrotic thin ash. All of it is drawn by the server's own code, lies on the ground below the grid
+and the tokens, and changes no rule.
+
+- It is only for the eye. It lies on a picture of a map too, and the legend says what it is and
+  names the kinds that are on the map.
+- An area's mark fades as the rounds pass.
+- Only the newest stays: 6 areas, and 24 squares with what creatures left, where the fallen stay
+  before the hurt. A newer area covers an older one.
+- Nothing shows that no hero could see when it happened: nothing from an unseen creature, none of
+  its areas, and no square of an area that was out of sight. Such a trace never turns up later.
+  Where the type of an area's damage is chosen as it is used, only what it did to those on the page
+  tells the type, and a Dragonborn's breath takes it from the ancestry.
+- What a creature leaves tells no more than its picture does: an NPC or a homebrew monster whose
+  picture doesn't say what it is bleeds like anybody.
+- Nothing of it is saved. It comes from the record of the fight, so every viewer sees the same,
+  also after a restart.
 
 **The page is private at first.** It opens only for the player whose campaign it is, after signing in
 there with the account they chose when they connected Glitnir to the chat. The browser stays signed in
@@ -284,10 +529,22 @@ the campaign or the account is deleted.
   `targets` names, or the cell, nothing is cast, and the reply says what is out of its reach. A cloud
   that the engine works out nothing for, such as Silence or Fog Cloud, takes a cell and no `targets`;
   the reply gives its text to apply.
+- **An area that stays.** Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam, Insect
+  Plague, Black Tentacles and Cloudkill keep their ground while they last. Where the text says so it
+  is Difficult Terrain, and whoever comes in, walks there, or starts or ends a turn there saves or is
+  hurt, without a call for it. Each reply says which squares it covers and who is in it. Where two of
+  one spell overlap, the stronger or newer one counts. Whom an Evoker spares stays spared until the
+  spell ends. Webs don't hold a Giant Spider or slow it, nor does ice slow a White Dragon. A flying
+  creature is caught like any other, as nobody is above the ground here: [`make_ruling`](#rulings)
+  can free or heal one that shouldn't have been.
+- **An area around the caster.** Spirit Guardians needs neither a cell nor `targets`: it moves with its
+  caster while they concentrate, and catches who comes near. `spare` names the creatures it leaves
+  alone, and without it the caster's own side is spared. The same goes for an item that casts it.
 - **A teleport.** Misty Step, Dimension Door, the Goliath's Cloud's Jaunt and a Cape of the Mountebank
   move the character to the cell, if it is free, in range and, for all but Dimension Door, in sight.
   Nobody gets an Opportunity Attack. Dimension Door takes along a friend within 5 feet, named in
-  `targets`.
+  `targets`. A cell further down that no steps lead to, such as one in a chasm, is refused: nobody
+  could walk out of it again.
 
 `preview` says whom an area would catch, friends and the caster included, and spends nothing. It is
 refused when the cast itself would be. The reply to the real cast names everyone too.
@@ -305,8 +562,9 @@ as Teleport, the Boon of Dimensional Travel or an item's own. Monsters don't tel
 into an occupied space is refused, where the SRD has the spell fail and deal damage.
 
 A hero makes an Opportunity Attack with whatever they carry that does the most to that foe on average,
-or an Unarmed Strike. The reply names the weapon. Someone with a Shield never uses a Two-Handed weapon
-for it.
+or an Unarmed Strike. The reply names the weapon. The server makes it at once, and it takes the hero's
+Reaction: until their next turn there is none for Shield or Deflect Attacks. Someone with a Shield
+never uses a Two-Handed weapon for it.
 
 ## Making a character
 
@@ -423,6 +681,9 @@ they are built from the same parts:
   Resistance, for as long as it is carried.
 - An item can heal, or cast an SRD spell, once or a number of times each day.
 
+An item with several powers asks which one: `option` names it, in a fight and in `cast_or_use`. The server
+counts the uses of each.
+
 Anything else in an item's description is story, and the assistant applies it. Which campaigns can
 use an item, and how to change or remove one: see [Homebrew](#homebrew).
 
@@ -478,11 +739,35 @@ Points, belongings and money. A campaign keeps 30, the dead included.
   allies too, and nothing of those is kept.
 - Allies choose their actions as foes do, but never place a harmful breath or spell where it affects a
   hero. They can catch another ally when that is worth it.
+- An ally helps a hero or an NPC of its side who is dying, when it can walk there: with a healing
+  spell of its Bonus Action (Priest, Deva, Unicorn), and it still attacks after that, or else, if it is a
+  Humanoid, with first aid instead of its attack. When it can't help anybody dying, it casts that
+  spell on itself once it has a quarter of its Hit Points or less, else on the worst hurt friend in
+  range who has no more than that, and fights on.
+- An NPC casts what the stat block has outside a fight too: `cast_or_use` with the NPC as `character`,
+  such as Mother Hild and "Healing Word". The reply gives the dice for `change_hp`. A Priest's three
+  uses of Divine Aid are three for the whole day, in fights and between them, until a Long Rest of
+  that NPC. `get_campaign` with `npc` shows what is left. There are no spell slots to choose, and an
+  NPC's potion goes through `change_inventory` and `change_hp`.
 - Nobody changes sides during a fight. Close it with `end_fight` and start it again: wounds stay.
 - The party loses when nobody on its side stands. Allies use no Legendary Actions and no Legendary
   Resistance.
-- Wounds stay after the fight. At 0 Hit Points an NPC dies, as monsters do. A melee attack can
-  knock them out instead, and `make_ruling` with `revive` brings one back with 1 Hit Point.
+- No NPC you have saved dies in a fight by accident. SRD 5.2 lets a game master treat a monster "like
+  a character" at 0 Hit Points, and here that holds for every NPC, on both sides: they fall
+  Unconscious and make Death Saving Throws, and healing or first aid helps. Three failed saves are
+  death. No single blow kills one outright, except a hero's own against a foe. One who is still down
+  at the end is kept with 1 Hit Point.
+- Where nobody chose the blow, it spares an NPC on the other side: a melee attack of an ally, or a
+  hero's Opportunity Attack, knocks them out. A hero's own attack or spell kills, unless
+  `fight_action` says `knock_out`. That is for the blow that brings a creature to 0 Hit Points, so it
+  is refused against one that lies at 0 already.
+- A Troll that is an NPC makes Death Saving Throws at 0 Hit Points like the others: its Regeneration
+  doesn't bring it back up. One whose stat block is immune to Unconscious, such as an Air Elemental,
+  falls Unconscious at 0 Hit Points all the same.
+- A foe that is down is out of the fight, dead or not. Monsters and allies that are no saved NPC die
+  at 0 Hit Points.
+- Wounds stay after the fight. Outside one, `change_hp` to 0 Hit Points kills an NPC. `make_ruling`
+  with `revive` brings one back with 1 Hit Point.
 - The attitude counts in checks to influence them: Advantage with a Friendly one, Disadvantage with
   a Hostile one.
 - What they carry doesn't change their stat block. A potion on their list is not drunk in a fight.
@@ -527,10 +812,13 @@ Sometimes the rules engine can't decide: a chandelier falls on the ogre, or a sp
 the engine doesn't resolve. `make_ruling` then lets the assistant deal damage, heal, or start or end
 a condition. It is a last resort, and it always shows:
 
-- The server rolls the dice. The assistant can't name a number of Hit Points.
+- The server rolls the dice. The assistant can name a plain number of Hit Points only with the rule
+  that gives it, such as half of the damage that was told.
 - Rulings need a reason, which the players read. The reply marks each one "not from the rules
   engine", the end of the fight lists it, and it stays on the campaign.
-- A fight takes 5. Ending a condition doesn't count.
+- A fight takes 5. Ending a condition doesn't count, nor do rulings that name a creature, spell,
+  item or feature of the fight as their rule, or a spell that such an item casts: the server leaves such
+  texts to the assistant.
 - The creature's Resistances and Immunities still apply.
 - Outside a fight, rulings can only bring back a dead character or NPC, with 1 Hit Point.
 
@@ -562,39 +850,53 @@ once it is made anew.
 
 ## What isn't covered
 
-- Steady Aim, Reckless Attack, Frenzy, Brutal Strike, Sacred Weapon, Quickened Spell, Patient Defense,
-  Step of the Wind and Stunning Strike. A fight refuses them before anything is spent.
+- Parts of the class features a fight does play: Step of the Wind takes no other creature along and
+  doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; Open Hand Technique's Push
+  goes the whole 15 feet, or as far as there is room; a Sacred Weapon sheds no light, can't be ended
+  early, and deals its normal damage type on an Opportunity Attack; after it is taken up, another
+  action can be chosen in place of the Attack action, which the SRD doesn't allow.
+- The choice of Strength or Dexterity, which is made for the player: the better one, and Strength for
+  a Finesse weapon or a Monk's strike once they attack recklessly. No tool spends Channel Divinity on
+  Divine Sense: the table keeps count.
 - Moving or using a Bonus Action after the action, when that is a cast, a Dodge, a Help or a character's
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
-- The action that Hide takes. Only a Rogue's Cunning Action pays for it, with the Bonus Action.
-- How big a creature is that someone grapples, shoves or pushes with a weapon's Push, and the free hand
-  that a Grapple needs. The SRD's limit is one size larger than the attacker, and Large for Push.
+- Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
+- How big a creature is that someone grapples or shoves, and the free hand that a Grapple needs. The SRD's
+  limit is one size larger than the attacker.
 - How far Etherealness and Pass without Trace reach, and at what level Etherealness takes others along.
   Holy Aura is played for one creature.
 - The Boon of Irresistible Offense, whose damage ignores Resistance.
 - How many arrows or thrown weapons are left. A javelin on the sheet can be thrown again and again.
-- Care for oneself among allies that the server plays: a Commoner with 1 Hit Point left still attacks.
+- Care for oneself among allies that the server plays: one with a tenth of its Hit Points or more still
+  attacks, and one with less runs away. Who can heal does so first, but only with a Bonus Action's
+  spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, moving a Hunter's Mark, and Reactions other than [Shield and
-  Counterspell](#reactions): Feather Fall, Uncanny Dodge, the Reactions of monsters. A cast that would
-  only waste its slot is refused.
+- Ready actions, and Reactions other than [those that a fight asks about](#reactions): Feather Fall,
+  Retaliation, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
+  would only waste its slot is refused.
+- Agonizing Blast and Repelling Blast with another cantrip than Eldritch Blast. The start of a fight says
+  that it counts with that one, and how to push nobody.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
-  it](#what-a-hit-does-besides-damage). Traits that act by themselves, such as the Ghast's Stench,
-  aren't quoted: `find_monsters` shows them.
-- What a spell does on later turns, such as Call Lightning's next bolts, a Moonbeam that moves on or a
-  wall's damage to who enters it, and the explosion of an Ice Knife. The reply says so when the spell is cast. A Spiritual
-  Weapon does attack again.
-- True Strike, Sorcerous Burst, Delayed Blast Fireball and Phantasmal Killer. A fight refuses them
-  before a slot is spent.
+  it](#what-a-hit-does-besides-damage). The start of a fight quotes the traits that act by themselves,
+  such as the Ghast's Stench.
+- What some spells do on later turns, such as Call Lightning's next bolts, a Moonbeam that its caster
+  moves, a Stinking Cloud or a wall's damage to who enters it, and the explosion of an Ice Knife. The
+  reply says so when the spell is cast. A Spiritual Weapon does attack again, and [some
+  areas](#places-in-a-fight) stay. That they are Obscured counts for nothing.
+- True Strike, Sorcerous Burst and Delayed Blast Fireball. A fight refuses them before a slot is
+  spent.
+- What `make_ruling` would have to change in turns that the same reply has already played, such as the
+  Disadvantage that Vicious Mockery gives.
 - What a spell does outside a fight. `cast_or_use` spends the slot and gives the text, and
-  the assistant applies it. Mage Armor cast before a fight doesn't count in it.
+  the assistant applies it, but for the [spells that last](#spells-that-last).
 - A Monk's Self-Restoration, which ends Charmed, Frightened or Poisoned at the end of the monk's turn.
   The assistant ends it with [`make_ruling`](#rulings).
 - Features that let a class cast more, such as Arcane Recovery, Magical Cunning and Natural Recovery.
 - Damage in a fight that no creature deals, such as a falling tree, other than by
   [rulings](#rulings).
-- Temporary Hit Points and lasting effects don't carry from one fight to the next.
+- Temporary Hit Points and conditions don't carry from one fight to the next, and of the lasting
+  effects only the [spells that last](#spells-that-last) do.
 - Changing prepared spells, weapon masteries or Wild Shape forms after a Long Rest, other than with
   `add_character`, `replaces` and `drop`.
 - Experience points, and homebrew spells and classes.
@@ -615,6 +917,12 @@ uv run --package glitnir-mcp glitnir-mcp          # over stdio, without accounts
 uv run --package glitnir-mcp glitnir-mcp --http   # at http://127.0.0.1:8030/mcp
 uv run --package glitnir-mcp glitnir-mcp --help   # all options
 ```
+
+The pictures of the creatures are `tokens.png` and `tokens.json`. The recipe of each monster is
+kept by hand in `tokens.json`; in one, `painted/NAME` is the project's own `art/painted/NAME.png`.
+After changing a recipe, a painted picture or a tile that `likeness.py` uses,
+`uv run --with pillow python scripts/build_tokens.py PATH_OF_THE_TILES` makes both files again,
+from a clone of [crawl/tiles](https://github.com/crawl/tiles) at the commit the script names.
 
 `tests/test_every_monster.py` fights every SRD monster and takes about two minutes. Leave
 it out with `--ignore tests/test_every_monster.py` while you work.
@@ -646,11 +954,19 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
 - Without accounts, whoever has a campaign's code can play it. The database keeps a hash of the
   code, never the code, so a lost code can't be recovered. Homebrew belongs to one campaign.
 - A fight is saved as its starting point, a dice seed and the actions taken. The server also keeps
-  the fights played last in memory, up to 16 MB, and goes on from there. A fight that isn't there is
-  played from its start, so it survives a restart, but not an update of the server, the engine or
-  the dataset.
+  the fights played last in memory, up to 16 MB, and goes on from there. `end_fight` and
+  `delete_campaign` take a fight out at once. One that nobody has played or looked at for six hours, or
+  whose campaign was deleted with `--delete` or `--delete-account`, stays until the next call about any
+  fight after that time, or a restart. A fight that isn't there is played from its start, which can take
+  a few seconds after hundreds of actions. So it survives a restart, but not an update of the server,
+  the engine or the dataset.
+- A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
+  copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
-  what it doesn't know, such as NPCs. One from before homebrew was kept on accounts
+  what it doesn't know, such as its story, or NPCs. A fight that is open is closed by the other version,
+  as after an update. Back on the newer version, a ready adventure whose story was dropped can be begun
+  again, and its people would join a second time: remove the first ones with `remove_creation` before
+  that. One from before homebrew was kept on accounts
   shows each campaign only its own, and its `--export-account` and `--delete-account` leave out what
   is on the account: run them again with the newer version. Homebrew that a player removes while the
   older version runs is still on the account when the newer one is back. So copy the data folder
@@ -717,16 +1033,58 @@ The id of that client is the option's value. The service must say where its addr
   else from its start, in a thread beside the tools' calls, and never changes the campaign or that
   copy.
 - One drawing is made for each saved change, however many people watch, and the drawings used last
-  stay in memory, up to 8 MB. An open page asks every 3 seconds whether there is anything new, down to
-  every 10 when nothing happens for a while, and not at all in a tab that nobody looks at. While there
-  is nothing new, the answer is an empty 304 that reads only the campaign's version and who may look.
+  stay in memory, with the pictures of their creatures, up to 8 MB. An open page asks every 3 seconds
+  whether there is anything new, down to every 10 when nothing happens for a while, and not at all in
+  a tab that nobody looks at. While there is nothing new, the answer is an empty 304 that reads only
+  the campaign's version and who may look.
+- What a hero sees from a square is remembered, for the 1,000 squares used last, which takes 3 MB at
+  most. So on a large map with many walls or heights, where six heroes take half a second to a
+  second, only one who moved costs anything.
 - Each page answers 6,000 requests a minute, which is 300 viewers, and all together 20,000, apart from
   the limits on calls. The requests of a page's owner are counted by themselves, so that no crowd keeps
   the owner from making it private. So are those for pages that don't exist, up to 2,000: whoever tries
   out codes closes no page.
-- Pages load their script and their style from the same host and nothing from anywhere else. Search
-  engines are told to leave them out, the address isn't sent on to other sites, and nothing on the
-  way may store them.
+- Pages load their script, their style and their pictures from the same host and nothing from
+  anywhere else. Search engines are told to leave them out, the address isn't sent on to other sites,
+  and nothing on the way may store a page.
+- A creature's picture is served below `/f/token/`, only while a page in memory has it, and may be
+  kept for good. Its address is keyed by the server, so that nobody can work it out from the public
+  tiles and ask whether some campaign here shows that creature.
+
+### Pictures of the maps
+
+`--pictures DIR` goes with `--pages-client-id`. The page of a fight then shows a picture as the
+ground of a built-in map that has one, in place of the drawn ground. `DIR` has a `NAME.webp` or
+`NAME.png` for each such map, such as `tavern.webp`, `NAME` as in `start_fight`. Not every map
+needs one.
+
+- A picture shows the map from straight above, its squares and nothing else: no margin, grid, names
+  or creatures. It is a whole number of pixels for each square, the same across and down, such as
+  1024 x 768 for a map of 16 by 12 squares at 64 pixels each.
+- It has 4 MB and 4,096 pixels on a side at most.
+- The folder is read once, at start, so restart the server after a change. A file that is cut
+  short, animated, too big or wrongly shaped, or a `.png` or `.webp` whose name is no built-in
+  map's, stops the start and is named. Files of other kinds are left alone.
+- An older version doesn't know the maps that came after it, and a picture of one stops its start. So
+  add such pictures together with the new version, and take them out before you go back to an old one.
+- The server does not decode the pictures: of a PNG it checks that every part is whole, of a WebP
+  only the header. Look at a page with a new picture once. One that the browser can't show leaves a
+  plain floor with all the marks.
+- Over a picture the page draws the grid, and marks what a picture alone may not tell, quietly: a
+  thin line where floor meets wall, a faint ring round a single tree or rock, a small wedge in the
+  corner of low cover (also over whoever stands there), a soft line and a few waves on ground that
+  slows, or a small tag on each of one or two such squares alone, an arrow on steps and short strokes
+  down a drop. **Show rules marks** under the map brings strong ones: walls, trees and rocks
+  hatched and lined round, a broken line round low cover, a wave in each slow square. The legend says
+  which is which.
+- Pictures are for anybody who asks: they hold nothing of a campaign. Each has an address below
+  `/f/map/` that changes with its content, so browsers and servers on the way may keep it for good.
+- A map from `--maps-url` never gets one, also when its name is that of a built-in map.
+- `DIR/moods` can hold a map in another look, as `NAME.MOOD.webp` or `NAME.MOOD.png`. The only mood is
+  `snow`, and the ready adventures use `gorge-bridge.snow` and `hilltop-ruin.snow`. Both are
+  optional: without one, the page shows the map's usual picture. The rules for the files are the same,
+  and a wrong name in `moods` stops the start too. A server from before the moods leaves the folder
+  alone.
 
 ### Accounts
 
@@ -740,6 +1098,15 @@ also [a client of it](#http).
   [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization)
   describes. The app finds the details at `/.well-known/oauth-protected-resource/mcp`, so anything
   in front of the server must pass that address on too.
+- ChatGPT opens its sign-in for one tool only when the refusal is a tool result, so its call without
+  a token gets HTTP 200 with an error result instead, with the challenge in
+  `_meta["mcp/www_authenticate"]`, as
+  [OpenAI describes](https://developers.openai.com/plugins/build/auth). The server takes a call for
+  ChatGPT's when its `params._meta` has `openai/session` or `openai/subject`, and the request has no
+  `Authorization` header. Anybody can send the same, and gets only that other form of refusal: the
+  server answers without running a tool. A bad or expired token gets the 401 from every app. The
+  sign-in service has to let ChatGPT in too, which the hosted one doesn't do yet.
+- The list of tools says which of them need sign-in, in `_meta["securitySchemes"]` of each one.
 - Access tokens have the form of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), signed with
   RS256 and of the type `at+jwt`. The service publishes its keys at `/.well-known/jwks.json` under
   its address. The audience (`aud`) must be the `--public-url`. The server asks for one permission,
@@ -769,7 +1136,10 @@ The options that lower an account's limits are off by default:
 
 The code is MIT. The rules text comes from [`dnd5e-srd-data`](https://pypi.org/project/dnd5e-srd-data/),
 which is licensed CC-BY-4.0 from the System Reference Document 5.2 and 5.2.1 by Wizards of the
-Coast LLC, and so are the entry vectors made from it. The search model, MongoDB's
+Coast LLC, and so are the entry vectors made from it. Most pictures of creatures come from the
+Dungeon Crawl Stone Soup tiles and are CC0. The others are the project's own, painted before release
+with an image model and reduced by code: they aren't part of those tiles and are MIT like the code.
+See the NOTICE. The search model, MongoDB's
 [mdbr-leaf-ir](https://huggingface.co/MongoDB/mdbr-leaf-ir), is under Apache-2.0 and isn't part
 of this package: see [LICENSES.md](https://github.com/tapestria/doomring/blob/main/LICENSES.md). Not
 affiliated with or endorsed by Wizards of the Coast.

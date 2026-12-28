@@ -21,12 +21,13 @@ from __future__ import annotations
 import logging
 import math
 import re
+import sys
 import typing
 from collections.abc import Iterable, Mapping
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 from dnd5e_engine.activities.formula import resolve_roll_data
-from dnd5e_engine.events import ConditionApplied, ConditionType, EffectApplied
+from dnd5e_engine.events import ConditionApplied, ConditionType, Death, EffectApplied
 from dnd5e_engine.rules.conditions import granted_condition_immunities
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import (
@@ -64,6 +65,9 @@ _MODE_MAP: dict[int, ChangeMode] = {
     5: "override",
 }
 
+# What Aid adds to: the Hit Point maximum for as long as the spell lasts.
+HP_MAX_KEY: Final = "system.attributes.hp.tempmax"
+
 _DEFAULT_CHANGE_PRIORITY = 20
 _SECONDS_PER_ROUND = 6
 
@@ -75,14 +79,87 @@ _MOMENT = re.compile(r"\b(start|end) of (your|its) next turn", re.IGNORECASE)
 _MOMENT_BY_SOURCE: dict[str, tuple[str, str]] = {
     "blink": ("start", "your"),
     "caltrops": ("start", "its"),
+    "color-spray": ("end", "your"),
     "holy-aura": ("end", "its"),
+    # Addle: "The target can't make Opportunity Attacks until the start of its next turn."
+    "open-hand-technique": ("start", "its"),
+    "ray-of-sickness": ("end", "your"),
     "ring-of-elemental-command": ("start", "your"),
     "staff-of-thunder-and-lightning": ("end", "your"),
+    # "... or have the Stunned condition until the start of your next turn."
+    "stunning-strike": ("start", "your"),
     # "Each creature that starts its turn in the Sphere must succeed ... or have the
     # Poisoned condition until the end of the current turn": the save rolled at the cast
     # stands for the one at the start of the creature's next turn.
     "stinking-cloud": ("end", "its"),
 }
+
+
+# Effects that end when their target takes damage, by their id in the dataset, which has no
+# field for it. SRD 5.2 Turn Undead: "This effect ends early on the creature if it takes any
+# damage".
+_ENDS_ON_DAMAGE: frozenset[str] = frozenset({"iUeSbfduM7K8XrCF"})
+
+
+def opens_to_attack(effect: ActiveEffect) -> bool:
+    """Whether the next attack roll against the bearer has Advantage and ends the effect
+    (Guiding Bolt, whose data has no change that says so)."""
+    source = effect.source
+    return source is not None and (source.kind, source.id) == ("spell", "guiding-bolt")
+
+
+#: The spells whose effect gives every attack roll against its bearer Advantage, by name.
+#: SRD 5.2 Shining Smite: "attack rolls against it have Advantage"; Faerie Fire adds "if the
+#: attacker can see it".
+_SHOWS_UP: Final = {"faerie-fire": "Faerie Fire", "shining-smite": "Shining Smite"}
+#: The spells whose text says of their target that it "can't benefit from the Invisible
+#: condition".
+_NEVER_UNSEEN: Final = frozenset({*_SHOWS_UP, "starry-wisp"})
+#: The effects that hide their bearer until it acts. SRD 5.2 Invisibility: "The spell ends
+#: early immediately after the target makes an attack roll, deals damage, or casts a spell."
+#: The Potion and the Dust say the same, and so does Mislead, whose invisibility no cast lands.
+_HIDES_UNTIL_IT_ACTS: Final = frozenset(
+    {"dust-of-disappearance", "invisibility", "potion-of-invisibility"}
+)
+#: The Hit Points a creature has for an effect to land on it, by the effect's id in the
+#: dataset. SRD 5.2 Power Word Stun: "If the target has 150 Hit Points or fewer, it has the
+#: Stunned condition. Otherwise, its Speed is 0". Divine Word has a table.
+_ONLY_WITH_HP: Final[Mapping[str, tuple[int, int]]] = {
+    "o7XJceFSBTiIIPFo": (1, 150),
+    "B5dLPDfw1fDtfRW1": (151, sys.maxsize),
+    "poB090Yp3gKXXcMH": (0, 20),
+    "grWj3oo8iH8egvi1": (21, 30),
+    "8O8KymREuOZFi45g": (31, 40),
+    "qZvAfjU2H6Fg6y6M": (41, 50),
+}
+
+
+def _spell_of(effect: ActiveEffect) -> str:
+    source = effect.source
+    return source.id if source is not None and source.kind == "spell" else ""
+
+
+def shows_up(effect: ActiveEffect, *, seen: bool = True) -> str:
+    """The spell of ``effect`` that gives attack rolls against its bearer Advantage, or "".
+    ``seen``: whether the attacker can see the bearer."""
+    spell = _spell_of(effect)
+    return _SHOWS_UP.get(spell, "") if seen or spell != "faerie-fire" else ""
+
+
+def takes_invisibility_away(effect: ActiveEffect) -> bool:
+    """Whether the bearer of ``effect`` has nothing from the Invisible condition."""
+    return _spell_of(effect) in _NEVER_UNSEEN
+
+
+def hides_until_it_acts(effect: ActiveEffect) -> bool:
+    """Whether ``effect`` is an invisibility that its bearer's own attack or spell ends. The
+    Invisible Stalker's trait has the name of the spell, and nothing ends it."""
+    return (
+        effect.source is not None
+        and effect.source.kind != "feature"
+        and effect.source.id in _HIDES_UNTIL_IT_ACTS
+        and "invisible" in effect.statuses
+    )
 
 
 def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[str] = ()) -> bool:
@@ -245,9 +322,22 @@ def passive_effect_to_active_effect(
         statuses=set(pe.statuses),
         flags={
             **(ends or ({"concentration": True} if concentration else {})),
+            **({"ends_on_damage": True} if pe.id in _ENDS_ON_DAMAGE else {}),
             **(extra_flags or {}),
         },
         source=ctx.effect_source if ctx is not None else None,
+    )
+
+
+def _only_a_fall(effect: ActiveEffect) -> bool:
+    """Whether ``effect`` does no more than knock its target Prone (Open Hand Technique's
+    Topple). Nothing of it lasts, and an effect that held the condition would keep the
+    creature from standing up."""
+    return (
+        effect.statuses == {"prone"}
+        and not effect.changes
+        and not effect.flags
+        and effect.duration == ActiveEffectDuration()
     )
 
 
@@ -267,7 +357,7 @@ def apply_activity_effects(
     effects``). For every ref that resolves and passes the level + on_save gates,
     one ``EffectApplied`` is emitted (the translated runtime ``ActiveEffect``),
     followed by one ``ConditionApplied`` per status that names a valid SRD
-    condition.
+    condition. An effect that is ``_only_a_fall`` is the condition alone.
 
     The EffectApplied-then-ConditionApplied emit order is load-bearing: the
     orchestrator pairs each condition to its effect by emit order.
@@ -309,6 +399,13 @@ def apply_activity_effects(
         # apply unconditionally.
         if save_succeeded is True and not ref.on_save:
             continue
+        least, most = _ONLY_WITH_HP.get(ref.id, (0, sys.maxsize))
+        if not least <= target.hp_current <= most:
+            continue
+        # SRD 5.2 Divine Word: "The target dies."
+        if "dead" in pe.statuses:
+            ctx.event_emitter(Death(target_id=target.entity_id, reason="instant_kill"))
+            continue
 
         ae = passive_effect_to_active_effect(
             pe,
@@ -319,7 +416,8 @@ def apply_activity_effects(
             effect_target=target,
             extra_flags=extra_flags,
         )
-        ctx.event_emitter(EffectApplied(effect=ae))
+        if not _only_a_fall(ae):
+            ctx.event_emitter(EffectApplied(effect=ae))
 
         # Conditions land AFTER the EffectApplied (load-bearing order), in a
         # deterministic (sorted) sequence. A status that isn't a valid SRD
@@ -353,3 +451,13 @@ def apply_activity_effects(
                 )
             else:
                 _LOGGER.info("effect_status_unmapped status=%s", status)
+
+
+__all__ = [
+    "HP_MAX_KEY",
+    "hides_until_it_acts",
+    "opens_to_attack",
+    "passive_effect_to_active_effect",
+    "shows_up",
+    "takes_invisibility_away",
+]

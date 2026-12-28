@@ -115,6 +115,16 @@ class SkillCheckResult:
     total_modifier: int
 
 
+def _rolled(
+    modifier: int, advantage: bool, disadvantage: bool, rng: random.Random | None
+) -> RollResult:
+    if advantage and not disadvantage:
+        return roll_with_advantage(modifier=modifier, rng=rng)
+    if disadvantage and not advantage:
+        return roll_with_disadvantage(modifier=modifier, rng=rng)
+    return roll_d20(modifier=modifier, rng=rng)
+
+
 def skill_check(
     skill: str,
     ability_scores: dict[str, int],
@@ -148,16 +158,7 @@ def skill_check(
 
     modifier = ability_modifier(score) + prof_contribution
 
-    if advantage and disadvantage:
-        advantage = False
-        disadvantage = False
-
-    if advantage:
-        result = roll_with_advantage(modifier=modifier, rng=rng)
-    elif disadvantage:
-        result = roll_with_disadvantage(modifier=modifier, rng=rng)
-    else:
-        result = roll_d20(modifier=modifier, rng=rng)
+    result = _rolled(modifier, advantage, disadvantage, rng)
 
     if reliable_talent and is_proficient and result.total - modifier < 10:
         result = RollResult(dice=result.dice, modifier=modifier, total=10 + modifier)
@@ -225,16 +226,7 @@ def ability_check(
     score = ability_scores.get(ability.lower(), 10)
     modifier = ability_modifier(score)
 
-    if advantage and disadvantage:
-        advantage = False
-        disadvantage = False
-
-    if advantage:
-        result = roll_with_advantage(modifier=modifier, rng=rng)
-    elif disadvantage:
-        result = roll_with_disadvantage(modifier=modifier, rng=rng)
-    else:
-        result = roll_d20(modifier=modifier, rng=rng)
+    result = _rolled(modifier, advantage, disadvantage, rng)
 
     success = (result.total >= dc) if dc is not None else None
 
@@ -275,16 +267,7 @@ def saving_throw(
     prof_contribution = proficiency_bonus if is_proficient else 0
     modifier = ability_modifier(score) + prof_contribution
 
-    if advantage and disadvantage:
-        advantage = False
-        disadvantage = False
-
-    if advantage:
-        result = roll_with_advantage(modifier=modifier, rng=rng)
-    elif disadvantage:
-        result = roll_with_disadvantage(modifier=modifier, rng=rng)
-    else:
-        result = roll_d20(modifier=modifier, rng=rng)
+    result = _rolled(modifier, advantage, disadvantage, rng)
 
     success = (result.total >= dc) if dc is not None else None
 

@@ -16,6 +16,7 @@ from typing import Any
 
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.lib_loader import get_lib_loader
+from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 
 # Dispatch table keyed by the event's discriminator (`type`). Formatters are
 # typed loosely (`Any`) on purpose: each closes over one concrete event
@@ -110,8 +111,16 @@ _INTENTS = {
 @_register("intent_submitted")
 def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
     who = _who(e.actor_id, names)
+    if e.intent_type == "escape_grapple" and e.spell_id == "burning":
+        return f"{who} drops to the ground and rolls to put out the flames."
     if e.intent_type == "escape_grapple" and e.spell_id:
         return f"{who} tries to get free of {_title(e.spell_id, names)}."
+    if e.intent_type == "help" and e.target_id and e.spell_id == "burning":
+        return f"{who} smothers the flames on {_who(e.target_id, names)}."
+    if e.intent_type == "help" and e.target_id:
+        return f"{who} takes the Help action on {_who(e.target_id, names)}."
+    if e.intent_type == "pass":
+        return f"{who} passes the turn."
     said = _INTENTS.get(e.intent_type)
     return f"{who} {said}." if said else f"{who} attempts {_label(e.intent_type)}."
 
@@ -119,11 +128,20 @@ def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
 def _mode(e: Any) -> list[str]:
     """What gave a roll Advantage or Disadvantage, as a list of one or none."""
     causes = ", ".join(getattr(e, "causes", ()))
+    if e.advantage == "normal" and causes == "Brutal Strike":
+        return ["Brutal Strike: Advantage given up"]
     if e.advantage == "normal":
         # Named although neither counts: each cancelled the other out.
         return [f"Advantage and Disadvantage cancel out: {causes}"] if causes else []
     mode = e.advantage.capitalize()
     return [f"{mode}: {causes}" if causes else mode]
+
+
+def _luck(e: Any) -> list[str]:
+    """That the halfling's Luck rerolled a die, as a list of one or none: it is the only
+    thing that draws one more d20 than the roll asks for."""
+    asked = 1 if getattr(e, "advantage", "normal") == "normal" else 2
+    return ["Luck rerolled a 1"] if len(getattr(e, "dice", ())) > asked else []
 
 
 def _aside(notes: Sequence[str]) -> str:
@@ -132,13 +150,18 @@ def _aside(notes: Sequence[str]) -> str:
 
 # SRD 5.2 Cover, for an attack that it may have made a miss.
 _COVER = {"half": "half cover, +2 to AC", "three_quarters": "three-quarters cover, +5 to AC"}
+# And for a Dexterity save, whose total it is in.
+_COVER_ON_A_SAVE = {
+    "half": "half cover, +2 to the save",
+    "three_quarters": "three-quarters cover, +5 to the save",
+}
 
 
 @_register("attack_rolled")
 def _fmt_attack_rolled(e: Any, names: dict[str, str]) -> str:
     attacker = _who(e.attacker_id, names)
     target = _who(e.target_id, names)
-    notes = _mode(e)
+    notes = _mode(e) + _luck(e)
     if e.is_crit:
         outcome = "CRITS"
     elif e.is_hit:
@@ -152,7 +175,8 @@ def _fmt_attack_rolled(e: Any, names: dict[str, str]) -> str:
         weapon = f" ({_label(e.weapon_id)})" if e.weapon_id else ""
         what = f"{attacker}'s Opportunity Attack on {target}{weapon}"
         return f"{what}: rolls {e.roll_total}, {outcome}."
-    return f"{attacker} attacks {target}: rolls {e.roll_total}, {outcome}."
+    how = " with Cleave" if getattr(e, "cleave", False) else ""
+    return f"{attacker} attacks {target}{how}: rolls {e.roll_total}, {outcome}."
 
 
 @_register("save_rolled")
@@ -161,27 +185,37 @@ def _fmt_save_rolled(e: Any, names: dict[str, str]) -> str:
     outcome = "succeeds" if e.succeeded else "fails"
     against = f" ({_title(e.source_id, names)})" if e.source_id else ""
     if not e.succeeded and e.roll_total == 0 and e.natural is None and e.modifier == 0:
-        return f"{who} fails the {e.ability} save without rolling{against}."
+        why = ", ".join(getattr(e, "causes", ()))
+        return f"{who} fails the {e.ability} save without rolling{against}{why and f': {why}'}."
     roll = f"{e.roll_total} vs DC {e.dc}{against}"
-    return f"{who} rolls a {e.ability} save: {roll}, {outcome}{_aside(_mode(e))}."
+    # SRD 5.2: "On a success, the zombie drops to 1 Hit Point instead."
+    stands = e.succeeded and e.source_id == "trait:undead-fortitude"
+    outcome += " and drops to 1 HP instead of 0" if stands else ""
+    cover = _COVER_ON_A_SAVE.get(getattr(e, "target_cover", "none"))
+    notes = _mode(e) + _luck(e) + ([cover] if cover else [])
+    return f"{who} rolls a {e.ability} save: {roll}, {outcome}{_aside(notes)}."
 
 
 @_register("concentration_check")
 def _fmt_concentration_check(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
     outcome = "succeeds" if e.succeeded else "fails"
-    return f"{who} rolls a concentration save: {e.roll_total} vs DC {e.dc}, {outcome}."
+    roll = f"{e.roll_total} vs DC {e.dc}"
+    return f"{who} rolls a concentration save: {roll}, {outcome}{_aside(_luck(e))}."
 
 
 @_register("check_rolled")
 def _fmt_check_rolled(e: Any, names: dict[str, str]) -> str:
     who = _who(e.actor_id, names)
-    skill = f" ({e.skill})" if e.skill else ""
+    # An item or a feature names the skill by its code, "slt".
+    named = SKILL_CODE_TO_SLUG.get(e.skill, e.skill) or ""
+    skill = f" ({named.replace('_', ' ')})" if named else ""
     if e.succeeded is None:
         outcome = f"rolls {e.roll_total}"
     else:
-        outcome = f"rolls {e.roll_total}, {'succeeds' if e.succeeded else 'fails'}"
-    return f"{who} makes a {e.ability}{skill} check: {outcome}{_aside(_mode(e))}."
+        against = f" vs DC {e.dc}" if e.dc is not None else ""
+        outcome = f"rolls {e.roll_total}{against}, {'succeeds' if e.succeeded else 'fails'}"
+    return f"{who} makes a {e.ability}{skill} check: {outcome}{_aside(_mode(e) + _luck(e))}."
 
 
 @_register("damage_applied")
@@ -189,8 +223,16 @@ def _fmt_damage_applied(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
     notes = [kind.capitalize() for kind in getattr(e, "adjustments", ())]
     notes += ["overkill"] if e.is_overkill else []
-    sneak = ", Sneak Attack included" if getattr(e, "sneak_attack", False) else ""
-    return f"{who} takes {e.amount} {e.damage_type} damage{sneak}{_aside(notes)}."
+    notes += ["now Bloodied"] if getattr(e, "bloodied", False) else []
+    extra = "".join(
+        f", {_title(feature, names)} included"
+        for feature in ("sneak_attack", "frenzy", "brutal_strike")
+        if getattr(e, feature, False)
+    )
+    # What deals damage on a miss, which the line before tells, and without any act.
+    source = {"mastery:graze": " from Graze", "burning": " from burning"}.get(e.source_id, "")
+    source = " from Potent Cantrip" if getattr(e, "potent_cantrip", False) else source
+    return f"{who} takes {e.amount} {e.damage_type} damage{source}{extra}{_aside(notes)}."
 
 
 @_register("adjudicated")
@@ -218,7 +260,9 @@ def _fmt_action_outcome_text(e: Any, names: dict[str, str]) -> str:
 @_register("condition_applied")
 def _fmt_condition_applied(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
-    return f"{who} is now {e.condition}."
+    beside = getattr(e, "in_the_space_of", None)
+    why = f", as the turn ended in the space of {_who(beside, names)}" if beside else ""
+    return f"{who} is now {e.condition}{why}."
 
 
 @_register("condition_removed")
@@ -326,8 +370,10 @@ def _fmt_effect_applied(e: Any, names: dict[str, str]) -> str:
 
 @_register("effect_expired")
 def _fmt_effect_expired(e: Any, names: dict[str, str]) -> str:
-    label = _effect_label(e, e.effect_id, names)
-    return f"{label} on {_who(e.target_id, names)} ends ({_label(e.reason)})."
+    label, who = _effect_label(e, e.effect_id, names), _who(e.target_id, names)
+    if e.reason == "expended" and e.source is not None and e.source.id == "death-ward":
+        return f"Death Ward keeps {who} at 1 Hit Point, and ends."
+    return f"{label} on {who} ends ({_label(e.reason)})."
 
 
 @_register("concentration_dropped")
@@ -378,7 +424,9 @@ def _fmt_death_save_rolled(e: Any, names: dict[str, str]) -> str:
     tally = (
         f"{made} success{'es' if made != 1 else ''}, {failed} failure{'s' if failed != 1 else ''}"
     )
-    return f"{who} rolls a death save: {e.roll_total} ({_label(e.outcome)}; {tally})."
+    mode = _mode(e) if getattr(e, "advantage", None) else []
+    notes = _aside([_label(e.outcome), tally, *mode, *_luck(e)])
+    return f"{who} rolls a death save: {e.roll_total}{notes}."
 
 
 @_register("stabilized")
@@ -394,6 +442,18 @@ def _fmt_temphp_applied(e: Any, names: dict[str, str]) -> str:
 @_register("reaction_triggered")
 def _fmt_reaction_triggered(e: Any, names: dict[str, str]) -> str:
     return f"{_who(e.actor_id, names)} reacts: {_title(e.reaction_name, names)}."
+
+
+@_register("damage_reduced")
+def _fmt_damage_reduced(e: Any, names: dict[str, str]) -> str:
+    left = f"{e.damage_left} is left" if e.damage_left else "none is left"
+    return f"{_who(e.target_id, names)} takes {e.amount} off the {e.damage_before} damage: {left}."
+
+
+@_register("held_on")
+def _fmt_held_on(e: Any, names: dict[str, str]) -> str:
+    who, feature = _who(e.target_id, names), _title(e.feature_id, names)
+    return f"{feature}: {who} stays up with {e.hp} HP."
 
 
 @_register("recharge_rolled")

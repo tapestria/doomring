@@ -72,13 +72,15 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Final
 
-from dnd5e_engine.activities.actor_stats import skill_ability
+from dnd5e_engine.activities.actor_stats import ABILITY_CODES, skill_ability
+from dnd5e_engine.activities.dice import RolledDice, rolled_expr
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 
 if TYPE_CHECKING:
-    from dnd5e_srd_data.schema.common import DamagePartBlock
+    from dnd5e_srd_data.schema.common import DamagePartBlock, SaveDcBlock
 
     from dnd5e_engine.types.combat import Combatant
 
@@ -296,3 +298,102 @@ def _spellcasting_modifier(ctx: ActivityResolutionContext, token: str) -> int:
     raise MissingSpellcastingAbilityError(
         f"{token!r} requires a spellcasting ability but the caster has none"
     )
+
+
+def rolled_formula(expr: str, ctx: ActivityResolutionContext, *, ability: str | None) -> RolledDice:
+    """``expr`` with its roll-data tokens replaced, rolled off ``ctx.rng``."""
+    return rolled_expr(resolve_roll_data(expr, ctx, ability=ability), ctx.rng)
+
+
+def stated_dc(dc: SaveDcBlock, ctx: ActivityResolutionContext, *, field: str) -> int | None:
+    """The DC an activity states, ``None`` when it has neither a calculation nor
+    a formula. ``field`` names the block in an error (``"save.dc"``).
+
+    * ``"spellcasting"``: ``8 + prof + ability_mod(spellcasting_ability)`` (SRD
+      5.2 Spellcasting, spell save DCs). A caster without one raises.
+    * an ability code (``"str"`` … ``"cha"``): ``8 + prof + ability_mod(code)``,
+      Foundry's ``abilities.<code>.dc``; any formula beside it is not read.
+    * ``"flat"`` or an empty calculation: the formula (Foundry's custom-formula
+      branch), rolled off the seeded rng though the SRD states no dice there.
+    * any other calculation raises rather than defaulting silently.
+    """
+    if dc.calculation == "spellcasting":
+        if ctx.spellcasting_ability is None:
+            raise MissingSpellcastingAbilityError(
+                f"{field}.calculation == 'spellcasting' requires a caster "
+                "spellcasting ability but the context supplies none"
+            )
+        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(ctx.spellcasting_ability)
+    if dc.calculation in ABILITY_CODES:
+        return 8 + ctx.caster_proficiency_bonus + ctx.ability_mod(dc.calculation)
+    if dc.calculation in ("flat", ""):
+        if not dc.formula:
+            return None
+        return rolled_formula(dc.formula, ctx, ability=ctx.spellcasting_ability).total
+    raise ValueError(
+        f"{field}.calculation {dc.calculation!r} is not resolvable "
+        f"(expected 'spellcasting', an ability code, 'flat', or empty)"
+    )
+
+
+def feature_damage(
+    ctx: ActivityResolutionContext, first: str | None, dealt: Iterable[str]
+) -> list[tuple[str, RolledDice]]:
+    """What the caster's features add to this damage roll of the spell, which deals ``dealt``
+    and ``first`` before the rest. No Critical Hit doubles it."""
+    if first is None:
+        return []
+    added = [(first, ctx.spell_damage_bonus)]
+    if "spell_damage" not in ctx.spent_once:
+        added.append((first, ctx.spell_damage_bonus_once))
+        ctx.spent_once.add("spell_damage")
+    if ctx.affinity is not None and ctx.affinity[0] in dealt and "affinity" not in ctx.spent_once:
+        added.append(ctx.affinity)
+        ctx.spent_once.add("affinity")
+    return [(kind, RolledDice(flat_bonus=bonus)) for kind, bonus in added if bonus]
+
+
+def part_damage_type(
+    part: DamagePartBlock, activity_id: str, ctx: ActivityResolutionContext
+) -> str | None:
+    """The single damage type a part applies as.
+
+    * Multi-type list (``[acid, cold, fire, ...]``) models a player CHOICE of one
+      element. The choice is a player-intent INPUT, read from
+      ``ctx.damage_type_choices[activity_id]`` when present (and validated to be one
+      of the offered types). With no choice supplied the FIRST listed type is used
+      and the default is logged at INFO — explicit, not a silent coercion.
+    * Empty list: a DATA defect (the SRD part should carry a type). There is no
+      untyped bucket in ``apply_damage``, so the part is logged loudly
+      (``damage_part_untyped``) and skipped. Tracked as a ``dnd5e-srd-data`` bug
+      (see ``BACKLOG.md``); the resolver must not invent the SRD-correct type.
+    """
+    if not part.types:
+        _LOGGER.warning(
+            "damage_part_untyped activity_id=%s denomination=%s number=%s",
+            activity_id,
+            part.denomination,
+            part.number,
+        )
+        return None
+
+    if len(part.types) == 1:
+        return part.types[0]
+
+    chosen = ctx.damage_type_choices.get(activity_id)
+    if chosen is not None and chosen in part.types:
+        return chosen
+    if chosen is not None:
+        _LOGGER.warning(
+            "damage_type_choice_invalid activity_id=%s chose=%s options=%s",
+            activity_id,
+            chosen,
+            part.types,
+        )
+    _LOGGER.info(
+        "damage_type_defaulted activity_id=%s chose=%s options=%s",
+        activity_id,
+        part.types[0],
+        part.types,
+    )
+    return part.types[0]

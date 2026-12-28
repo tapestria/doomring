@@ -1,7 +1,12 @@
 """The combat seam — open a combat, drive it turn by turn, close it.
 
-This module owns the engine's stateful combat loop and every piece of runtime
-state behind it. Four coroutines are the whole public contract:
+This module owns the engine's stateful combat loop and the registry of running
+combats. What it stands on is in ``dnd5e_engine.combat``: the live state, targeting,
+the folding of events, a monster's plan. Of what moved there, this module still has what
+``__all__`` lists, what it uses itself and what the tests ask it for (``noqa: F401``). Any
+other private name is found only in its own part.
+
+Four coroutines are the whole public contract:
 
 - ``start_combat`` — roll initiative, materialize runtime state, return a
   ``CombatHandle`` you thread through every later call.
@@ -49,7 +54,6 @@ resolved today.
 from __future__ import annotations
 
 import asyncio
-import functools
 import itertools
 import logging
 import pickle  # nosec B403
@@ -58,29 +62,22 @@ import re
 import sys
 import uuid
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from copy import copy
-from dataclasses import dataclass, field, replace
-from typing import Any, Final, Literal, NamedTuple, cast
+from dataclasses import dataclass, replace
+from typing import Any, Final, Literal, cast
 
 from dnd5e_srd_data.schema.common import (
     ActivationBlock,
     AttackActivity,
     AttackBlock,
-    AttackDamageBlock,
     CastActivity,
-    DamageActivity,
-    DamagePartBlock,
     EnchantActivity,
     HealActivity,
-    RangeBlock,
     SaveActivity,
 )
-from dnd5e_srd_data.schema.item import ArmorCategory, Item, Weapon, WeaponProperty
+from dnd5e_srd_data.schema.item import ArmorCategory, Weapon, WeaponProperty
 from dnd5e_srd_data.schema.monster import (
-    ActionCondition,
-    ActionSave,
     CreatureSize,
     Monster,
     MonsterAction,
@@ -93,14 +90,11 @@ from dnd5e_srd_data.schema.spell import (
     SpellComponent,
     SpellDurationUnits,
     SpellEnding,
-    SpellRangeUnits,
 )
-from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from dnd5e_engine.activities.actor_stats import (
     ABILITY_CODES,
     ability_modifier_of,
-    ability_scores_of,
     check_modifier,
     proficiency_bonus_of,
     save_modifier,
@@ -108,20 +102,21 @@ from dnd5e_engine.activities.actor_stats import (
 )
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.attack import (
+    STUDIED_ATTACKS,
+    can_take_strength,
     expected_weapon_damage,
     is_melee_attack,
     is_monk_weapon,
 )
 from dnd5e_engine.activities.build_context import build_activity_context, spell_attack_magnitudes
+from dnd5e_engine.activities.cast import delegate_cast
 from dnd5e_engine.activities.conjuration import (
     CONJURATION_ALLOWLIST,
     CONSTRUCTS,
     ENCHANTED_WEAPON_FLAG,
-    SUMMONED_STAT_BLOCKS,
     SUMMONS,
     TRANSFORM_FORM_FLAG,
     TRANSFORM_RIDERS,
-    UNSUMMONED_ROLL_DATA,
     ConjurationCarrier,
     StatBlockMagnitudes,
     SummonRequest,
@@ -135,66 +130,275 @@ from dnd5e_engine.activities.conjuration import (
     uses_summon_roll_data,
     wild_shape_tier,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext
-from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
-from dnd5e_engine.activities.dice import roll_damage_part
-from dnd5e_engine.activities.effects import effect_id_from_name, is_condition_immune
+from dnd5e_engine.activities.context import (
+    ActivityResolutionContext,
+)
+from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d20_test
+from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
+from dnd5e_engine.activities.effects import (
+    is_condition_immune,
+)
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
-    MULTIATTACK_SLUG,
-    Multiattack,
-    Option,
-    Step,
-    is_offensive,
-    is_spellcasting,
     multiattack_count,
-    read_multiattack,
+    other_damage,
     resolved_activities,
 )
 from dnd5e_engine.activities.monster_choice import (
-    CONDITION_TURNS,
-    OTHER_EFFECT_TURNS,
-    SAVE_FAILS,
     Act,
-    Use,
     best_act,
-    chance,
-    condition_turns,
     turn_damage,
 )
 from dnd5e_engine.activities.passive_stats import (
-    MOVE_WALK_KEY,
     CombatantMovementModes,
     CombatantSenses,
     interpret_passive_stats,
 )
-from dnd5e_engine.activities.preflight import average_damage, unresolvable_formula
 from dnd5e_engine.activities.resolver import resolve_activity
-from dnd5e_engine.activities.save import deal_failed_save_damage, spell_save_dc
-from dnd5e_engine.activities.scale import build_scale_values, feature_owners
+from dnd5e_engine.activities.scale import feature_owners
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS, Teleport
 from dnd5e_engine.areas import (
     AreaAim,
     AreaTemplate,
-    aim_through,
-    area_activity,
-    area_cells,
-    area_template,
-    best_aim,
-    creature_count,
     is_choice,
-    is_harmful,
-    select_affected,
+)
+from dnd5e_engine.combat.area_aiming import (
+    _AREA_INTENTS,
+    _activities_affect_self,
+    _activities_bear_effects,
+    _activities_target_self,
+    _area_cover_origin,
+    _area_origin,
+    _area_plan,
+    _area_source_id,
+    _area_unaimed,
+    _AreaPlan,
+    _delegated_cast,
+    _harms_later,
+    _is_map_cell,
+    _names_outside,
+    _placed_area,
+    _sculpts_around,
+    _spell_is_self_or_targetless,
+)
+from dnd5e_engine.combat.brutal_strike import (
+    FORCEFUL_BLOW,
+    HAMSTRUNG,
+    OFF_BALANCE,
+    brutal_strike_choice,
+    brutal_strike_dice,
+    brutal_strike_refusal,
+    left_by,
+)
+from dnd5e_engine.combat.effect_projection import (
+    _aura_of_protection,
+    _build_hydration_payload,
+    _fold_active_effect_changes,  # noqa: F401
+    _project_target_modifiers,  # noqa: F401
+    _save_entry,
+    _settled_saves,
+    unread_changes,
+)
+from dnd5e_engine.combat.event_folding import (
+    _ANCHOR_FLAG,  # noqa: F401
+    _MONKS_FOCUS,
+    _NO_SPELL,
+    _SIZES,
+    REACTION_FEATURES,
+    _anchor_identity,
+    _attacker_context_kwargs,
+    _begins_concentration,
+    _drop_concentration,
+    _emit,
+    _emit_anchor,
+    _emit_apply_damage,  # noqa: F401
+    _emit_condition_applied,
+    _emit_expiry,
+    _emit_outcome_text,
+    _end_grapple,
+    _end_hold,
+    _end_rage,
+    _end_transform,
+    _end_wild_shape,
+    _expire_effect,
+    _fold_condition_onto_combatant,
+    _following_hp_max,
+    _held_by,
+    _hold_own_unconscious,
+    _hook_area_saves,
+    _hook_ground_at_turn_start,
+    _impose_action_condition,
+    _impose_grapple,
+    _is_own_unconscious_entry,
+    _lay_ground,
+    _leave_roster,  # noqa: F401
+    _monster_context_kwargs,
+    _raise_emanation,
+    _record_death,  # noqa: F401
+    _record_effect_lifecycle_links,
+    _repeat_save,
+    _resolution_emitter,
+    _roll_plain_save,
+    _simultaneous_volley,
+    _sync_legendary_resistance,
+)
+from dnd5e_engine.combat.feature_damage import (
+    CANTRIP_OF_THE_INVOCATIONS,
+    affinity,
+    spell_damage_bonus,
+    spell_damage_bonus_once,
+    strike,
+)
+from dnd5e_engine.combat.intents import (
+    CombatHandle,
+    CombatSeamError,
+    IntentRejectedError,
+    PlayerIntent,
+    ReactionChoice,
+    ReactionOffer,
+    ReactionTrigger,
+    UnknownHandleError,
+)
+from dnd5e_engine.combat.live_state import (
+    _Construct,
+    _LiveCombat,
+    _PendingReaction,
+    _Summon,
+    _Transform,
+)
+from dnd5e_engine.combat.monster_planning import (
+    _ONCE_A_ROUND,
+    _action_area_aim,
+    _best_legendary_act,
+    _build_cast_spell_book,
+    _cast_key,
+    _choose_monster_act,
+    _conditions_at_stake,
+    _damage_by_alignment,
+    _formula_error,
+    _FromHere,
+    _healing_casts,
+    _in_reach,
+    _is_subject,
+    _knocked_out_unasked,
+    _lowest_hp_target,
+    _mark_monster_action_used,
+    _may_be_used_on,
+    _measure_uses,
+    _monster_act_refused,
+    _monster_aim,
+    _monster_area,
+    _monster_attack_context,
+    _monster_cast_context,
+    _monster_cast_level,
+    _monster_is_fleeing,
+    _MonsterPart,
+    _parts_of,
+    _reaches,
+    _refuse_act,
+    _scratch_context_args,
+    _select_monster_targets,
+    _spell_reach_ft,
+    _still_aimed,
+    _synthesize_attack_from_legacy_fields,
+    _too_frail_for_damage,
+    _validated_monster_target,
+    _walks_into_reach,
+)
+from dnd5e_engine.combat.roster import (
+    _SACRED_WEAPON_EFFECT_ID,
+    _SACRED_WEAPON_FLAG,
+    BURNING,
+    _attacks_per_action,
+    _attuned_to,
+    _clamp_movement_budget,
+    _class_levels,
+    _condition_names,
+    _current_actor,
+    _current_stat_block_slug,
+    _dashed_movement,
+    _effective_speed,
+    _endings_of,
+    _escapable_grapple,
+    _feature_use_cap,
+    _feature_use_spent,
+    _features_in_force,
+    _fell,
+    _find_combatant,
+    _flames_on,
+    _granted_feature_slugs,
+    _has_persistent_rage,
+    _Hold,
+    _imbued_with,
+    _increment_feature_use,
+    _insert_into_roster,
+    _is_proficient_with_weapon,
+    _is_wild_shaped,
+    _live_effect,
+    _makes_death_saves,
+    _origin_entity,
+    _out_of_the_fight,
+    _own_attack_magnitudes_of,
+    _own_attacks_per_action,
+    _rage_effect,
+    _remove_from_roster,  # noqa: F401
+    _scale_values_of,
+    _size_of,
+    _stat_block_magnitudes_of,  # noqa: F401
+    _target_kind_for,
+    _transform_of,
+    _turned_by,
+    _update_combatant,
+    _uses_roll_data,
+    _ways_out,
+    can_use_mastery,
+)
+from dnd5e_engine.combat.targeting import (
+    _affordable_prefix,
+    _allied_ids,
+    _areas_against,
+    _blindsight_reaches_zone,
+    _cell_feared,
+    _cleave_available,
+    _cleave_candidate,
+    _combatant_can_see,
+    _condition_check_sources,
+    _condition_source_entity,
+    _fear_source_in_sight,  # noqa: F401
+    _grappled_by_map,
+    _hostile_adjacent_to_attacker,
+    _id_reaches,
+    _in_range_with_los,
+    _is_enemy,
+    _marks_to_move,
+    _monster_attack_range_ft,
+    _movement_by_cell,
+    _occupied_cells,
+    _pack_tactics_map,  # noqa: F401
+    _pierces_invisibility,  # noqa: F401
+    _range_ft,
+    _side_of,  # noqa: F401
+    _sneak_ally_adjacent_map,
+    _spaces_in_the_way,
+    _spares_turned,
+    _step_is_told,
+    _target_beyond_normal_range_map,
+    _target_cover_map,
+    _target_distance_map,
+    _target_help_advantage_map,  # noqa: F401
+    _target_visibility_maps,  # noqa: F401
+    _versatile_grip_applies,
+    _walks_all,
+    _weapon_attack_range_ft,
+    _weapon_melee_reach_ft,
+    _within_5_ft,
 )
 from dnd5e_engine.death_saves import DeathSaveState, roll_death_save
 from dnd5e_engine.events import (
     Ability,
-    ActionOutcomeText,
     ActorMoved,
     Adjudicated,
-    AdvantageMode,
-    AdvantageSource,
     AreaTargeted,
     AttackFailed,
     AttackRolled,
@@ -202,29 +406,20 @@ from dnd5e_engine.events import (
     CastFailedReason,
     CheckRolled,
     CombatantJoined,
-    CombatantLeft,
-    CombatantLeftReason,
     CombatantMoved,
     CombatEnded,
     CombatEvent,
-    ConcentrationCheck,
-    ConcentrationDropped,
     ConditionApplied,
     ConditionRemoved,
     ConditionType,
     DamageApplied,
     DamageType,
     DashTaken,
-    Death,
     EffectApplied,
-    EffectExpired,
-    EffectExpiryReason,
     HealingApplied,
     IntentSubmitted,
     IntentType,
-    KnockedOut,
     LegendaryActionUsed,
-    LegendaryResistanceUsed,
     MoveFailed,
     ReactionTriggered,
     RechargeRolled,
@@ -236,74 +431,68 @@ from dnd5e_engine.events import (
     TurnEnded,
     TurnPhase,
     TurnStarted,
-    Unconscious,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.outcome import (
     CombatOutcome,
-    DeathRecord,
-    KnockOutRecord,
-    LootDrop,
 )
 from dnd5e_engine.rest import (
-    FEATURE_USE_COUNTER_PREFIX,
+    FEATURE_USE_COUNTER_PREFIX,  # noqa: F401
     ITEM_USE_COUNTER_PREFIX,
     SLOTLESS_CAST_COUNTER_PREFIX,
 )
 from dnd5e_engine.rules.character import (
-    extra_attack_count,
     leveled_feature_slugs,
     mastery_categories,
-    names_weapon,
     styles_from_feats,
     weapon_mastery_count,
 )
 from dnd5e_engine.rules.conditions import (
+    AUTO_FAIL_STR_DEX,
     Condition,
-    active_condition_names,
     conditions_block_actions,
-    conditions_hindering_checks,
     d20_test_penalty,
-    exhaustion_level_of,
     is_condition_active,
-    project_passive_check_modifiers,
-    project_passive_damage_modifiers,
-    project_passive_save_modifiers,
-    project_speed,
 )
 from dnd5e_engine.rules.dice import ability_modifier, proficiency_bonus
-from dnd5e_engine.rules.effects import filter_changes_by_bucket
-from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
-from dnd5e_engine.rules.uses import UsesRollData, evaluate_uses_formula
-from dnd5e_engine.spatial import CoverDegree, GridTopology, SpatialTopology, cell_id, parse_cell
+from dnd5e_engine.spatial import GridTopology, SpatialTopology, cell_id, parse_cell
 from dnd5e_engine.specs import (
     Adjudication,
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.spell_clauses import (
+    ITEMS_THAT_BIND,
+    NOT_ON_THE_UNWILLING,
+    can_affect,
+    can_be_bound,
+)
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     attack_count,
     cast_activities,
+    cast_options,
     counted_activity,
     creatures_affected,
+    damage_choices,
     follows_a_hit,
-    on_hit_extra_damage,
+    lasting_emanation,
+    lasting_ground,
     only_on_its_caster,
+    resistance_choices,
     spell_component_metadata,
 )
 from dnd5e_engine.turn_lifecycle import (
-    TurnLifecycle,
     run_round_start,
     run_turn_end,
     run_turn_start,
 )
-from dnd5e_engine.types.combat import BehaviorProfile, Combatant, MonsterActionUses, WornArmor
+from dnd5e_engine.types.combat import Combatant, MonsterActionUses, WornArmor
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import (
+    UNTIL_END_OF_TURN,
     ActiveEffect,
-    ActiveEffectChange,
     ActiveEffectDuration,
     EffectSource,
 )
@@ -313,495 +502,9 @@ from dnd5e_engine.views import (
     BonusAttackKind,
     BonusAttackPayment,
     LiveCombatView,
-    WayOut,
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-# ── Typed boundary-input models ─────────────────────────────────────────────
-#
-# PartyMemberSpec, EncounterMemberSpec, GridScene live in
-# ``dnd5e_engine.specs`` (imported above). They are pure value-typed payloads
-# the host passes into ``start_combat`` and have no app.* dependencies.
-
-# SRD §Reactions — the closed set of trigger conditions the pre-armed reaction
-# queue recognizes. Typed-semantics rule: a field over
-# a closed set is a Literal, never bare str. These three are the exact values
-# ``PlayerIntent.reaction_trigger``'s own docstring already named as its
-# intended examples.
-ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]
-
-
-@dataclass(frozen=True)
-class ReactionOffer:
-    """A Reaction a creature could take now: what ``start_combat``'s
-    ``choose_reaction`` is asked about.
-
-    ``slot_level`` is the lowest slot that pays for the spell, ``None`` for a cast
-    without one. ``attack_total`` and ``armor_class`` are set for
-    ``"hit_by_attack"``, the attack total having hit that Armor Class (cover
-    included); ``triggering_spell_id`` for the other two triggers.
-    """
-
-    reactor_id: str
-    spell_id: str
-    slot_level: int | None
-    trigger: ReactionTrigger
-    triggering_actor_id: str
-    attack_total: int | None = None
-    armor_class: int | None = None
-    triggering_spell_id: str | None = None
-
-
-#: Answers a ``ReactionOffer``: does the creature take that Reaction?
-type ReactionChoice = Callable[[ReactionOffer], bool]
-
-# SRD 5.2 granted dice a creature spends on its own roll. One today: "That
-# creature gains one of your Bardic Inspiration dice."
-GrantedDie = Literal["feature_grant:bardic-inspiration"]
-
-
-class PlayerIntent(BaseModel):
-    """A PC's submitted intent for the current turn.
-
-    The seam carries the union of optional asset references the intent-
-    to-IR resolver consumes. The orchestrator chooses the right slot by
-    ``intent_type`` (e.g. ``"attack"`` consumes ``weapon_id``;
-    ``"cast_spell"`` consumes ``spell_id``; ``"use_item"`` consumes
-    ``item_id``); ``feature_id`` rides alongside for class-feature
-    activations (``"use_feature"``).
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    intent_type: IntentType
-    spell_id: str | None = None
-    target_id: str | None = None
-    # C17 — SRD 5.2 "one creature or several": per-instance targets for a spell
-    # whose activity carries a ``target.affects.count`` formula (Magic Missile
-    # darts, Hold Person's extra Humanoids; duplicates = several darts on one
-    # creature), or the creatures an area of "up to N creatures" affects (Slow,
-    # Mass Cure Wounds: at most N, no repeats). Ignored (with ``target_id`` used)
-    # for activities without a count.
-    target_ids: tuple[str, ...] | None = None
-    item_id: str | None = None
-    weapon_id: str | None = None
-    feature_id: str | None = None
-    # SRD §Channel Divinity — the specific activity to resolve when a
-    # USE_FEATURE names a multi-activity feature that is a repertoire of
-    # ALTERNATIVES (Channel Divinity: Divine Spark Heal vs Save vs Turn Undead;
-    # Cunning Strike's four options). Names one of the feature's activity ids.
-    # ``None`` (the common case) leaves single-activity features unchanged and
-    # keeps the safe no-op reject for a multi-activity feature (never guess).
-    # On a ``cast_spell``: which of ``spellcasting.cast_options`` the caster
-    # picks (Hex's ability, Enlarge or Reduce, a wall or a ring); ``None`` picks
-    # the first.
-    activity_id: str | None = None
-    slot_level: int | None = None
-    # Charges to spend on a variable-cost item invocation (wand upcast).
-    # Validated by the use_item charge gate against consumption.scaling.
-    charges_to_spend: int | None = Field(default=None, ge=1)
-    # SRD 5.2 Lay on Hands: "draw power from the pool of healing to restore a
-    # number of Hit Points to that creature, up to the maximum amount remaining
-    # in the pool." The points a ``use_feature`` draws from an activity whose
-    # own-pool cost scales by amount (Foundry ``consumption.scaling``): both its
-    # ``@scaling`` value and what it spends. Omitted → 1. Refused with
-    # ``CastFailed(reason="invalid_charge_spend")`` on an activity that doesn't
-    # scale by amount, or above the points left. Ignored by other intent types.
-    pool_points: int | None = Field(default=None, ge=1)
-    # SRD 5.2 Bardic Inspiration: "Once within the next hour when the creature
-    # fails a D20 Test, the creature can roll the Bardic Inspiration die and add
-    # the number rolled to the d20, potentially turning the failure into a
-    # success." On an ``attack``: roll the die the attacker holds if the attack
-    # roll misses — a hit or a natural 1 keeps it banked. No die to roll →
-    # ``AttackFailed(reason="no_granted_die")`` before anything is spent.
-    # Ignored by other intent types (saves and checks carry no such choice).
-    redeem_granted_die: GrantedDie | None = None
-    # SRD §Reactions — the trigger condition a ``"ready"`` intent pre-arms
-    # 's pending-reaction queue). Consumed by
-    # ``_pop_pending_reaction`` / ``_drain_targeted_reactions`` when a
-    # matching triggering intent is later submitted by any combatant.
-    reaction_trigger: ReactionTrigger | None = None
-    # SRD §Movement — the destination cell id (``cell_id(col, row)``) of a
-    # ``"move"``; also the space a conjuration names (Spiritual Weapon's force,
-    # Summon Dragon's spirit), where a teleport leads (Misty Step), and the point
-    # of an area: where a Sphere, a Cylinder or a Cube within range is placed, or
-    # what a Cone, a Line or a Cube that starts at the actor is aimed through. An
-    # area's cell counts before ``target_id``.
-    target_zone_id: str | None = None
-    # C16 — SRD 5.2 §Areas of Effect: a Cone / Line / Cube "extends … in a
-    # direction its creator chooses". Grid offset vector ``(dcol, drow)``; only
-    # the sign of each component matters (one of the 8 grid directions). When
-    # omitted for a directional template the orchestrator picks the direction that
-    # covers ``target_zone_id`` or ``target_id``. A Cube within range is placed at
-    # that point; given a direction and no ``target_zone_id``, it extends from the
-    # actor's own space. Ignored for sphere / cylinder and non-AoE intents.
-    direction: tuple[int, int] | None = None
-    # SRD 5.2 "Each creature of your choice in a 5-foot-radius Sphere" — the
-    # creatures an area of your choice spares. ``None`` (the default) spares
-    # the actor's allies and the actor itself when the area harms (a save or
-    # damage), and its enemies when it helps; ``()`` spares nobody, so the
-    # actor opts itself in. Also whom an Evoker's Sculpt Spells protects from an
-    # Evocation spell's area: at most 1 plus the spell's level, creatures it can
-    # see, never itself. Refused with ``target_invalid`` before anything is
-    # spent when an id is not in the combat, or when an attack, cast, item use
-    # or feature use resolves neither. Other intents ignore it.
-    excluded_target_ids: tuple[str, ...] | None = None
-    # SRD 5.2 Saving Throws: "If you don't want to resist the effect, you can
-    # choose to fail the save without rolling." The creatures that choose so for
-    # every save this intent asks of them. An id that makes no save changes
-    # nothing.
-    willing_target_ids: tuple[str, ...] = ()
-    # SRD §Combat — Dash / Disengage budget choice. False → Action (default).
-    # True → Bonus Action: for ``dash`` and ``disengage`` only with Cunning
-    # Action among the granted features (SRD 5.2 Rogue 2), else
-    # ``IntentRejectedError("no_action_economy")``.
-    # On an Unarmed Strike ``attack`` by an attacker whose Martial Arts is
-    # active it asks for SRD 5.2's "Bonus Unarmed Strike. You can make an
-    # Unarmed Strike as a Bonus Action.", before or after the Attack action
-    # (which keeps the turn open for it); without Martial Arts it changes
-    # nothing there (an Attack-action swing).
-    use_bonus_action: bool = False
-    # SRD 5.2 Unarmed Strike — Shove: "you either push it 5 feet away or
-    # cause it to have the Prone condition" — the shover's pre-declared
-    # choice (no player-facing choice prompt exists at this seam). False
-    # (default) -> Prone; True -> a 5-ft forced push via ``push_combatant``.
-    # Duck-typed hosts that never set this field keep the default Prone
-    # behaviour unaffected.
-    shove_push: bool = False
-    # SRD 5.2 Versatile property — "The weapon deals that damage when used
-    # with two hands to make a melee attack." The attacker's pre-declared
-    # grip choice for THIS attack (no player-facing choice prompt exists at
-    # this seam). False (default) keeps the one-handed die. Ignored unless
-    # the weapon carries ``WeaponProperty.VERSATILE`` and the attack is an
-    # actual melee swing (a two-handed grip declared on a thrown/ranged use
-    # of the same weapon is ignored, per SRD "to make a melee attack").
-    two_handed: bool = False
-    # SRD 5.2 §Rituals: "To cast a spell as a Ritual, a spellcaster must have
-    # it prepared" — the Ritual version "takes 10 minutes longer to cast than
-    # normal, but it doesn't expend a spell slot." The turn economy has no
-    # room to host that extra 10 minutes, so in combat this flag is a hard
-    # reject (``CastFailed(reason="ritual_in_combat")``, slot untouched).
-    # Out-of-combat rituals resolve via ``spellcasting.resolve_ritual_cast``.
-    as_ritual: bool = False
-    # SRD 5.2 Wild Shape: "you shape-shift into a Beast form that you have
-    # learned for this feature"; Polymorph: "That form can be any Beast you
-    # choose that has a Challenge Rating equal to or less than the target's".
-    # The corpus monster slug of the chosen form, for a ``use_feature`` of
-    # Wild Shape or a ``cast_spell`` of Polymorph; a missing or illegal form is
-    # refused with ``CastFailed(reason="invalid_form")`` before anything is
-    # spent. Ignored by other intents.
-    form_id: str | None = None
-    # SRD 5.2 Wild Shape: "Your game statistics are replaced by the Beast's
-    # stat block". An action slug on the actor's current stat block (its Beast
-    # form, or a monster's own): an ``attack`` that makes one attack with that
-    # action instead of a weapon. An action the stat block lacks, or one that
-    # makes no attack roll, is refused with
-    # ``AttackFailed(reason="action_unavailable")``. Ignored by other intents.
-    stat_block_action_id: str | None = None
-    # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
-    # Hit Points with a melee attack, you can instead reduce the creature to 1
-    # Hit Point. The creature then has the Unconscious condition." The
-    # attacker's choice for THIS attack: every melee hit it lands this intent
-    # pulls the blow. Refused with ``IntentRejectedError("knock_out_not_melee")``
-    # before anything is spent when any attack it resolves is not a melee
-    # attack: a ranged weapon, a Thrown melee weapon at a target beyond its
-    # reach, a multiattack with a ranged part. A save-based rider after the hit
-    # is not pulled. Ignored by other intent types.
-    knock_out: bool = False
-    # SRD 5.2 Divine Spark: "the creature takes Necrotic or Radiant damage (your
-    # choice)". The damage type a ``use_feature`` activity deals when its damage
-    # offers several; it must be one of them, or the intent is refused with
-    # ``CastFailed(reason="invalid_damage_type")`` before anything is spent.
-    # ``None`` takes the first type the data lists. Breath Weapon deals "the
-    # type determined by your Draconic Ancestry trait": the user's
-    # ``chosen_traits`` decide it when they hold one. Ignored by other intents.
-    damage_type: DamageType | None = None
-
-    @field_validator("direction")
-    @classmethod
-    def _direction_nonzero(cls, value: tuple[int, int] | None) -> tuple[int, int] | None:
-        if value is not None and value == (0, 0):
-            raise ValueError("direction must be a nonzero grid vector")
-        return value
-
-    @field_validator("excluded_target_ids")
-    @classmethod
-    def _excluded_ids_distinct(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
-        if value is not None and ("" in value or len(set(value)) != len(value)):
-            raise ValueError("excluded_target_ids must be distinct, non-empty ids")
-        return value
-
-
-# ── Public handle ───────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class CombatHandle:
-    """Opaque handle to a running combat (registry key)."""
-
-    handle_id: str
-
-
-# ── Typed seam exceptions ───────────────────────────────────────────────────
-
-
-class CombatSeamError(Exception):
-    """Base class for typed errors raised by the public combat seam."""
-
-
-class UnknownHandleError(CombatSeamError):
-    """Raised when a seam call references a handle not in the registry."""
-
-
-class IntentRejectedError(CombatSeamError):
-    """Raised when ``submit_player_intent`` rejects an intent.
-
-    Carries a typed ``reason`` so callers can branch on the rejection
-    cause without re-parsing the error message.
-    """
-
-    RejectionReason = Literal[
-        "actor_not_in_initiative",
-        "not_actor_turn",
-        "combat_ended",
-        "no_action_economy",
-        "actor_incapacitated",
-        # The actor is dead (``Combatant.is_alive`` False, so in
-        # ``LiveCombatView.dead_ids``): its turn takes ``pass`` and nothing
-        # else. A dying character is alive and Unconscious, which is
-        # ``actor_incapacitated``.
-        "actor_dead",
-        "target_invalid",
-        # A ``ready`` whose spell nothing would ever fire (``_reject_ready_that_never_fires``).
-        "trigger_invalid",
-        # SRD 5.2 Unarmed Strike — Grapple/Shove: the target must be within
-        # reach (5 ft). Mirrors ``CastFailedReason``'s "out_of_range" but as
-        # a direct raise (like Help's "target_invalid") since neither option
-        # has a dedicated ``...Failed`` event.
-        "out_of_range",
-        # SRD 5.2 Prone, Restricted Movement — ``stand_up`` has no dedicated
-        # ``...Failed`` event (like Grapple/Help above), so its two failure
-        # modes raise directly. Mirrors ``MoveFailed.reason``'s identically
-        # named members (a separate Literal on the move-intent event) —
-        # same SRD rule, different seam.
-        "speed_zero",
-        "insufficient_movement",
-        # C18 §Monster action economy — ``advance_monster_turn(legendary=True)``
-        # when no encounter member currently qualifies (see
-        # ``_eligible_legendary_actor``).
-        "no_legendary_action",
-        # C18 §Monster action economy — ``resolve_legendary_resistance``
-        # when ``entity_id`` is not an encounter member with the Legendary
-        # Resistance trait, or has no unarmed use left in its per-day pool.
-        "no_legendary_resistance",
-        # SRD 5.2 Knocking Out a Creature — ``PlayerIntent.knock_out`` on an
-        # ``attack`` that is not a melee attack (a ranged weapon, a Thrown
-        # weapon beyond its reach, or a spell's own attack).
-        "knock_out_not_melee",
-    ]
-
-    def __init__(self, reason: RejectionReason, detail: str) -> None:
-        super().__init__(f"{reason}: {detail}")
-        self.reason = reason
-        self.detail = detail
-
-
-def _weapon_attack_range_ft(weapon: Weapon | None) -> tuple[int, int] | None:
-    """Resolve the effective attack range BANDS for a typed weapon, in feet.
-
-    Returns ``(normal, max)`` — SRD 5.2 §Range: "Your attack roll has
-    Disadvantage when your target is beyond normal range, and you can't
-    attack a target beyond long range." A distance ``<= normal`` rolls
-    plain; ``normal < distance <= max`` rolls with Disadvantage (a LEGAL
-    attack — ``"range:long"`` in ``attack.py``); ``distance > max`` is
-    illegal (``AttackFailed(reason="out_of_range")``).
-
-    Reads the typed ``Weapon.range`` block (lib loader):
-
-      * a melee weapon (``range.kind == "melee"``) WITHOUT the ``thrown``
-        property reaches 5ft, or 10ft when it carries the ``reach``
-        property (glaive/halberd/pike) — both bands equal, so an ordinary
-        melee swing never rolls the disadvantage tier. ``range.value`` is
-        NOT the melee reach — Foundry leaves it ``None`` for standard melee
-        and reuses it for the THROWN range on thrown weapons (dagger=20,
-        handaxe=20), so deriving reach from the ``reach`` property
-        reproduces the old wrapper's ``reach_ft`` (5/10) faithfully;
-      * a ranged weapon (crossbow/bow) carries ``range.value`` as its
-        normal band and ``range.long`` as its max band (falling back to
-        ``range.value`` when a weapon carries no distinct long band);
-      * a MELEE weapon WITH the ``thrown`` property (dagger, handaxe) can
-        also be thrown (SRD §Thrown): within melee reach it's an ordinary
-        melee swing, and beyond reach out to ``range.value`` it's an
-        ordinary (un-penalized) thrown attack, so its normal band is
-        ``max(reach, range.value)``; the disadvantage tier then runs from
-        there out to ``range.long`` (falling back to ``range.value`` — or
-        ``reach`` if that too is absent). SRD §Thrown also pins the
-        governing ability: "use the same ability modifier for the attack
-        and damage rolls that you use for a melee attack with that
-        weapon" — automatic here, since ``_weapon_default_ability`` keys
-        off ``weapon_category``/``finesse``, not distance.
-
-    Returns ``None`` when the weapon is missing or carries no usable
-    range — the orchestrator skips the gate in that case.
-    """
-    if weapon is None:
-        return None
-    rng = weapon.range
-    if rng.kind == "melee":
-        reach = _weapon_melee_reach_ft(weapon)
-        if WeaponProperty.THROWN not in weapon.properties:
-            return reach, reach
-        thrown_normal = rng.value if isinstance(rng.value, int) and rng.value > 0 else None
-        if thrown_normal is None:
-            return reach, reach
-        thrown_band = max(reach, thrown_normal)
-        thrown_long = rng.long if isinstance(rng.long, int) and rng.long > 0 else thrown_normal
-        return thrown_band, max(thrown_band, thrown_long)
-    ranged_normal = rng.value if isinstance(rng.value, int) and rng.value > 0 else None
-    if ranged_normal is None:
-        return None
-    long_band = rng.long if isinstance(rng.long, int) and rng.long > 0 else ranged_normal
-    return ranged_normal, max(ranged_normal, long_band)
-
-
-def _weapon_melee_reach_ft(weapon: Weapon) -> int:
-    """SRD 5.2 Reach property: "This weapon adds 5 feet to your reach when you
-    attack with it" — 10 ft for a Reach weapon, 5 ft for any other."""
-    return 10 if WeaponProperty.REACH in weapon.properties else 5
-
-
-def _versatile_grip_applies(weapon: Weapon | None, distance_ft: int | None) -> bool:
-    """SRD 5.2 Versatile — "The weapon deals that damage when used with two
-    hands to make a melee attack."
-
-    ``True`` only when ``weapon`` carries ``WeaponProperty.VERSATILE`` AND
-    this particular swing is an actual melee attack, not a ranged one. A
-    Versatile weapon is always melee-kind, but a handful (Spear, Trident)
-    ALSO carry Thrown, so the same weapon can be thrown at range — reuses
-    the reach-band classification from ``_weapon_attack_range_ft``: beyond
-    melee reach (5ft, or 10ft with Reach) the swing is a thrown attack, and
-    a two-handed grip declared for it is ignored (SRD "to make a melee
-    attack"). ``distance_ft is None`` (an untracked position) is treated as
-    within reach.
-    """
-    if weapon is None or WeaponProperty.VERSATILE not in weapon.properties:
-        return False
-    if WeaponProperty.THROWN in weapon.properties and distance_ft is not None:
-        reach = 10 if WeaponProperty.REACH in weapon.properties else 5
-        if distance_ft > reach:
-            return False
-    return True
-
-
-def _target_beyond_normal_range_map(
-    live: _LiveCombat, actor_id: str, weapon: Weapon | None, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """Per-target SRD 5.2 §Range disadvantage flag — True iff the live
-    attacker→target distance is beyond the weapon's NORMAL band (but, by
-    construction, never beyond its MAX band: ``_pc_attack_out_of_range``
-    already rejected that case upstream, before this map is even built).
-    Threaded into ``ActivityResolutionContext.target_beyond_normal_range``
-    so ``attack.py`` can append the ``"range:long"`` disadvantage source
-    without importing the spatial seam — mirrors ``_target_distance_map``.
-
-    ``None`` bands (no weapon, or a weapon with no usable range) and an
-    unreachable/untracked pair simply produce an empty map (the row stays
-    inert), matching every other per-target sidecar in this module.
-    """
-    bands = _weapon_attack_range_ft(weapon)
-    if bands is None:
-        return {}
-    normal, _max_band = bands
-    caster_zone = live.actor_zone.get(actor_id)
-    if caster_zone is None:
-        return {}
-    out: dict[str, bool] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        distance = live.topology.distance_ft(caster_zone, target_zone)
-        if distance is not None:
-            out[target.entity_id] = distance > normal
-    return out
-
-
-def _monster_attack_range_ft(activities: Sequence[Any], melee_reach_ft: int) -> int | None:
-    """Resolve a monster turn's effective attack range from typed activities.
-
-    The range gate keys off the FIRST offensive activity the turn will resolve
-    (multiattack fans out to homogeneous sub-attacks, so the first activity's
-    range governs the whole turn — matching the legacy single ``range_ft`` the
-    loader wrapper carried). Only an explicit ``AttackActivity`` yields a
-    finite reach the movement gate should honor:
-
-      * an explicit numeric ``units == "ft"`` range (e.g. a ``"80"`` shortbow
-        band) is used verbatim;
-      * Foundry melee attacks ship ``units == "self"`` / no value (reach is
-        implied), so they fall back to the monster's ``Combatant.melee_reach_ft``
-        (5 by default, 10 for reach creatures) — reproducing the old
-        ``range_ft == 5`` melee wrappers.
-
-    A non-``AttackActivity`` offensive activity (a ``SaveActivity``)
-    splits two ways:
-
-      * a self-centered AoE (breath weapon: ``range.units == "self"`` OR a
-        populated ``target.template.type``) carries NO movement reach — the
-        monster resolves the save/effect from its current position, so we
-        return ``None`` and the caller skips the gate (treating a self/template
-        AoE as melee reach was the regression that forced dragons to close to
-        5ft);
-      * a ranged single-target save (giant-spider web ~60ft, mummy
-        dreadful-glare ~30ft: ``range.units == "ft"`` with a real positive
-        value and no measured template) is a genuine ranged gate — the monster
-        must be within that range and closes the distance if it is not.
-
-    Returns ``None`` when no offensive activity carries a usable finite reach —
-    the caller then skips the movement gate (the legacy ``range_ft`` absence
-    did the same).
-    """
-    for activity in activities:
-        if not isinstance(activity, (AttackActivity, SaveActivity)):
-            continue
-        if not isinstance(activity, AttackActivity):
-            # A non-attack offensive activity (SaveActivity). Two shapes:
-            #   * self-centered AoE (breath weapon): ``range.units == "self"``
-            #     OR a measured ``target.template.type`` — resolves from
-            #     position, NO movement gate (return None);
-            #   * ranged single-target save (giant-spider web ~60ft, mummy
-            #     dreadful-glare ~30ft): ``range.units == "ft"`` with a real
-            #     positive value and no measured template — a real ranged gate
-            #     the monster must close to satisfy.
-            rng = activity.range
-            template_type = activity.target.template.type
-            if rng.units == "self" or template_type:
-                return None
-            if rng.units == "ft" and rng.value is not None:
-                try:
-                    parsed = int(rng.value)
-                except ValueError:
-                    parsed = 0
-                if parsed > 0:
-                    return parsed
-            return None
-        rng = activity.range
-        if rng.units == "ft":
-            value = rng.value
-            if value is not None:
-                try:
-                    parsed = int(value)
-                except ValueError:
-                    parsed = 0
-                if parsed > 0:
-                    return parsed
-            # ``units == "ft"`` with an empty/zero value is an explicit "no
-            # range" datum, not a melee attack — fall through to reach.
-        # Foundry melee (``units == "self"``) or an unusable ft value: the
-        # monster's reach governs.
-        return melee_reach_ft if melee_reach_ft > 0 else None
-    return None
 
 
 def _recharge_threshold(notation: str) -> int:
@@ -831,15 +534,6 @@ def _hydrate_monster_action_uses(monster: Monster) -> dict[str, MonsterActionUse
     return uses
 
 
-#: SRD 5.2 Adult Red Dragon, Fiery Rays: "The dragon can't take this action again
-#: until the start of its next turn." Some records look up the time ("until the start
-#: of the …"); no action says another one.
-_ONCE_A_ROUND: Final = "can't take this action again"
-#: SRD 5.2 Kraken, Toxic Ink: "originating from the kraken while it is underwater". The
-#: grid has no water, so nothing is.
-_UNDERWATER: Final = "while it is underwater"
-
-
 def _legendary_resistance_max(monster: Monster) -> int:
     """SRD 5.2 Legendary Resistance's "N/Day" pool size.
 
@@ -860,87 +554,6 @@ def _legendary_resistance_max(monster: Monster) -> int:
             match = re.search(r"(\d+)/Day", trait.name)
             return int(match.group(1)) if match else 3
     return 0
-
-
-def _sync_legendary_resistance(live: _LiveCombat, pre_event_count: int) -> None:
-    """C18 §Monster action economy — reconcile Legendary Resistance state
-    after a resolution that may have rolled a save.
-
-    Scans ``live.event_log[pre_event_count:]`` for ``LegendaryResistanceUsed``
-    (the "read the events" pattern the reaction drains use) and, for each
-    one not yet processed, decrements the AUTHORITATIVE
-    ``Combatant.legendary_resistances_remaining`` and
-    ``live.legendary_resistance_armed`` — the per-resolution hydration
-    payload the primary conversion (``save_primitive.roll_save``) actually
-    mutated was a disposable COPY (``_build_hydration_payload``), so this is
-    the one place those two canonical stores are written down for THAT path.
-
-    Idempotent: every processed event's log index is recorded in
-    ``live.legendary_resistance_applied_event_indices`` and never processed
-    again. The orchestrator-level save paths
-    (``_emit_legendary_resistance_used``) record their index at emit time —
-    they already decremented both stores directly — so a scan window that
-    wraps one of them (the concentration check fires from INSIDE
-    ``resolve_activity``) skips it, and two overlapping windows can never
-    double-decrement either. The set is bounded by the combat's total
-    Legendary Resistance uses.
-
-    A no-op when the resolution converted nothing (the common case — every
-    currently-legal combat is byte-identical).
-    """
-    for index, ev in enumerate(live.event_log[pre_event_count:], start=pre_event_count):
-        if not isinstance(ev, LegendaryResistanceUsed):
-            continue
-        if index in live.legendary_resistance_applied_event_indices:
-            continue
-        live.legendary_resistance_applied_event_indices.add(index)
-        armed = live.legendary_resistance_armed.get(ev.actor_id, 0)
-        if armed > 0:
-            live.legendary_resistance_armed[ev.actor_id] = armed - 1
-        bearer = _find_combatant(live, ev.actor_id)
-        if bearer is not None:
-            bearer.legendary_resistances_remaining = ev.uses_remaining
-
-
-def _consume_armed_legendary_resistance(live: _LiveCombat, target: Combatant) -> int | None:
-    """SRD 5.2 Legendary Resistance ("If the monster fails a saving throw, it
-    can choose to succeed instead") for the orchestrator-level save rolls
-    that bypass the typed activity resolver entirely (the end-of-turn repeat
-    save, the concentration check, and the Grapple/Shove unarmed-option save)
-    — ``activities/save_primitive.roll_save`` never runs for any of these, so
-    its conversion never sees them. Death saves are OUT OF SCOPE by design —
-    a death save has no DC/pass-fail shape this gate applies to.
-
-    Mirrors the primary conversion's gate exactly: a no-op (``None``) unless
-    ``target`` has an armed use (``live.legendary_resistance_armed``) AND at
-    least one use remains (``Combatant.legendary_resistances_remaining``). On
-    a hit, decrements both AUTHORITATIVE stores directly (no disposable
-    hydration copy is in play on these paths) and returns the NEW remaining
-    count. It emits nothing: the caller flips its own ``succeeded`` flag,
-    emits its roll (a ``SaveRolled``, or the concentration check's
-    ``ConcentrationCheck``) with the converted outcome, THEN calls
-    ``_emit_legendary_resistance_used`` — the event's documented "after the
-    roll it converts" order. Draws no dice.
-    """
-    armed = live.legendary_resistance_armed.get(target.entity_id, 0)
-    if armed <= 0 or target.legendary_resistances_remaining <= 0:
-        return None
-    live.legendary_resistance_armed[target.entity_id] = armed - 1
-    target.legendary_resistances_remaining -= 1
-    return target.legendary_resistances_remaining
-
-
-def _emit_legendary_resistance_used(live: _LiveCombat, target_id: str, uses_remaining: int) -> None:
-    """Emit the ``LegendaryResistanceUsed`` for a conversion
-    ``_consume_armed_legendary_resistance`` already applied, and record its
-    log index in ``live.legendary_resistance_applied_event_indices`` so an
-    enclosing ``_sync_legendary_resistance`` window (the concentration check
-    fires from INSIDE ``resolve_activity``) never decrements it a second
-    time. Callers invoke this AFTER their own ``SaveRolled`` /
-    ``ConcentrationCheck``.
-    """
-    _emit(live, LegendaryResistanceUsed(actor_id=target_id, uses_remaining=uses_remaining))
-    live.legendary_resistance_applied_event_indices.add(len(live.event_log) - 1)
 
 
 def _legendary_action_uses_max(monster: Monster) -> int:
@@ -1088,246 +701,6 @@ def _apply_regeneration(live: _LiveCombat, current: Combatant, monster: Monster)
             return
 
 
-def _monster_is_fleeing(monster: Combatant) -> bool:
-    """Replicate the legacy behavior-based flee / low-HP gate.
-
-    Faithful port of ``monster_ai.select_monster_action`` (monster_ai.py:163-171):
-    an AGGRESSIVE monster passes below 10% HP, a RANGED one below 25%; DEFENSIVE
-    monsters never flee. Asked before an act is chosen.
-    """
-    try:
-        profile = BehaviorProfile(monster.behavior_profile)
-    except ValueError:
-        profile = BehaviorProfile.AGGRESSIVE
-    hp_ratio = monster.hp_current / monster.hp_max if monster.hp_max > 0 else 0.0
-    flee_threshold = 0.25 if profile == BehaviorProfile.RANGED else 0.10
-    return profile != BehaviorProfile.DEFENSIVE and hp_ratio < flee_threshold
-
-
-def _in_range_with_los(topology: SpatialTopology, a: str, b: str, range_ft: int) -> bool:
-    """True iff ``b`` is within ``range_ft`` of ``a``, ``a`` has line of sight to
-    ``b``, AND ``b`` does not have total cover from ``a``.
-
-    The single range+LoS+cover predicate every attack/cast gate routes
-    through. SRD 5.2 §Cover: a target with total cover "can't be targeted
-    directly" — reuses the same rejection surface (``AttackFailed(reason=
-    "out_of_range")``) every other range/LoS rejection already uses. On a
-    scene with no wall or cover geometry, ``has_line_of_sight`` is
-    always True and ``cover_between`` is always ``"none"``, so this is
-    behaviour-identical to a bare ``within_range`` (byte-for-byte preserved).
-    """
-    return (
-        topology.within_range(a, b, range_ft)
-        and topology.has_line_of_sight(a, b)
-        and topology.cover_between(a, b) != "total"
-    )
-
-
-def _occupied_cells(live: _LiveCombat, *, exclude: Collection[str]) -> set[str]:
-    """Cells currently occupied by alive combatants other than ``exclude``
-    (entity ids). SRD 5.2 §Cover — "another creature" is a half-cover source;
-    §Moving Around Other Creatures — an enemy's space blocks movement."""
-    excluded = set(exclude)
-    return {
-        zone
-        for c in live.initiative
-        if c.is_alive
-        and c.entity_id not in excluded
-        and (zone := live.actor_zone.get(c.entity_id)) is not None
-    }
-
-
-def _spaces_in_the_way(live: _LiveCombat, mover_id: str) -> tuple[set[str], set[str]]:
-    """The cells ``mover_id`` can't enter and those it enters as Difficult Terrain,
-    for the creatures that stand there. SRD 5.2 Moving Around Other Creatures: "you
-    can pass through the space of an ally, a creature that has the Incapacitated
-    condition [...]. Another creature's space is Difficult Terrain for you unless
-    that creature is Tiny or your ally." The sizes the rule also names aren't
-    looked at (BACKLOG.md)."""
-    allies = _allied_ids(live, mover_id)
-    barred: set[str] = set()
-    slow: set[str] = set()
-    for other in live.initiative:
-        cell = live.actor_zone.get(other.entity_id)
-        if other.entity_id not in allies and other.is_alive and cell is not None:
-            down = conditions_block_actions(_condition_names(other))
-            (slow if down else barred).add(cell)
-    return barred, slow - barred
-
-
-def _target_cover_map(
-    live: _LiveCombat,
-    caster_id: str,
-    targets: Sequence[Combatant],
-    *,
-    origin_cell: str | None = None,
-) -> dict[str, CoverDegree]:
-    """SRD 5.2 §Cover — per-target cover degree between the point of origin and
-    each target, from scene geometry AND creature occupancy (every other alive
-    combatant's cell grants half cover when it lies on the line; ally or enemy
-    makes no difference).
-
-    The origin is ``caster_id``'s own cell for an attack or a single-target
-    cast. For an AREA of effect the SRD measures cover from the area's point of
-    origin instead — a Fireball centred forty feet away shields its victims
-    from the BURST POINT, not from the wizard — so an area passes its resolved
-    point of origin as ``origin_cell`` (see ``_area_cover_origin``).
-    When ``origin_cell`` is given the caster is no longer assumed to stand on
-    the origin, so it is no longer excluded from the occupancy sweep: a caster
-    standing between the burst point and a victim grants that victim half cover
-    like any other creature. ``cover_between`` skips the origin cell itself, so
-    a self-origin template (cone, Thunderwave's cube) is unaffected.
-
-    DEGENERATE CASE — the burst point coincides with the one creature it
-    affects (a small sphere centred on a lone target, e.g. Acid Splash cast
-    at a single foe): ``origin == target_zone``, so ``cover_between``'s line
-    walk (which always excludes its own ``a`` endpoint) would see nothing at
-    all and silently drop a cover tag sitting on that shared cell. SRD 5.2
-    §Cover ("an object that covers at least half of the target") still
-    shields a creature standing in or behind an obstruction in its own
-    space, so this case reads the tag directly off that cell
-    (``cover_on_cell``) instead of walking a line to itself. A genuine
-    multi-target burst (the origin differs from at least one victim's cell)
-    is unaffected — each OTHER target still measures cover from the true
-    burst point via the ordinary line walk.
-
-    Threaded into ``ActivityResolutionContext.target_cover`` so
-    ``activities/attack.py`` (AC) and ``activities/save_primitive.py``
-    (Dexterity saves) can fold the SRD +2/+5 bonus without either resolver
-    importing the spatial seam directly. A caster or target with no tracked
-    cell contributes no entry (no cover).
-    """
-    origin = origin_cell if origin_cell is not None else live.actor_zone.get(caster_id)
-    if origin is None:
-        return {}
-    out: dict[str, CoverDegree] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        if origin_cell is not None and origin == target_zone:
-            out[target.entity_id] = live.topology.cover_on_cell(target_zone)
-            continue
-        exclude = (target.entity_id,) if origin_cell is not None else (caster_id, target.entity_id)
-        occupied = _occupied_cells(live, exclude=exclude)
-        out[target.entity_id] = live.topology.cover_between(origin, target_zone, occupied)
-    return out
-
-
-def _target_visibility_maps(
-    live: _LiveCombat, caster: Combatant, targets: Sequence[Combatant]
-) -> tuple[dict[str, bool], dict[str, bool]]:
-    """SRD 5.2 "Unseen Attackers and Targets" — per target, (attacker cannot
-    see target, target cannot see attacker), from ``SpatialTopology.can_see``
-    with each viewer's own ``Combatant.senses``. Untracked positions ⇒ seen.
-
-    Threaded into ``ActivityResolutionContext.target_unseen`` /
-    ``.attacker_unseen_by`` so ``activities/attack.py`` can add the ``"unseen"``
-    disadvantage / advantage source without importing the spatial seam. A
-    scene with no lighting data yields all-False maps ⇒ ``normal``.
-    """
-    caster_zone = live.actor_zone.get(caster.entity_id)
-    target_unseen: dict[str, bool] = {}
-    attacker_unseen_by: dict[str, bool] = {}
-    if caster_zone is None:
-        return target_unseen, attacker_unseen_by
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        target_unseen[target.entity_id] = not live.topology.can_see(
-            caster_zone, target_zone, caster.senses
-        )
-        attacker_unseen_by[target.entity_id] = not live.topology.can_see(
-            target_zone, caster_zone, target.senses
-        )
-    return target_unseen, attacker_unseen_by
-
-
-def _target_distance_map(
-    live: _LiveCombat, caster_id: str, targets: Sequence[Combatant]
-) -> dict[str, int]:
-    """Per-target attacker→target distance in feet (``SpatialTopology.distance_ft``),
-    threaded into ``ActivityResolutionContext.target_distance_ft`` for the
-    distance-aware condition rows (SRD 5.2 Prone). A participant without a
-    tracked position, or an unreachable pair, is simply absent (the rows stay
-    inert) — mirrors ``_target_cover_map``.
-    """
-    caster_zone = live.actor_zone.get(caster_id)
-    if caster_zone is None:
-        return {}
-    out: dict[str, int] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        distance = live.topology.distance_ft(caster_zone, target_zone)
-        if distance is not None:
-            out[target.entity_id] = distance
-    return out
-
-
-def _side_of(live: _LiveCombat, entity_id: str) -> set[str] | None:
-    """The side (``live.party_ids`` or ``live.encounter_ids``) ``entity_id``
-    belongs to, or ``None`` for an unregistered id. A summon fights on its
-    owner's side without joining its side set (C21). SRD 5.2 Summon Dragon:
-    "The creature is an ally to you and your allies."
-    """
-    summon = live.summons.get(entity_id)
-    if summon is not None:
-        return _side_of(live, summon.owner_id)
-    if entity_id in live.party_ids:
-        return live.party_ids
-    if entity_id in live.encounter_ids:
-        return live.encounter_ids
-    return None
-
-
-def _allied_ids(live: _LiveCombat, entity_id: str) -> set[str]:
-    """Every combatant in the initiative order on ``entity_id``'s side, itself
-    included: its side set's members and the summons they own (C21). Empty
-    for an unregistered id. Without summons it is exactly the side set."""
-    side = _side_of(live, entity_id)
-    if side is None:
-        return set()
-    return {c.entity_id for c in live.initiative if _side_of(live, c.entity_id) is side}
-
-
-def _is_enemy(live: _LiveCombat, entity_id: str, other_id: str) -> bool:
-    """``other_id`` fights on the other side from ``entity_id``
-    (``live.party_ids`` / ``live.encounter_ids``)."""
-    side = _side_of(live, entity_id)
-    other_side = _side_of(live, other_id)
-    return side is not None and other_side is not None and other_side is not side
-
-
-def _target_help_advantage_map(
-    live: _LiveCombat, attacker_id: str, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll:
-    per-TARGET, does an outstanding ``live.help_grants`` entry against this
-    target belong to an ALLY of ``attacker_id`` (same side: both in
-    ``party_ids`` or both in ``encounter_ids``, or a summon of that side —
-    ``_allied_ids``)? ``target == attacker_id``
-    never qualifies — Help assists an ALLY's attack roll, not the
-    helped-against target's own. Threaded into
-    ``ActivityResolutionContext.target_help_advantage``; the one-use pop
-    happens after resolution (``_pop_help_grant``) — this is a read-only
-    projection.
-    """
-    allies = _allied_ids(live, attacker_id)
-    if not allies:
-        return {}
-    out: dict[str, bool] = {}
-    for target in targets:
-        if target.entity_id == attacker_id:
-            continue
-        helpers = live.help_grants.get(target.entity_id)
-        if helpers and any(h in allies for h in helpers):
-            out[target.entity_id] = True
-    return out
-
-
 def _pop_help_grant(
     live: _LiveCombat, attacker_id: str, targets: Sequence[Combatant], pre_event_count: int
 ) -> None:
@@ -1371,22 +744,6 @@ def _pop_help_grant(
             del live.help_grants[target.entity_id]
 
 
-def _attacker_vex_advantage_map(
-    live: _LiveCombat, attacker_id: str, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """SRD 5.2 §Weapon Mastery — Vex: per-TARGET, does
-    ``attacker_id`` hold a live Vex grant against that target
-    (``live.vex_grants[attacker_id]``)? Threaded into
-    ``ActivityResolutionContext.attacker_vex_advantage``; the one-use pop
-    happens after resolution (``_pop_vex_grants``) — this is a read-only
-    projection, mirrors ``_target_help_advantage_map``.
-    """
-    grants = live.vex_grants.get(attacker_id)
-    if not grants:
-        return {}
-    return {t.entity_id: True for t in targets if t.entity_id in grants}
-
-
 def _pop_vex_grants(
     live: _LiveCombat, attacker_id: str, targets: Sequence[Combatant], pre_event_count: int
 ) -> None:
@@ -1395,25 +752,21 @@ def _pop_vex_grants(
     grant against, if an ``AttackRolled`` by ``attacker_id`` against that
     target landed in this resolution's event slice, the grant is spent
     (removed) regardless of hit/miss/cancellation — mirrors
-    ``_pop_help_grant``.
+    ``_pop_help_grant``. Studied Attacks' grant goes the same way.
     """
-    grants = live.vex_grants.get(attacker_id)
-    if not grants:
-        return
     recent = live.event_log[pre_event_count:]
-    for target in targets:
-        if target.entity_id not in grants:
-            continue
-        fired = any(
-            isinstance(ev, AttackRolled)
-            and ev.attacker_id == attacker_id
-            and ev.target_id == target.entity_id
-            for ev in recent
-        )
-        if fired:
-            del grants[target.entity_id]
-    if not grants:
-        del live.vex_grants[attacker_id]
+    attacked = {
+        ev.target_id
+        for ev in recent
+        if isinstance(ev, AttackRolled) and ev.attacker_id == attacker_id
+    }
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(attacker_id, {})
+        for target in targets:
+            if target.entity_id in attacked:
+                grants.pop(target.entity_id, None)
+        if not grants:
+            held.pop(attacker_id, None)
 
 
 def _pop_sap_mark(live: _LiveCombat, attacker_id: str, pre_event_count: int) -> None:
@@ -1490,11 +843,12 @@ def _fold_mastery_procs(
     """
     attacker_cell = live.actor_zone.get(attacker_id)
     for mastery_slug, target_id in ctx.mastery_procs:
-        if mastery_slug == "vex":
+        if mastery_slug in ("vex", STUDIED_ATTACKS):
             # "before the end of your next turn": on the attacker's own turn
             # that is two of its turn ends; on another creature's turn (an
             # opportunity attack) only its next one.
-            live.vex_grants.setdefault(attacker_id, {})[target_id] = (
+            held = live.vex_grants if mastery_slug == "vex" else live.study_grants
+            held.setdefault(attacker_id, {})[target_id] = (
                 2 if live.current_actor_id == attacker_id else 1
             )
         elif mastery_slug == "sap":
@@ -1503,487 +857,48 @@ def _fold_mastery_procs(
             live.slow_marks.setdefault(target_id, set()).add(attacker_id)
             _clamp_movement_budget(live, target_id)
         elif mastery_slug == "push":
-            if attacker_cell is not None:
-                push_combatant(live, target_id, attacker_cell, 10)
+            _push_large_or_smaller(live, target_id, attacker_cell)
         elif mastery_slug == "cleave":
-            _set_cleave_spent(live, attacker_id)
+            _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
 
 
-def _set_cleave_spent(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Weapon Mastery — Cleave: "You can make this extra attack only
-    once per turn." Flip the actor's per-turn cap via the standard
-    initiative-list model_copy write (reset at the actor's own TurnStarted).
-    """
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"cleave_spent_this_turn": True})
-            break
+def _push_large_or_smaller(live: _LiveCombat, target_id: str, attacker_cell: str | None) -> None:
+    """SRD 5.2 Push and Repelling Blast: "you can push the creature up to 10 feet straight
+    away", "if it is Large or smaller"."""
+    target = _find_combatant(live, target_id)
+    if (
+        attacker_cell is not None
+        and target is not None
+        and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
+    ):
+        push_combatant(live, target_id, attacker_cell, 10)
 
 
-def _cleave_candidate(
-    live: _LiveCombat, attacker: Combatant, weapon: Weapon | None, targets: Sequence[Combatant]
-) -> Combatant | None:
-    """SRD 5.2 §Weapon Mastery — Cleave: the deterministic
-    "second creature within 5 feet of the first that is also within your
-    reach": a LIVING hostile (opposite side of
-    ``attacker``) other than the first target, within 5 ft of the FIRST
-    target AND within the attacker's melee reach (5 ft, or 10 ft with the
-    Reach property); among several, the one NEAREST TO THE ATTACKER, ties
-    broken by ascending ``entity_id``. ``None`` when the weapon is not a
-    cleave weapon, positions are untracked, or nothing qualifies. A pure
-    spatial read owned here so ``attack.py`` never touches the seam.
-    """
-    if weapon is None or weapon.mastery != "cleave" or not targets:
-        return None
-    allies = _allied_ids(live, attacker.entity_id)
-    attacker_zone = live.actor_zone.get(attacker.entity_id)
-    first = targets[0]
-    first_zone = live.actor_zone.get(first.entity_id)
-    if not allies or attacker_zone is None or first_zone is None:
-        return None
-    reach = 10 if WeaponProperty.REACH in weapon.properties else 5
-    # F4 — exclude EVERY primary target's id, not just ``first``'s: a
-    # multi-target swing (should one ever exist) must never offer a
-    # creature that is already being attacked directly as its own cleave
-    # chain candidate.
-    primary_target_ids = {t.entity_id for t in targets}
-    best: tuple[int, str, Combatant] | None = None
-    for other in live.initiative:
-        if other.entity_id in primary_target_ids or other.entity_id in allies or not other.is_alive:
-            continue
-        other_zone = live.actor_zone.get(other.entity_id)
-        if other_zone is None or not live.topology.within_range(first_zone, other_zone, 5):
-            continue
-        distance = live.topology.distance_ft(attacker_zone, other_zone)
-        if distance is None or distance > reach:
-            continue
-        if best is None or (distance, other.entity_id) < best[:2]:
-            best = (distance, other.entity_id, other)
-    return None if best is None else best[2]
-
-
-def _cleave_available(
-    current: Combatant, weapon: Weapon | None, main_target_distance_ft: int | None
-) -> bool:
-    """SRD 5.2 §Weapon Mastery — Cleave gate: the swung weapon carries
-    ``cleave``, the attacker has not already cleaved this turn, and the
-    swing is a MELEE attack within reach ("hit a creature with a melee attack
-    roll"). A cleave weapon is never Thrown in the corpus, but the reach
-    check keeps a hypothetical thrown use from chaining. ``None`` distance
-    (untracked) counts as within reach, mirroring ``_versatile_grip_applies``.
-    """
-    if weapon is None or weapon.mastery != "cleave" or current.cleave_spent_this_turn:
-        return False
-    if weapon.weapon_category in {"simple_ranged", "martial_ranged"}:
-        return False
-    reach = 10 if WeaponProperty.REACH in weapon.properties else 5
-    return main_target_distance_ft is None or main_target_distance_ft <= reach
-
-
-#: ``ActiveEffect.origin`` prefixes whose THIRD ``:``-segment is the entity that
-#: created the effect: ``cast:<slug>:<caster_id>`` for a spell,
-#: ``grapple:<slug>:<grappler_id>`` for a grapple (an Unarmed Strike's, or the
-#: stat-block action's that holds), ``action:<slug>:<creature_id>`` for any
-#: other condition a stat-block action causes (``_impose_action_condition``).
-_ENTITY_ORIGIN_PREFIXES: frozenset[str] = frozenset({"cast", "grapple", "action"})
-
-
-def _origin_entity(origin: str | None) -> str | None:
-    """The creature an effect ``origin`` names (``_ENTITY_ORIGIN_PREFIXES``)."""
-    parts = (origin or "").split(":", 2)
-    return parts[2] if len(parts) == 3 and parts[0] in _ENTITY_ORIGIN_PREFIXES else None
-
-
-def _condition_source_entity(live: _LiveCombat, combatant: Combatant, condition: str) -> str | None:
-    """Who imposed ``condition`` on ``combatant`` (the grappler, the charmer)?
-    The first of ``_condition_source_entities``; ``None`` when unknown — every
-    consumer treats unknown as "no restriction"."""
-    return next(_condition_source_entities(live, combatant, condition), None)
-
-
-def _condition_source_entities(
-    live: _LiveCombat, combatant: Combatant, condition: str
-) -> Iterator[str]:
-    """Everyone known to impose ``condition`` on ``combatant``: two monsters can
-    have hold of it.
-
-    Per entry: an ``ActiveCondition.source_entity_id`` that is a real
-    entity id (not an ``implied:*`` marker); else the imposing ``ActiveEffect``
-    (via ``source_effect_id``) whose ``origin`` encodes its creator.
-    """
-    for ac in combatant.conditions:
-        if ac.condition != condition:
-            continue
-        if not ac.source_entity_id.startswith("implied:"):
-            yield ac.source_entity_id
-        if ac.source_effect_id is None:
-            continue
-        for eff in live.active_effects.get(combatant.entity_id, []):
-            if eff.id != ac.source_effect_id:
-                continue
-            if creator := _origin_entity(eff.origin):
-                yield creator
-
-
-def _condition_sources(live: _LiveCombat, combatant: Combatant) -> dict[str, str]:
-    """Every condition on ``combatant`` whose imposing creature is known, mapped
-    to that creature's id by ``_condition_source_entity``: the projection
-    ``LiveCombatView.condition_sources_by_entity`` shows a host, so the source
-    it reads is the one the rules here enforce."""
-    return {
-        condition: source_id
-        for condition in dict.fromkeys(ac.condition for ac in combatant.conditions)
-        if (source_id := _condition_source_entity(live, combatant, condition)) is not None
-    }
-
-
-def _sneak_ally_adjacent_map(
-    live: _LiveCombat, caster: Combatant, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """SRD §Sneak Attack (Rogue), ally-adjacent alternative — per target, is at
-    least one of the caster's allies within 5 ft of that target and NOT
-    Incapacitated?
-
-    A new CONSUMER of the ``spatial.py`` distance seam (``within_range`` at 5
-    ft), NOT a new spatial primitive. "Ally" = a living combatant on the
-    caster's own side (party vs encounter; a summon is on its owner's —
-    ``_allied_ids``) other than the caster and the target itself. The
-    Incapacitated read uses the SRD condition-implication chain (Paralyzed /
-    Stunned / Petrified / Unconscious all imply Incapacitated). Threaded into
-    ``ActivityResolutionContext.sneak_attack_ally_adjacent`` so the pure
-    resolver never touches the spatial seam. Absent cell data for the caster's
-    side, a target, or every ally contributes no entry (⇒ no adjacent ally).
-    """
-    side = _allied_ids(live, caster.entity_id)
-    if not side:
-        return {}
-    allies = [
-        c
-        for c in live.initiative
-        if c.entity_id in side
-        and c.entity_id != caster.entity_id
-        and c.is_alive
-        and not is_condition_active(Condition.INCAPACITATED, active_condition_names(c.conditions))
-    ]
-    if not allies:
-        return {}
-    out: dict[str, bool] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        for ally in allies:
-            if ally.entity_id == target.entity_id:
-                continue
-            ally_zone = live.actor_zone.get(ally.entity_id)
-            if ally_zone is not None and live.topology.within_range(ally_zone, target_zone, 5):
-                out[target.entity_id] = True
-                break
-    return out
-
-
-def _grappled_by_map(
-    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """SRD 5.2 Grappler — "a creature Grappled by you": per target, is it
-    Grappled by ``attacker`` (``_condition_source_entity``)? Threaded into
-    ``ActivityResolutionContext.target_grappled_by_attacker``; ``attack.py``
-    applies it only to an attacker with the feat."""
-    return {
-        t.entity_id: True
-        for t in targets
-        if _condition_source_entity(live, t, "grappled") == attacker.entity_id
-    }
-
-
-def _pack_tactics_map(
-    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
-) -> dict[str, bool]:
-    """SRD 5.2 stat-block trait "Pack Tactics" — per target, is at
-    least one of the ATTACKER's allies (any OTHER living combatant on its
-    own side — the encounter for a monster attacker, a summon on its
-    owner's) within 5 ft of that target and not Incapacitated?
-
-    Mirrors ``_sneak_ally_adjacent_map``'s geometry (same spatial-seam
-    consumer shape) with two differences: the ally gate is
-    ``is_alive and hp_current > 0`` (not just ``is_alive``) plus
-    ``conditions_block_actions`` (the Incapacitated helper shared with the
-    rest of the engine, rather than the raw ``is_condition_active`` call),
-    and the reach test is ``distance_ft(...) <= 5`` against the TARGET
-    rather than ``within_range``. Threaded into
-    ``ActivityResolutionContext.pack_tactics_ally_adjacent`` so the pure
-    resolver never touches the spatial seam. Absent cell data for the
-    attacker's side, a target, or every ally contributes no entry (⇒ no
-    qualifying ally).
-    """
-    side = _allied_ids(live, attacker.entity_id)
-    if not side:
-        return {}
-    allies = [
-        c
-        for c in live.initiative
-        if c.entity_id in side
-        and c.entity_id != attacker.entity_id
-        and c.is_alive
-        and c.hp_current > 0
-        and not conditions_block_actions(active_condition_names(c.conditions))
-    ]
-    if not allies:
-        return {}
-    out: dict[str, bool] = {}
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        for ally in allies:
-            ally_zone = live.actor_zone.get(ally.entity_id)
-            if ally_zone is None:
-                continue
-            distance = live.topology.distance_ft(ally_zone, target_zone)
-            if distance is not None and distance <= 5:
-                out[target.entity_id] = True
-                break
-    return out
-
-
-def _special_sense_reaches(live: _LiveCombat, viewer: Combatant, target: Combatant) -> bool:
-    """SRD 5.2 Blindsight — "you can see anything that isn't behind Total Cover
-    even if you have the Blinded condition or are in Darkness. Moreover, in
-    that range, you can see something has the Invisible condition." Truesight
-    — "You see creatures and objects that have the Invisible condition."
-    Reach test only (``within_range`` on the viewer's blindsight / truesight);
-    line of sight is re-checked by ``SpatialTopology.can_see``. Untracked
-    positions ⇒ False. Darkvision is NOT a special sense here (it only
-    re-grades light — SRD 5.2 Darkvision)."""
-    target_zone = live.actor_zone.get(target.entity_id)
-    return target_zone is not None and _special_sense_reaches_zone(live, viewer, target_zone)
-
-
-def _special_sense_reaches_zone(live: _LiveCombat, viewer: Combatant, zone: str) -> bool:
-    """``_special_sense_reaches`` for a space rather than a creature: the
-    viewer's Blindsight or Truesight range reaches ``zone``. Untracked viewer
-    position ⇒ False."""
-    viewer_zone = live.actor_zone.get(viewer.entity_id)
-    if viewer_zone is None:
-        return False
-    for range_ft in (viewer.senses.blindsight, viewer.senses.truesight):
-        if range_ft and live.topology.within_range(viewer_zone, zone, range_ft):
-            return True
-    return False
-
-
-def _blindsight_reaches_zone(live: _LiveCombat, viewer: Combatant, zone: str) -> bool:
-    """The one sense that works through the Blinded condition. SRD 5.2
-    Blindsight: "you can see anything that isn't behind Total Cover even if
-    you have the Blinded condition"; Truesight is enhanced vision ("your
-    vision pierces through" Darkness and Invisibility), and a Blinded creature
-    "can't see". Untracked viewer position ⇒ False."""
-    viewer_zone = live.actor_zone.get(viewer.entity_id)
-    reach = viewer.senses.blindsight
-    if viewer_zone is None or not reach:
-        return False
-    return live.topology.within_range(viewer_zone, zone, reach)
-
-
-def _combatant_can_see(live: _LiveCombat, viewer: Combatant, target: Combatant) -> bool:
-    """C16b composite "can see" predicate for every SRD 5.2
-    "can see" conjunct: Dodge, Ranged Attacks in Close Combat, Opportunity
-    Attacks, Hide's line-of-sight gate, Frightened's line-of-sight gate.
-
-    1. Untracked position on either side ⇒ True (a scene with no positional
-       data can never impose a penalty — same convention as
-       ``_target_visibility_maps``).
-    2. Blinded viewer (SRD 5.2 Blinded: "You can't see") ⇒ False unless its
-       Blindsight reaches (``_blindsight_reaches_zone``; Truesight is sight).
-    3. Invisible target (SRD 5.2 Invisible: "If a creature can somehow see
-       you, you don't gain this benefit against that creature") ⇒ False
-       unless a special sense reaches. A creature hidden
-       via Hide carries the Invisible condition, so this covers it.
-    4. Otherwise the scene vision model: ``SpatialTopology.can_see`` with
-       the viewer's own projected senses (line of sight, light, obscurement).
-
-    NOT used by ``_target_visibility_maps`` (the ``"unseen"`` producer) —
-    Blinded / Invisible already emit their own ``condition:*`` sources.
-    """
-    viewer_zone = live.actor_zone.get(viewer.entity_id)
-    target_zone = live.actor_zone.get(target.entity_id)
-    if viewer_zone is None or target_zone is None:
-        return True
-    if is_condition_active(
-        Condition.BLINDED, _condition_names(viewer)
-    ) and not _blindsight_reaches_zone(live, viewer, target_zone):
-        return False
-    if is_condition_active(
-        Condition.INVISIBLE, _condition_names(target)
-    ) and not _special_sense_reaches(live, viewer, target):
-        return False
-    return live.topology.can_see(viewer_zone, target_zone, viewer.senses)
-
-
-def _fear_source_in_sight(live: _LiveCombat, combatant: Combatant) -> bool:
-    """SRD 5.2 Frightened: "You have Disadvantage on ability checks and attack
-    rolls while the source of fear is within line of sight." The flag both
-    rows read (``conditions_grant_advantage_on_attack``,
-    ``conditions_grant_disadvantage_on_ability_checks``), "within line of
-    sight" read as "can see". True (penalty stays) when ``combatant`` isn't
-    Frightened, when its fear source is unknown (``_condition_source_entity``
-    returns ``None``), or when the source is untracked/no longer in the
-    initiative order (SRD-conservative — can't prove it's out of sight).
-    False only for a known, tracked source that ``_combatant_can_see`` says
-    the Frightened creature cannot currently see. A dead source is read the
-    same way, by whether its body is in sight: the sentence asks for line of
-    sight, not for a living source.
-    """
-    if not is_condition_active(Condition.FRIGHTENED, _condition_names(combatant)):
-        return True
-    source_id = _condition_source_entity(live, combatant, "frightened")
-    if source_id is None:
-        return True
-    source = next((c for c in live.initiative if c.entity_id == source_id), None)
-    if source is None:
-        return True
-    return _combatant_can_see(live, combatant, source)
-
-
-def _condition_check_sources(live: _LiveCombat, actor: Combatant) -> AdvantageSources:
-    """The condition rows on an ability check the engine rolls outside an
-    activity (Hide's Stealth, escaping a grapple): SRD 5.2 Poisoned, "You have
-    Disadvantage on attack rolls and ability checks", and Frightened, while
-    the source of fear is in sight. A ``CheckActivity`` reads the same rows
-    through ``project_passive_check_modifiers``."""
-    hindering = conditions_hindering_checks(
-        _condition_names(actor), fear_source_in_sight=_fear_source_in_sight(live, actor)
-    )
-    if not hindering:
-        return AdvantageSources()
-    return AdvantageSources(
-        disadvantage=("condition:attacker",), causes=tuple(name.title() for name in hindering)
+def _repels(live: _LiveCombat, caster: Combatant, intent: PlayerIntent) -> bool:
+    return (
+        intent.intent_type == "cast_spell"
+        and intent.spell_id == CANTRIP_OF_THE_INVOCATIONS
+        and "repelling-blast" in _features_in_force(live, caster)
     )
 
 
-def _cell_feared(live: _LiveCombat, mover: Combatant) -> str | None:
-    """SRD 5.2 Frightened: "You can't willingly move closer to the source of
-    fear." The cell ``mover`` may not move closer to, or ``None``. Unlike the
-    disadvantage sentence, this one has no line-of-sight clause, so a source
-    the mover can't see still counts. An unknown, dead or untracked source
-    leaves nothing to move closer to, though ``_fear_source_in_sight`` keeps
-    its Disadvantage.
-    """
-    if not is_condition_active(Condition.FRIGHTENED, _condition_names(mover)):
-        return None
-    source_id = _condition_source_entity(live, mover, "frightened")
-    if source_id is None:
-        return None
-    source = next((c for c in live.initiative if c.entity_id == source_id), None)
-    if source is None or not source.is_alive:
-        return None
-    return live.actor_zone.get(source_id)
-
-
-def _pierces_invisibility(live: _LiveCombat, viewer: Combatant, target: Combatant) -> bool:
-    """Does ``viewer`` pierce ``target``'s Invisible condition
-    (whether or not ``target`` actually carries it — the maps below are
-    computed unconditionally; the SRD row in ``rules/conditions.py`` gates on
-    the condition itself)? SRD 5.2 Blindsight: "in that range, you can see
-    something has the Invisible condition ... even if you have the Blinded
-    condition." Truesight: "You see creatures and objects that have the
-    Invisible condition" — enhanced vision, not an exemption from Blinded's
-    "You can't see". So a Blinded viewer pierces only through Blindsight
-    (``_blindsight_reaches_zone``); an unblinded viewer through either sense
-    (``_special_sense_reaches_zone``) — the same split ``_combatant_can_see``
-    applies. Either way REACH AND line of sight (``SpatialTopology.can_see``
-    with the viewer's own senses) are both required — Darkvision never
-    pierces (it only re-grades light). Untracked positions ⇒ False (mirrors
-    ``_special_sense_reaches``; an untracked pair never grants a piercing
-    benefit, unlike the "everyone seen" convention used for the raw
-    visibility maps).
-    """
-    target_zone = live.actor_zone.get(target.entity_id)
-    if target_zone is None:
-        return False
-    if is_condition_active(Condition.BLINDED, _condition_names(viewer)):
-        reaches = _blindsight_reaches_zone(live, viewer, target_zone)
-    else:
-        reaches = _special_sense_reaches_zone(live, viewer, target_zone)
-    if not reaches:
-        return False
-    viewer_zone = live.actor_zone.get(viewer.entity_id)
-    if viewer_zone is None:
-        return False
-    return live.topology.can_see(viewer_zone, target_zone, viewer.senses)
-
-
-def _invisibility_pierced_maps(
-    live: _LiveCombat, caster: Combatant, targets: Sequence[Combatant]
-) -> tuple[dict[str, bool], dict[str, bool]]:
-    """SRD 5.2 Invisible "can somehow see you" carve-out.
-    Per target: (does the TARGET pierce the CASTER's Invisible condition,
-    does the CASTER pierce the TARGET's Invisible condition), via
-    ``_pierces_invisibility`` in each direction. Computed regardless of
-    whether anyone is actually Invisible — cheap, and the SRD row in
-    ``rules/conditions.py`` gates on the condition. Threaded into
-    ``ActivityResolutionContext.attacker_invisibility_pierced_by`` /
-    ``.target_invisibility_pierced`` so ``activities/attack.py`` can drop the
-    Invisible advantage/disadvantage without importing the spatial seam.
-    Untracked caster position ⇒ both maps empty (mirrors
-    ``_target_visibility_maps``).
-    """
-    caster_zone = live.actor_zone.get(caster.entity_id)
-    attacker_invisibility_pierced_by: dict[str, bool] = {}
-    target_invisibility_pierced: dict[str, bool] = {}
-    if caster_zone is None:
-        return attacker_invisibility_pierced_by, target_invisibility_pierced
-    for target in targets:
-        target_zone = live.actor_zone.get(target.entity_id)
-        if target_zone is None:
-            continue
-        attacker_invisibility_pierced_by[target.entity_id] = _pierces_invisibility(
-            live, target, caster
-        )
-        target_invisibility_pierced[target.entity_id] = _pierces_invisibility(live, caster, target)
-    return attacker_invisibility_pierced_by, target_invisibility_pierced
-
-
-def _hostile_adjacent_to_attacker(live: _LiveCombat, caster: Combatant) -> bool:
-    """SRD 5.2 "Ranged Attacks in Close Combat": "you have Disadvantage on
-    the roll if you are within 5 feet of an enemy who can see you and
-    doesn't have the Incapacitated condition."
-
-    Scans ``live.initiative`` for a LIVING hostile (any combatant outside
-    ``_allied_ids(caster)``, so an allied summon never counts) within 5 ft of
-    the ATTACKER's own cell. The attack's TARGET is never special-cased — if it
-    happens to be adjacent it's simply one more entry in ``live.initiative``
-    and counts like any other hostile (SRD: "an enemy", not "an enemy other
-    than your target"). Excludes an Incapacitated hostile
-    (``conditions_block_actions`` — the SRD conjunct) and one that cannot
-    see the attacker (the C16b composite ``_combatant_can_see`` — a Blinded
-    hostile or an Invisible attacker no longer imposes the disadvantage,
-    same call shape as ``_target_visibility_maps`` otherwise). Threaded
-    into ``ActivityResolutionContext.attacker_ranged_in_melee`` so
-    ``activities/attack.py`` can add the ``"ranged_in_melee"`` disadvantage
-    source without importing the spatial seam. An unregistered side or an
-    untracked attacker position yields ``False``.
-    """
-    allies = _allied_ids(live, caster.entity_id)
-    if not allies:
-        return False
-    attacker_zone = live.actor_zone.get(caster.entity_id)
-    if attacker_zone is None:
-        return False
-    for hostile in live.initiative:
-        if hostile.entity_id in allies or not hostile.is_alive:
-            continue
-        if conditions_block_actions(_condition_names(hostile)):
-            continue
-        hostile_zone = live.actor_zone.get(hostile.entity_id)
-        if hostile_zone is None:
-            continue
-        if not live.topology.within_range(attacker_zone, hostile_zone, 5):
-            continue
-        if not _combatant_can_see(live, hostile, caster):
-            continue
-        return True
-    return False
+def _repel(
+    live: _LiveCombat, caster: Combatant, intent: PlayerIntent, pre_event_count: int
+) -> None:
+    """SRD 5.2 Repelling Blast: "When you hit a Large or smaller creature with that cantrip,
+    you can push the creature". Every beam that hit does, once all are rolled, but for whom
+    ``excluded_target_ids`` names."""
+    if not _repels(live, caster, intent):
+        return
+    held_back = intent.excluded_target_ids or ()
+    for event in live.event_log[pre_event_count:]:
+        if (
+            isinstance(event, AttackRolled)
+            and event.attacker_id == caster.entity_id
+            and event.is_hit
+            and event.target_id not in held_back
+        ):
+            _push_large_or_smaller(live, event.target_id, live.actor_zone.get(caster.entity_id))
 
 
 def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance_ft: int) -> None:
@@ -1992,7 +907,9 @@ def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance
     for the distance actually covered. Consumes no movement budget and
     provokes no opportunity attack (SRD 5.2 §Opportunity Attacks). A dead or
     untracked target is never moved, and a target sharing ``origin_cell`` with
-    the pusher has no direction to be pushed along: no move and no event."""
+    the pusher has no direction to be pushed along: no move and no event. The
+    event is split where the way leads into or out of an Emanation that lasts,
+    and a target that dies there lies there."""
     topology = live.topology
     target_cell = live.actor_zone.get(target_id)
     if target_cell is None or target_id in live.dead_ids:
@@ -2001,17 +918,26 @@ def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance
     path = topology.push_path(origin_cell, target_cell, distance_ft, occupied_cells=occupied)
     if not path:
         return
-    live.actor_zone[target_id] = path[-1]
-    _emit(
-        live,
-        CombatantMoved(
-            actor_id=target_id,
-            from_zone=target_cell,
-            to_zone=path[-1],
-            distance_ft=len(path) * topology.cell_size_ft,
-            forced=True,
-        ),
-    )
+    start, pushed_ft = target_cell, 0
+    for cell in path:
+        live.actor_zone[target_id] = cell
+        pushed_ft += topology.cell_size_ft
+        if cell != path[-1] and not _step_is_told(live, target_id):
+            continue
+        _emit(
+            live,
+            CombatantMoved(
+                actor_id=target_id,
+                from_zone=start,
+                to_zone=cell,
+                distance_ft=pushed_ft,
+                forced=True,
+            ),
+        )
+        start, pushed_ft = cell, 0
+        target = _find_combatant(live, target_id)
+        if target is None or not target.is_alive:
+            return
 
 
 def _apply_forced_movement_riders(
@@ -2054,6 +980,11 @@ def _record_sneak_attack_spent(
     creature's turn can deal Sneak Attack again."""
     if actx.sneak_attack_spent.get(caster.entity_id):
         _update_combatant(live, caster.entity_id, sneak_attack_spent_this_turn=True)
+    # Frenzy's one target has been hit, too.
+    if "frenzy" in actx.spent_once:
+        _update_combatant(live, caster.entity_id, frenzy_ready=False)
+    if "strike" in actx.spent_once:
+        _update_combatant(live, caster.entity_id, strike_spent_this_turn=True)
 
 
 def _record_savage_attacker_spent(
@@ -2086,30 +1017,6 @@ def _path_total_distance(
     return total
 
 
-def _monster_dash_movement_budget(
-    total_path_distance: int | None,
-    movement_remaining: int,
-    base_speed: int,
-) -> int | None:
-    """SRD §Actions in Combat, Dash — decide whether a monster gambit should
-    Dash to close a gap it cannot otherwise cross this turn.
-
-    Returns the doubled movement budget (``movement_remaining + base_speed``,
-    mirroring ``_handle_dash``'s additive convention) when the path to the
-    target exceeds the current budget but fits within a single Dash; ``None``
-    when no Dash is needed (already in reach) or a Dash still wouldn't be
-    enough (the monster gives up on closing the gap, same as today).
-    """
-    if total_path_distance is None or base_speed <= 0:
-        return None
-    if total_path_distance <= movement_remaining:
-        return None  # already affordable — no Dash needed
-    dashed_budget = movement_remaining + base_speed
-    if total_path_distance > dashed_budget:
-        return None  # even a Dash can't close this gap
-    return dashed_budget
-
-
 def _plan_flee_route(
     grid: GridTopology,
     start: str,
@@ -2119,10 +1026,13 @@ def _plan_flee_route(
     enemy_cells: Collection[str],
     occupied_cells: Collection[str],
     slow_cells: Collection[str] = (),
+    away_from: Collection[str] = (),
+    budget_at: Callable[[str], int] | None = None,
 ) -> list[str] | None:
     """The route a fleeing monster standing on ``start`` walks to get as far
     from its threats as ``budget_ft`` allows (``route[0]`` is ``start``), or
     ``None`` when it holds: cornered, out of movement, or nowhere farther.
+    ``away_from`` and ``budget_at`` are ``GridTopology.reachable_cells``'s.
     Monster AI, DM-adjudicated rather than SRD text; it draws no dice.
 
     The candidates are the cells ``GridTopology.reachable_cells`` reaches
@@ -2138,7 +1048,14 @@ def _plan_flee_route(
     def nearest_threat_ft(cell: str) -> int:
         return min(grid.distance_ft(cell, threat) or 0 for threat in threat_cells)
 
-    reached = grid.reachable_cells(start, budget_ft, avoid=enemy_cells, slow=slow_cells)
+    reached = grid.reachable_cells(
+        start,
+        budget_ft,
+        avoid=enemy_cells,
+        slow=slow_cells,
+        away_from=away_from,
+        budget_at=budget_at,
+    )
     occupied = set(occupied_cells)
     baseline = nearest_threat_ft(start)
     candidates = [
@@ -2182,21 +1099,21 @@ def _plan_closing_route(
     2. The cheapest free cell in range by movement cost (difficult terrain
        counted), then the lowest ``(column, row)`` compared as integers.
 
-    Each is tried first within the movement left, so a walk that reaches
-    range without a Dash never takes one; then, when the Action is available
-    and the effective Speed is above 0, within the movement a Dash grants
-    (``_monster_dash_movement_budget``, priced to the destination, not to the
-    target's own cell). When neither fits, the mover walks the route as far
-    as its movement goes and stops on the last free cell of it, without a
-    Dash, its attack left for a later turn. Where no route leads to the target
-    itself, and always on ground of different heights, that route leads to the
-    cheapest cell in range, however far: an archer finds the gap it can shoot
-    through, and a foe on a ledge can be in reach from its foot, with the way up to
-    it far away or missing. A free cell comes first, then one that a creature
-    stands on, which may move on. When an enemy's space bars every way, it comes
-    up to that enemy; with no way at all it stays where it is. A creature too slow for
-    the first free cell of its route (over a body, in a bog) Dashes there, or else goes
-    round the bodies: it would stand before them for good.
+    Each is tried first within the movement left, so a walk that reaches range without a
+    Dash never takes one; then, when the Action is available and the effective Speed is
+    above 0, within the movement a Dash grants (priced to the destination, not to the
+    target's own cell). When neither fits, the mover walks the route as far as its
+    movement goes and stops on the last free cell of it, without a Dash, its attack left
+    for a later turn. Where no route leads to the target itself, and always on ground of
+    different heights, that route leads to the cheapest cell in range, however far: an
+    archer finds the gap it can shoot through, and a foe on a ledge can be in reach from
+    its foot, with the way up to it far away or missing. A free cell comes first, then
+    one that a creature stands on, which may move on. When an enemy's space bars every
+    way, it comes up to that enemy; with no way at all it stays where it is. A creature
+    too slow for the first free cell of its route (over a body, in a bog) Dashes there,
+    or else goes round the bodies: it would stand before them for good.
+
+    No step brings a Frightened mover nearer to what it fears (``_cell_feared``).
     """
     mover_id = mover.entity_id
     start = live.actor_zone[mover_id]
@@ -2205,12 +1122,31 @@ def _plan_closing_route(
     occupied = _occupied_cells(live, exclude=(mover_id,))
     movement = mover.movement_remaining
     speed = _effective_speed(mover, live)
+    by_cell = _movement_by_cell(live, mover)
+    dashed_by_cell = None if by_cell is None else _movement_by_cell(live, mover, dashing=True)
+    feared = _cell_feared(live, mover)
+
+    def way(avoid: Collection[str], slow: Collection[str] = ()) -> list[str]:
+        return grid.shortest_path(
+            start, target_zone, avoid=avoid, slow=slow, never_nearer_to=feared
+        )
 
     def in_range(cell: str) -> bool:
         return _in_range_with_los(grid, cell, target_zone, range_ft)
 
-    def cheapest_cell(budget_ft: int, taken: Collection[str] = occupied) -> list[str] | None:
-        reached = grid.reachable_cells(start, budget_ft, avoid=enemy_cells, slow=slow)
+    def cheapest_cell(
+        budget_ft: int,
+        taken: Collection[str] = occupied,
+        budget_at: Callable[[str], int] | None = None,
+    ) -> list[str] | None:
+        reached = grid.reachable_cells(
+            start,
+            budget_ft,
+            avoid=enemy_cells,
+            slow=slow,
+            away_from=() if feared is None else (feared,),
+            budget_at=budget_at,
+        )
         free = sorted(
             (cost, parse_cell(cell), cell)
             for cell, (cost, _previous) in reached.items()
@@ -2224,68 +1160,40 @@ def _plan_closing_route(
             route.append(previous)
         return route[::-1]
 
-    path = grid.shortest_path(start, target_zone, avoid=enemy_cells - {target_zone}, slow=slow)
+    path = way(enemy_cells - {target_zone}, slow)
     stop = next((i for i in range(1, len(path)) if in_range(path[i])), None)
     stop_cost = (
         _path_total_distance(grid, path[: stop + 1], slow=slow)
         if stop is not None and path[stop] not in occupied
         else None
     )
-    if stop is not None and stop_cost is not None and stop_cost <= movement:
-        return _ClosingRoute(path[: stop + 1], None)
-    if (route := cheapest_cell(movement)) is not None:
+    to_stop = path[: stop + 1] if stop is not None and stop_cost is not None else None
+    if to_stop is not None and _walks_all(grid, to_stop, slow, movement, by_cell):
+        return _ClosingRoute(to_stop, None)
+    if (route := cheapest_cell(movement, budget_at=by_cell)) is not None:
         return _ClosingRoute(route, None)
-    if mover.action_available:
-        dashed_budget = _monster_dash_movement_budget(stop_cost, movement, speed)
-        if stop is not None and dashed_budget is not None:
-            return _ClosingRoute(path[: stop + 1], dashed_budget)
-        if speed > 0 and (route := cheapest_cell(movement + speed)) is not None:
+    if mover.action_available and speed > 0:
+        if to_stop is not None and _walks_all(
+            grid, to_stop, slow, movement + speed, dashed_by_cell
+        ):
+            return _ClosingRoute(to_stop, movement + speed)
+        if (route := cheapest_cell(movement + speed, budget_at=dashed_by_cell)) is not None:
             return _ClosingRoute(route, movement + speed)
     if grid.has_heights or not path:
         path = (
             cheapest_cell(sys.maxsize)
             or cheapest_cell(sys.maxsize, ())
-            or [
-                *itertools.takewhile(
-                    lambda cell: cell not in enemy_cells, grid.shortest_path(start, target_zone)
-                )
-            ]
+            or [*itertools.takewhile(lambda cell: cell not in enemy_cells, way(()))]
         )
-    walked = _free_prefix(grid, path, movement, occupied, slow)
+    walked = _free_prefix(grid, path, movement, occupied, slow, by_cell)
     if len(walked) < 2 and len(path) > 1:
         if mover.action_available:
-            dashed = _free_prefix(grid, path, movement + speed, occupied, slow)
+            dashed = _free_prefix(grid, path, movement + speed, occupied, slow, dashed_by_cell)
             if len(dashed) > 1:
                 return _ClosingRoute(dashed, movement + speed)
-        round_bodies = grid.shortest_path(
-            start, target_zone, avoid=(enemy_cells | slow) - {target_zone}
-        )
-        walked = _free_prefix(grid, round_bodies, movement, occupied, slow)
+        round_bodies = way((enemy_cells | slow) - {target_zone})
+        walked = _free_prefix(grid, round_bodies, movement, occupied, slow, by_cell)
     return _ClosingRoute(walked, None)
-
-
-def _has_a_way(
-    live: _LiveCombat,
-    mover_id: str,
-    target_id: str,
-    range_ft: int | None,
-    *,
-    past_enemies: bool = False,
-) -> bool:
-    """Whether ``mover_id`` can walk to a cell from which ``range_ft`` reaches
-    ``target_id``, however many turns it takes. An enemy who stands in the only way
-    closes it, unless the question is asked ``past_enemies``; an ally there may move
-    on. The walk is looked for from ``mover_id`` outward and ends at the first such
-    cell, so a yes costs little."""
-    grid = live.topology
-    start, target_zone = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
-    if range_ft is None or start is None or target_zone is None:
-        return True
-    closed = set() if past_enemies else _spaces_in_the_way(live, mover_id)[0]
-    return any(
-        _in_range_with_los(grid, cell, target_zone, range_ft)
-        for cell in grid.cells_from(start, avoid=closed)
-    )
 
 
 def _free_prefix(
@@ -2294,22 +1202,15 @@ def _free_prefix(
     budget_ft: int,
     occupied: Collection[str],
     slow: Collection[str],
+    budget_at: Callable[[str], int] | None,
 ) -> list[str]:
-    """The longest start of ``path`` that ``budget_ft`` pays for, cut back to
-    its last cell no creature stands on (``path[0]``, the mover's own cell,
-    always qualifies). ``[]`` for an empty path."""
-    if not path:
-        return []
-    end, spent = 0, 0
-    for i in range(1, len(path)):
-        step = grid.edge_distance(path[i - 1], path[i], slow=slow)
-        if step is None or spent + step > budget_ft:
-            break
-        spent += step
-        end = i
-    while end > 0 and path[end] in occupied:
-        end -= 1
-    return list(path[: end + 1])
+    """``_affordable_prefix`` cut back to its last cell no creature stands on
+    (``path[0]``, the mover's own cell, always qualifies). ``[]`` for an empty
+    path."""
+    walked = _affordable_prefix(grid, path, slow, budget_ft, budget_at) if path else []
+    while len(walked) > 1 and walked[-1] in occupied:
+        walked.pop()
+    return walked
 
 
 def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
@@ -2338,22 +1239,30 @@ def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
         return False
     _update_combatant(live, mover_id, movement_remaining=mover.movement_remaining - step_distance)
     live.actor_zone[mover_id] = next_cell
+    upright = "prone" not in _condition_names(mover)
+    in_areas = bool(live.lasting_areas)
     _emit(
         live,
         ActorMoved(
             actor_id=mover_id, from_zone=from_cell, to_zone=next_cell, distance_ft=step_distance
         ),
     )
-    return True
+    return not (in_areas and _walk_must_stop(live, mover_id, upright=upright))
 
 
-def _walk_path(live: _LiveCombat, mover_id: str, path: Sequence[str]) -> None:
+def _walk_path(
+    live: _LiveCombat,
+    mover_id: str,
+    path: Sequence[str],
+    *,
+    goes_on: Callable[[], object] = lambda: True,
+) -> None:
     """Walk ``mover_id`` along ``path`` (``path[0]`` is its own cell) one
     ``_take_walk_step`` at a time, stopping at the first step that can't be
-    taken. Both monster walks use it: the flee route and the closing route
-    (``_plan_closing_route``)."""
+    taken, or once ``goes_on`` no longer holds. Both monster walks use it: the flee
+    route and the closing route (``_plan_closing_route``)."""
     for next_cell in path[1:]:
-        if not _take_walk_step(live, mover_id, next_cell):
+        if not _take_walk_step(live, mover_id, next_cell) or not goes_on():
             return
 
 
@@ -2368,13 +1277,31 @@ def _execute_flee_retreat(
     ``_monster_is_fleeing`` decides the monster wants to get away; this gives
     that decision teeth. A monster with nowhere farther to go stays.
     """
-    start = live.actor_zone.get(monster.entity_id)
     threat_cells = [
         cell for enemy in enemies if (cell := live.actor_zone.get(enemy.entity_id)) is not None
     ]
-    if start is None or not threat_cells:
+    if threat_cells:
+        _walk_away(live, monster, threat_cells)
+
+
+def _walk_away(
+    live: _LiveCombat,
+    monster: Combatant,
+    threat_cells: Sequence[str],
+    *,
+    never_nearer: bool = False,
+    goes_on: Callable[[], object] = lambda: True,
+) -> None:
+    """Spend ``monster``'s movement to get as far from ``threat_cells`` as it goes
+    (``_plan_flee_route``), for as long as ``goes_on`` holds; with ``never_nearer``
+    without a step that brings it closer to one of them, and never with one closer to
+    what it fears."""
+    start = live.actor_zone.get(monster.entity_id)
+    if start is None:
         return
     barred, slow = _spaces_in_the_way(live, monster.entity_id)
+    feared = _cell_feared(live, monster)
+    dreaded = [*(threat_cells if never_nearer else ()), *([feared] if feared is not None else [])]
     route = _plan_flee_route(
         live.topology,
         start,
@@ -2383,9 +1310,11 @@ def _execute_flee_retreat(
         enemy_cells=barred,
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
+        away_from=dreaded,
+        budget_at=_movement_by_cell(live, monster),
     )
     if route is not None:
-        _walk_path(live, monster.entity_id, route)
+        _walk_path(live, monster.entity_id, route, goes_on=goes_on)
 
 
 def _apply_monster_flee_stance(
@@ -2417,7 +1346,9 @@ def _apply_monster_flee_stance(
     )
     if fleeing:
         start = live.actor_zone.get(current.entity_id)
-        tried = _escape_hold(live, current)
+        hold = _own_way_out(live, current)
+        # Flames hold nobody back.
+        tried = hold is not None and hold.way.spell_id != BURNING and _escape_hold(live, current)
         _execute_flee_retreat(live, _find_combatant(live, current.entity_id) or current, enemies)
         current = next(c for c in live.initiative if c.entity_id == current.entity_id)
         at_bay = (
@@ -2427,11 +1358,8 @@ def _apply_monster_flee_stance(
             and any(_reaches(live, current, enemy, 5) for enemy in enemies)
         )
         fleeing = not at_bay
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == current.entity_id:
-            live.initiative[idx] = c.model_copy(update={"has_fled": fleeing})
-            return live.initiative[idx]
-    return current
+    _update_combatant(live, current.entity_id, has_fled=fleeing)
+    return _find_combatant(live, current.entity_id) or current
 
 
 def _pc_attack_out_of_range(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
@@ -2452,11 +1380,7 @@ def _pc_attack_out_of_range(live: _LiveCombat, actor_id: str, intent: PlayerInte
     # narrower normal/long distinction lives in ``_target_beyond_normal_range_map``
     # and is folded into a Disadvantage source (``attack.py``), never a reject.
     _normal_band, max_band = weapon_bands
-    attacker_zone = live.actor_zone.get(actor_id)
-    target_zone = live.actor_zone.get(intent.target_id)
-    if attacker_zone is None or target_zone is None:
-        return False
-    return not _in_range_with_los(live.topology, attacker_zone, target_zone, max_band)
+    return not _id_reaches(live, actor_id, intent.target_id, max_band)
 
 
 def _attack_out_of_range_failure(
@@ -2521,10 +1445,9 @@ def _charmed_target_violation(
         return None
     if intent.intent_type == "attack":
         return charmer
-    if intent.intent_type == "cast_spell" and intent.spell_id:
-        spell = get_lib_loader().get_spell(intent.spell_id)
-        if spell is not None and _spell_is_harmful(spell):
-            return charmer
+    spell = _spell_cast_by(intent)
+    if spell is not None and _spell_is_harmful(spell):
+        return charmer
     return None
 
 
@@ -2559,27 +1482,6 @@ def _synthesize_attack_from_weapon(weapon: Weapon) -> AttackActivity:
     return AttackActivity(
         id=f"synth:{weapon.slug}",
         activation=ActivationBlock(type="action", value=1),
-    )
-
-
-def _attuned_to(item: Item, wielder: Combatant) -> bool:
-    """SRD 5.2 Attunement: "Some magic items require a creature to form a
-    bond—called Attunement—with them before the creature can use an item's
-    magical properties." True unless ``item`` requires attunement and
-    ``wielder`` is not attuned to it."""
-    return not item.requires_attunement or item.slug in wielder.attuned_items
-
-
-def can_use_mastery(wielder: Combatant, weapon: Weapon) -> bool:
-    """SRD 5.2 Weapon Mastery: "Your training with weapons allows you to use the
-    mastery properties of two kinds of weapons of your choice with which you have
-    proficiency". No stat block has the feature."""
-    if wielder.entity_type != "Character":
-        return False
-    if wielder.weapon_masteries is None:
-        return True
-    return names_weapon(wielder.weapon_masteries, weapon) and _is_proficient_with_weapon(
-        wielder, weapon
     )
 
 
@@ -2621,196 +1523,6 @@ def _wielded(weapon: Weapon, wielder: Combatant) -> Weapon:
     )
 
 
-_LEGACY_DICE_RE = re.compile(r"(\d+)d(\d+)([+-]\d+)?$")
-
-
-def _synthesize_attack_from_legacy_fields(current: Combatant) -> AttackActivity | None:
-    """Legacy-fixture fallback (SRD §Attack Rolls / §Damage Rolls): one typed
-    ``AttackActivity`` built from the spec-supplied ``attack_bonus`` /
-    ``damage_dice`` / ``damage_type`` for a monster with no
-    ``monster_template_slug``. ``specs.py`` has always documented this
-    fallback on the field; without it, template-less foes would silently
-    no-op every turn. The synthesized
-    activity flows through the normal gambit (movement, range gate,
-    condition rows, concentration checks): to-hit magnitude comes from
-    ``build_activity_context``'s Monster branch (``attack_bonus``), damage
-    from the parsed dice parts. ``None`` when ``damage_dice`` doesn't parse
-    — the turn stays the pre-existing no-op pass.
-    """
-    # The whitespace strip is deliberate: host-supplied damage_dice strings
-    # are tolerated in loosely-spaced forms too (e.g. "2 d 6", "2d6 +3"),
-    # not just the canonical "2d6+3".
-    m = _LEGACY_DICE_RE.match((current.damage_dice or "").replace(" ", ""))
-    if m is None:
-        return None
-    return AttackActivity(
-        id="synth:legacy-swing",
-        activation=ActivationBlock(type="action", value=1),
-        damage=AttackDamageBlock(
-            include_base=False,
-            parts=[
-                DamagePartBlock(
-                    number=int(m.group(1)),
-                    denomination=int(m.group(2)),
-                    bonus=m.group(3) or "",
-                    types=[current.damage_type or "bludgeoning"],
-                )
-            ],
-        ),
-    )
-
-
-# ── Monster areas of effect ─────────────────────────────────────────────────
-
-#: One activity a monster's turn resolves, with the stat-block action it comes
-#: from (``None`` for a legacy fixture's synthesized attack).
-_MonsterPart = tuple[MonsterAction | None, Any]
-
-# SRD 5.2 stat blocks name "which creatures make the save" ("each creature in a
-# 60-foot Cone", "each enemy in a 20-foot-radius Sphere"), and a monster places
-# its own area: the built-in AI aims it where it affects the most enemies minus
-# allies (``areas.best_aim``), never on itself, and only when it affects an
-# enemy — else that action or spell is not an option this turn, and the monster
-# takes its next one. The same holds for a stat-block action, a monster's spell
-# and a legendary action.
-
-
-def _monster_area(
-    activities: Sequence[Any], spell: Spell | None = None
-) -> tuple[Any, AreaTemplate] | None:
-    """The area a monster's activities place, as its area activity and grid
-    template; ``None`` when they resolve against the turn's one target: no
-    templated save, damage or heal; an attack among them (an attack roll
-    targets one creature); a template the grid can't place (a ``wall``, a
-    formula size); or "one creature" (a count of one keeps that one target).
-    ``spell`` is the one whose activities they are."""
-    if any(a.kind == "attack" for a in activities):
-        return None
-    activity = area_activity(activities)
-    if activity is None:
-        return None
-    reach = _range_ft(activity.range if spell is None else spell.range)
-    template = area_template(activity, at_a_point=reach is not None)
-    if template is None or creature_count(activity) == 1:
-        return None
-    return activity, template
-
-
-def _range_ft(block: Any) -> int | None:
-    """A range block's reach in whole feet, or ``None`` for one given in other
-    units ("self", "touch") or as a formula."""
-    value, unit_ft = str(block.value or ""), {"ft": 1, "mi": 5280}.get(block.units)
-    if unit_ft is None or not value.isdigit() or int(value) == 0:
-        return None
-    return int(value) * unit_ft
-
-
-def _spell_reach_ft(spell: Spell, caster: Combatant, *, touch_ft: int = 5) -> int | None:
-    """How far from ``caster`` a creature may be for ``spell`` to be on it, in feet;
-    ``None`` for one that sets no distance. A spell with a Range of Self that harms
-    others says in its text how near they are: "a 15-foot Emanation" (Spirit
-    Guardians), "one creature within reach" (Vampiric Touch). Its area, if it has one,
-    has its own size."""
-    if spell.slug == "spare-the-dying":
-        # "The range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17
-        # (120 feet)": the data gives none.
-        return 15 << sum(caster.character_level >= level for level in (5, 11, 17))
-    if spell.range.units == SpellRangeUnits.TOUCH:
-        return touch_ft
-    if spell.range.units != SpellRangeUnits.SELF:
-        return _range_ft(spell.range)
-    reaches = [
-        _range_ft(activity.range) or (touch_ft if activity.kind == "attack" else 0)
-        for activity in cast_activities(spell)
-        if activity.kind in ("attack", "damage", "save") and not activity.target.template.type
-    ]
-    return max(reaches, default=0) or None
-
-
-def _monster_aim(
-    live: _LiveCombat,
-    monster: Combatant,
-    activity: Any,
-    template: AreaTemplate,
-    range_ft: int | None,
-) -> AreaAim | None:
-    """Where ``monster`` places ``activity``'s area, and whom it then affects.
-
-    ``areas.best_aim`` scores each candidate placement against ``monster``'s
-    own targets (``_select_monster_targets``: living, above 0 Hit Points, a
-    charmer excepted) — a Sphere or Cylinder centres on one it can see
-    within ``range_ft`` — and picks the aim with the most of those targets
-    minus allies, never the monster itself, requiring at least one of them
-    among the affected. An area that harms is never placed where it affects a
-    character on the monster's own side, down or not: that is an ally's judgment,
-    not a rule. That scored selection is valid only for the
-    population it was scored against: once an origin and direction are
-    chosen this way, whom the area actually affects is recomputed at that
-    placement against every living creature it catches there, 0 Hit Points
-    included (SRD 5.2: a creature at 0 Hit Points in an area still makes its
-    save or takes its damage). There an enemy is any creature on the other
-    side; a charmer is spared only where the monster chooses whom the area
-    affects (a choice or counted area)."""
-    actor_cell = live.actor_zone[monster.entity_id]
-    enemies = _select_monster_targets(live, monster)
-    target_cells = [
-        cell
-        for enemy in enemies
-        if range_ft is not None
-        and (cell := live.actor_zone.get(enemy.entity_id)) is not None
-        and live.topology.within_range(actor_cell, cell, range_ft)
-        and _combatant_can_see(live, monster, enemy)
-    ]
-    creatures = [
-        (c.entity_id, cell)
-        for c in live.initiative
-        if c.is_alive and (cell := live.actor_zone.get(c.entity_id)) is not None
-    ]
-    enemy_ids = {c.entity_id for c in enemies}
-    allies = _allied_ids(live, monster.entity_id)
-    heroes = {
-        c.entity_id
-        for c in live.initiative
-        if c.entity_type == "Character" and c.entity_id in allies
-    }
-    aim = best_aim(
-        live.topology,
-        activity,
-        template,
-        actor_id=monster.entity_id,
-        actor_cell=actor_cell,
-        target_cells=target_cells,
-        creatures=creatures,
-        is_enemy=enemy_ids.__contains__,
-        is_ally=allies.__contains__,
-        never=heroes if is_harmful([activity]) else (),
-    )
-    if aim is None:
-        return None
-    charmer_id = (
-        _condition_source_entity(live, monster, "charmed")
-        if is_choice(activity) or creature_count(activity) is not None
-        else None
-    )
-
-    def affected_is_enemy(other_id: str) -> bool:
-        return _is_enemy(live, monster.entity_id, other_id) and other_id != charmer_id
-
-    standing = [cell for _, cell in creatures]
-    cells = area_cells(live.topology, template, aim.origin, aim.direction, among=standing)
-    selection = select_affected(
-        [entity_id for entity_id, cell in creatures if cell in cells],
-        affects_type=activity.target.affects.type,
-        choice=is_choice(activity),
-        count=creature_count(activity),
-        harmful=is_harmful([activity]),
-        excluded_ids=None,
-        is_enemy=affected_is_enemy,
-        is_ally=allies.__contains__,
-    )
-    return AreaAim(aim.origin, aim.direction, selection)
-
-
 def _place_monster_area(
     live: _LiveCombat, monster: Combatant, source_id: str, template: AreaTemplate, aim: AreaAim
 ) -> list[Combatant]:
@@ -2831,15 +1543,6 @@ def _place_monster_area(
     )
     by_id = {c.entity_id: c for c in live.initiative}
     return [by_id[i] for i in aim.selection.affected_ids]
-
-
-def _action_area_aim(
-    live: _LiveCombat, monster: Combatant, area: tuple[Any, AreaTemplate]
-) -> AreaAim | None:
-    """``_monster_aim`` for a stat-block or legendary action's area, within
-    its area activity's own range."""
-    activity, template = area
-    return _monster_aim(live, monster, activity, template, _range_ft(activity.range))
 
 
 def _resolve_monster_area(
@@ -2907,6 +1610,8 @@ def _resolve_monster_parts(
         else:
             # "Uses Holy Burst twice" is two areas, each aimed.
             for each in itertools.batched(activities, len(resolved_activities(action))):
+                if _fell(live, current):
+                    break
                 if (aim := _action_area_aim(live, current, area)) is not None:
                     _resolve_monster_area(live, current, action, area[1], aim, each)
                     taken += 1
@@ -2914,896 +1619,6 @@ def _resolve_monster_parts(
             continue
         for owner in {id(a): a for a, _ in members if a is not None}.values():
             _mark_monster_action_used(live, current, owner)
-
-
-def _still_aimed(
-    live: _LiveCombat, actor: Combatant, target: Combatant, parts: list[_MonsterPart]
-) -> tuple[Combatant, list[_MonsterPart]] | None:
-    """Whom ``actor`` goes on to with ``parts``, and which of them it can use there:
-    ``target`` as it is now, and once that is down or dead another enemy within
-    their range. The SRD leaves a monster's choice of target to the GM; here it
-    never picks one who is down (``_select_monster_targets``), in the middle of a
-    Multiattack either."""
-    if not parts:
-        return None
-    now = _find_combatant(live, target.entity_id)
-    if now is not None and now.hp_current > 0:
-        return now, parts
-
-    def reaching(other: Combatant) -> list[_MonsterPart]:
-        return [
-            part
-            for part in parts
-            if (feet := _part_range_ft(actor, part)) is None or _reaches(live, actor, other, feet)
-        ]
-
-    others = [(c, use) for c in _select_monster_targets(live, actor) if (use := reaching(c))]
-    return min(others, key=lambda each: each[0].hp_current, default=None)
-
-
-def _part_range_ft(actor: Combatant, part: _MonsterPart) -> int | None:
-    action, activity = part
-    if isinstance(activity, CastActivity):
-        spell = _build_cast_spell_book([activity])[activity.spell.uuid]
-        return _spell_reach_ft(spell, actor, touch_ft=actor.melee_reach_ft)
-    if action is None:
-        return _monster_attack_range_ft([activity], actor.melee_reach_ft)
-    return _monster_use_range_ft(action, [activity], actor.melee_reach_ft)
-
-
-# ── Monster action selection, casts and legendary actions ───────────────────
-
-
-def _cast_key(action: MonsterAction, activity: CastActivity) -> str:
-    """How one spell of a stat-block action is told apart: the key of its
-    per-day use, and of its refusal this turn."""
-    return f"{action.slug}:{activity.id}"
-
-
-def _uses_left(live: _LiveCombat, current: Combatant, slug: str, key: str) -> int | None:
-    """How often ``current`` can still use ``key`` of its action ``slug`` today;
-    ``None`` for what isn't counted."""
-    entry = live.monster_action_uses_by_entity.get(current.entity_id, {}).get(slug)
-    return entry.uses_remaining.get(key) if entry is not None else None
-
-
-def _monster_action_spent(live: _LiveCombat, current: Combatant, action: MonsterAction) -> bool:
-    """SRD 5.2 "Recharge X-Y", used and not yet rolled back in; "N/Day", all used;
-    a Legendary Action it "can't take again until the start of its next turn"."""
-    entry = live.monster_action_uses_by_entity.get(current.entity_id, {}).get(action.slug)
-    if entry is not None and entry.recharge_spent:
-        return True
-    return _uses_left(live, current, action.slug, action.slug) == 0
-
-
-def _mark_monster_action_used(live: _LiveCombat, current: Combatant, action: MonsterAction) -> None:
-    """Spend what ``action`` itself is limited by (``_monster_action_spent``). A
-    spell's own uses are spent as it is cast (``_resolve_monster_cast``)."""
-    entry = live.monster_action_uses_by_entity.get(current.entity_id, {}).get(action.slug)
-    if entry is None:
-        return
-    if action.recharge or _ONCE_A_ROUND in action.description:
-        entry.recharge_spent = True
-    if action.slug in entry.uses_remaining:
-        entry.uses_remaining[action.slug] = max(0, entry.uses_remaining[action.slug] - 1)
-
-
-def _select_monster_targets(live: _LiveCombat, current: Combatant) -> list[Combatant]:
-    """Target pool for ``current``'s attack/legendary action: every living
-    enemy of ``current`` — the party's members and the summons they own
-    (C21: "The creature is an ally to you and your allies") — minus a
-    knocked-out creature and a
-    charmer (SRD 5.2 Charmed — "You can't attack the charmer"). Extracted
-    from the main-turn targeting block so a legendary action can share it
-    byte-for-byte.
-    """
-    enemies = [
-        c
-        for c in live.initiative
-        if _is_enemy(live, current.entity_id, c.entity_id)
-        and c.is_alive
-        and c.hp_current > 0
-        # SRD 5.2 Knocking Out a Creature: out of the fight until it wakes.
-        and c.entity_id not in live.knocked_out_ids
-    ]
-    charmer_id = _condition_source_entity(live, current, "charmed")
-    if charmer_id is not None:
-        enemies = [c for c in enemies if c.entity_id != charmer_id]
-    return enemies
-
-
-def _lowest_hp_target(enemies: list[Combatant]) -> Combatant | None:
-    """SRD 5.2 monster gambit targeting — lowest current HP among ``enemies``,
-    or ``None`` when the list is empty."""
-    return min(enemies, key=lambda c: c.hp_current) if enemies else None
-
-
-def _validated_monster_target(
-    live: _LiveCombat, actor: Combatant, target_id: str | None
-) -> Combatant | None:
-    """The creature a host named for ``actor``'s attack or cast, or ``None``
-    when it named none. Legal means in ``actor``'s own target pool
-    (``_select_monster_targets``); a summon's turn never takes one (SRD 5.2
-    Summon Dragon: uncommanded, "it takes the Dodge action"). Callers run
-    this before anything is rolled or emitted, so a refusal spends nothing.
-    """
-    if target_id is None:
-        return None
-    if actor.entity_id not in live.summons:
-        for c in _select_monster_targets(live, actor):
-            if c.entity_id == target_id:
-                return c
-    raise IntentRejectedError(
-        "target_invalid", f"target_id={target_id!r} is not a legal target for {actor.entity_id!r}"
-    )
-
-
-def _scratch_context_args() -> dict[str, Any]:
-    """The stream and emitter of a context built only to ask whether an act can
-    be evaluated: neither the combat's dice nor its events."""
-    return {
-        "rng": random.Random(0),  # nosec B311 - never the combat's stream
-        "event_emitter": lambda _event: None,
-    }
-
-
-def _formula_error(
-    build: Callable[[], ActivityResolutionContext],
-    activities: Sequence[Any],
-    weapon: Weapon | None = None,
-) -> ValueError | None:
-    """The error an act would raise: from projecting its context (``build``, a
-    malformed bonus an effect carries) or from its own formulas."""
-    try:
-        ctx = build()
-    except ValueError as exc:
-        return exc
-    return unresolvable_formula(activities, ctx, weapon=weapon)
-
-
-def _refuse_act(
-    live: _LiveCombat,
-    actor: Combatant,
-    action_slug: str,
-    error: ValueError,
-    spell: Spell | None = None,
-) -> None:
-    """Report that ``actor``'s own act can't be evaluated, before anything is
-    spent on it, once a fight. The reasons are those of a submitted intent
-    (``_unresolvable_formula_failure``)."""
-    spell_id = spell.slug if spell is not None else ""
-    if any(
-        isinstance(event, CastFailed)
-        and (event.actor_id, event.action_slug, event.spell_id)
-        == (actor.entity_id, action_slug, spell_id)
-        for event in live.event_log
-    ):
-        return
-    _LOGGER.warning(
-        "activity_formula_unresolvable actor=%s action=%s spell=%s error=%s",
-        actor.entity_id,
-        action_slug,
-        spell.slug if spell is not None else None,
-        error,
-    )
-    no_ability = spell is not None and isinstance(error, MissingSpellcastingAbilityError)
-    _emit(
-        live,
-        CastFailed(
-            actor_id=actor.entity_id,
-            spell_id=spell_id,
-            reason="no_spellcasting" if no_ability else "unsupported_activity",
-            action_slug=action_slug,
-        ),
-    )
-
-
-def _monster_act_refused(
-    live: _LiveCombat,
-    actor: Combatant,
-    target: Combatant,
-    action_slug: str,
-    activities: Sequence[Any],
-    *,
-    is_opportunity_attack: bool = False,
-) -> bool:
-    """Whether the engine can't evaluate ``actor``'s stat-block act, reported if
-    so (``_refuse_act``). An act that places an area is asked against every
-    creature in the combat: whom it catches isn't settled yet."""
-    area = _monster_area(activities)
-    targets = [target] if area is None else [c for c in live.initiative if c.is_alive]
-    error = _formula_error(
-        lambda: _monster_attack_context(
-            live,
-            actor,
-            targets,
-            _build_hydration_payload(live, caster=actor),
-            is_opportunity_attack=is_opportunity_attack,
-            **_scratch_context_args(),
-        ),
-        activities,
-    )
-    if error is not None:
-        _refuse_act(live, actor, action_slug, error)
-    return error is not None
-
-
-@dataclass(frozen=True)
-class _MonsterPlan:
-    """What a monster does with its turn's action (``_plan_monster_act``)."""
-
-    parts: list[_MonsterPart]
-    #: How near it must be to its target, or ``None`` when that doesn't matter.
-    reach_ft: int | None
-    #: How near it would rather be, for an act worth more than this one.
-    rather_ft: int | None = None
-    #: Whether it does the target any harm (``Act.gains``).
-    gains: bool = True
-
-
-#: When a monster would act on a target: from where it stands; this turn, after a walk
-#: without a Dash if it needs one; on a later turn, once it has walked there; or once
-#: the enemies who bar every way are gone.
-_When = Literal["here", "this_turn", "later", "past_enemies"]
-
-
-_Cast = tuple[CastActivity, Spell] | tuple[None, None]
-
-
-@dataclass(frozen=True)
-class _FromHere:
-    """What is the same whichever enemy a creature means, found once as it weighs them
-    from where it stands."""
-
-    #: Where it would place each of its areas, by what places it.
-    aims: dict[str, AreaAim | None] = field(default_factory=dict)
-    #: What it can cast through each of its actions (``_castable``).
-    casts: dict[str, list[_Cast]] = field(default_factory=dict)
-    #: Everybody's modifiers (``_build_hydration_payload``). To weigh an act changes none.
-    payload: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class _Options:
-    """What a creature could do to one target with its action, near or far."""
-
-    uses: Sequence[Use] = ()
-    multiattack: Multiattack | None = None
-    #: What an act is measured in (``monster_choice.turn_damage``).
-    unit: float = 1.0
-    #: The attack of a creature without a stat block.
-    swing: AttackActivity | None = None
-
-
-def _options_against(
-    live: _LiveCombat, current: Combatant, target: Combatant, from_here: _FromHere
-) -> _Options:
-    slug = live.monster_slug_by_entity.get(current.entity_id)
-    if slug is None:
-        # Legacy-fixture fallback — see _synthesize_attack_from_legacy_fields.
-        swing = _synthesize_attack_from_legacy_fields(current)
-        if swing is None or _monster_act_refused(live, current, target, swing.id, [swing]):
-            return _Options()
-        return _Options(swing=swing)
-    monster = get_lib_loader().get_monster(slug)
-    if monster is None:
-        # Slug absent from the lib — no action this turn. Loud, never
-        # silent; the turn still advances through the pass shape.
-        _LOGGER.warning("monster_unresolved slug=%s", slug)
-        return _Options()
-    uses = _measure_uses(
-        live, current, target, monster.actions, MonsterActionKind.ACTION, from_here
-    )
-    multiattack = _multiattack_of(monster)
-    return _Options(uses, multiattack, turn_damage(uses, multiattack))
-
-
-def _plan_monster_act(
-    live: _LiveCombat, current: Combatant, target: Combatant, options: _Options, when: _When
-) -> _MonsterPlan | None:
-    """The act ``current`` takes against ``target``: the best of its ``options``
-    (``monster_choice``) that it can use ``when`` asked, or ``None``.
-
-    A creature with the ``RANGED`` profile doesn't walk when it can act from here."""
-
-    @functools.cache
-    def in_time(reach_ft: int | None) -> bool:
-        if reach_ft is None or _reaches(live, current, target, reach_ft):
-            return True
-        if when == "here":
-            return False
-        if when == "this_turn":
-            return _walks_into_reach(live, current, target, reach_ft)
-        return _has_a_way(
-            live,
-            current.entity_id,
-            target.entity_id,
-            reach_ft,
-            past_enemies=when == "past_enemies",
-        )
-
-    if options.swing is not None:
-        reach_ft = _monster_attack_range_ft([options.swing], current.melee_reach_ft)
-        return _MonsterPlan([(None, options.swing)], reach_ft) if in_time(reach_ft) else None
-    stays = when == "this_turn" and current.behavior_profile == "RANGED"
-    act = _best_option(options, _in_reach) if stays else None
-    if act is None or not act.gains:
-        act = _best_option(options, lambda use: in_time(use.reach_ft))
-    if act is None:
-        return None
-    _LOGGER.debug(
-        "monster_act monster=%s when=%s act=%s uses=%s",
-        current.entity_id,
-        when,
-        [use.action.slug for use in act.uses],
-        options.uses,
-    )
-    rather_ft = None
-    if when in ("here", "this_turn") and current.behavior_profile != "RANGED":
-        rather_ft = _rather_ft(live, current, target, options, act)
-    return _MonsterPlan(_parts_of(act), act.reach_ft, rather_ft, gains=act.gains)
-
-
-def _best_option(options: _Options, usable: Callable[[Use], bool]) -> Act | None:
-    return best_act(options.uses, options.multiattack, options.unit, usable)
-
-
-def _rather_ft(
-    live: _LiveCombat, current: Combatant, target: Combatant, options: _Options, act: Act
-) -> int | None:
-    """How near ``current`` comes to ``target`` with the movement left over from
-    ``act``: for an act worth more, once it has walked there."""
-
-    @functools.cache
-    def has_a_way(reach_ft: int | None) -> bool:
-        return _has_a_way(live, current.entity_id, target.entity_id, reach_ft)
-
-    best = _best_option(options, lambda use: True)
-    if best is None or best.worth <= act.worth:
-        return None
-    best = _best_option(options, lambda use: has_a_way(use.reach_ft))
-    return best.reach_ft if best is not None and best.worth > act.worth else None
-
-
-def _choose_monster_act(
-    live: _LiveCombat,
-    current: Combatant,
-    enemies: Sequence[Combatant],
-    whens: Sequence[_When] = ("this_turn", "later", "past_enemies"),
-) -> tuple[Combatant | None, _MonsterPlan | None]:
-    """The target of ``current``'s turn and its act. Monster AI, DM-adjudicated:
-
-    1. of the enemies it can harm this turn, the one with the fewest Hit Points. An
-       enemy it can harm now comes before a weaker one it can't: who stands in the only
-       door, holds it in a Grapple or is simply nearer is fought;
-    2. else the one with the fewest Hit Points that it can walk to in time;
-    3. else the one whom only other enemies' spaces keep it from.
-
-    ``enemies`` is the one creature a host named, or its whole pool
-    (``_select_monster_targets``)."""
-    foes = sorted(enemies, key=lambda c: c.hp_current)
-    from_here = _FromHere()
-    options: dict[str, _Options] = {}
-    for when in whens:
-        useless = None
-        for foe in foes:
-            if foe.entity_id not in options:
-                options[foe.entity_id] = _options_against(live, current, foe, from_here)
-            plan = _plan_monster_act(live, current, foe, options[foe.entity_id], when)
-            if plan is not None and plan.gains:
-                return foe, plan
-            if plan is not None and useless is None:
-                useless = foe, plan
-        if useless is not None:
-            return useless
-    return (foes[0] if foes else None), None
-
-
-def _parts_of(act: Act) -> list[_MonsterPart]:
-    return [(use.action, activity) for use in act.uses for activity in use.activities]
-
-
-def _walks_into_reach(
-    live: _LiveCombat, current: Combatant, target: Combatant, range_ft: int
-) -> bool:
-    """Whether ``current`` gets within ``range_ft`` of ``target`` this turn without
-    a Dash."""
-    here, target_zone = (live.actor_zone.get(c.entity_id) for c in (current, target))
-    if here is None or target_zone is None:
-        return True
-    # No step brings it nearer by more than it costs, so most enemies on a large map
-    # need no look at the ways there.
-    if not live.topology.within_range(here, target_zone, range_ft + current.movement_remaining):
-        return False
-    barred, slow = _spaces_in_the_way(live, current.entity_id)
-    occupied = _occupied_cells(live, exclude=(current.entity_id,))
-    return any(
-        cell not in occupied and _in_range_with_los(live.topology, cell, target_zone, range_ft)
-        for cell in live.topology.reachable_cells(
-            here, current.movement_remaining, avoid=barred, slow=slow
-        )
-    )
-
-
-def _measure_uses(
-    live: _LiveCombat,
-    actor: Combatant,
-    target: Combatant,
-    actions: Sequence[MonsterAction],
-    kind: MonsterActionKind,
-    from_here: _FromHere,
-) -> list[Use]:
-    """What ``actor`` could do now with ``actions``, measured for
-    ``monster_choice``: each action that attacks, forces a save or deals damage,
-    and each harmful spell of a spellcasting one, that isn't spent and whose area
-    affects an enemy from where it stands (``_monster_aim``).
-
-    ``kind`` is the kind it takes one of; the others are there for a Multiattack
-    that uses them. What the engine can't evaluate is left out and reported once a
-    fight (``_refuse_act``)."""
-    if not from_here.payload:
-        from_here.payload.update(_build_hydration_payload(live, caster=actor))
-    payload = from_here.payload
-    in_close_combat = _hostile_adjacent_to_attacker(live, actor)
-
-    swings: dict[tuple[str, ...], ActivityResolutionContext] = {}
-
-    def context(
-        caught: list[Combatant], cast: CastActivity | None, spell: Spell | None
-    ) -> ActivityResolutionContext:
-        if cast is not None and spell is not None:
-            return _monster_cast_context(
-                live, actor, caught, cast, spell, payload, **_scratch_context_args()
-            )
-        ids = tuple(c.entity_id for c in caught)
-        if ids not in swings:
-            swings[ids] = _monster_attack_context(
-                live, actor, caught, payload, **_scratch_context_args()
-            )
-        return swings[ids]
-
-    def measure(
-        action: MonsterAction, cast: CastActivity | None, spell: Spell | None
-    ) -> Use | None:
-        if spell is not None and cast is not None:
-            activities = cast_activities(spell)
-            reach = _spell_reach_ft(spell, actor, touch_ft=actor.melee_reach_ft)
-            area = _monster_area(spell.activities, spell)
-        else:
-            activities = resolved_activities(action)
-            reach = _monster_use_range_ft(action, activities, actor.melee_reach_ft)
-            area = _monster_area(action.activities)
-        caught, allies = [target], 0
-        if area is not None:
-            placed_by = _cast_key(action, cast) if cast is not None else action.slug
-            if placed_by not in from_here.aims:
-                feet = _range_ft((spell or area[0]).range)
-                from_here.aims[placed_by] = _monster_aim(live, actor, *area, feet)
-            aim = from_here.aims[placed_by]
-            if aim is None:
-                return None
-            # Who is down can be caught, but isn't a reason to use it.
-            hit = [
-                c
-                for c in live.initiative
-                if c.entity_id in aim.selection.affected_ids and c.hp_current > 0
-            ]
-            caught = [c for c in hit if _is_enemy(live, actor.entity_id, c.entity_id)]
-            if not caught:
-                return None
-            allies, reach = len(hit) - len(caught), None
-        try:
-            ctx = context(caught, cast, spell)
-            damage = _volley(actor, cast, spell) * sum(
-                average_damage(activity, ctx) * chance(activity, close_combat=in_close_combat)
-                for activity in activities
-            )
-        except ValueError as error:
-            _refuse_act(live, actor, action.slug, error, spell)
-            return None
-        effects = (
-            _spell_effects(live, caught, activities, spell, close_combat=in_close_combat)
-            if spell is not None
-            else _action_effects(live, actor, caught, action, close_combat=in_close_combat)
-        )
-        limited = action.recharge is not None or action.uses_per_day is not None
-        if cast is not None:
-            limited = limited or cast.uses.max.strip().isdigit()
-        applies = _may_be_used_on(live, actor, target, action)
-        # An ally caught costs what an enemy caught is worth.
-        net = len(caught) - allies if applies else 0
-        return Use(
-            action=action,
-            activities=[cast] if cast is not None else activities,
-            spell=spell,
-            damage=damage * net,
-            effects={name: turns * net / len(caught) for name, turns in effects.items()},
-            limited=limited,
-            alone=applies
-            and action.kind == kind
-            # Damage without a roll is part of something else (the Remorhaz's Heat
-            # Aura), unless a Multiattack uses it.
-            and (spell is not None or any(not isinstance(a, DamageActivity) for a in activities)),
-            reach_ft=reach,
-            in_reach=reach is None or _reaches(live, actor, target, reach),
-            on_target=any(c.entity_id == target.entity_id for c in caught),
-        )
-
-    def casts(action: MonsterAction) -> list[_Cast]:
-        if action.slug not in from_here.casts:
-            from_here.casts[action.slug] = _castable(live, actor, action)
-        return from_here.casts[action.slug]
-
-    measured = [
-        measure(action, cast, spell)
-        for action in actions
-        if not _monster_action_spent(live, actor, action) and _UNDERWATER not in action.description
-        for cast, spell in casts(action)
-    ]
-    return [use for use in measured if use is not None]
-
-
-def _monster_use_range_ft(
-    action: MonsterAction, activities: Sequence[Any], melee_reach_ft: int
-) -> int | None:
-    """How near an action that aims at one creature needs it: what its attack or save
-    says ("one creature the aboleth can see within 30 feet"), and its reach for one
-    that says no distance ("one creature in the swarm's space"). ``None`` for one on a
-    creature it already holds: the grapple says how near that is."""
-    reach = _monster_attack_range_ft(activities, melee_reach_ft)
-    if reach is not None:
-        return reach
-    for activity in activities:
-        within = _range_ft(activity.range) or _range_ft(
-            RangeBlock(value=activity.target.template.size, units="ft")
-        )
-        if within is not None:
-            return within
-    held = action.only_against is not None and action.only_against.from_it
-    return None if held else melee_reach_ft
-
-
-def _volley(actor: Combatant, cast: CastActivity | None, spell: Spell | None) -> int:
-    """How often a spell's attack is made (Scorching Ray); 1 for anything else."""
-    if cast is None or spell is None:
-        return 1
-    level = _monster_cast_level(cast, spell)
-    return attack_count(spell, cast_level=level, caster_level=actor.character_level) or 1
-
-
-def _reaches(live: _LiveCombat, actor: Combatant, target: Combatant, range_ft: int) -> bool:
-    here, there = live.actor_zone.get(actor.entity_id), live.actor_zone.get(target.entity_id)
-    if here is None or there is None:
-        return True
-    return _in_range_with_los(live.topology, here, there, range_ft)
-
-
-def _castable(live: _LiveCombat, actor: Combatant, action: MonsterAction) -> list[_Cast]:
-    """The spells ``actor`` can harm an enemy with through ``action`` now: with a use
-    left, cast in a turn, and not one that would end its Concentration on another.
-    ``(None, None)`` for an action that is no spellcasting."""
-    if not is_spellcasting(action):
-        return [(None, None)] if is_offensive(action.activities) else []
-    found: list[_Cast] = []
-    for activity in action.activities:
-        if not isinstance(activity, CastActivity):  # pragma: no cover - is_spellcasting
-            continue
-        if _uses_left(live, actor, action.slug, _cast_key(action, activity)) == 0:
-            continue
-        spell = _build_cast_spell_book([activity]).get(activity.spell.uuid)
-        if spell is None:
-            _LOGGER.warning("cast_spell_unresolved uuid=%s", activity.spell.uuid)
-            continue
-        concentrating = spell.concentration and live.concentration_chain.get(actor.entity_id)
-        if (
-            spell.casting_time.unit in ("action", "bonus")
-            and is_offensive(cast_activities(spell))
-            and not concentrating
-        ):
-            found.append((activity, spell))
-    return found
-
-
-def _action_effects(
-    live: _LiveCombat,
-    actor: Combatant,
-    targets: Sequence[Combatant],
-    action: MonsterAction,
-    *,
-    close_combat: bool,
-) -> dict[str, float]:
-    """What ``action`` does to ``targets`` beyond its damage (``MonsterAction.
-    outcome``), in turns, by condition: to those that lack it and can have it. Its
-    text, which the host applies, counts for whom it hasn't been handed over yet."""
-    outcome = action.outcome
-    if outcome is None:
-        return {}
-    primary = next((a for a in action.activities if a.kind in ("attack", "save")), None)
-    if primary is None:
-        hits = 1.0
-    elif isinstance(primary, SaveActivity):
-        hits = SAVE_FAILS
-    else:
-        hits = chance(primary, close_combat=close_combat)
-        if outcome.save is not None:
-            hits *= SAVE_FAILS
-    subjects = [t for t in targets if outcome.save is None or _is_subject(t, outcome.save)]
-    effects: dict[str, float] = {}
-    for given in outcome.conditions:
-        statuses = [given.condition, *given.with_it]
-        gain = sum(
-            condition_turns(_lacking(target, statuses))
-            for target in subjects
-            if given.max_size is None
-            or _SIZES.index(_size_of(live, target)) <= _SIZES.index(given.max_size)
-        )
-        if gain:
-            effects[given.condition] = hits * gain
-    if outcome.text and not outcome.conditions:
-        had = {
-            target_id
-            for event in live.event_log
-            if isinstance(event, ActionOutcomeText)
-            and (event.actor_id, event.action_slug) == (actor.entity_id, action.slug)
-            for target_id in event.target_ids
-        }
-        named = condition_turns(_conditions_at_stake(action)) or OTHER_EFFECT_TURNS
-        gain = named * sum(target.entity_id not in had for target in subjects)
-        if gain:
-            effects[action.slug] = hits * gain
-    return effects
-
-
-def _spell_effects(
-    live: _LiveCombat,
-    targets: Sequence[Combatant],
-    activities: Sequence[Any],
-    spell: Spell,
-    *,
-    close_combat: bool,
-) -> dict[str, float]:
-    """``_action_effects`` for a spell: the conditions of the effects it puts on a
-    target, and an effect without one that the target doesn't have from it."""
-    by_id = {effect.id: effect for effect in spell.passive_effects}
-    effects: dict[str, float] = {}
-    for activity in activities:
-        hits = (
-            SAVE_FAILS
-            if isinstance(activity, SaveActivity)
-            else chance(activity, close_combat=close_combat)
-        )
-        for ref in getattr(activity, "effects", ()):
-            effect = by_id.get(ref.id)
-            if effect is None:
-                continue
-            statuses = [str(status) for status in effect.statuses]
-            gain = sum(
-                condition_turns(_lacking(target, statuses)) if statuses else OTHER_EFFECT_TURNS
-                for target in targets
-                if (statuses or effect.changes)
-                and not any(
-                    e.source is not None and e.source.id == spell.slug
-                    for e in live.active_effects.get(target.entity_id, [])
-                )
-            )
-            if gain:
-                name = statuses[0] if statuses else spell.slug
-                effects[name] = max(effects.get(name, 0.0), hits * gain)
-    return effects
-
-
-def _lacking(target: Combatant, statuses: Sequence[str]) -> list[str]:
-    has = _condition_names(target)
-    return [
-        status
-        for status in statuses
-        if status in CONDITION_TURNS
-        and not is_condition_active(Condition(status), has)
-        and not is_condition_immune(target, status, imposed=statuses)
-    ]
-
-
-def _on_hit_extra_damage(
-    live: _LiveCombat, attacker_id: str
-) -> dict[str, tuple[DamagePartBlock, ...]]:
-    """Per creature ``attacker_id`` has Hunter's Mark or Hex on, the damage each
-    of its attack rolls that hit adds (``spellcasting.on_hit_extra_damage``).
-    Read from the live effects, so it follows a moved mark and ends with the
-    spell; Hex lands several effects and still adds its damage once."""
-    extra: dict[str, tuple[DamagePartBlock, ...]] = {}
-    for target_id, effects in live.active_effects.items():
-        slugs = {
-            effect.source.id: None
-            for effect in effects
-            if effect.source is not None
-            and effect.source.kind == "spell"
-            and effect.origin.split(":", 2)[2:] == [attacker_id]
-        }
-        spells = [get_lib_loader().get_spell(slug) for slug in slugs]
-        parts = tuple(p for spell in spells if spell for p in on_hit_extra_damage(spell))
-        if parts:
-            extra[target_id] = parts
-    return extra
-
-
-def _monster_context_kwargs(
-    live: _LiveCombat,
-    current: Combatant,
-    target_list: list[Combatant],
-    payload: dict[str, Any],
-    *,
-    origin_cell: str | None = None,
-) -> dict[str, Any]:
-    """The ``build_activity_context`` keyword block shared by every monster
-    resolution path (the mundane attack site; the stat-block
-    spellcast path) — every argument that depends only on the caster + its
-    target list + the per-entity hydration ``payload`` the caller already
-    computed, never on the specific activity/spell being resolved (those
-    stay per-call: ``slot_level``, ``base_spell_level``,
-    ``spellcasting_ability``, ``concentration``, ``source_passive_effects``,
-    ``spell_book``). Extracted from the historical single monster attack
-    site so a second monster resolution branch can share it byte-for-byte
-    rather than re-deriving it (and to hold ``advance_monster_turn`` under
-    the McCabe ceiling). ``origin_cell`` is an area's point of origin, which
-    cover is measured from (``_target_cover_map``).
-    """
-    target_unseen, attacker_unseen_by = _target_visibility_maps(live, current, target_list)
-    attacker_invisibility_pierced_by, target_invisibility_pierced = _invisibility_pierced_maps(
-        live, current, target_list
-    )
-    return {
-        "on_hit_extra_damage": _on_hit_extra_damage(live, current.entity_id),
-        "passive_damage_modifiers": payload["passive_damage_modifiers"],
-        "save_modifiers": payload["save_modifiers"],
-        "check_modifiers": payload["check_modifiers"],
-        "d20_test_penalty": payload["d20_test_penalty"],
-        "target_cover": _target_cover_map(
-            live, current.entity_id, target_list, origin_cell=origin_cell
-        ),
-        "target_distance_ft": _target_distance_map(live, current.entity_id, target_list),
-        # SRD 5.2 §Actions in Combat — Dodge: a dodging target imposes
-        # disadvantage only while it can also see THIS attacker (C16b's
-        # "can see the attacker" conjunct).
-        "target_dodging": {
-            t.entity_id: _dodge_benefit_active(live, t) and _combatant_can_see(live, t, current)
-            for t in target_list
-        },
-        # SRD 5.2 §Actions in Combat — Help: a monster attacker
-        # can be granted Help by one of ITS OWN allies (another monster).
-        "target_help_advantage": _target_help_advantage_map(live, current.entity_id, target_list),
-        "attacker_grappler_id": _condition_source_entity(live, current, "grappled"),
-        "target_unseen": target_unseen,
-        "attacker_unseen_by": attacker_unseen_by,
-        "attacker_invisibility_pierced_by": attacker_invisibility_pierced_by,
-        "target_invisibility_pierced": target_invisibility_pierced,
-        # SRD 5.2 Frightened line-of-sight gate (C16b): PRE-RESOLVED
-        # attacker-own-perception flag.
-        "attacker_fear_source_in_sight": _fear_source_in_sight(live, current),
-        # SRD 5.2 "Ranged Attacks in Close Combat": per-attacker
-        # flag for the shared attack.py penalty gate.
-        "attacker_ranged_in_melee": _hostile_adjacent_to_attacker(live, current),
-        # SRD 5.2 §Weapon Mastery — Vex / Sap: a monster attack
-        # never PRODUCES a proc itself (no ``Weapon``), but it can be a
-        # vex-grant target or sap-mark holder from a prior PC weapon hit.
-        "attacker_vex_advantage": _attacker_vex_advantage_map(live, current.entity_id, target_list),
-        "attacker_sapped": current.entity_id in live.sap_marks,
-        # C18 §Monster action economy — Legendary Resistance sidecars:
-        # a monster's own attack/cast/legendary-action resolution
-        # can roll a save against IT (e.g. a Counterspell-style effect, or
-        # this same monster as the target of another monster's save-kind
-        # activity) just as readily as the PC path can.
-        "legendary_resistance_armed": payload["legendary_resistance_armed"],
-        "legendary_resistances_remaining_by_entity": payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        # C18 §Monster action economy — Pack Tactics / Sunlight Sensitivity:
-        # a monster attack/cast is the only path either trait's
-        # bearer resolves through today, so both sidecars are projected
-        # here rather than at the PC-only sneak-attack call site.
-        "pack_tactics_ally_adjacent": _pack_tactics_map(live, current, target_list),
-        "attacker_in_sunlight": live.scene_sunlight,
-        # C18 §Monster action economy — Undead Fortitude is a
-        # TARGET-side trait (a monster attacker can just as easily be
-        # SWINGING AT a zombie ally as fielding one), so this handshake
-        # dict is threaded at every ``build_activity_context`` call site,
-        # not just the monster-attacker ones. See ``_LiveCombat.
-        # undead_fortitude_holds`` / the ``ActivityResolutionContext``
-        # field docstring for the full contract — this MUST be the live
-        # object itself, never a copy.
-        "undead_fortitude_holds": live.undead_fortitude_holds,
-        # C21: a transformed monster's turn rolls at its form's real
-        # scores and Proficiency Bonus. A template monster's own actions take
-        # its stat block's instead (``_monster_attack_context``); its spells
-        # keep the spellcasting model (``build_context._casts_from_stat_block``).
-        "stat_block_magnitudes": _stat_block_magnitudes_of(live, current),
-        # A summon stat block seated with no summoner (an Animated Object
-        # fought as a foe) reads the level its spell prints it at.
-        "summon_roll_data": UNSUMMONED_ROLL_DATA.get(
-            _current_stat_block_slug(live, current.entity_id) or ""
-        ),
-    }
-
-
-def _monster_attack_context(
-    live: _LiveCombat,
-    actor: Combatant,
-    target_list: list[Combatant],
-    payload: dict[str, Any],
-    *,
-    rng: random.Random,
-    event_emitter: Callable[[CombatEvent], None],
-    is_opportunity_attack: bool = False,
-    cover_origin: str | None = None,
-) -> ActivityResolutionContext:
-    """The context a stat-block action's activities resolve in.
-
-    A creature with a stat block rolls with that block's numbers
-    (``_own_attack_magnitudes_of``). Without one, the uniform magnitudes (save
-    DC = 8 + attack_bonus, mod = attack_bonus) are reproduced by
-    ``build_activity_context``'s ``entity_type == "Monster"`` branch.
-    No per-call slot/spell parameters apply to a mundane monster attack. SRD
-    5.2 §Weapon Proficiency — "A monster is proficient with any weapon in its
-    stat block": left on the default (True) — a monster's
-    ``Combatant.weapon_proficiencies`` is never explicitly set (the unset
-    sentinel), so it would resolve to True via ``_is_proficient_with_weapon``
-    anyway; the SRD rule makes the gate a no-op for every monster."""
-    return build_activity_context(
-        actor,
-        target_list,
-        rng=rng,
-        event_emitter=event_emitter,
-        slot_level=None,
-        base_spell_level=None,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        # Monster/reaction paths don't delegate casts yet — PC-path
-        # delegation lives in _build_cast_spell_book; extending it here
-        # is a recorded follow-up.
-        spell_book={},
-        is_opportunity_attack=is_opportunity_attack,
-        **(
-            _monster_context_kwargs(live, actor, target_list, payload, origin_cell=cover_origin)
-            | {"stat_block_magnitudes": _own_attack_magnitudes_of(live, actor)}
-        ),
-    )
-
-
-def _monster_cast_level(activity: CastActivity, spell: Spell) -> int:
-    """The level a stat block casts ``spell`` at: its own printed one
-    (``activity.spell.level``, the mage's Fireball at level 4), else the
-    spell's."""
-    return activity.spell.level if activity.spell.level is not None else spell.level
-
-
-def _monster_cast_context(
-    live: _LiveCombat,
-    current: Combatant,
-    target_list: list[Combatant],
-    activity: CastActivity,
-    spell: Spell,
-    payload: dict[str, Any],
-    *,
-    rng: random.Random,
-    event_emitter: Callable[[CombatEvent], None],
-    cover_origin: str | None = None,
-) -> ActivityResolutionContext:
-    """The context a stat-block spellcast's activities resolve in
-    (``_resolve_monster_cast``)."""
-    return build_activity_context(
-        current,
-        target_list,
-        rng=rng,
-        event_emitter=event_emitter,
-        slot_level=_monster_cast_level(activity, spell),
-        base_spell_level=spell.level,
-        spellcasting_ability=activity.spell.ability or current.spellcasting_ability,
-        concentration=spell.concentration,
-        source_passive_effects=list(spell.passive_effects),
-        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        spell_book=_build_cast_spell_book(spell.activities),
-        **_monster_context_kwargs(live, current, target_list, payload, origin_cell=cover_origin),
-    )
 
 
 #: SRD 5.2 Couatl, Spellcasting: "requiring no spell components". Counterspell
@@ -3865,15 +1680,17 @@ def _resolve_monster_cast(
         if spell.slug == "magic-missile"
         else set()
     )
-    payload = _build_hydration_payload(live, caster=current)
+    payload = _build_hydration_payload(live)
     _apply_magic_missile_shield_carveout(payload, shielded)
     pre_event_count = len(live.event_log)
     _emit_spell_cast(live, current.entity_id, spell, _monster_cast_level(activity, spell))
-    area = _monster_area(spell.activities, spell)
+    area = _monster_area(cast_activities(spell), spell)
     aim = None if area is None else _monster_aim(live, current, *area, _range_ft(spell.range))
     if area is not None and aim is not None:
         target_list = _place_monster_area(live, current, spell.slug, area[1], aim)
         cover_origin = aim.origin
+        if _harms_later(spell):
+            target_list = []
     rays = attack_count(
         spell,
         cast_level=_monster_cast_level(activity, spell),
@@ -3911,7 +1728,22 @@ def _resolve_monster_cast(
 
     # The PC path's fold; ``concentration_max_rounds`` stays on the default
     # here — the same recorded follow-up as the mundane monster-attack site.
-    _fold_resolution_outcome(live, current, spell=spell, actx=actx, pre_event_count=pre_event_count)
+    # An Emanation spares its caster's side, a charmer, and an Undead that side has
+    # turned, wherever it stands: the caster would come near it later.
+    charmer_id = _condition_source_entity(live, current, "charmed")
+    turned = {
+        c.entity_id for c in live.initiative if _spares_turned(live, current.entity_id, c.entity_id)
+    }
+    _fold_resolution_outcome(
+        live,
+        current,
+        spell=spell,
+        actx=actx,
+        pre_event_count=pre_event_count,
+        spared_ids=_allied_ids(live, current.entity_id)
+        | turned
+        | ({charmer_id} if charmer_id else set()),
+    )
     _sync_legendary_resistance(live, pre_event_count)
 
 
@@ -3933,7 +1765,7 @@ def _eligible_legendary_actor(live: _LiveCombat, actor_id: str | None) -> Combat
     result is empty.
     """
     if live.last_ended_turn is None:
-        raise IntentRejectedError("no_legendary_action", "no turn has ended yet")
+        raise IntentRejectedError("no_legendary_action", "no turn has just ended")
     ended_round, ended_actor_id = live.last_ended_turn
 
     def qualifies(monster: Combatant) -> bool:
@@ -3952,7 +1784,7 @@ def _eligible_legendary_actor(live: _LiveCombat, actor_id: str | None) -> Combat
         return (ended_round, ended_actor_id, monster.entity_id) not in live.legendary_windows_used
 
     if actor_id is not None:
-        candidate = next((c for c in live.initiative if c.entity_id == actor_id), None)
+        candidate = _find_combatant(live, actor_id)
         if candidate is None or not qualifies(candidate):
             raise IntentRejectedError(
                 "no_legendary_action",
@@ -4001,7 +1833,7 @@ def _resolve_monster_attack_activities(
     that took: Shield drain, ``build_activity_context`` (via
     ``_monster_context_kwargs``), the ``resolve_activity`` loop,
     Help/Vex/Sap grant consumption, mastery-proc fold, the Hide break
-    clause, and concentration/effect-lifecycle writeback — the ONE
+    clause, and the effect-lifecycle links — the ONE
     resolution sequence shared by the mundane monster-attack branch of
     ``advance_monster_turn`` (which may close distance with a move before
     calling this, through ``_resolve_monster_parts``) and a legendary
@@ -4041,7 +1873,7 @@ def _resolve_monster_attack_activities(
             live,
             actor,
             targets,
-            _build_hydration_payload(live, caster=actor),
+            _build_hydration_payload(live),
             rng=live.rng,
             event_emitter=_resolution_emitter(live, actor),
             is_opportunity_attack=is_opportunity_attack,
@@ -4063,36 +1895,39 @@ def _resolve_monster_attack_activities(
             activity_source_id=action.slug if action else None,
             save_conditions=_conditions_at_stake(action),
             spared_failure_damage=_too_frail_for_damage(live, action, target_list),
+            other_damage=_other_damage(live, actor, target_list, action),
+            favored_by_text=_favored_by_text(live, actor, target_list, action),
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
         resolve_activity(activity, source, weapon=None)
         if action is not None:
             _apply_action_outcome(live, actor, action, source, since)
+        # What helps or hinders "the next attack roll" is spent on this one, before
+        # the next attack of a Multiattack.
+        _consume_attack_roll_grants(live, actor, target_list, since)
         # The next attack of a Multiattack finds the target as this one left it:
         # Prone, Restrained, or no longer up.
         now = [_find_combatant(live, target.entity_id) for target in target_list]
-        up = [target for target in now if target is not None and target.hp_current > 0]
-        if not up and cover_origin is None:
+        up = [
+            target
+            for target in now
+            if target is not None
+            and target.hp_current > 0
+            and target.entity_id not in live.knocked_out_ids
+        ]
+        if (not up and cover_origin is None) or _fell(live, actor) or taken == len(parts):
             break
+        # So does the attacker: what held it can end with the hit that breaks the
+        # Concentration on it.
+        actor = _find_combatant(live, actor.entity_id) or actor
         actx = context([target for target in now if target is not None and target.is_alive])
-    # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap:
-    # one-use pops, shared with the C18 monster-cast
-    # attack-roll branch via ``_consume_attack_roll_grants``. A monster
-    # attack never produces a Vex/Sap proc itself (no ``Weapon``), so
-    # the fold below is a no-op here in practice — wired for symmetry /
-    # future monster weapons.
-    _consume_attack_roll_grants(live, actor, target_list, pre_event_count)
-    _fold_mastery_procs(live, actor.entity_id, actx)
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
     # moment IT makes an attack roll (no monster gambit currently
     # issues a Hide intent, so this is defensive symmetry, not a
     # reachable path today).
     _break_hide(live, actor.entity_id)
-    # Symmetric concentration writeback for spellcaster monsters
-    # (mirrors the PC path; no-op for non-caster monsters).
-    _writeback_concentration(live, actor, pre_event_count)
     # ``concentration_max_rounds`` stays on the default (None) here: the
     # monster path has no typed ``Spell`` in scope (monster stat-block
     # casts resolve straight off the monster's own activities, not a
@@ -4110,16 +1945,69 @@ def _resolve_monster_attack_activities(
 # hit forces, and the sentences no field states. The first two are resolved here;
 # the last are handed to the host at that moment (``ActionOutcomeText``).
 
-#: ``ActiveEffect.flags`` key: the effect ends when its target takes damage.
-_ENDS_ON_DAMAGE_FLAG: Final = "ends_on_damage"
 
-#: ``ActiveEffect.flags`` key: the action its creator can't use on its target.
-_SPARED_FROM_FLAG: Final = "spared_from"
+def _other_damage(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> tuple[AttackActivity, bool] | None:
+    """The attack whose damage a hit of ``action`` deals instead (``other_damage``), and
+    whether the roll's Advantage decides that; ``None`` when what it asks for isn't so."""
+    found = other_damage(action) if action is not None else None
+    target = _find_combatant(live, targets[0].entity_id) if targets else None
+    if found is None or target is None:
+        return None
+    when, other = found
+    now = _find_combatant(live, actor.entity_id) or actor
+    holds = {
+        "advantage": True,
+        "bloodied": now.hp_current * 2 <= now.hp_max,
+        "charge": _charged_ft(live, actor.entity_id, target.entity_id) >= 20,
+        "grappled": _condition_source_entity(live, target, "grappled") == actor.entity_id,
+        "target_bloodied": target.hp_current * 2 <= target.hp_max,
+    }
+    return (other, when == "advantage") if holds[when] else None
 
-_SIZES: Final = tuple(CreatureSize)
 
-#: A condition in the dataset's markup: "&amp;Reference[Charmed apply=false]".
-_NAMED_CONDITION_RE: Final = re.compile(r"Reference\[(\w+)")
+def _charged_ft(live: _LiveCombat, mover_id: str, target_id: str) -> int:
+    """How far ``mover_id`` has just walked straight toward ``target_id`` this turn."""
+
+    def away(a: str, b: str) -> int:
+        return live.topology.distance_ft(a, b) or 0
+
+    target_zone = live.actor_zone[target_id]
+    feet, there = 0, live.actor_zone[mover_id]
+    for event in reversed(_current_turn_events(live, mover_id)):
+        if isinstance(event, ActorMoved) and event.actor_id == mover_id:
+            start, end = event.from_zone, event.to_zone
+            closer = away(start, target_zone) - away(end, target_zone)
+            straight = away(start, there) == feet + event.distance_ft
+            if closer != event.distance_ft or not straight:
+                break
+            feet += event.distance_ft
+        elif isinstance(event, AttackRolled | CombatantMoved):
+            break
+    return feet
+
+
+def _favored_by_text(
+    live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
+) -> dict[str, str]:
+    """Per creature that the attack's own text gives it Advantage against, why. SRD 5.2
+    Bugbear Warrior: "with Advantage if the target is Grappled by the bugbear"; Hunter
+    Shark: "if the target doesn't have all its Hit Points"; Doppelganger: "during the first
+    round of each combat"."""
+    conditions = [a.activation.condition for a in action.activities] if action is not None else []
+    said = next((c for c in conditions if c.startswith("with Advantage")), "")
+    favored: dict[str, str] = {}
+    for target in targets:
+        if "Grappled by" in said:
+            if _condition_source_entity(live, target, "grappled") == actor.entity_id:
+                favored[target.entity_id] = "target Grappled by the attacker"
+        elif "have all its Hit Points" in said:
+            if target.hp_current < target.hp_max:
+                favored[target.entity_id] = "target is hurt"
+        elif "first round" in said and live.round_number == 1:
+            favored[target.entity_id] = "first round"
+    return favored
 
 
 def _apply_action_outcome(
@@ -4130,8 +2018,9 @@ def _apply_action_outcome(
     since: int,
 ) -> None:
     """Resolve ``action.outcome`` for the creatures the events from ``since`` on
-    say it hit, that failed its save, or that it hurt without either. ``actx`` is
-    the context the action itself resolved in."""
+    say it hit, that failed its save, or that it hurt without either. A save that
+    ``actor`` didn't force, against its own blow thrown back (Deflect Attacks), is none
+    of the action's. ``actx`` is the context the action itself resolved in."""
     outcome = action.outcome
     if outcome is None:
         return
@@ -4157,7 +2046,10 @@ def _apply_action_outcome(
     failed = {
         event.target_id: event
         for event in results
-        if isinstance(event, SaveRolled) and event.cause == "activity" and not event.succeeded
+        if isinstance(event, SaveRolled)
+        and event.cause == "activity"
+        and event.source_entity_id == actor.entity_id
+        and not event.succeeded
     }
     left_to_host: list[str] = []
     for target_id in dict.fromkeys([*hit, *failed]):
@@ -4176,225 +2068,6 @@ def _apply_action_outcome(
         if any(imposed) or all(c.condition != "grappled" for c in outcome.conditions):
             left_to_host.append(target_id)
     _emit_outcome_text(live, actor.entity_id, action, left_to_host, outcome.text)
-
-
-def _emit_outcome_text(
-    live: _LiveCombat, actor_id: str, action: MonsterAction, target_ids: list[str], text: list[str]
-) -> None:
-    if target_ids and text:
-        _emit(
-            live,
-            ActionOutcomeText(
-                actor_id=actor_id, action_slug=action.slug, target_ids=target_ids, text=text
-            ),
-        )
-
-
-def _conditions_at_stake(action: MonsterAction | None) -> frozenset[str]:
-    """The conditions a save against ``action`` avoids: those its outcome gives,
-    and those its text names where one save is all it asks for (the Aboleth's
-    Dominate Mind; the Sphinx of Valor's Roar has three)."""
-    if action is None or action.outcome is None:
-        return frozenset()
-    given = {c for each in action.outcome.conditions for c in (each.condition, *each.with_it)}
-    if sum(isinstance(activity, SaveActivity) for activity in action.activities) == 1:
-        named = _NAMED_CONDITION_RE.findall(" ".join(action.outcome.text))
-        given.update(name.lower() for name in named)
-    return frozenset(given)
-
-
-def _too_frail_for_damage(
-    live: _LiveCombat, action: MonsterAction | None, targets: Sequence[Combatant]
-) -> frozenset[str]:
-    """Whom a failed save against ``action`` does something else to than damage
-    (``ActionOutcome.hp_at_most``)."""
-    most = action.outcome.hp_at_most if action is not None and action.outcome is not None else None
-    if most is None:
-        return frozenset()
-    now = [_find_combatant(live, target.entity_id) for target in targets]
-    return frozenset(c.entity_id for c in now if c is not None and c.hp_current <= most)
-
-
-def _may_be_used_on(
-    live: _LiveCombat, actor: Combatant, target: Combatant, action: MonsterAction
-) -> bool:
-    """Whether ``target`` is in the state ``action`` asks for (SRD 5.2 Behir,
-    Swallow: "one Large or smaller creature Grappled by the behir"), and not held
-    by ``actor`` in a way that spares it (Giant Crocodile, Bite: "can't be targeted
-    by the giant crocodile's Tail")."""
-    asked = action.only_against
-    now = _find_combatant(live, target.entity_id)
-    if now is None:
-        return True
-    if any(
-        effect.flags.get(_SPARED_FROM_FLAG) == action.slug
-        and _origin_entity(effect.origin) == actor.entity_id
-        for effect in live.active_effects.get(target.entity_id, [])
-    ):
-        return False
-    if asked is None:
-        return True
-    if asked.at_zero_hp:
-        return now.is_alive and now.hp_current == 0
-    return any(
-        is_condition_active(Condition(condition), _condition_names(now))
-        and (
-            not asked.from_it or actor.entity_id in _condition_source_entities(live, now, condition)
-        )
-        for condition in asked.has_any
-    )
-
-
-def _is_subject(target: Combatant, save: ActionSave) -> bool:
-    """Whether a hit forces ``save`` on ``target``: SRD 5.2 Ghoul, Claw, "If the
-    target is a creature that isn't an Undead or elf". A character without a
-    creature type is its species' (Humanoid in SRD 5.2)."""
-    species = get_lib_loader().get_species(target.species_slug) if target.species_slug else None
-    creature_type = target.creature_type or (
-        species.creature_type.value if species is not None else "humanoid"
-    )
-    if save.only_types and creature_type not in save.only_types:
-        return False
-    if creature_type in save.except_types:
-        return False
-    return (target.species_slug or "").partition("-")[0] not in save.except_species
-
-
-def _size_of(live: _LiveCombat, creature: Combatant) -> CreatureSize:
-    """The size of ``creature``'s current stat block, else of its species; Medium
-    for one with neither."""
-    slug = _current_stat_block_slug(live, creature.entity_id)
-    monster = get_lib_loader().get_monster(slug) if slug else None
-    if monster is not None:
-        return monster.creature_size
-    species = get_lib_loader().get_species(creature.species_slug) if creature.species_slug else None
-    return species.size if species is not None else CreatureSize.MEDIUM
-
-
-def _impose_action_condition(
-    live: _LiveCombat,
-    source_id: str,
-    target_id: str,
-    action: MonsterAction,
-    given: ActionCondition,
-    *,
-    save: SaveRolled | None,
-) -> bool:
-    """Give ``target_id`` one condition of ``action``'s outcome, within the
-    limits the text sets: the target's size, its immunities, how many creatures
-    can be held at once. ``save`` is the one the target failed, which a repeated
-    save rolls against. Whether it landed."""
-    target = _find_combatant(live, target_id)
-    if target is None or not target.is_alive:
-        return False
-    if given.max_size is not None and _SIZES.index(_size_of(live, target)) > _SIZES.index(
-        given.max_size
-    ):
-        return False
-    statuses = cast(list[ConditionType], [given.condition, *given.with_it])
-    if is_condition_immune(target, given.condition, imposed=statuses):
-        return False
-    if given.condition == "grappled":
-        return _hold(live, source_id, target, action, given, statuses)
-    if given.condition == "prone":
-        # Prone lasts until the creature stands up: no effect owns it.
-        if is_condition_active(Condition.PRONE, _condition_names(target)):
-            return False
-        return _emit_condition_applied(live, target, "prone")
-    flags: dict[str, Any] = {}
-    if given.ends_on_damage:
-        flags[_ENDS_ON_DAMAGE_FLAG] = True
-    if given.lasts == "target_turn_end":
-        flags["until_end_of_next_turn_of"] = target_id
-    elif given.lasts == "source_turn_end":
-        flags["until_end_of_next_turn_of"] = source_id
-    effect = ActiveEffect(
-        id=f"effect:{action.slug}:{given.condition}",
-        name=action.name,
-        origin=f"action:{action.slug}:{source_id}",
-        target_id=target_id,
-        statuses=set(statuses),
-        duration=ActiveEffectDuration(rounds=given.minutes * 10 if given.minutes else None),
-        flags=flags,
-    )
-    identity = (target_id, effect.id, effect.origin)
-    # Again from the same creature: it starts over.
-    live.active_effects[target_id] = [
-        e
-        for e in live.active_effects.get(target_id, [])
-        if (e.id, e.origin) != (effect.id, effect.origin)
-    ]
-    _emit(live, EffectApplied(effect=effect))
-    for condition in statuses:
-        if not is_condition_immune(target, condition, imposed=statuses):
-            _emit(live, ConditionApplied(target_id=target_id, condition=condition))
-    if given.lasts == "source_turn_start":
-        live.reaction_effects_pending_expiry.setdefault(source_id, []).append(identity)
-    if given.repeats_save is not None and save is not None:
-        spec: dict[str, Any] = {
-            "ability": save.ability,
-            "dc": save.dc,
-            "effect_name": effect.name,
-            "condition": given.condition,
-            "caster_id": source_id,
-            "source_id": action.slug,
-        }
-        if given.repeats_save == "once":
-            spec["once"] = (action, given.then)
-        live.repeat_save_on_turn_end[identity] = [spec]
-    return True
-
-
-def _hold(
-    live: _LiveCombat,
-    source_id: str,
-    target: Combatant,
-    action: MonsterAction,
-    given: ActionCondition,
-    statuses: Sequence[ConditionType],
-) -> bool:
-    """A stat-block action's grapple, unless ``source_id`` holds ``target`` with
-    it already or has no limb left ("from one of two claws")."""
-    grappler = _find_combatant(live, source_id)
-    if grappler is None:
-        return False
-    holding = _held_by(live, source_id, action.slug)
-    if target.entity_id in holding or (given.at_most is not None and len(holding) >= given.at_most):
-        return False
-    _impose_grapple(
-        live,
-        source_id,
-        target,
-        source=action.slug,
-        statuses=statuses,
-        # SRD 5.2 prints 10 plus the stat block's Athletics bonus: the
-        # Crocodile's "escape DC 12" with Strength 15. The Aboleth's is another.
-        escape_dc=given.escape_dc or 10 + _stat_block_athletics(live, grappler),
-        range_ft=_monster_attack_range_ft(action.activities, grappler.melee_reach_ft)
-        or grappler.melee_reach_ft,
-        spared_from=given.spared_from,
-    )
-    return True
-
-
-def _stat_block_athletics(live: _LiveCombat, creature: Combatant) -> int:
-    """The Strength (Athletics) bonus ``creature``'s current stat block prints,
-    its Strength modifier when it prints none."""
-    slug = _current_stat_block_slug(live, creature.entity_id)
-    monster = get_lib_loader().get_monster(slug) if slug else None
-    if monster is None:  # pragma: no cover - the action that holds is a stat block's
-        return ability_modifier(creature.strength)
-    printed = monster.skills.athletics
-    return printed if printed is not None else ability_modifier(monster.ability_scores.str)
-
-
-def _expire_effect(live: _LiveCombat, effect: ActiveEffect, reason: EffectExpiryReason) -> None:
-    _emit(
-        live,
-        EffectExpired(
-            target_id=effect.target_id, effect_id=effect.id, origin=effect.origin, reason=reason
-        ),
-    )
 
 
 def _take_legendary_action(
@@ -4449,505 +2122,6 @@ def _take_legendary_action(
     _resolve_monster_parts(live, monster, target, _parts_of(act))
 
 
-def _best_legendary_act(
-    live: _LiveCombat,
-    monster: Combatant,
-    template: Monster,
-    target: Combatant,
-    from_here: _FromHere,
-) -> tuple[MonsterAction, Act] | None:
-    """The entry of ``template``'s legendary actions worth most against ``target``
-    from where ``monster`` stands, and what it does with it."""
-    own = [
-        action
-        for action in template.legendary_actions
-        if action.legendary_cost in (None, 1) and not _monster_action_spent(live, monster, action)
-    ]
-    turn = _measure_uses(
-        live, monster, target, template.actions, MonsterActionKind.ACTION, from_here
-    )
-    unit = turn_damage(turn, _multiattack_of(template))
-    uses = [
-        replace(use, alone=False)
-        for use in (
-            *_measure_uses(live, monster, target, own, MonsterActionKind.LEGENDARY, from_here),
-            *turn,
-        )
-    ]
-    acts: list[tuple[MonsterAction, Act]] = []
-    for action in own:
-        entry = (
-            read_multiattack(template, action)
-            if all(activity.kind == "utility" for activity in action.activities)
-            else Multiattack(((Step((Option(action.slug),), 1, False),),))
-        )
-        act = best_act(uses, entry, unit, _in_reach)
-        if act is not None:
-            acts.append((action, act))
-    return max(acts, key=lambda each: round(each[1].worth, 6), default=None)
-
-
-def _in_reach(use: Use) -> bool:
-    return use.in_reach
-
-
-def _multiattack_of(monster: Monster) -> Multiattack | None:
-    action = next((a for a in monster.actions if a.slug == MULTIATTACK_SLUG), None)
-    return read_multiattack(monster, action) if action is not None else None
-
-
-# ── Internal live-combat state ──────────────────────────────────────────────
-
-
-@dataclass
-class _Volley:
-    """A volley whose darts all strike at once, while it resolves
-    (``_simultaneous_volley``)."""
-
-    #: The events of each creature's drop to 0 Hit Points, not yet reported.
-    #: One entry per creature hit, in the order they were first hit.
-    held: dict[str, list[CombatEvent]] = field(default_factory=dict)
-    #: The creature whose drop is being folded now: what ``_publish`` holds.
-    dropping_id: str | None = None
-
-
-@dataclass
-class _OpenHit:
-    """The damage one hit has dealt so far, while its ``DamageApplied`` events
-    (one per damage type) are folded."""
-
-    #: The target's Hit Points before the hit.
-    hp_before: int
-    #: Damage taken, and the part of it Temporary Hit Points did not absorb.
-    damage: int = 0
-    damage_after_temp: int = 0
-    #: SRD 5.2 Knocking Out a Creature: the hit would have dropped the creature
-    #: and was pulled.
-    pulled: bool = False
-
-
-@dataclass
-class _LiveCombat:
-    """Per-combat state held by the orchestrator.
-
-    In-memory only: keeping it here lets the boundary surface be exercised
-    standalone, without coupling to a host's storage.
-    """
-
-    handle_id: str
-    session_id: str
-    initiative: list[Combatant]
-    # The two sides. ``party_ids`` holds the characters and every encounter
-    # member seated with ``side="party"``; a rule meant for characters only
-    # tests ``entity_type == "Character"`` instead.
-    party_ids: set[str]
-    encounter_ids: set[str]
-    topology: GridTopology
-    rng: random.Random
-    event_queue: asyncio.Queue[CombatEvent | None]
-    scene_location_id: str
-    # C18 §Monster action economy — SRD 5.2 stat-block trait "Sunlight
-    # Sensitivity": whole-scene sunlight flag, projected from
-    # ``GridScene.sunlight`` at ``start_combat``. Read by ``_monster_context_
-    # kwargs`` into ``ActivityResolutionContext.attacker_in_sunlight``.
-    scene_sunlight: bool = False
-    current_turn_index: int = 0
-    round_number: int = 1
-    ended: bool = False
-    final_outcome: CombatOutcome | None = None
-    # each combatant's cell, per entity_id (read through ``topology``)
-    actor_zone: dict[str, str] = field(default_factory=dict)
-    # SRD 5.2 Opportunity Attacks: the weapon slug the host named for a
-    # character's opportunity attacks; one absent from it uses the best it
-    # carries (``_opportunity_attack_weapon``).
-    opportunity_attack_weapons: dict[str, str] = field(default_factory=dict)
-    # monster-template slug, per entity_id (drives gambit lookup in
-    # ``advance_monster_turn``). Absent for PCs and slug-less NPCs.
-    monster_slug_by_entity: dict[str, str] = field(default_factory=dict)
-    # SRD §Encounter XP — monster.xp_value per encounter member, indexed by
-    # entity_id. Used by ``end_combat`` to compute total XP awarded.
-    xp_value_by_entity: dict[str, int] = field(default_factory=dict)
-    # Outcome-population running state (Agent 03). The event listener wired in
-    # ``_emit`` mutates these as each ``CombatEvent`` flows through, so
-    # ``end_combat`` can project a populated outcome from a single source of
-    # truth. Per-effect handlers do NOT mutate ``Combatant.hp_current`` /
-    # ``temp_hp`` / ``is_alive`` directly — the orchestrator owns end-state
-    # derivation from the event stream.
-    event_log: list[CombatEvent] = field(default_factory=list)
-    tracked_hp: dict[str, int] = field(default_factory=dict)
-    tracked_temp_hp: dict[str, int] = field(default_factory=dict)
-    # C18 §Monster action economy — SRD 5.2 stat-block trait
-    # "Undead Fortitude" live write-back handshake (see
-    # ``ActivityResolutionContext.undead_fortitude_holds`` for the full
-    # contract). THE SAME dict object is threaded into every
-    # ``build_activity_context`` call (never a disposable per-resolution
-    # copy) so ``activities/apply.py`` mutating it from inside a resolution
-    # is visible here; ``_emit_apply_damage`` pops the entry at the end of the
-    # hit the save fired for. Private — never surfaced on a public event or view.
-    undead_fortitude_holds: dict[str, bool] = field(default_factory=dict)
-    # The hit being folded, between its first ``DamageApplied`` and its last
-    # (``DamageApplied.hit_continues``).
-    open_hit: _OpenHit | None = None
-    # active condition set per target_id; final outcome lifts permanent ones.
-    active_conditions: dict[str, set[str]] = field(default_factory=dict)
-    # active effect: target_id → list of full ActiveEffect documents.
-    # Foundry-shaped: identity is (target_id, effect.id, effect.origin),
-    # so two PCs both casting Bless on the same target produce two
-    # entries (distinct origins) rather than collapsing into one record.
-    active_effects: dict[str, list[ActiveEffect]] = field(default_factory=dict)
-    # Every effect that left ``active_effects`` by expiring or with its
-    # creature (``_purge_entity_state``), by ``(target_id, effect.id,
-    # effect.origin)``. An end can be reported after the effect is gone: a
-    # caster's concentration outlives a target that left the fight. Read only
-    # by ``_known_effect``, to name it; no rule consults it.
-    ended_effects: dict[tuple[str, str, str], ActiveEffect] = field(default_factory=dict)
-    # dead encounter members, in death order (drives loot + XP projection).
-    deaths_recorded: list[DeathRecord] = field(default_factory=list)
-    # SRD 5.2 Knocking Out a Creature — the creatures a pulled blow left
-    # Unconscious at 1 Hit Point, out of the fight until they wake or die; and
-    # their records, in knock-out order (``CombatOutcome.knock_outs``).
-    knocked_out_ids: set[str] = field(default_factory=set)
-    knock_outs: list[KnockOutRecord] = field(default_factory=list)
-    # pc_id → {slot_or_feature_label: count_used} (from EffectApplied with
-    # concentration / known feature names — projected onto expended_resources).
-    expended_resources: dict[str, dict[str, int]] = field(default_factory=dict)
-    # current actor (set at TurnStarted). Kill and knock-out credit go to the
-    # creature that dealt the damage instead (``_resolution_emitter``).
-    current_actor_id: str | None = None
-    # The movement Speed 0 keeps from the current actor this turn: what it had
-    # left when its Speed became 0, or its whole Speed when the turn opened at
-    # Speed 0. Given back if its Speed returns before the turn ends
-    # (``_restore_withheld_movement``); reset at every ``TurnStarted``.
-    movement_withheld: int = 0
-    # The Dashes the current actor has taken this turn, each of which adds its
-    # Speed to its movement (``_movement_cap``); reset at every ``TurnStarted``.
-    dashes_this_turn: int = 0
-    # SRD §Spellcasting + class features — caster resource pools, indexed by
-    # entity_id. Populated at ``start_combat`` from ``PartyMemberSpec``;
-    # consumed by ``_build_hydration_payload`` to project the per-caster
-    # sidecar payload before each evaluator invocation. Non-PCs are absent
-    # from these maps (treated as "no spells / no counters" by the handlers).
-    spell_slots_by_entity: dict[str, dict[int, int]] = field(default_factory=dict)
-    # SRD §Multiclassing — Pact Magic: a second, independent slot pool
-    # (Warlock's Pact Magic feature); a cast draws from Spellcasting first,
-    # then Pact — see ``_take_spell_slot``.
-    pact_slots_by_entity: dict[str, dict[int, int]] = field(default_factory=dict)
-    spells_known_by_entity: dict[str, list[str]] = field(default_factory=dict)
-    custom_counters_by_entity: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
-    # SRD §Concentration — persistent IEffect parent/child lifecycle graph.
-    # ``concentration_chain[caster_id] = [(target_id, effect.id, effect.origin), …]``
-    # — full Foundry-shaped identity tuple per emitted effect so two PCs
-    # both casting Bless never collapse into a single record. Survives
-    # across turns; the transient ``ctx.parent_chain`` on RuntimeContext
-    # is per-evaluation only and cannot be relied on for cross-turn
-    # cascade walks. Written by ``_record_effect_lifecycle_links`` after
-    # each evaluator run; read by ``_drop_concentration`` when a
-    # concentration drop must cascade EffectExpired + ConditionRemoved.
-    concentration_chain: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)
-    # SRD 5.2 §Concentration — "up to 1 minute, 1 hour, or some other
-    # duration": the caster-keyed countdown of the concentration spell's own
-    # MAXIMUM duration, in rounds, decremented by the
-    # ``engine:concentration-expiry`` turn_end hook at the CASTER's turn end
-    # (Bless on three allies is 10 rounds total, not per-target). Sourced
-    # from the typed Spell.duration at cast time — the per-effect Foundry
-    # ``duration.rounds`` is display-only and unreliable (Bane ships 1).
-    # Seeded effects (cross-combat persistence, a host concern) carry no
-    # counter and remain cascade-governed only.
-    concentration_rounds_remaining: dict[str, int] = field(default_factory=dict)
-    # SRD §Conditions — per-effect condition lineage. Keyed by the
-    # Foundry-shaped identity tuple ``(target_id, effect.id, effect.origin)``;
-    # value is the list of ConditionType values that the named
-    # effect-instance applied to that target. Walked on EffectExpired
-    # (concentration_drop) to synthesize the matching ConditionRemoved
-    # cascade. ``ActiveCondition.source_effect_id`` carries the same link on
-    # each condition; this map is the orchestrator's per-effect index of it.
-    conditions_by_effect: dict[tuple[str, str, str], list[str]] = field(default_factory=dict)
-    # How a creature gets free of an effect before its duration is over: the
-    # save it repeats (SRD 5.2 Hold Person), the check it can take an action
-    # to make (Entangle), damage or somebody who shakes it awake (Sleep).
-    # Keyed by the Foundry-shaped identity tuple ``(target_id, effect.id,
-    # effect.origin)``. Each spec carries the DC, the caster_id and, for a
-    # spell, its ``Spell.ending`` with every effect that ends together; for a
-    # stat-block action the ability and condition of its save. Written by
-    # ``_record_effect_lifecycle_links`` and ``_impose_action_condition``.
-    repeat_save_on_turn_end: dict[tuple[str, str, str], list[dict[str, Any]]] = field(
-        default_factory=dict
-    )
-    # Per-call event subscribers — ``start_combat`` and ``end_combat`` push a
-    # local list's ``append`` here to capture events emitted during their
-    # body, then pop it on return. This is how those entry points surface
-    # an ``events`` list on the result envelope without changing the
-    # canonical queue-based delivery for ``narration_events``.
-    event_listeners: list[Any] = field(default_factory=list)
-    # The volley being resolved, ``None`` outside one (``_simultaneous_volley``).
-    volley: _Volley | None = None
-    # The intent ``submit_player_intent`` is resolving, ``None`` between
-    # submissions: ``_emit`` reads what a refusal refused from it.
-    submitted_intent: PlayerIntent | None = None
-    # SRD §Reactions — 's pre-armed reaction queue (see
-    # docs/dev/reaction-queue.md). Populated by a ``"ready"`` intent; drained
-    # (popped + resolved) by ``_pop_pending_reaction`` when a matching trigger
-    # is observed from another combatant's intent.
-    pending_reactions: list[_PendingReaction] = field(default_factory=list)
-    # The host's answer to a Reaction nobody armed (``start_combat``).
-    choose_reaction: ReactionChoice | None = None
-    # SRD §Reactions / one-round buffs — a reaction-applied effect (Shield)
-    # fires DURING another actor's turn, so the generic caster-turn-end
-    # duration tick (``_tick_durations_at_turn_end``) won't recur until the
-    # reactor's own NEXT turn ends — one full turn too late for a "until the
-    # start of your next turn" effect. Keyed by the effect owner/caster's
-    # entity_id -> list of (target_id, effect.id, effect.origin) identities to
-    # expire the moment that owner's OWN next TurnStarted fires (see
-    # ``_emit_apply_turn_started``). Populated by ``_resolve_readied_spell_cast``.
-    reaction_effects_pending_expiry: dict[str, list[tuple[str, str, str]]] = field(
-        default_factory=dict
-    )
-    # SRD 5.2 §Actions in Combat — Help, "Assist an Attack Roll":
-    # *"You momentarily distract an enemy within 5 feet of you, giving
-    # Advantage to the next attack roll by one of your allies against that
-    # enemy. This benefit expires at the start of your next turn."* Keyed by
-    # the HELPED-AGAINST target's entity_id -> the list of helper entity_ids
-    # who have an outstanding, unconsumed grant against that target (one
-    # entry per ``help`` intent — a second helper against the same target
-    # queues a second grant, each independently consumable by one ally
-    # attack). Populated by the ``"help"`` intent branch in
-    # ``submit_player_intent``; consumed (popped) after an allied attack
-    # against the target rolls in this resolution (see the one-use pop
-    # comment near the PC/monster attack-context build sites); expired per
-    # helper at that helper's OWN next ``TurnStarted``
-    # (``_emit_apply_turn_started``), never at the target's turn.
-    help_grants: dict[str, list[str]] = field(default_factory=dict)
-    # SRD 5.2 §Actions in Combat — Hide: the set of entity_ids
-    # currently benefiting from a successful Hide check's Invisible
-    # condition. Populated by ``_handle_hide`` on a successful DC 15
-    # Dexterity (Stealth) check (mirrors the ``ConditionApplied`` fold onto
-    # ``Combatant.conditions``); consumed (discarded, with a matching
-    # ``ConditionRemoved``) the moment its member "makes an attack roll" or
-    # "casts a spell with a Verbal component" (SRD 5.2 Hide's break clause).
-    # The found-DC / check total is intentionally NOT stored — the SRD's
-    # "an enemy finds you" and "a sound louder than a whisper" break clauses
-    # are host/Search concerns out of this engine's scope (no Search action
-    # or perception-vs-stealth contest is modeled here).
-    hidden_entities: set[str] = field(default_factory=set)
-    # SRD 5.2 §Weapon Mastery — Vex: *"If you hit a creature
-    # with this weapon and deal damage to the creature, you have Advantage
-    # on your next attack roll against that creature before the end of your
-    # next turn."* Keyed ATTACKER entity_id -> {TARGET entity_id ->
-    # rounds-remaining}. A fresh proc sets rounds-remaining to 2, or 1 for a
-    # proc on another creature's turn ("before the end of your NEXT turn"
-    # spans this turn's remainder plus the attacker's whole next turn, but an
-    # off-turn proc has no remainder of the attacker's own turn left to
-    # span); re-procing the SAME attacker/target pair REFRESHES to that same
-    # value rather than stacking (riders are
-    # non-stacking). Decremented for the ENDING actor's own grants at
-    # ``_end_turn_and_advance`` (dropping entries that reach 0); the
-    # one-use consumption pop (after that attacker's next attack roll vs
-    # the SAME target lands) happens at the PC/monster attack-context build
-    # sites, mirroring ``help_grants``' ``_pop_help_grant``. Populated by
-    # folding ``ActivityResolutionContext.mastery_procs`` post-resolution.
-    vex_grants: dict[str, dict[str, int]] = field(default_factory=dict)
-    # SRD 5.2 Rage — "Take a Bonus Action to extend your Rage." The barbarians
-    # who took that Bonus Action this turn. The ``engine:rage-extension`` hook
-    # reads and clears the mark at that barbarian's turn end; the other two
-    # extensions (an attack roll against an enemy, an enemy's saving throw)
-    # are read from ``event_log``.
-    rage_bonus_extensions: set[str] = field(default_factory=set)
-    # SRD 5.2 Breath Weapon: "you can replace one of your attacks with an
-    # exhalation". The creatures whose Attack action under way already holds
-    # an exhalation; cleared when a new Attack action starts.
-    exhalations: set[str] = field(default_factory=set)
-    # SRD 5.2 §Weapon Mastery — Sap: *"If you hit a creature
-    # with this weapon, that creature has Disadvantage on its next attack
-    # roll before the start of your next turn."* Keyed SAPPED-entity
-    # entity_id -> the SOURCE attacker's entity_id (single mark; a re-proc
-    # from a DIFFERENT attacker overwrites rather than stacking).
-    # Cleared for the source attacker's outstanding marks at that
-    # attacker's OWN next ``TurnStarted`` (``_emit_apply_turn_started``,
-    # beside the Help-grant expiry sweep); the one-use consumption pop
-    # (after the sapped entity's own next attack roll resolves) happens at
-    # the PC/monster attack-context build sites. Populated by folding
-    # ``ActivityResolutionContext.mastery_procs`` post-resolution.
-    sap_marks: dict[str, str] = field(default_factory=dict)
-    # SRD 5.2 §Weapon Mastery — Slow: *"If you hit a creature
-    # with this weapon and deal damage to it, you can reduce its Speed by 10
-    # feet until the start of your next turn. If the creature is hit more
-    # than once by weapons that have this property, the Speed reduction
-    # doesn't exceed 10 feet."* Keyed SLOWED-entity entity_id -> the set of
-    # SOURCE attacker entity_ids whose marks are outstanding. The reduction
-    # is a FLAT -10 ft in ``_effective_speed`` whenever the set is non-empty
-    # (the SRD's non-stacking cap — a re-proc
-    # refreshes, never stacks); ``_clamp_movement_budget`` re-projects the
-    # target's unspent budget on application. Each source's marks are
-    # cleared at that SOURCE attacker's own next ``TurnStarted``
-    # (``_emit_apply_turn_started``, beside the Sap sweep); an entry whose
-    # set empties is dropped. Populated by folding
-    # ``ActivityResolutionContext.mastery_procs`` post-resolution.
-    slow_marks: dict[str, set[str]] = field(default_factory=dict)
-    # C18 §Monster action economy — per-entity, per-action-slug limited-use
-    # state (recharge actions, N/Day trait uses). Hydrated at ``start_combat``
-    # from the monster template (``_hydrate_monster_action_uses``); mutated by
-    # ``_roll_recharges`` at the owner's own turn start. Absent for PCs and
-    # template-less foes.
-    monster_action_uses_by_entity: dict[str, dict[str, MonsterActionUses]] = field(
-        default_factory=dict
-    )
-    # C18 — idempotency guard for ``_run_monster_turn_start``: the
-    # ``(round_number, entity_id)`` pair the turn-start mechanics (legendary
-    # reset, recharge rolls, regeneration) last ran for. ``None`` before the
-    # first driven monster turn. Keyed by the creature, not its slot: a
-    # creature that leaves the initiative order mid-round (C21) shifts every
-    # later slot back by one, and a slot key would then skip the next
-    # monster's turn start or run one twice.
-    monster_turn_start_done: tuple[int, str] | None = None
-    # C18 §Monster action economy — legendary actions. The
-    # ``(round_number, actor_id)`` of the LAST turn to end (recorded in
-    # ``_end_turn_and_advance`` before the round/turn-index bump), read by
-    # ``_eligible_legendary_actor``'s "immediately after ANOTHER creature's
-    # turn" gate. ``None`` before any turn has ended.
-    last_ended_turn: tuple[int, str] | None = None
-    # The current actor that left the initiative order while an intent or a
-    # legendary action was resolving (C21). The turn passes on only once that
-    # resolution completes (``_hand_off_departed_turn``), so every event it
-    # emits precedes the next ``TurnStarted``. While it is set no turn is
-    # running: the pointer names the next creature to open.
-    departed_actor_id: str | None = None
-    # C18 §Monster action economy — one-shot guard for "only one of these
-    # actions can be taken at a time": every ``(round, ended_actor_id,
-    # monster_id)`` window that has already spent a legendary action.
-    # Never cleared — a window is identified by the (round, ended actor)
-    # pair, which never repeats, so old entries are simply inert going
-    # forward rather than needing eviction.
-    legendary_windows_used: set[tuple[int, str, str]] = field(default_factory=set)
-    # C18 §Monster action economy — Legendary Resistance. SRD 5.2:
-    # "If the monster fails a saving throw, it can choose to succeed
-    # instead." The engine has no mid-resolution round-trip to a host, so the
-    # choice is a PRE-ARMED declaration: ``resolve_legendary_resistance``
-    # increments the bearer's count here BEFORE the save it will convert is
-    # even rolled. Keyed entity_id -> armed-but-not-yet-consumed use count.
-    # ``activities/save_primitive.roll_save`` consults + decrements a
-    # per-resolution COPY of this dict (projected by
-    # ``_build_hydration_payload``); ``_sync_legendary_resistance`` reconciles
-    # this authoritative dict (and ``Combatant.legendary_resistances_remaining``)
-    # from the ``LegendaryResistanceUsed`` events a resolution actually
-    # emitted (the "read the events" pattern the reaction drains use).
-    legendary_resistance_armed: dict[str, int] = field(default_factory=dict)
-    # C18 §Monster action economy — Legendary Resistance. Idempotency guard
-    # for the single authoritative writer: the ``live.event_log`` index of
-    # every ``LegendaryResistanceUsed`` whose decrement has already been
-    # applied to ``legendary_resistance_armed`` /
-    # ``Combatant.legendary_resistances_remaining``. The orchestrator-level
-    # save paths (repeat save, concentration check, Grapple/Shove) decrement
-    # synchronously (``_consume_armed_legendary_resistance``) and record their
-    # index at emit (``_emit_legendary_resistance_used``);
-    # ``_sync_legendary_resistance`` records every index it processes. Any
-    # index found here is skipped, so overlapping scan windows (the
-    # concentration check fires INSIDE ``resolve_activity``) never
-    # double-decrement. Bounded by the combat's total uses.
-    legendary_resistance_applied_event_indices: set[int] = field(default_factory=set)
-    # Turn-boundary hook registry (``dnd5e_engine.turn_lifecycle``). Populated
-    # by ``_register_default_turn_hooks`` in ``start_combat``; run by
-    # ``_end_turn_and_advance`` / ``_begin_turn``. Every rule that fires "at the
-    # start/end of a turn" registers here rather than being open-coded into the
-    # advance path.
-    lifecycle: TurnLifecycle = field(default_factory=TurnLifecycle)
-    # C21 — caster-owned spell constructs (SRD 5.2 Spiritual Weapon's force),
-    # keyed ``_construct_id(owner, spell)``. Never combatants: absent from
-    # ``initiative`` and ``actor_zone``, never occupants or targets.
-    constructs: dict[str, _Construct] = field(default_factory=dict)
-    # C21 — live transformations (SRD 5.2 Wild Shape, Polymorph) keyed by the
-    # transformed creature's entity id: at most one per creature.
-    transforms: dict[str, _Transform] = field(default_factory=dict)
-    # C21 — roster summons (SRD 5.2 Summon Dragon's Draconic Spirit) keyed by
-    # entity id. Never in ``party_ids`` / ``encounter_ids``: a summon's
-    # allegiance is its owner's (``_side_of``), so every reader of the side
-    # sets as "the PCs" / "the foes" stays correct.
-    summons: dict[str, _Summon] = field(default_factory=dict)
-    # C21 — roster summons each owner has made: never reset and never purged,
-    # so a summon id is never reused.
-    summon_counts: dict[str, int] = field(default_factory=dict)
-
-    @property
-    def dead_ids(self) -> frozenset[str]:
-        """The dead creatures in the initiative order: every combatant whose
-        ``is_alive`` is False. Derived, never stored, so it cannot disagree
-        with the combatants; ``_record_death`` is what makes a creature dead.
-        A dying character (0 Hit Points, still rolling death saves) is alive."""
-        return frozenset(c.entity_id for c in self.initiative if not c.is_alive)
-
-
-@dataclass(frozen=True)
-class _PendingReaction:
-    """One armed-but-not-yet-fired reaction — 's queue entry.
-
-    Registered by a ``"ready"`` intent (``owner_id`` spends their Action to
-    arm it); popped + resolved by ``_pop_pending_reaction`` the moment a
-    matching ``trigger`` is next observed from any OTHER combatant's
-    intent. See ``docs/dev/reaction-queue.md``.
-    """
-
-    owner_id: str
-    trigger: ReactionTrigger
-    spell_id: str | None
-    slot_level: int | None
-
-
-@dataclass
-class _Construct:
-    """One live spell construct. ``anchor`` is its concentration anchor's
-    ``(target_id, effect_id, origin)`` identity: the construct ends when that
-    effect expires. ``cast_round`` is the round of the cast that made the
-    construct's immediate attack ("As a Bonus Action on your later turns")."""
-
-    construct_id: str
-    owner_id: str
-    spell_id: str
-    cell: str
-    slot_level: int
-    anchor: tuple[str, str, str]
-    cast_round: int
-
-
-@dataclass
-class _Transform:
-    """One live transformation. ``stash`` holds the original value of every
-    ``Combatant`` field the form replaced; ``original_monster_slug`` /
-    ``original_action_uses`` the monster target's own stat block (``None`` for
-    a Character, or a Monster with no template). ``(effect_id, origin)`` names
-    the effect whose expiry reverts it."""
-
-    entity_id: str
-    form_slug: str
-    source: TransformSource
-    effect_id: str
-    origin: str
-    stash: dict[str, Any]
-    original_monster_slug: str | None
-    original_action_uses: dict[str, MonsterActionUses] | None
-    form_proficiency_bonus: int
-    attacks_per_action: int
-    clears_temp_hp_on_end: bool
-
-
-@dataclass
-class _Summon:
-    """One summoned creature in the initiative order (C21): SRD 5.2 Summon
-    Dragon's Draconic Spirit. ``anchor`` is its caster's concentration-anchor
-    ``(target_id, effect_id, origin)`` identity: the creature disappears when
-    that effect expires ("when the spell ends"). ``magnitudes`` and
-    ``attacks_per_action`` are fixed when it is seated, from the slot level
-    and its caster ("Use the spell slot's level for the spell's level in the
-    stat block")."""
-
-    entity_id: str
-    owner_id: str
-    spell_id: str
-    stat_block_slug: str
-    slot_level: int
-    anchor: tuple[str, str, str]
-    magnitudes: StatBlockMagnitudes
-    attacks_per_action: int
-
-
 _REGISTRY: dict[str, _LiveCombat] = {}
 
 # Builds the one RNG a combat draws every die from. Only the test-support
@@ -4978,6 +2152,21 @@ def _get_live(handle: CombatHandle) -> _LiveCombat:
 def get_live(handle: CombatHandle) -> LiveCombatView:
     """The fight as it stands now, read-only."""
     return LiveCombatView.from_live(_get_live(handle))
+
+
+def movement_by_cell(handle: CombatHandle, entity_id: str) -> Callable[[str], int]:
+    """How far ``entity_id`` can still walk now, in feet from where it stands, by the cell
+    it would take the last step from. Everywhere the same (``movement_remaining``), save
+    where an Emanation halves its Speed (``LiveCombatView.emanations``). For a host that
+    plans a walk: ``budget_at`` of ``GridTopology.shortest_path`` and
+    ``reachable_cells``. It is good until anything moves. ``ValueError`` for a creature
+    that isn't in the combat."""
+    live = _get_live(handle)
+    creature = _find_combatant(live, entity_id)
+    if creature is None:
+        raise ValueError(f"movement_by_cell: entity_id={entity_id!r} is not in the combat")
+    left = creature.movement_remaining
+    return _movement_by_cell(live, creature) or (lambda _cell: left)
 
 
 def resolve_legendary_resistance(handle: CombatHandle, entity_id: str) -> int:
@@ -5062,8 +2251,22 @@ def resolved_feature_activities() -> frozenset[tuple[str, str]]:
     engine's version.
     """
     return _RESOLVED_FEATURE_ACTIVITIES | {
-        (_CUNNING_ACTION, activity_id) for activity_id in _CUNNING_ACTION_ACTIVITIES
+        _PATIENT_DEFENSE_FREE,
+        *((_CUNNING_ACTION, activity_id) for activity_id in _CUNNING_ACTION_ACTIVITIES),
     }
+
+
+def hold_opportunity_attacks(handle: CombatHandle, entity_id: str, *, hold: bool) -> None:
+    """Whether a creature makes no Opportunity Attacks from now on, at any moment of the combat
+    and until the next call says otherwise. SRD 5.2: "You can make an Opportunity Attack", and it
+    takes the Reaction, which a player may want for Shield or Deflect Attacks. Costs nothing and
+    emits nothing. An id that isn't in the combat raises ``IntentRejectedError``."""
+    live = _get_live(handle)
+    if _find_combatant(live, entity_id) is None:
+        raise IntentRejectedError(
+            "actor_not_in_initiative", f"actor_id={entity_id!r} not in initiative order"
+        )
+    _update_combatant(live, entity_id, holds_opportunity_attacks=hold)
 
 
 def preview_area(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> AreaPreview | None:
@@ -5108,6 +2311,7 @@ def preview_area(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> A
         )
     if intent.intent_type not in _AREA_INTENTS:
         return None
+    intent, _ = _split_rider(intent)
     invocation = _intent_feature_invocation(live, actor, intent) if intent.feature_id else None
     if isinstance(invocation, str):
         return None
@@ -5218,118 +2422,6 @@ def _bonus_attack_of(
     return funding, "bonus_action"
 
 
-def _current_actor(live: _LiveCombat) -> Combatant:
-    return live.initiative[live.current_turn_index]
-
-
-def _condition_names(c: Combatant) -> list[str]:
-    """The combatant's active condition slugs (``is_condition_active`` resolves
-    ``CONDITION_IMPLIES`` from the names, so implied conditions need not be
-    materialised on ``Combatant.conditions``)."""
-    return active_condition_names(c.conditions)
-
-
-def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
-    """SRD 5.2 walking Speed under the combatant's conditions
-    (``rules.conditions.project_speed``): 0 under a Speed-0 condition, else
-    ``base_speed`` plus its live ``speed.walk.bonus`` effects and what a spell
-    on it changes (``_spell_speed``), minus ``5 x exhaustion level``.
-
-    SRD 5.2 §Weapon Mastery, Slow: when ``live`` is supplied
-    and ``c`` carries any outstanding ``live.slow_marks`` entry, a FLAT
-    10 ft comes off on top ("the Speed reduction doesn't exceed 10 feet" —
-    one deduction regardless of how many slow-weapon hits landed), floored
-    at 0. ``live=None`` (unit-test / pre-combat callers) projects
-    conditions only.
-    """
-    walk = c.base_speed
-    if live is not None:
-        effects = live.active_effects.get(c.entity_id, ())
-        walk = _spell_speed(walk + _walk_speed_bonus(effects), effects)
-    speed = project_speed(walk, _condition_names(c), exhaustion_level_of(c.conditions))
-    if live is not None and live.slow_marks.get(c.entity_id):
-        speed = max(0, speed - 10)
-    return speed
-
-
-def _spell_speed(walk: int, effects: Sequence[ActiveEffect]) -> int:
-    """``walk`` under the spells among ``effects`` that change a Speed.
-
-    SRD 5.2 Haste: "the target's Speed is doubled"; Slow: "Its Speed is
-    halved"; Ray of Frost: "its Speed is reduced by 10 feet"; Longstrider adds
-    10; Haste's lethargy and Flesh to Stone leave 0. What adds counts before
-    what multiplies, and a Speed set to 0 stays 0. A feature's or an item's own
-    change is already in ``base_speed`` (``interpret_passive_stats``) and is
-    not read again.
-    """
-    changes = [
-        (change.mode, value)
-        for effect in effects
-        if _from_spell(effect)
-        for change in effect.changes
-        if change.key == MOVE_WALK_KEY and (value := _speed_value(change.value)) is not None
-    ]
-    speed = walk + sum(value for mode, value in changes if mode == "add")
-    for mode, value in changes:
-        if mode == "multiply":
-            speed *= value
-    for mode, value in changes:
-        if mode == "downgrade":
-            speed = min(speed, value)
-    return max(0, int(speed))
-
-
-def _from_spell(effect: ActiveEffect) -> bool:
-    return effect.source is not None and effect.source.kind == "spell"
-
-
-def _speed_value(value: bool | int | str) -> float | None:
-    """The number a Speed change carries ("2", "0.5", "-10"), if it is one."""
-    try:
-        return float(value)
-    except ValueError:
-        return None
-
-
-def _walk_speed_bonus(effects: Sequence[ActiveEffect]) -> int:
-    """The flat walking-Speed bonus a combatant's live effects grant.
-
-    Read on every Speed query rather than folded into ``base_speed`` so an
-    effect that starts or ends mid-combat moves Speed from then on, and so the
-    build-derived bonus ``base_speed`` already carries is never counted twice.
-    Only ``add`` changes with an integer value count: the key names an
-    additive bonus, and a dice value would draw from the seeded stream on a
-    read-only query (determinism contract).
-    """
-    return sum(
-        amount
-        for change in filter_changes_by_bucket(effects, "speed.walk.bonus")
-        if change.mode == "add" and (amount := _flat_change_value(change.value)) is not None
-    )
-
-
-def _set_dodging(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Actions in Combat — Dodge: flip ``actor_id``'s ``dodging``
-    flag live via the standard initiative-list model_copy write. Split out
-    of ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
-    complexity under the lint ceiling."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"dodging": True})
-            break
-
-
-def _set_hide_attempted(live: _LiveCombat, actor_id: str) -> None:
-    """SRD 5.2 §Actions in Combat — Hide (F3): flip ``actor_id``'s
-    ``hide_attempted_this_turn`` flag live, mirroring ``_set_dodging``. Called
-    once a Hide intent has cleared the cover/obscurement gate — a second
-    attempt this turn is rejected before any dice are drawn."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"hide_attempted_this_turn": True})
-            break
-
-
 def _help_target_invalid(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll: *"an enemy
     within 5 feet of you"*. True (reject) unless ``intent.target_id`` names a
@@ -5345,20 +2437,15 @@ def _help_target_invalid(live: _LiveCombat, actor_id: str, intent: PlayerIntent)
     return not _within_5_ft(live, actor_id, target_id)
 
 
-def _within_5_ft(live: _LiveCombat, actor_id: str, target_id: str | None) -> bool:
-    actor_zone = live.actor_zone.get(actor_id)
-    target_zone = live.actor_zone.get(target_id or "")
-    if actor_zone is None or target_zone is None:
-        return False
-    distance = live.topology.distance_ft(actor_zone, target_zone)
-    return distance is not None and distance <= 5
-
-
 def _help_stabilizes(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """SRD 5.2 Stabilizing a Character: "You can take the Help action to try to
     stabilize a creature with 0 Hit Points, which requires a successful DC 10 Wisdom
     (Medicine) check." The hand is laid on: within 5 feet, as for an attack."""
-    return _is_dying(live, intent.target_id) and _within_5_ft(live, actor_id, intent.target_id)
+    return (
+        intent.spell_id is None
+        and _is_dying(live, intent.target_id)
+        and _within_5_ft(live, actor_id, intent.target_id)
+    )
 
 
 def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
@@ -5369,11 +2456,19 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
     ``no_action_economy`` raise ``_action_economy_gate_failure`` uses for
     intents without a typed failure event of their own. Split out of
     ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
-    complexity under the lint ceiling (mirrors ``_set_dodging``)."""
+    complexity under the lint ceiling."""
+    if intent.intent_type != "help":
+        return
+    frees = _way_out_for_another(live, actor_id, intent) is not None
+    if intent.spell_id is not None and not frees:
+        raise IntentRejectedError(
+            "target_invalid",
+            f"help from actor_id={actor_id!r} ends no {intent.spell_id!r} on {intent.target_id!r}",
+        )
     if (
-        intent.intent_type == "help"
-        and _help_target_invalid(live, actor_id, intent)
+        _help_target_invalid(live, actor_id, intent)
         and not _help_stabilizes(live, actor_id, intent)
+        and not (frees and _within_5_ft(live, actor_id, intent.target_id))
     ):
         raise IntentRejectedError(
             "target_invalid",
@@ -5382,346 +2477,34 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
         )
 
 
-def _reject_invalid_grapple_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
-    """Raise ``IntentRejectedError("out_of_range")`` for an out-of-reach /
-    dead / missing Grapple target, or ``"target_invalid"`` for the actor itself; a
-    no-op for every other intent type.
+def _reject_invalid_unarmed_option_target(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent
+) -> None:
+    """Raise ``IntentRejectedError`` for a Grapple or a Shove of the actor itself
+    (``"target_invalid"``) or of a missing or dead creature or one out of reach
+    (``"out_of_range"`` for a Grapple, ``"target_invalid"`` for a Shove); a no-op for
+    every other intent type.
 
-    SRD 5.2 Unarmed Strike — Grapple has the same 5-ft reach shape as Help's
-    "an enemy within 5 feet of you", so this reuses ``_help_target_invalid``'s
-    liveness/distance predicate — only the rejection reason differs (Grapple
-    has no dedicated ``...Failed`` event either, so — like Help — an invalid
-    target raises directly rather than emitting one). Split out purely to
-    keep ``submit_player_intent``'s cyclomatic complexity under the lint
-    ceiling (mirrors ``_reject_invalid_help_target`` / ``_set_dodging``).
-    """
-    if intent.intent_type == "grapple" and (
-        intent.target_id == actor_id or _help_target_invalid(live, actor_id, intent)
-    ):
+    SRD 5.2 Unarmed Strike has the same 5-ft reach shape as Help's "an enemy
+    within 5 feet of you", so this reuses ``_help_target_invalid``'s
+    liveness/distance predicate; like Help, neither has a ``...Failed`` event of
+    its own to emit."""
+    option = intent.intent_type
+    if option not in _UNARMED_OPTIONS:
+        return
+    at_itself = intent.target_id == actor_id
+    if at_itself or _help_target_invalid(live, actor_id, intent):
         raise IntentRejectedError(
-            "target_invalid" if intent.target_id == actor_id else "out_of_range",
-            f"actor_id={actor_id!r} grapple target {intent.target_id!r} is not another "
+            "out_of_range" if option == "grapple" and not at_itself else "target_invalid",
+            f"actor_id={actor_id!r} {option} target {intent.target_id!r} is not another "
             "living combatant within reach (5 ft)",
         )
-
-
-def _reject_invalid_shove_target(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
-    """Raise ``IntentRejectedError("target_invalid")`` for an out-of-reach /
-    dead / missing Shove target, or the actor itself; a no-op for every other
-    intent type.
-
-    SRD 5.2 Unarmed Strike — Shove has the same 5-ft reach shape as Grapple,
-    so this reuses ``_help_target_invalid``'s liveness/distance predicate,
-    as Grapple does. Split out purely to keep
-    ``submit_player_intent``'s cyclomatic complexity under the lint ceiling
-    (mirrors ``_reject_invalid_grapple_target``)."""
-    if intent.intent_type == "shove" and (
-        intent.target_id == actor_id or _help_target_invalid(live, actor_id, intent)
-    ):
-        raise IntentRejectedError(
-            "target_invalid",
-            f"actor_id={actor_id!r} shove target {intent.target_id!r} is not another "
-            "living combatant within reach (5 ft)",
-        )
-
-
-def _dodge_benefit_active(live: _LiveCombat, c: Combatant) -> bool:
-    """SRD 5.2 §Actions in Combat — Dodge. True while ``c``'s
-    Dodge benefit is live: the combatant took the Dodge action this turn (or
-    a prior turn, "until the start of your next turn") AND has not lost it
-    under the SRD loss clause — *"You lose these benefits if you have the
-    Incapacitated condition or if your Speed is 0."* ``live`` feeds the
-    Slow-mastery Speed projection. This predicate does NOT
-    itself apply the SRD "if you can see the attacker" conjunct on the
-    attack-disadvantage half — callers building a ``target_dodging`` map
-    (C16b) AND this result with ``_combatant_can_see(live, dodger,
-    attacker)`` at the call site, since only the caller has the attacker in
-    scope.
-    """
-    return (
-        c.dodging
-        and not conditions_block_actions(_condition_names(c))
-        and _effective_speed(c, live) > 0
-    )
-
-
-def _movement_cap(live: _LiveCombat, c: Combatant) -> int:
-    """The most movement ``c`` can have left: its effective Speed, once more
-    for each Dash it has taken this turn."""
-    dashes = live.dashes_this_turn if c.entity_id == live.current_actor_id else 0
-    return _effective_speed(c, live) * (1 + dashes)
-
-
-def _clamp_movement_budget(live: _LiveCombat, entity_id: str) -> None:
-    """Re-project one combatant's ``movement_remaining`` after its conditions
-    changed mid-turn: never above ``_movement_cap`` (a creature grappled
-    mid-move loses the rest of its budget; the budget is never RAISED here —
-    only the turn-start reset, Dash and ``_restore_withheld_movement`` add
-    movement). What Speed 0 takes from the current actor is withheld, not
-    lost."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id != entity_id:
-            continue
-        cap = _movement_cap(live, c)
-        if c.movement_remaining > cap:
-            if cap == 0 and entity_id == live.current_actor_id:
-                live.movement_withheld = c.movement_remaining
-            live.initiative[idx] = c.model_copy(update={"movement_remaining": cap})
-        break
-
-
-def _restore_withheld_movement(live: _LiveCombat, entity_id: str) -> None:
-    """Give the current actor back the movement Speed 0 withheld, once its
-    Speed is above 0 again. SRD 5.2 Unconscious, Grappled, Restrained,
-    Paralyzed and Petrified set Speed 0 "while you have the ... condition", so
-    a creature freed on its own turn has its Speed for the rest of it, less
-    the movement it already spent. A no-op for any other creature, and while
-    another source still holds its Speed at 0."""
-    if entity_id != live.current_actor_id or live.movement_withheld == 0:
-        return
-    c = _find_combatant(live, entity_id)
-    if c is None:
-        return
-    cap = _movement_cap(live, c)
-    if cap == 0:
-        return
-    _update_combatant(live, entity_id, movement_remaining=min(cap, live.movement_withheld))
-    live.movement_withheld = 0
 
 
 #: SRD 5.2 Incapacitated — intents that spend NO action, Bonus Action or
 #: Reaction and therefore stay legal: ending the turn, and plain movement
 #: (Speed is governed separately — see ``_handle_move``'s speed gate).
 _INCAPACITATED_ALLOWED_INTENTS: frozenset[str] = frozenset({"pass", "move", "drop_concentration"})
-
-
-def _find_combatant(live: _LiveCombat, entity_id: str) -> Combatant | None:
-    """Locate a combatant in the live initiative by entity id."""
-    for c in live.initiative:
-        if c.entity_id == entity_id:
-            return c
-    return None
-
-
-def _fold_condition_onto_combatant(
-    live: _LiveCombat,
-    entity_id: str,
-    condition: str,
-    *,
-    save_dc: int | None = None,
-    source_effect_id: str | None = None,
-) -> None:
-    """Materialise a condition on **both** condition stores: the coarse
-    ``live.active_conditions`` name set (what ``views.py`` shows a host) and
-    ``Combatant.conditions``,
-    the typed list every projection reads (speed, incapacitated gate, save
-    auto-fail, attack rows).
-
-    Writing both here — rather than leaving ``active_conditions`` to each
-    caller — is what makes this helper safe to call from OUTSIDE the
-    ``ConditionApplied`` fold (``start_combat``'s 0-HP hydration is one such
-    caller). A caller that set only one store would leave the two views
-    disagreeing, which is exactly the class of bug the condition-immunity gates
-    exist to prevent. The ``active_conditions`` write is deliberately BEFORE the
-    idempotence guard, so it still lands for a combatant that is unknown or
-    already carries the typed entry — preserving the pre-existing
-    unconditional-write semantics of the ``ConditionApplied`` branch of
-    ``_emit``.
-
-    Idempotent per condition name, or per name and ``source_effect_id`` when one
-    is given (two monsters can hold one creature); implied conditions are NOT materialised —
-    ``is_condition_active`` resolves ``CONDITION_IMPLIES`` from the names.
-
-    ``save_dc`` / ``source_effect_id`` are optional keyword-only overrides for
-    the newly-materialised ``ActiveCondition`` — C14's Grapple option threads
-    the escape DC and the imposing effect's id here (via
-    ``_impose_grapple``) so later escape attempts read the
-    STORED DC rather than recomputing it. Every other call site (the generic
-    ``ConditionApplied`` fold in ``_emit``, ``start_combat``'s 0-HP hydration)
-    leaves both at their ``None`` default — unchanged behavior.
-    """
-    live.active_conditions.setdefault(entity_id, set()).add(condition)
-    c = _find_combatant(live, entity_id)
-    if c is None or any(
-        ac.condition == condition and source_effect_id in (None, ac.source_effect_id)
-        for ac in c.conditions
-    ):
-        return
-    new = [
-        *c.conditions,
-        ActiveCondition(
-            condition=condition,
-            source_entity_id="implied:event",
-            scope="combat",
-            applied_round=live.round_number,
-            save_dc=save_dc,
-            source_effect_id=source_effect_id,
-        ),
-    ]
-    for idx, slot in enumerate(live.initiative):
-        if slot.entity_id == entity_id:
-            live.initiative[idx] = slot.model_copy(update={"conditions": new})
-            break
-    _clamp_movement_budget(live, entity_id)
-    _end_what_incapacitation_ends(live, entity_id, condition)
-
-
-def _emit_condition_applied(live: _LiveCombat, target: Combatant, condition: ConditionType) -> bool:
-    """Emit ``ConditionApplied`` for a condition an action applies (Shove's
-    Prone, Hide's Invisible) unless the target is immune — SRD 5.2: "If you
-    have Immunity to a damage type or a condition, it doesn't affect you in any
-    way." Takes the ``Combatant`` directly: both callers already hold it, so
-    there is no need for a second lookup. Returns whether the condition
-    landed."""
-    if is_condition_immune(target, condition):
-        _LOGGER.info(
-            "condition_immune_suppressed status=%s target_id=%s", condition, target.entity_id
-        )
-        return False
-    _emit(live, ConditionApplied(target_id=target.entity_id, condition=condition))
-    return True
-
-
-def _end_what_incapacitation_ends(live: _LiveCombat, entity_id: str, condition: str) -> None:
-    """What ``condition`` ends as it first lands on ``entity_id``, when it is
-    Incapacitated or implies it (Paralyzed / Petrified / Stunned / Unconscious
-    via ``CONDITION_IMPLIES``).
-
-    Keyed to the condition's first materialisation on ``Combatant.conditions``,
-    not a raw HP threshold. Two folds write that store, and whichever writes
-    the condition first calls this, so it runs once however the condition
-    arrives: ``_emit_apply_effect_applied`` for an effect's status (Hold
-    Person's Paralyzed, whose ``ConditionApplied`` then finds the condition
-    already there) and ``_fold_condition_onto_combatant`` for a bare
-    ``ConditionApplied`` (0 HP's Unconscious).
-    """
-    if not is_condition_active(Condition.INCAPACITATED, [condition]):
-        return
-    # SRD 5.2 Incapacitated — "No Concentration. Your Concentration is broken."
-    _drop_concentration(live, entity_id)
-    # SRD 5.2 "Ending a Grapple" — "The condition also ends if the grappler has
-    # the Incapacitated condition." Release every victim this newly
-    # incapacitated combatant is grappling.
-    _release_grapple_victims_of(live, entity_id)
-    _end_rage_on_incapacitation(live, entity_id, condition)
-    # SRD 5.2 Wild Shape: the form lasts "until you ... have the Incapacitated
-    # condition".
-    _end_wild_shape(live, entity_id, "incapacitated")
-
-
-def _strip_condition_from_combatant(live: _LiveCombat, entity_id: str, condition: str) -> None:
-    """Drop the ``Combatant.conditions`` entries named ``condition`` after a
-    ``ConditionRemoved``.
-
-    Multi-source stacking guard (same rule ``_emit_apply_effect_expired``
-    honours): an entry bridged from an effect that is STILL active is kept —
-    ``_drop_concentration`` emits one ``ConditionRemoved`` per condition its
-    dropped effect installed, and that must not clear a condition another live
-    effect keeps imposing. The invariant: ``live.active_conditions``'s coarse
-    name for ``condition`` agrees with whether a typed entry for it survives.
-    ``_emit`` discards that name before calling us, so the name is re-added
-    whenever an entry survives, whether or not this filter dropped any.
-    """
-    c = _find_combatant(live, entity_id)
-    if c is None or not any(ac.condition == condition for ac in c.conditions):
-        return
-    live_effect_ids = {eff.id for eff in live.active_effects.get(entity_id, [])}
-    new = [
-        ac
-        for ac in c.conditions
-        if ac.condition != condition
-        or (ac.source_effect_id is not None and ac.source_effect_id in live_effect_ids)
-        or _is_own_unconscious_entry(live, entity_id, ac)
-    ]
-    if len(new) != len(c.conditions):
-        for idx, slot in enumerate(live.initiative):
-            if slot.entity_id == entity_id:
-                live.initiative[idx] = slot.model_copy(update={"conditions": new})
-                break
-    if any(ac.condition == condition for ac in new):
-        live.active_conditions.setdefault(entity_id, set()).add(condition)
-
-
-def _drop_concentration(
-    live: _LiveCombat, caster_id: str, *, reason: EffectExpiryReason = "concentration_drop"
-) -> None:
-    """Cascade a concentration drop: ``ConcentrationDropped`` + per-target
-    ``EffectExpired(reason=...)`` + ``ConditionRemoved`` for every
-    condition the dropped effect installed.
-
-    ``reason`` distinguishes a broken concentration ("concentration_drop")
-    from the spell's own maximum duration running out ("duration"); the
-    ``ConcentrationDropped`` marker fires either way.
-
-    Reads the persistent ``live.concentration_chain[caster_id]`` (the
-    caster's owned-effects-by-name map) and
-    ``live.conditions_by_effect[(target_id, effect_name)]`` (the
-    persistent effect→condition bijection the orchestrator maintains in
-    lieu of the transient ``ctx.parent_chain``). Clears both on
-    completion + removes any matching ``repeat_save_on_turn_end`` specs
-    so a paralyzed target whose source effect is gone stops rolling
-    end-of-turn saves on the next turn.
-
-    Idempotent against an empty chain — calling on a non-concentrating
-    caster is a no-op.
-    """
-    entries = list(live.concentration_chain.get(caster_id) or ())
-    if not entries:
-        return
-    for target_id, effect_id, origin in entries:
-        # ``ConcentrationDropped.effect_name`` carries the effect *id*
-        # (``effect:<slug>``) — the single representation the rest of the
-        # lifecycle uses: ``concentration_chain`` / ``conditions_by_effect`` key
-        # on ``effect.id`` and ``_build_hydration_payload`` projects
-        # ``existing_concentration[caster]["effect_name"] = concentration_effect_id``
-        # (the id). Resolving the human-readable ``ActiveEffect.name`` here only
-        # when the effect was still in ``active_effects`` produced two divergent
-        # representations from one emit site; the id is canonical. The display
-        # name rides ``ConcentrationDropped.name``.
-        effect = _known_effect(live, target_id, effect_id, origin)
-        _emit(
-            live,
-            ConcentrationDropped(
-                target_id=caster_id,
-                effect_name=effect_id,
-                name=effect.name if effect is not None else None,
-                source=effect.source if effect is not None else None,
-            ),
-        )
-        _emit(
-            live,
-            EffectExpired(
-                target_id=target_id,
-                effect_id=effect_id,
-                origin=origin,
-                reason=reason,
-            ),
-        )
-        identity = (target_id, effect_id, origin)
-        conditions = live.conditions_by_effect.pop(identity, [])
-        for cond in conditions:
-            # Cast back to the literal type expected by ConditionRemoved.
-            _emit(
-                live,
-                ConditionRemoved(
-                    target_id=target_id,
-                    condition=cond,
-                ),
-            )
-        # Drop any pending repeat-save spec keyed off this expired effect.
-        live.repeat_save_on_turn_end.pop(identity, None)
-    live.concentration_chain.pop(caster_id, None)
-    live.concentration_rounds_remaining.pop(caster_id, None)
-    # Clear ``Combatant.concentration_effect_id`` so subsequent hydration
-    # payloads project an empty ``existing_concentration`` for this
-    # caster. The ``_writeback_concentration`` path only fires when the
-    # caster is the active turn-actor, but damage-driven drops happen on
-    # arbitrary turns — clear inline so the canonical session-state field
-    # stays consistent with the lifecycle event stream.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster_id and c.concentration_effect_id is not None:
-            live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
-            break
 
 
 # SRD 5.2 armor categories a creature can wear; a Shield is tracked
@@ -5795,143 +2578,6 @@ def _unarmed_option_dc(attacker: Combatant) -> int:
     return 8 + ability_mod + proficiency_bonus_of(attacker)
 
 
-#: ``ActiveEffect.flags`` key of a grapple: its range in feet.
-_GRAPPLE_RANGE_FLAG: Final = "grapple_range_ft"
-
-
-def _held_by(live: _LiveCombat, grappler_id: str, source: str) -> set[str]:
-    """Whom ``grappler_id`` holds with ``source`` (``_impose_grapple``)."""
-    origin = f"grapple:{source}:{grappler_id}"
-    return {
-        c.entity_id
-        for c in live.initiative
-        if c.is_alive and any(e.origin == origin for e in live.active_effects.get(c.entity_id, []))
-    }
-
-
-def _impose_grapple(
-    live: _LiveCombat,
-    grappler_id: str,
-    target: Combatant,
-    *,
-    source: str,
-    statuses: Sequence[ConditionType],
-    escape_dc: int,
-    range_ft: int,
-    spared_from: str | None = None,
-) -> None:
-    """Grapple ``target``: one effect owning every one of ``statuses`` (Grappled
-    first, then what the hold also causes), so they end together
-    (``_end_grapple``). ``source`` is the slug of what grapples
-    (``unarmed-strike`` or a stat-block action). The escape DC is stored on the
-    ``ActiveCondition``, so ``escape_grapple`` reads it instead of recomputing
-    it; that store is written here, and the ``ConditionApplied`` fold in
-    ``_emit`` then finds it done."""
-    target_id = target.entity_id
-    landing = [c for c in statuses if not is_condition_immune(target, c, imposed=statuses)]
-    effect = ActiveEffect(
-        id=f"effect:grapple:{live.round_number}:{grappler_id}:{target_id}",
-        name="Grappled",
-        origin=f"grapple:{source}:{grappler_id}",
-        target_id=target_id,
-        statuses=set(landing),
-        flags={_GRAPPLE_RANGE_FLAG: range_ft, _SPARED_FROM_FLAG: spared_from},
-    )
-    live.active_effects.setdefault(target_id, []).append(effect)
-    for condition in landing:
-        _fold_condition_onto_combatant(
-            live, target_id, condition, save_dc=escape_dc, source_effect_id=effect.id
-        )
-        _emit(live, ConditionApplied(target_id=target_id, condition=condition))
-
-
-def _end_grapple(live: _LiveCombat, victim_id: str, effect_id: str | None) -> None:
-    """End the grapple that ``effect_id`` keeps on ``victim_id``, with everything
-    it caused. The effect goes BEFORE the ``ConditionRemoved``:
-    ``_strip_condition_from_combatant`` keeps an entry whose effect is still
-    there. A condition something else keeps on the victim is not reported as
-    ended."""
-    effects = live.active_effects.get(victim_id, [])
-    ended = next((e for e in effects if e.id == effect_id), None)
-    if ended is not None:
-        live.active_effects[victim_id] = [e for e in effects if e is not ended]
-    for condition in sorted(ended.statuses if ended is not None else {"grappled"}):
-        _strip_condition_from_combatant(live, victim_id, condition)
-        victim = _find_combatant(live, victim_id)
-        if victim is not None and condition not in _condition_names(victim):
-            _emit(
-                live,
-                ConditionRemoved(target_id=victim_id, condition=cast(ConditionType, condition)),
-            )
-
-
-def _release_grapple_victims_of(live: _LiveCombat, grappler_id: str) -> None:
-    """SRD 5.2 "Ending a Grapple" — "The condition also ends if the grappler
-    has the Incapacitated condition." Called from
-    ``_end_what_incapacitation_ends`` (beside the concentration drop) whenever
-    ``grappler_id`` newly becomes Incapacitated, however the condition arrives,
-    and when it dies or leaves: release every creature it has Grappled."""
-    for victim in list(live.initiative):
-        for effect in list(live.active_effects.get(victim.entity_id, [])):
-            if (
-                effect.origin.startswith("grapple:")
-                and _origin_entity(effect.origin) == grappler_id
-            ):
-                _end_grapple(live, victim.entity_id, effect.id)
-        if _condition_source_entity(live, victim, "grappled") == grappler_id:
-            _end_grapple(live, victim.entity_id, None)
-
-
-def _end_stretched_grapples(live: _LiveCombat, mover_id: str) -> None:
-    """SRD 5.2 "Ending a Grapple": the condition ends "if the distance between
-    the Grappled target and the grappler exceeds the grapple's range". Asked
-    whenever ``mover_id``, either of the two, has moved."""
-    for victim_id, effects in list(live.active_effects.items()):
-        for effect in list(effects):
-            range_ft = effect.flags.get(_GRAPPLE_RANGE_FLAG)
-            grappler_id = _origin_entity(effect.origin)
-            if range_ft is None or grappler_id is None or mover_id not in (victim_id, grappler_id):
-                continue
-            cells = live.actor_zone.get(grappler_id), live.actor_zone.get(victim_id)
-            if cells[0] is None or cells[1] is None:
-                continue
-            if not live.topology.within_range(cells[0], cells[1], range_ft):
-                _end_grapple(live, victim_id, effect.id)
-
-
-def _end_webs_left(live: _LiveCombat, mover_id: str) -> None:
-    """SRD 5.2 Web: "the Restrained condition while in the webs or until it breaks
-    free". Asked whenever ``mover_id`` has moved, by a teleport or a push."""
-    for effect in list(live.active_effects.get(mover_id, [])):
-        if (
-            "restrained" not in effect.statuses
-            or effect.source is None
-            or effect.source.id != "web"
-        ):
-            continue
-        # The area is reported right before the effects of whoever failed in it. Its
-        # source is the spell, or whichever item cast it.
-        caught = next(
-            (
-                n
-                for n, e in reversed(list(enumerate(live.event_log)))
-                if isinstance(e, EffectApplied)
-                and (e.effect.id, e.effect.target_id) == (effect.id, mover_id)
-            ),
-            0,
-        )
-        webs = next(
-            (e for e in reversed(live.event_log[:caught]) if isinstance(e, AreaTargeted)), None
-        )
-        if webs is None or mover_id not in webs.affected_ids:
-            continue
-        cube = AreaTemplate(webs.shape, "cube", webs.size_ft, "target", includes_origin=True)
-        if live.actor_zone.get(mover_id) not in area_cells(live.topology, cube, webs.origin, None):
-            identity = (mover_id, effect.id, effect.origin)
-            for spec in live.repeat_save_on_turn_end.get(identity, []):
-                _end_hold(live, identity, spec, reason="moved")
-
-
 def _resolve_grapple_save_ability(target: Combatant) -> Ability:
     """The target saves with whichever of STR/DEX has
     the higher save modifier (tie -> STR)."""
@@ -5946,82 +2592,22 @@ def _roll_unarmed_option_save(
     target: Combatant,
     option: Literal["grapple", "shove"],
 ) -> SaveRolled:
-    """SRD 5.2 Unarmed Strike — Grapple/Shove: the shared save roll both
-    options make against ``_unarmed_option_dc(attacker)``. Extracted
-    out of ``_handle_grapple``/``_handle_shove`` (byte-identical
-    behaviour, same draw order, same emitted ``SaveRolled`` fields) so a
-    future save-logic change lands once, not twice.
-
-    Rolls through the same primitives ``_run_end_of_turn_saves`` uses
-    outside the activity walk (auto-fail conditions + exhaustion penalty
-    come free; no advantage source of its own — a plain D20 Test), so
-    Paralyzed/Stunned/Petrified/Unconscious targets auto-fail with zero
-    draws. A deterministic-choice policy, since the engine has no
-    player-facing choice prompt: the target saves with
+    """SRD 5.2 Unarmed Strike, Grapple/Shove: the save both options make against
+    ``_unarmed_option_dc(attacker)``. A deterministic-choice policy, since the
+    engine has no player-facing choice prompt: the target saves with
     whichever of STR/DEX has the higher save modifier (tie -> STR), via
-    ``_resolve_grapple_save_ability``.
-
-    Emits the ``SaveRolled`` event and returns it so callers can branch on
-    ``.succeeded`` (and read back the resolved ``.dc``) without recomputing
-    either.
-
-    This save bypasses ``activities/save_primitive.roll_save``
-    just like the repeat save and concentration check, so it never saw the
-    C18 Legendary Resistance conversion — an armed target would be
-    grappled/shoved on a failed save with its armed use silently leaking
-    into a LATER save. Wired via the shared
-    ``_consume_armed_legendary_resistance`` helper, BEFORE the caller
-    (``_handle_grapple``/``_handle_shove``) branches on the outcome, so
-    ``SaveRolled`` carries the final (possibly converted) result;
-    ``LegendaryResistanceUsed`` follows it."""
-    target_id = target.entity_id
-    dc = _unarmed_option_dc(attacker)
-    ability = _resolve_grapple_save_ability(target)
-    save_proj = project_passive_save_modifiers(_condition_names(target))
-    ability_upper = ability.upper()
-    if ability_upper in save_proj.get("passive_save_auto_fail", []):
-        roll_total, succeeded = 0, False
-        mode: AdvantageMode = "normal"
-        natural: int | None = None
-        roll_modifier = 0
-        roll_sources: list[AdvantageSource] = []
-        causes: list[str] = []
-        dice: list[int] = []
-    else:
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        dis: tuple[AdvantageSource, ...] = (
-            ("condition:target",) if ability_upper in save_proj.get("passive_save_dis", []) else ()
-        )
-        sources = AdvantageSources(disadvantage=dis, causes=("Restrained",) if dis else ())
-        roll = roll_d20_test(live.rng, modifier, sources)
-        roll_total, succeeded = roll.total, roll.total >= dc
-        mode, natural, roll_modifier = roll.mode, roll.kept, roll.modifier
-        roll_sources = list(roll.sources)
-        causes = list(roll.causes)
-        dice = list(roll.dice)
-    lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
-    if lr_remaining is not None:
-        succeeded = True
-    event = SaveRolled(
-        target_id=target_id,
-        ability=ability,
-        dc=dc,
-        roll_total=roll_total,
-        succeeded=succeeded,
-        advantage=mode,
-        natural=natural,
-        modifier=roll_modifier,
-        sources=roll_sources,
-        causes=causes,
-        dice=dice,
+    ``_resolve_grapple_save_ability``."""
+    failing = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
+    return _roll_plain_save(
+        live,
+        target,
+        _resolve_grapple_save_ability(target),
+        _unarmed_option_dc(attacker),
+        auto_fail_causes=sorted(condition.capitalize() for condition in failing),
         source_entity_id=attacker.entity_id,
         source_id=f"contest:{option}",
         cause="contest",
     )
-    _emit(live, event)
-    if lr_remaining is not None:
-        _emit_legendary_resistance_used(live, target_id, lr_remaining)
-    return event
 
 
 def _after_unarmed_option(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
@@ -6111,94 +2697,53 @@ def _handle_shove(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) 
     _after_unarmed_option(live, attacker.entity_id, intent)
 
 
-def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
-    """The Grappled entry an escape rolls against: the first one storing an
-    escape DC. Only a Grapple stores one; a Grappled an effect imposes (a
-    seeded one, or one still kept by another effect after the grapple ends)
-    carries none, so it gives an escape nothing to roll against."""
+def _own_way_out(live: _LiveCombat, held: Combatant, spell_id: str | None = None) -> _Hold | None:
+    """What ``escape_grapple`` tries: the first of ``held``'s holds that it can end, or the
+    first by the ``spell_id`` that the intent names."""
     return next(
-        (ac for ac in current.conditions if ac.condition == "grappled" and ac.save_dc is not None),
+        (
+            hold
+            for hold in _ways_out(live, held)
+            if hold.way.by_itself and spell_id in (None, hold.way.spell_id)
+        ),
         None,
     )
 
 
-class _Hold(NamedTuple):
-    """What an action can free a creature from: the way out, and the entry of
-    ``_LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
-
-    way: WayOut
-    spell: tuple[tuple[str, str, str], dict[str, Any]] | None
-
-
-def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
-    """What an action can free ``held`` from, a grapple first.
-
-    SRD 5.2 "Ending a Grapple": the escaper picks Athletics or Acrobatics, by
-    whichever check modifier is higher (tie -> Athletics). The escape DC is the
-    STORED one, never recomputed: the grappler's Strength may have changed since."""
-    holds: list[_Hold] = []
-    if (grapple := _escapable_grapple(held)) is not None:
-        athletics, acrobatics = (
-            check_modifier(held, "str", "athletics").total,
-            check_modifier(held, "dex", "acrobatics").total,
-        )
-        ability: Ability = "str" if athletics >= acrobatics else "dex"
-        skill = "athletics" if athletics >= acrobatics else "acrobatics"
-        way = WayOut(None, ability, skill, grapple.save_dc, by_itself=True, by_others=False)
-        holds.append(_Hold(way, None))
-    for identity, spec in _endings_of(live, held.entity_id):
-        ending: SpellEnding | None = spec.get("ending")
-        if ending is None:
-            continue
-        check, others = ending.check, ending.by_others
-        repeats = ending.save is not None and "action" in ending.save.when
-        if check is not None:
-            way = WayOut(
-                spec["spell_id"],
-                cast(Ability, check.ability),
-                SKILL_CODE_TO_SLUG[check.skill],
-                check.dc or spec["dc"],
-                by_itself=True,
-                by_others=others,
-            )
-        elif repeats:
-            way = WayOut(
-                spec["spell_id"], spec["ability"], None, spec["dc"], by_itself=True, by_others=False
-            )
-        elif others:
-            way = WayOut(spec["spell_id"], None, None, None, by_itself=False, by_others=True)
-        else:
-            continue
-        holds.append(_Hold(way, (identity, spec)))
-    return holds
-
-
-def _own_way_out(live: _LiveCombat, held: Combatant) -> _Hold | None:
-    """What ``escape_grapple`` tries: the first of ``held``'s holds that it can end."""
-    return next((hold for hold in _ways_out(live, held) if hold.way.by_itself), None)
-
-
-def _way_out_for_another(live: _LiveCombat, actor_id: str, target_id: str | None) -> _Hold | None:
+def _way_out_for_another(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> _Hold | None:
     """What ``actor_id``'s Help frees a creature within 5 feet from, one that isn't its
     enemy: SRD 5.2 Sleep, "someone within 5 feet of it takes an action to shake it out of
-    the spell's effect"."""
-    target = _find_combatant(live, target_id or "")
+    the spell's effect". With several, the one that ``intent.spell_id`` names."""
+    target = _find_combatant(live, intent.target_id or "")
     if (
         target is None
         or target.entity_id == actor_id
         or _is_enemy(live, actor_id, target.entity_id)
     ):
         return None
-    return next((hold for hold in _ways_out(live, target) if hold.way.by_others), None)
+    return next(
+        (
+            hold
+            for hold in _ways_out(live, target)
+            if hold.way.by_others and intent.spell_id in (None, hold.way.spell_id)
+        ),
+        None,
+    )
 
 
 def _named_escape(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> PlayerIntent:
     """An ``escape_grapple`` with the spell it is from in ``spell_id``, which stays empty
-    for a grapple; every other intent as it is. Raises
-    ``IntentRejectedError("target_invalid")`` for an actor that nothing holds."""
+    for a grapple, and a ``help`` that puts out the flames on somebody with ``BURNING``
+    there; every other intent as it is. Raises
+    ``IntentRejectedError("target_invalid")`` for an actor that nothing holds, or not what
+    the intent names."""
+    if intent.intent_type == "help" and not _help_stabilizes(live, current.entity_id, intent):
+        freed = _way_out_for_another(live, current.entity_id, intent)
+        if freed is not None and freed.way.spell_id == BURNING:
+            return intent.model_copy(update={"spell_id": BURNING})
     if intent.intent_type != "escape_grapple":
         return intent
-    hold = _own_way_out(live, current)
+    hold = _own_way_out(live, current, intent.spell_id)
     if hold is None:
         raise IntentRejectedError(
             "target_invalid",
@@ -6231,6 +2776,11 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
     while its source is in sight, roll the check at Disadvantage
     (``_condition_check_sources``)."""
     way, spell = hold
+    if way.spell_id == BURNING:
+        if "prone" not in _condition_names(actor):
+            _emit_condition_applied(live, actor, "prone")
+        _put_out_the_flames(live, actor.entity_id)
+        return
     if spell is not None and way.ability is not None and way.skill is None:
         _repeat_save(live, *spell)
         return
@@ -6245,6 +2795,11 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
         _end_grapple(live, actor.entity_id, grapple.source_effect_id)
 
 
+def _put_out_the_flames(live: _LiveCombat, burning_id: str) -> None:
+    for flames in _flames_on(live, burning_id):
+        _expire_effect(live, flames, "freed")
+
+
 def _roll_skill_check(
     live: _LiveCombat, current: Combatant, ability: str, skill: str, modifier: int, *, dc: int
 ) -> bool:
@@ -6254,7 +2809,8 @@ def _roll_skill_check(
     # already threads this (mirroring ``_run_end_of_turn_saves``); the
     # escape check must too.
     modifier += d20_test_penalty(current.conditions)
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current))
+    lucky = HALFLING_LUCK in _features_in_force(live, current)
+    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current), lucky=lucky)
     succeeded = roll.total >= dc
     _emit(
         live,
@@ -6276,6 +2832,13 @@ def _roll_skill_check(
     return succeeded
 
 
+def _try_to_stabilize(live: _LiveCombat, current: Combatant, fallen_id: str) -> None:
+    """The check of ``_help_stabilizes``."""
+    medicine = check_modifier(current, "wis", "medicine").total
+    if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
+        _emit(live, Stabilized(target_id=fallen_id))
+
+
 def _dispatch_simple_turn_ending_intent(
     live: _LiveCombat, current: Combatant, actor_id: str, intent: PlayerIntent
 ) -> bool:
@@ -6287,16 +2850,16 @@ def _dispatch_simple_turn_ending_intent(
     nonending_intent``'s shape) keeps that function's cyclomatic complexity
     under the lint ceiling."""
     if intent.intent_type == "dodge":
-        _set_dodging(live, actor_id)
+        _update_combatant(live, actor_id, dodging=True)
         _end_action(live, actor_id, intent)
         return True
     if intent.intent_type == "help":
         assert intent.target_id is not None  # mypy: narrowed by the gate above
         if _help_stabilizes(live, actor_id, intent):
-            medicine = check_modifier(current, "wis", "medicine").total
-            if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
-                _emit(live, Stabilized(target_id=intent.target_id))
-        elif (hold := _way_out_for_another(live, actor_id, intent.target_id)) is not None:
+            _try_to_stabilize(live, current, intent.target_id)
+        elif intent.spell_id == BURNING:
+            _put_out_the_flames(live, intent.target_id)
+        elif (hold := _way_out_for_another(live, actor_id, intent)) is not None:
             _break_free(live, current, hold)
         else:
             live.help_grants.setdefault(intent.target_id, []).append(actor_id)
@@ -6309,7 +2872,7 @@ def _dispatch_simple_turn_ending_intent(
         _handle_shove(live, current, intent)
         return True
     if intent.intent_type == "escape_grapple":
-        hold = _own_way_out(live, current)
+        hold = _own_way_out(live, current, intent.spell_id)
         assert hold is not None  # ``_named_escape``
         _break_free(live, current, hold)
         _end_action(live, actor_id, intent)
@@ -6320,24 +2883,54 @@ def _dispatch_simple_turn_ending_intent(
 _CUNNING_ACTION: Final = "cunning-action"
 
 
-def _require_cunning_action(
+# SRD 5.2 Monk's Focus, the two forms that cost a Focus Point, and the free
+# Patient Defense (Foundry ids). The data has no activity for the free Dash of
+# Step of the Wind: that is the ``dash`` intent with ``use_bonus_action``.
+_PATIENT_DEFENSE_POINT: Final = (_MONKS_FOCUS, "7xj7b6e8tDznDSrE")
+_STEP_OF_THE_WIND_POINT: Final = (_MONKS_FOCUS, "0MuRZ0Ur95xQTKFq")
+_PATIENT_DEFENSE_FREE: Final = (_MONKS_FOCUS, "EFzidO6yAapw8d60")
+_STEADY_AIM: Final = ("steady-aim", "VGVYnecMRcu0f5Sq")
+_SACRED_WEAPON: Final = ("sacred-weapon", "Ew70lNTD8dR3vREt")
+_STUNNING_STRIKE: Final = ("stunning-strike", "Xto99a8Zt46VLwaR")
+_TURN_UNDEAD: Final = ("channel-divinity-cleric", "aOptL5pMaj3WtR8S")
+_SEAR_UNDEAD: Final = "sear-undead"
+_OPEN_HAND: Final = "open-hand-technique"
+_ADDLE: Final = (_OPEN_HAND, "1jdSaWanuRrdkVs3")
+_PUSH: Final = (_OPEN_HAND, "XoaS0RtDCGAqrQsf")
+_TOPPLE: Final = (_OPEN_HAND, "5Qgc0K3TfuonkPIG")
+
+
+# What Addle leaves: no Opportunity Attacks until the start of the creature's next turn.
+_ADDLED_EFFECT_ID: Final = "effect:addled"
+# The data's effect of the failed save. Its other one, a Speed, is what a
+# successful save leaves and is carried out here (``_after_stunning_strike``).
+_STUNNED_EFFECT_REF: Final = "vofnieSTB0l8rpRg"
+
+
+def _require_bonus_action_form(
     current: Combatant, action: Literal["Dash", "Disengage", "Hide"]
 ) -> None:
     """SRD 5.2 Cunning Action (Rogue 2): "On your turn, you can take one of the
     following actions as a Bonus Action: Dash, Disengage, or Hide." Taking
     ``action`` as a Bonus Action needs the feature among the granted ones —
     each class at its own level, so neither a Rogue 1 nor a non-Rogue has it —
-    and an unspent Bonus Action; else ``IntentRejectedError("no_action_economy")``."""
+    and an unspent Bonus Action; else ``IntentRejectedError("no_action_economy")``.
+
+    Monk's Focus (Monk 2) gives the same Dash and Disengage, never Hide: "You
+    can take the Disengage action as a Bonus Action" and "You can take the Dash
+    action as a Bonus Action", each without a Focus Point."""
     actor_id = current.entity_id
-    if _CUNNING_ACTION not in _granted_feature_slugs(current):
+    granted = _granted_feature_slugs(current)
+    if _CUNNING_ACTION not in granted and (action == "Hide" or _MONKS_FOCUS not in granted):
+        without = "Cunning Action" if action == "Hide" else "Cunning Action or Monk's Focus"
         raise IntentRejectedError(
             "no_action_economy",
-            f"actor_id={actor_id!r} cannot {action} as a Bonus Action without Cunning Action",
+            f"actor_id={actor_id!r} cannot {action} as a Bonus Action without {without}",
         )
     if not current.bonus_action_available:
         raise IntentRejectedError(
             "no_action_economy",
-            f"actor_id={actor_id!r} has no Bonus Action remaining for Cunning Action {action}",
+            f"actor_id={actor_id!r} has no Bonus Action remaining to {action}",
         )
 
 
@@ -6355,11 +2948,17 @@ def _cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIn
     ``use_bonus_action``: the same handlers, gates and events as those intents,
     each paid with the Bonus Action. ``None`` for
     every other intent, and for a Cunning Action the actor lacks, which the
-    ``use_feature`` path refuses."""
-    if intent.intent_type != "use_feature" or intent.feature_id != _CUNNING_ACTION:
+    ``use_feature`` path refuses. The free Patient Defense is such a Disengage
+    too."""
+    if intent.intent_type != "use_feature":
         return None
-    action = _CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
-    if action is None or _CUNNING_ACTION not in _granted_feature_slugs(current):
+    if intent.feature_id == _CUNNING_ACTION:
+        action = _CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
+    elif (intent.feature_id, intent.activity_id) == _PATIENT_DEFENSE_FREE:
+        action = "disengage"
+    else:
+        return None
+    if action is None or intent.feature_id not in _granted_feature_slugs(current):
         return None
     return intent.model_copy(
         update={
@@ -6375,7 +2974,7 @@ def _disengage_as_bonus_action(live: _LiveCombat, current: Combatant) -> None:
     """Cunning Action's Disengage: the Bonus Action instead of the Action, with
     the same effect — movement provokes no Opportunity Attacks for the rest of
     the turn."""
-    _require_cunning_action(current, "Disengage")
+    _require_bonus_action_form(current, "Disengage")
     _update_combatant(
         live, current.entity_id, bonus_action_available=False, disengaging_this_turn=True
     )
@@ -6393,13 +2992,13 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
 
     Rejections raise ``IntentRejectedError("no_action_economy")``:
       * ``use_bonus_action=True`` without Cunning Action among the granted
-        features (``_require_cunning_action``)
+        features (``_require_bonus_action_form``)
       * the chosen budget slot is already spent
     """
     actor_id = current.entity_id
     budget_consumed: Literal["action", "bonus_action"]
     if intent.use_bonus_action:
-        _require_cunning_action(current, "Dash")
+        _require_bonus_action_form(current, "Dash")
         budget_consumed = "bonus_action"
     elif not (current.action_available or _extra_action_funds(current, "dash")):
         raise IntentRejectedError(
@@ -6410,18 +3009,13 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         budget_consumed = "action"
 
     # SRD 5.2 Dash adds the creature's (current) Speed; a Speed of 0 "can't increase".
-    new_movement = current.movement_remaining + _effective_speed(current, live)
+    new_movement = _dashed_movement(live, current)
     payment: dict[str, Any] = (
         {"bonus_action_available": False}
         if budget_consumed == "bonus_action"
         else _action_payment(current, "dash")
     )
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(
-                update={**payment, "movement_remaining": new_movement}
-            )
-            break
+    _update_combatant(live, actor_id, **payment, movement_remaining=new_movement)
     live.dashes_this_turn += 1
     _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dash"))
     _emit(
@@ -6434,7 +3028,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     )
 
 
-def _handle_drop_concentration(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def _handle_drop_concentration(live: _LiveCombat, current: Combatant) -> None:
     """SRD 5.2 §Concentration — "The creator can end Concentration at any
     time (no action required)." (Foundry actor.mjs:1065-1108
     ``endConcentration``: callable at any time, no action-economy gate.)
@@ -6480,12 +3074,11 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     you must be out of any enemy's line of sight... On a successful
     check, you have the Invisible condition while hidden."*
 
-    The plain Hide costs NO Action-economy budget at all — the same zero-cost,
-    turn-keeping shape as ``_handle_drop_concentration``. The SRD actually
-    costs an Action; this divergence is deliberately UNENFORCED pending
-    strict Attack-action accounting (an Action-consuming Hide would make a
-    hide-then-attack turn impossible against the hard Action gate the first
-    attack swing enforces) — see BACKLOG.md.
+    The plain Hide keeps the turn and spends the Action where the host asked for it
+    (``start_combat``'s ``hide_takes_action``), as the SRD has it: "With the Hide
+    action, you try to hide yourself." Else it costs nothing, for a host whose
+    players hide and attack in one turn. A host asks, as Hide was free before it
+    could cost anything.
 
     Gate: the hider's own cell must be behind Three-Quarters/Total cover,
     Heavily Obscured, or in Darkness (SRD 5.2 §Vision and Light glossary:
@@ -6519,16 +3112,21 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     Action or with the Bonus Action spent it raises
     ``IntentRejectedError("no_action_economy")`` before any draw.
 
-    One Hide attempt per turn. Zero-cost + turn-
+    Where it is free, one Hide attempt per turn. Zero-cost + turn-
     keeping with no repeat gate would otherwise let a host loop ``hide``
     against the DC 15 check until it lands. A SECOND attempt this turn
     raises ``IntentRejectedError("no_action_economy")`` before the cover
-    gate even runs — zero draws either way.
+    gate even runs — zero draws either way. Where it takes the Action, what
+    is left to pay with is the limit.
     """
     actor_id = current.entity_id
     if intent.use_bonus_action:
-        _require_cunning_action(current, "Hide")
-    if current.hide_attempted_this_turn:
+        _require_bonus_action_form(current, "Hide")
+    elif live.hide_takes_action and not _action_payment(current, "hide"):
+        raise IntentRejectedError(
+            "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for Hide"
+        )
+    if current.hide_attempted_this_turn and not live.hide_takes_action:
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={actor_id!r} has already attempted Hide this turn",
@@ -6570,38 +3168,19 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # F3 — this attempt has cleared the cover gate and is now committed to
     # rolling; record it BEFORE the roll so a same-turn retry (success or
     # failure) is rejected regardless of this attempt's outcome.
-    _set_hide_attempted(live, actor_id)
+    _update_combatant(live, actor_id, hide_attempted_this_turn=True)
     if intent.use_bonus_action:
         _update_combatant(live, actor_id, bonus_action_available=False)
+    elif live.hide_takes_action:
+        _update_combatant(live, actor_id, **_action_payment(current, "hide"))
 
     _emit(
         live,
         IntentSubmitted(actor_id=actor_id, intent_type="hide"),
     )
 
-    modifier = check_modifier(current, "dex", "stealth").total + d20_test_penalty(
-        current.conditions
-    )
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current))
-    dc = 15
-    succeeded = roll.total >= dc
-    _emit(
-        live,
-        CheckRolled(
-            actor_id=actor_id,
-            ability="dex",
-            skill="stealth",
-            dc=dc,
-            roll_total=roll.total,
-            succeeded=succeeded,
-            advantage=roll.mode,
-            natural=roll.kept,
-            modifier=roll.modifier,
-            sources=list(roll.sources),
-            causes=list(roll.causes),
-            dice=list(roll.dice),
-        ),
-    )
+    stealth = check_modifier(current, "dex", "stealth").total
+    succeeded = _roll_skill_check(live, current, "dex", "stealth", stealth, dc=15)
     if succeeded and _emit_condition_applied(live, current, "invisible"):
         live.hidden_entities.add(actor_id)
 
@@ -6648,9 +3227,10 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant, intent: PlayerIntent
     _emit(live, ConditionRemoved(target_id=actor_id, condition="prone"))
 
 
-def _stand_monster_up(live: _LiveCombat, current: Combatant) -> Combatant:
+def _stand_monster_up(live: _LiveCombat, current: Combatant, *, turned: bool = False) -> Combatant:
     """A Prone creature the engine plays rights itself as its turn begins, when
-    it can act and has the movement (``_handle_stand_up`` states the rule). On
+    it can act, or is ``turned`` and runs, and has the movement
+    (``_handle_stand_up`` states the rule). On
     its feet it attacks without the Disadvantage of Prone and walks as far on
     the movement left as it would have crawled on all of it. Emits
     ``ConditionRemoved`` alone: the turn's one ``IntentSubmitted`` names what it
@@ -6661,7 +3241,7 @@ def _stand_monster_up(live: _LiveCombat, current: Combatant) -> Combatant:
         "prone" not in names
         or not current.is_alive
         or current.hp_current <= 0
-        or conditions_block_actions(names)
+        or (conditions_block_actions(names) and not turned)
         or speed == 0
         or current.movement_remaining < speed // 2
     ):
@@ -6732,10 +3312,7 @@ def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerInten
             "no_action_economy",
             f"actor_id={actor_id!r} has no Action remaining for Disengage",
         )
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={**payment, "disengaging_this_turn": True})
-            break
+    _update_combatant(live, actor_id, **payment, disengaging_this_turn=True)
     _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="disengage"))
 
 
@@ -6764,71 +3341,37 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
       - the new target is missing / dead / out of range
       - no bonus action available
     """
+
+    def refuse(reason: CastFailedReason) -> None:
+        _emit(
+            live,
+            CastFailed(actor_id=caster.entity_id, spell_id=_MOVE_MARK_EFFECT_NAME, reason=reason),
+        )
+
     if not caster.bonus_action_available:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="no_action_economy",
-            ),
-        )
+        refuse("no_action_economy")
         return
 
+    # Every prior mark this caster's concentration holds.
     chain = live.concentration_chain.get(caster.entity_id) or []
-    # Pull every prior-marked target carrying a hunters-mark identity
-    # tuple from this caster's concentration chain.
-    old_mark_entries = [
-        (target_id, effect_id, origin)
-        for target_id, effect_id, origin in chain
-        if effect_id == _MOVE_MARK_EFFECT_ID
-    ]
-    old_targets = [target_id for target_id, _eid, _o in old_mark_entries]
-    if not old_targets:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
-        )
-        return
-
+    old_mark_entries = [entry for entry in chain if entry[1] == _MOVE_MARK_EFFECT_ID]
+    old_targets = {target_id for target_id, _eid, _origin in old_mark_entries}
     new_target_id = intent.target_id
-    new_target = next(
-        (c for c in live.initiative if c.entity_id == new_target_id),
-        None,
-    )
-    if new_target_id is None or new_target is None or not new_target.is_alive:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
+    new_target = _find_combatant(live, new_target_id or "")
+    if (
+        not old_targets
+        or new_target_id is None
+        or new_target is None
+        or not new_target.is_alive
+        # SRD 5.2 Hunter's Mark: "If the target drops to 0 Hit Points before this
+        # spell ends, you can take a Bonus Action to move the mark to a new
+        # creature": the trigger is 0 Hit Points, so a dying character frees the
+        # mark as a dead monster does. A target that left the combat does too.
+        or any(
+            c.entity_id in old_targets and c.is_alive and c.hp_current > 0 for c in live.initiative
         )
-        return
-
-    # SRD 5.2 Hunter's Mark: "If the target drops to 0 Hit Points before this
-    # spell ends, you can take a Bonus Action to move the mark to a new
-    # creature": the trigger is 0 Hit Points, so a dying character frees the
-    # mark as a dead monster does. A target that left the combat does too.
-    prior_standing = [
-        tid
-        for tid in old_targets
-        if any(c.entity_id == tid and c.is_alive and c.hp_current > 0 for c in live.initiative)
-    ]
-    if prior_standing:
-        _emit(
-            live,
-            CastFailed(
-                actor_id=caster.entity_id,
-                spell_id=_MOVE_MARK_EFFECT_NAME,
-                reason="target_invalid",
-            ),
-        )
+    ):
+        refuse("target_invalid")
         return
 
     # SRD §Hunter's Mark range 90ft — same gate as the original cast. The
@@ -6838,12 +3381,8 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # ``.get("range_ft")`` None did. Mirrors the casting-time/range gating
     # pattern in submit_player_intent.
     move_mark_spell = get_lib_loader().get_spell(_MOVE_MARK_SPELL_SLUG)
-    range_ft = (
-        move_mark_spell.range.value
-        if move_mark_spell is not None and move_mark_spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
-    if isinstance(range_ft, int) and range_ft > 0:
+    range_ft = _range_ft(move_mark_spell.range) if move_mark_spell is not None else None
+    if range_ft is not None:
         caster_zone = live.actor_zone.get(caster.entity_id)
         target_zone = live.actor_zone.get(new_target_id)
         if (
@@ -6851,21 +3390,11 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
             and target_zone is not None
             and not live.topology.within_range(caster_zone, target_zone, range_ft)
         ):
-            _emit(
-                live,
-                CastFailed(
-                    actor_id=caster.entity_id,
-                    spell_id=_MOVE_MARK_EFFECT_NAME,
-                    reason="out_of_range",
-                ),
-            )
+            refuse("out_of_range")
             return
 
     # Consume the bonus action.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster.entity_id:
-            live.initiative[idx] = c.model_copy(update={"bonus_action_available": False})
-            break
+    _update_combatant(live, caster.entity_id, bonus_action_available=False)
 
     _emit(
         live,
@@ -6880,16 +3409,8 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # Expire the old mark(s) on every prior target. Effect-lifecycle
     # discipline: state mutations flow through EffectExpired /
     # EffectApplied via _emit, so a host that mirrors effects sees both.
-    for old_target_id, old_effect_id, old_origin in old_mark_entries:
-        _emit(
-            live,
-            EffectExpired(
-                target_id=old_target_id,
-                effect_id=old_effect_id,
-                origin=old_origin,
-                reason="moved",
-            ),
-        )
+    for old_mark in old_mark_entries:
+        _emit_expiry(live, old_mark, "moved")
 
     # Re-target the persistent concentration chain so the rider-damage
     # projection finds the new marked target. Hunters-mark is the only
@@ -6903,8 +3424,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # re-target is not a new cast, it's the SAME concentration effect
     # continuing on a new target, so it must preserve the original
     # ``concentration_rounds_remaining`` countdown rather than restart or
-    # clear it. A future change touching either path should keep this
-    # divergence intentional, not reintroduce the general-cast gap here.
+    # clear it.
     new_origin = f"cast:{_MOVE_MARK_EFFECT_NAME}:{caster.entity_id}"
     new_identity = (new_target_id, _MOVE_MARK_EFFECT_ID, new_origin)
     surviving_chain = [
@@ -6932,314 +3452,6 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # Bonus action — caster keeps the turn (SRD §Action Economy).
 
 
-def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
-    """The ``event_emitter`` of a resolution context whose actor (the
-    context's ``caster``) is ``dealer``: every ``DamageApplied`` it emits is
-    folded as dealt by that creature, so a death or knock-out it causes names
-    the creature that resolved it (an opportunity attack's reactor, a
-    legendary action's monster), not whoever's turn it is."""
-    dealer_id = dealer.entity_id
-
-    def emit(event: CombatEvent) -> None:
-        # A dead creature regains nothing (``_emit_apply_healing``), so a
-        # resolution reports no heal or Temporary Hit Points on one: a host
-        # that folds the events would otherwise show the dead healed.
-        if isinstance(event, HealingApplied | TempHpApplied) and event.target_id in live.dead_ids:
-            return
-        _emit(live, event, dealer_id=dealer_id)
-
-    return emit
-
-
-def _known_effect(
-    live: _LiveCombat, target_id: str, effect_id: str, origin: str
-) -> ActiveEffect | None:
-    """The effect with this identity: the live one the ``EffectExpired`` fold
-    pops, else the last one that ended or left with its creature
-    (``_LiveCombat.ended_effects``), else ``None``."""
-    return next(
-        (
-            eff
-            for eff in live.active_effects.get(target_id, [])
-            if eff.id == effect_id and eff.origin == origin
-        ),
-        live.ended_effects.get((target_id, effect_id, origin)),
-    )
-
-
-def _named_expiry(live: _LiveCombat, event: EffectExpired) -> EffectExpired:
-    """``event`` with the ending effect's display name and source, unless it
-    already carries a name or names an effect the engine never held."""
-    if event.name is not None:
-        return event
-    effect = _known_effect(live, event.target_id, event.effect_id, event.origin)
-    if effect is None:
-        return event
-    return event.model_copy(update={"name": effect.name, "source": effect.source})
-
-
-def _named_refusal(live: _LiveCombat, event: CastFailed) -> CastFailed:
-    """``event`` with the item or feature the submitted ``use_item`` or
-    ``use_feature`` named, so no gate has to repeat it. An act nobody submitted
-    (``action_slug``) is not that intent's."""
-    intent = live.submitted_intent
-    if intent is None or event.action_slug is not None:
-        return event
-    if intent.intent_type == "use_item":
-        return event.model_copy(update={"item_id": intent.item_id})
-    if intent.intent_type == "use_feature":
-        return event.model_copy(update={"feature_id": intent.feature_id})
-    return event
-
-
-def _publish(live: _LiveCombat, event: CombatEvent) -> None:
-    """Report ``event`` to the host, in order: the log, the queue, the
-    listeners. The one place that does. What a creature's drop to 0 Hit Points
-    causes inside a volley is held instead, and reported when the volley ends
-    (``_simultaneous_volley``)."""
-    if live.volley is not None and live.volley.dropping_id is not None:
-        live.volley.held[live.volley.dropping_id].append(event)
-        return
-    live.event_log.append(event)
-    live.event_queue.put_nowait(event)
-    for listener in live.event_listeners:
-        listener(event)
-
-
-@contextmanager
-def _simultaneous_volley(live: _LiveCombat, *, simultaneous: bool) -> Iterator[None]:
-    """Resolve a volley that strikes at once; does nothing unless
-    ``simultaneous`` (``_strikes_simultaneously``).
-
-    Every dart's damage is reported first. What reaching 0 Hit Points caused
-    (death, falling Unconscious, a knock-out, a summon leaving, and whatever
-    those end) follows, one creature after the other in the order they were
-    first hit, so no creature is reported hit after its death. Only the report
-    waits: each dart is folded as it lands, so the draws, the concentration
-    checks, the death save failures and who is alive are those of darts
-    resolved one by one."""
-    if not simultaneous:
-        yield
-        return
-    volley = live.volley = _Volley()
-    try:
-        yield
-    finally:
-        live.volley = None
-        for held in volley.held.values():
-            for event in held:
-                _publish(live, event)
-
-
-@contextmanager
-def _dropping_to_zero_hp(live: _LiveCombat, target_id: str) -> Iterator[None]:
-    """The events published inside are caused by ``target_id`` reaching 0 Hit
-    Points; a volley reports them after its last dart."""
-    if live.volley is None:
-        yield
-        return
-    live.volley.dropping_id = target_id
-    try:
-        yield
-    finally:
-        live.volley.dropping_id = None
-
-
-def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None) -> None:
-    """Append to the event log, update outcome-tracking running state, then enqueue.
-
-    ``dealer_id`` is the creature that dealt a ``DamageApplied``: the actor
-    of the resolution context that emitted it (``_resolution_emitter``).
-    ``None`` for a ``DamageApplied`` emitted outside a resolution, which
-    then credits no killer. Ignored for every other event.
-
-    Per Agent 03 (outcome-population): the orchestrator is the single source
-    of truth for end-state derivation. Per-effect handlers emit canonical
-    ``CombatEvent`` instances; this listener folds them into running totals
-    so ``end_combat`` can project a populated ``CombatOutcome`` without
-    re-reading per-effect state.
-
-    Side-effect: when a non-PC combatant's running HP drops to ≤0 from a
-    ``DamageApplied`` (and we have not already recorded its death), the
-    orchestrator synthesizes a ``Death(reason="damage")`` event. This mirrors
-    legacy combat semantics — monsters die immediately at 0 HP (SRD §Damage
-    at 0 Hit Points); only PCs route through death saves.
-
-    An ``EffectExpired`` is named here, before anyone sees it
-    (``_named_expiry``), so no path that ends an effect can leave it nameless.
-    A ``CastFailed`` gets the refused item or feature the same way
-    (``_named_refusal``).
-    """
-    if isinstance(event, EffectExpired):
-        event = _named_expiry(live, event)
-    elif isinstance(event, CastFailed):
-        event = _named_refusal(live, event)
-    elif isinstance(event, HealingApplied):
-        event = event.model_copy(update={"regained": _regained(live, event)})
-    _publish(live, event)
-
-    if isinstance(event, TurnStarted):
-        _emit_apply_turn_started(live, event)
-        return
-
-    if isinstance(event, DamageApplied):
-        _emit_apply_damage(live, event, dealer_id=dealer_id)
-        return
-
-    if isinstance(event, HealingApplied):
-        _emit_apply_healing(live, event)
-        return
-
-    if isinstance(event, TempHpApplied):
-        _emit_apply_temp_hp(live, event)
-        return
-
-    if isinstance(event, Stabilized):
-        state = DeathSaveState()
-        state.stabilize()
-        _update_combatant(live, event.target_id, death_saves=state.to_dict())
-        return
-
-    if isinstance(event, ConditionApplied):
-        # Both stores are written by the helper — see its docstring.
-        _fold_condition_onto_combatant(live, event.target_id, event.condition)
-        return
-
-    if isinstance(event, ConditionRemoved):
-        live.active_conditions.get(event.target_id, set()).discard(event.condition)
-        _strip_condition_from_combatant(live, event.target_id, event.condition)
-        _restore_withheld_movement(live, event.target_id)
-        return
-
-    if isinstance(event, (ActorMoved, CombatantMoved)):
-        _end_stretched_grapples(live, event.actor_id)
-        _end_webs_left(live, event.actor_id)
-        return
-
-    if isinstance(event, EffectApplied):
-        _emit_apply_effect_applied(live, event)
-        return
-
-    if isinstance(event, EffectExpired):
-        _emit_apply_effect_expired(live, event)
-        _restore_withheld_movement(live, event.target_id)
-        return
-
-    if isinstance(event, Death):
-        if event.target_id in live.dead_ids:
-            return
-        # A ``Death`` reaches this fold only from a failed death save, rolled
-        # by the dying creature on its own turn: nobody dealt it.
-        _record_death(live, event, killer_id=None)
-
-
-def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
-    """Fold a ``TurnStarted`` into running state: set the current actor and
-    refresh that actor's per-turn Action / Bonus Action / Reaction / movement
-    budgets on the initiative slot."""
-    live.current_actor_id = event.actor_id
-    live.movement_withheld = 0
-    live.dashes_this_turn = 0
-    # SRD §Action Economy — refresh the actor's per-turn budgets on the
-    # start of their own turn. The reaction line ("You regain your
-    # reaction at the start of your turn") and the Action/Bonus Action
-    # budgets all reset here; consumption sites in submit_player_intent
-    # (and, for reactions, future off-turn intent paths) are the only
-    # writers that flip these False.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.actor_id:
-            speed = _effective_speed(c, live)
-            if speed == 0:
-                # Nothing is spent yet: the whole Speed the creature has
-                # without its conditions waits for the Speed 0 to end.
-                live.movement_withheld = _effective_speed(
-                    c.model_copy(update={"conditions": []}), live
-                )
-            live.initiative[idx] = c.model_copy(
-                update={
-                    "action_available": True,
-                    "bonus_action_available": True,
-                    "reaction_available": True,
-                    # SRD §Movement — the budget refreshes to the actor's
-                    # EFFECTIVE Speed (Speed-0 conditions, Exhaustion) at the
-                    # start of their turn; this is the only reset.
-                    "movement_remaining": speed,
-                    # SRD §Disengage — "for the rest of the turn"; this is
-                    # the start of a NEW turn, so the suppression lapses.
-                    "disengaging_this_turn": False,
-                    # SRD §Extra Attack / §Two-Weapon Fighting — refresh the
-                    # per-Action attack budget and clear the TWF window at
-                    # the start of the actor's own turn.
-                    "attacks_remaining": _attacks_per_action(live, c),
-                    "attack_action_engaged": False,
-                    "light_weapon_swing_slug": None,
-                    "offhand_attack_spent": False,
-                    # SRD §Actions in Combat — Dodge: "until the start of
-                    # your next turn". The reset here, at the dodger's OWN
-                    # turn start, is the exact SRD expiry point.
-                    "dodging": False,
-                    # SRD 5.2 §Actions in Combat — Hide (F3): one attempt per
-                    # turn; the gate resets alongside Dodge at the actor's own
-                    # TurnStarted.
-                    "hide_attempted_this_turn": False,
-                    # SRD 5.2 Loading — the one-fire-per-turn cap resets at
-                    # the actor's own TurnStarted, alongside the other
-                    # per-turn attack-economy fields.
-                    "loading_weapon_fired_this_turn": False,
-                    # SRD 5.2 §Weapon Mastery — Cleave: "only once per turn";
-                    # the cap resets at the actor's own TurnStarted.
-                    "cleave_spent_this_turn": False,
-                    # SRD 5.2 Flurry of Blows — strikes still owed lapse at
-                    # the actor's own turn start.
-                    "flurry_strikes_remaining": 0,
-                    # SRD 5.2 Action Surge — an unspent additional action and
-                    # the once-per-turn mark lapse at the actor's turn start.
-                    "extra_actions_remaining": 0,
-                    "action_surge_used_this_turn": False,
-                }
-            )
-            break
-    # SRD 5.2 Sneak Attack and Savage Attacker: "Once per turn" — any creature's
-    # turn, not only the attacker's own: an opportunity attack on another
-    # creature's turn can use them again.
-    for idx, c in enumerate(live.initiative):
-        if c.sneak_attack_spent_this_turn or c.savage_attacker_spent_this_turn:
-            live.initiative[idx] = c.model_copy(
-                update={
-                    "sneak_attack_spent_this_turn": False,
-                    "savage_attacker_spent_this_turn": False,
-                }
-            )
-    # SRD 5.2 §Actions in Combat — Help: "This benefit expires at the start
-    # of your next turn" — the HELPER's own next turn, not the helped-
-    # against target's. Strip this actor's entity_id out of every grant
-    # list (an unconsumed grant simply lapses); drop any list left empty so
-    # ``help_grants`` never accumulates dead keys.
-    for target_id in list(live.help_grants):
-        helpers = [h for h in live.help_grants[target_id] if h != event.actor_id]
-        if helpers:
-            live.help_grants[target_id] = helpers
-        else:
-            del live.help_grants[target_id]
-    # SRD 5.2 §Weapon Mastery — Sap: "before the start of your
-    # next turn" — the SOURCE ATTACKER's own next turn, not the sapped
-    # creature's. Clear every outstanding mark this actor sourced (an
-    # unconsumed mark simply lapses), mirroring the Help sweep above.
-    for sapped_id in [sid for sid, src in live.sap_marks.items() if src == event.actor_id]:
-        del live.sap_marks[sapped_id]
-    # SRD 5.2 §Weapon Mastery — Slow: "until the start of your
-    # next turn" — again the SOURCE attacker's own next turn. Drop this
-    # actor out of every slowed creature's source set; a creature whose set
-    # empties is no longer slowed (its Speed projects normally from the
-    # next read; an in-flight budget is never RAISED — only its own next
-    # TurnStarted refreshes it).
-    for slowed_id in list(live.slow_marks):
-        sources = live.slow_marks[slowed_id]
-        sources.discard(event.actor_id)
-        if not sources:
-            del live.slow_marks[slowed_id]
-
-
 def _hook_expire_reaction_effects(live: _LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook — SRD Shield / one-round reaction buffs.
 
@@ -7257,21 +3469,11 @@ def _hook_expire_reaction_effects(live: _LiveCombat, actor_id: str | None) -> No
     pending_expiry = live.reaction_effects_pending_expiry.pop(actor_id, None)
     if not pending_expiry:
         return
-    for target_id, effect_id, origin in pending_expiry:
-        still_present = any(
-            eff.id == effect_id and eff.origin == origin
-            for eff in live.active_effects.get(target_id, [])
-        )
-        if still_present:
-            _emit(
-                live,
-                EffectExpired(
-                    effect_id=effect_id,
-                    target_id=target_id,
-                    origin=origin,
-                    reason="duration",
-                ),
-            )
+    for identity in pending_expiry:
+        if any(
+            (eff.id, eff.origin) == identity[1:] for eff in live.active_effects.get(identity[0], [])
+        ):
+            _emit_expiry(live, identity, "duration")
 
 
 def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
@@ -7290,574 +3492,58 @@ def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
         _expire_effect(live, effect, "duration")
 
 
-def _emit_apply_damage(
-    live: _LiveCombat, event: DamageApplied, *, dealer_id: str | None = None
-) -> None:
-    """Fold a ``DamageApplied`` into running state: temp-HP absorption, HP
-    tracking + initiative sync, ``last_damaged_by`` attribution, and, once the
-    hit's last ``DamageApplied`` is in (``hit_continues``), what the whole hit
-    causes: the concentration CON save cascade and the drop to 0 Hit Points. A
-    death or knock-out this damage causes credits ``dealer_id`` (``_emit``)."""
-    if live.volley is not None:
-        live.volley.held.setdefault(event.target_id, [])
-    tracked = live.tracked_hp.get(event.target_id)
-    if tracked is None:
+def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Heroism: "gains Temporary Hit Points equal to your
+    spellcasting ability modifier at the start of each of its turns"."""
+    for effect in live.active_effects.get(actor_id or "", []):
+        if effect.source is None or effect.source.id != "heroism":
+            continue
+        caster = _find_combatant(live, _origin_entity(effect.origin) or "")
+        ability = _spellcasting_ability_for(caster, "heroism") if caster is not None else None
+        amount = ability_modifier_of(caster, cast(Ability, ability)) if caster and ability else 0
+        if amount > 0:
+            _emit(live, TempHpApplied(target_id=effect.target_id, amount=amount))
         return
-    hit = live.open_hit or _OpenHit(hp_before=tracked)
-    live.open_hit = hit if event.hit_continues else None
-    # Temp HP absorbs first (SRD §Temporary Hit Points).
-    temp = live.tracked_temp_hp.get(event.target_id, 0)
-    remaining = event.amount
-    if temp > 0:
-        absorbed = min(temp, remaining)
-        live.tracked_temp_hp[event.target_id] = temp - absorbed
-        remaining -= absorbed
-    # SRD 5.2 Polymorph ends the moment its Temporary Hit Points are gone; the
-    # rest of this hit then lands on the creature's own Hit Points.
-    _end_polymorph_on_depletion(live, event.target_id)
-    new_hp = max(0, tracked - remaining)
-    # C18 §Monster action economy — SRD 5.2 stat-block trait
-    # "Undead Fortitude": "On a successful save, the [monster] drops to 1
-    # Hit Point instead." ``activities/apply.py`` already rolled the save
-    # and reported the FULL, unmodified ``event.amount`` (so the
-    # narration keeps saying "took 12 damage"); THIS is the one place that
-    # full amount would otherwise drop ``tracked_hp`` to ≤0 and (below)
-    # synthesize a ``Death``. Popped at the end of every hit, whether or not it
-    # changes the outcome, so a stale flag never leaks into a later one.
-    if not event.hit_continues and live.undead_fortitude_holds.pop(event.target_id, False):
-        new_hp = max(1, new_hp)
-    # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
-    # Hit Points with a melee attack, you can instead reduce the creature to 1
-    # Hit Point." Only a creature that has Hit Points to lose can be reduced
-    # to 0, and a summon "disappears when it drops to 0 Hit Points" whatever
-    # the attacker chose. ``activities/apply.py`` skips Undead Fortitude's
-    # save on the same test (``ActivityResolutionContext.knock_out_exempt_ids``).
-    if (
-        event.knock_out
-        and new_hp <= 0
-        and tracked > 0
-        and event.target_id not in live.dead_ids
-        and event.target_id not in live.summons
-    ):
-        new_hp = 1
-        hit.pulled = True
-    live.tracked_hp[event.target_id] = new_hp
-    # Sync hp_current / temp_hp on the initiative slot so downstream
-    # readers (monster gambit targeting, OA HP checks, hydration
-    # passive projection) observe the post-damage state instead of the
-    # opening snapshot. Combined into the same model_copy as the
-    # ``last_damaged_by`` update below.
-    new_temp_hp = live.tracked_temp_hp.get(event.target_id, 0)
-    update_payload: dict[str, Any] = {
-        "hp_current": new_hp,
-        "temp_hp": new_temp_hp,
-    }
-    # SRD 5.2 Hellish Rebuke — "The creature that damaged you": the dealer,
-    # the same creature a kill or knock-out by this damage credits, so an
-    # opportunity attack's reactor counts though it is not the current actor.
-    # Self-damage is excluded so Hellish Rebuke's validation can't ping-pong.
-    if dealer_id and dealer_id != event.target_id:
-        update_payload["last_damaged_by"] = dealer_id
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            live.initiative[idx] = c.model_copy(update=update_payload)
-            break
-    hit.damage += event.amount
-    hit.damage_after_temp += remaining
-    if event.hit_continues:
+
+
+def _hook_burning(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_start`` hook. SRD 5.2 Burning: "A burning creature or object takes 1d4 Fire
+    damage at the start of each of its turns"."""
+    creature = _find_combatant(live, actor_id or "")
+    if creature is None or actor_id in live.dead_ids or not _flames_on(live, creature.entity_id):
         return
-    if hit.damage > 0:
-        for effect in list(live.active_effects.get(event.target_id, [])):
-            if effect.flags.get(_ENDS_ON_DAMAGE_FLAG):
-                _expire_effect(live, effect, "damage")
-        _answer_damage(live, event.target_id, dealer_id)
-    # "The creature then has the Unconscious condition": a creature immune to
-    # it is left at 1 Hit Point and is not knocked out (SRD 5.2 Immunity: "it
-    # doesn't affect you in any way").
-    target_now = _find_combatant(live, event.target_id) if hit.pulled else None
-    knocked_out = target_now is not None and not is_condition_immune(target_now, "unconscious")
-    # SRD §Concentration on Damage — *"You must make a Constitution
-    # saving throw … DC = 10 or half the damage taken, whichever is
-    # higher. On a failed save, the spell ends."* One save for the hit, on all
-    # its damage; damage an immunity reduced to 0 was not taken. If the damaged
-    # combatant is concentrating on an effect (tracked in
-    # ``concentration_chain``), roll the CON save and cascade on
-    # failure. The save applies the concentrating creature's real CON
-    # modifier + proficiency bonus (F1c, via ``actor_stats``) and goes
-    # through the shared ``roll_d20_test`` primitive (F2c) with no
-    # advantage source, so it is still a single draw.
-    # Capped at 30 — SRD 5.2 "up to a maximum DC of 30" (2024-specific; the 2014
-    # formula has no cap).
-    # Done BEFORE death synthesis so a dropped-conc + slain caster
-    # still surface the cascade before the Death event.
-    caster_chain = live.concentration_chain.get(event.target_id)
-    if caster_chain and hit.damage > 0:
-        dc = min(30, max(10, hit.damage // 2))
-        concentrator = _find_combatant(live, event.target_id)
-        # The ``else 0`` cannot fire in practice: ``concentration_chain`` is
-        # only ever keyed by an entity that is in ``live.initiative``, and the
-        # damage that got us here was applied to that same combatant. It stays
-        # because ``_emit_apply_damage`` is contractually non-throwing — a
-        # missing combatant degrades to an unmodified save rather than
-        # aborting damage application mid-flight.
-        # SRD 5.2 Exhaustion — the concentration CON save is a D20 Test.
-        modifier = (
-            save_modifier(concentrator, "con").total + d20_test_penalty(concentrator.conditions)
-            if concentrator
-            else 0
-        )
-        roll = roll_d20_test(live.rng, modifier, AdvantageSources())
-        roll_total = roll.total
-        succeeded = roll_total >= dc
-        # C18 §Monster action economy — Legendary Resistance: the
-        # concentration check bypasses ``activities/save_primitive.roll_save``
-        # (it rolls its own d20 above), so the conversion is decided before
-        # its ``ConcentrationCheck`` carries ``succeeded`` and
-        # ``LegendaryResistanceUsed`` is emitted after it — via the same
-        # shared helpers the repeat save uses.
-        lr_remaining = (
-            _consume_armed_legendary_resistance(live, concentrator)
-            if not succeeded and concentrator is not None
-            else None
-        )
-        if lr_remaining is not None:
-            succeeded = True
-        _emit(
-            live,
-            ConcentrationCheck(
-                target_id=event.target_id,
-                dc=dc,
-                roll_total=roll_total,
-                succeeded=succeeded,
-                advantage=roll.mode,
-                natural=roll.kept,
-                modifier=roll.modifier,
-                sources=list(roll.sources),
-                dice=list(roll.dice),
-            ),
-        )
-        if lr_remaining is not None:
-            _emit_legendary_resistance_used(live, event.target_id, lr_remaining)
-        if not succeeded:
-            _drop_concentration(live, event.target_id)
-    with _dropping_to_zero_hp(live, event.target_id):
-        if knocked_out:
-            _knock_out(live, event.target_id, attacker_id=dealer_id)
-        elif new_hp <= 0 and event.target_id not in live.dead_ids:
-            _end_knock_out(live, event.target_id)
-            if event.target_id in live.summons:
-                # SRD 5.2 Summon Dragon: "The creature disappears when it drops to
-                # 0 Hit Points" — no death, death save or XP. Its caster keeps
-                # concentrating (the SRD is silent; a host can drop it).
-                _leave_roster(live, event.target_id, "zero_hp")
-            elif _target_kind_for(live, event.target_id) == "character":
-                _apply_zero_hp_to_character(
-                    live,
-                    event,
-                    hp_before=hit.hp_before,
-                    damage_after_temp=hit.damage_after_temp,
-                    dealer_id=dealer_id,
-                )
-            else:
-                # SRD 5.2 "Monster Death" — a monster dies the instant it drops to
-                # 0 HP. Recursion guard: _emit re-enters here for the Death, but
-                # ``_record_death`` ignores a creature already dead, and Death's
-                # only running-state effect is to record the death.
-                death_event = Death(target_id=event.target_id, reason="damage")
-                _record_death(live, death_event, killer_id=dealer_id)
-                _publish(live, death_event)
+    _deal_plain_damage(live, creature, roll_expr("1d4", live.rng), "fire", source_id=BURNING)
 
 
-def _knock_out(live: _LiveCombat, target_id: str, *, attacker_id: str | None) -> None:
-    """SRD 5.2 Knocking Out a Creature: "The creature then has the Unconscious
-    condition." The pulled blow already left it at 1 Hit Point. ``KnockedOut``
-    names ``attacker_id``, the creature that dealt the blow, then Unconscious applies every
-    rule of the condition at once (Incapacitated, Prone, Speed 0, Advantage
-    against it, the auto-crit within 5 feet). No ``Unconscious`` marker and no
-    death saves: the creature is not dying. A creature knocked out again moves
-    to the end of the knock-out order with its new attacker."""
-    _end_knock_out(live, target_id)
-    live.knocked_out_ids.add(target_id)
-    live.knock_outs.append(
-        KnockOutRecord(
-            target_id=target_id,
-            target_kind=_target_kind_for(live, target_id),
-            attacker_id=attacker_id,
-        )
-    )
-    _emit(live, KnockedOut(target_id=target_id, attacker_id=attacker_id))
-    target = _find_combatant(live, target_id)
-    if target is None:
-        return
-    if "unconscious" not in _condition_names(target):
-        _emit(live, ConditionApplied(target_id=target_id, condition="unconscious"))
-        return
-    _hold_own_unconscious(live, target_id)
+_SUPREME_HEALING: Final = "supreme-healing"
+_CHANNEL_DIVINITY_CLERIC: Final = "channel-divinity-cleric"
 
 
-def _hold_own_unconscious(live: _LiveCombat, entity_id: str) -> None:
-    """Give ``entity_id`` an Unconscious entry no effect owns, when an effect
-    already holds it Unconscious: a knock-out or a drop to 0 Hit Points keeps
-    the creature Unconscious after that effect ends
-    (``_is_own_unconscious_entry``). No event: the creature already has the
-    condition."""
-    c = _find_combatant(live, entity_id)
-    if c is None or any(_is_own_unconscious_entry(live, entity_id, ac) for ac in c.conditions):
-        return
-    entry = ActiveCondition(
-        condition="unconscious",
-        source_entity_id="implied:event",
-        scope="combat",
-        applied_round=live.round_number,
-    )
-    for idx, slot in enumerate(live.initiative):
-        if slot.entity_id == entity_id:
-            live.initiative[idx] = slot.model_copy(update={"conditions": [*slot.conditions, entry]})
-            break
-    live.active_conditions.setdefault(entity_id, set()).add("unconscious")
-
-
-def _is_own_unconscious_entry(live: _LiveCombat, entity_id: str, ac: ActiveCondition) -> bool:
-    """Whether ``ac`` is the Unconscious entry no effect owns, held while the
-    creature is knocked out or dying (alive at 0 Hit Points). SRD 5.2
-    Knocking Out a Creature: "The creature remains Unconscious until it
-    regains any Hit Points or until someone uses an action to administer
-    first aid to it"; Dropping to 0 Hit Points: "you have the Unconscious
-    condition until you regain any Hit Points". Only regaining Hit Points
-    (``_emit_apply_healing``, a natural 20 on a death save, both of which
-    raise Hit Points above 0 first) or death ends it, never another source's
-    removal."""
-    return (
-        ac.condition == "unconscious"
-        and ac.source_effect_id is None
-        and (
-            entity_id in live.knocked_out_ids
-            or (live.tracked_hp.get(entity_id) == 0 and entity_id not in live.dead_ids)
-        )
-    )
-
-
-def _end_knock_out(live: _LiveCombat, target_id: str) -> bool:
-    """Drop ``target_id`` from the knocked-out creatures (it woke or dropped
-    to 0 Hit Points); ``True`` when it was one."""
-    if target_id not in live.knocked_out_ids:
+def _heals_at_most(
+    caster: Combatant, spell: Spell | None, slot_spent: int | None, feature_id: str | None
+) -> bool:
+    """Whether the dice of this healing or these Temporary Hit Points all show their highest
+    number: SRD 5.2 Supreme Healing, "with a spell or Channel Divinity", and Fiendish Vigor
+    for the False Life it lets a Warlock cast without a slot."""
+    if spell is None and feature_id != _CHANNEL_DIVINITY_CLERIC:
         return False
-    live.knocked_out_ids.discard(target_id)
-    live.knock_outs = [r for r in live.knock_outs if r.target_id != target_id]
-    return True
+    vigor = (
+        spell is not None
+        and spell.slug == "false-life"
+        and spell.slug in caster.at_will_casts
+        and not slot_spent
+    )
+    return vigor or _SUPREME_HEALING in _granted_feature_slugs(caster)
 
 
-def _apply_zero_hp_to_character(
-    live: _LiveCombat,
-    event: DamageApplied,
-    *,
-    hp_before: int,
-    damage_after_temp: int,
-    dealer_id: str | None = None,
-) -> None:
-    """SRD 5.2 "Dropping to 0 Hit Points" for a Character, once per hit.
-
-    * Massive Damage: "When damage reduces a character to 0 Hit Points and
-      damage remains, the character dies if the remainder equals or exceeds
-      their Hit Point maximum." -> ``Death(reason="instant_kill")``.
-    * Falling Unconscious: otherwise the character gains the Unconscious
-      condition (``ConditionApplied``; the legacy ``Unconscious`` marker is
-      emitted first for hosts that narrate it) and death saves begin on their
-      next turn (``_maybe_roll_death_save``).
-    * Damage at 0 Hit Points: "If you take any damage while you have 0 Hit
-      Points, you suffer a Death Saving Throw failure. ... If the damage
-      equals or exceeds your Hit Point maximum, you die." A Critical Hit
-      counts as TWO failures instead of one (C15 — ``DamageApplied.is_crit``
-      threaded into ``DeathSaveState.apply_damage_while_unconscious``).
-
-    A character already Unconscious (knocked out, or held by an effect such
-    as a sleep) keeps that condition and now starts dying: the
-    ``Unconscious`` marker is emitted alone, and it holds an Unconscious entry
-    of its own so the effect ending does not wake it. A death here credits
-    ``dealer_id``, the creature that dealt the damage.
-    """
-    target = _find_combatant(live, event.target_id)
-    if target is None:
-        return
-    hp_max = _hp_max_for(live, event.target_id)
-    remainder = damage_after_temp - hp_before if hp_before > 0 else damage_after_temp
-    if remainder >= hp_max:
-        death_event = Death(target_id=event.target_id, reason="instant_kill")
-        _record_death(live, death_event, killer_id=dealer_id)
-        _publish(live, death_event)
-        return
-    if hp_before > 0:
-        if "unconscious" not in _condition_names(target):
-            _emit(live, Unconscious(target_id=event.target_id))
-            _emit(live, ConditionApplied(target_id=event.target_id, condition="unconscious"))
-        else:
-            _emit(live, Unconscious(target_id=event.target_id))
-            _hold_own_unconscious(live, event.target_id)
-        return
-    # SRD 5.2 charges a failure for damage TAKEN: an immune damage type (or a
-    # hit fully absorbed by temp HP) reaches this fold with nothing left, and
-    # ``activities/apply.py`` emits ``DamageApplied`` unconditionally.
-    if damage_after_temp <= 0:
-        return
-    state = DeathSaveState.from_dict(target.death_saves) if target.death_saves else DeathSaveState()
-    # SRD 5.2 "Damage at 0 Hit Points" — the Critical-Hit two-failure clause:
-    # a Critical Hit against a creature already at 0 HP counts
-    # as TWO death-save failures instead of one. ``DamageApplied.is_crit``
-    # (this event) now carries that flag straight from the attack resolver.
-    outcome = state.apply_damage_while_unconscious(event.is_crit)
-    _update_combatant(live, event.target_id, death_saves=state.to_dict())
-    if outcome == "dead":
-        death_event = Death(target_id=event.target_id, reason="death_saves")
-        _record_death(live, death_event, killer_id=dealer_id)
-        _publish(live, death_event)
-
-
-def _regained(live: _LiveCombat, event: HealingApplied) -> int:
-    """How many Hit Points ``event`` gives back: up to the maximum, and none to a
-    dead creature."""
-    tracked = live.tracked_hp.get(event.target_id)
-    if tracked is None or event.target_id in live.dead_ids:
-        return 0
-    return min(event.amount, _hp_max_for(live, event.target_id) - tracked)
-
-
-def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
-    """Fold a ``HealingApplied`` into running state: HP tracking (capped at
-    max), initiative sync, and the 0→positive revive (clear death saves +
-    unconscious condition), which also wakes a knocked-out creature.
-
-    A dead creature (``live.dead_ids``) regains nothing: SRD 5.2 Death Saving
-    Throws revives only "a creature with 0 Hit Points" that is dying, and no
-    activity the engine resolves returns the dead to life."""
-    tracked = live.tracked_hp.get(event.target_id)
-    if tracked is None or event.target_id in live.dead_ids:
-        return
-    new_hp = tracked + _regained(live, event)
-    live.tracked_hp[event.target_id] = new_hp
-    # SRD §Death Saves — "If a creature with 0 hit points regains any
-    # hit points, it becomes conscious again." When tracked HP
-    # transitions 0 → positive, clear the death-save counters and drop the
-    # ``unconscious`` ActiveCondition bridged by the dying state (a dying
-    # creature was never dead, so ``is_alive`` is already True). HP sync runs
-    # unconditionally so downstream readers (monster gambit targeting,
-    # hydration) observe the post-heal state even when the heal didn't cross
-    # the 0->1 revive boundary.
-    # SRD 5.2 Knocking Out a Creature: "The creature remains Unconscious until
-    # it regains any Hit Points" — any heal wakes it as a revive does.
-    woken = event.amount > 0 and _end_knock_out(live, event.target_id)
-    revived = (tracked == 0 and new_hp > 0) or woken
-    revived_ids: list[str] = []
-    live_effect_ids = {eff.id for eff in live.active_effects.get(event.target_id, [])}
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            heal_update: dict[str, Any] = {"hp_current": new_hp}
-            if revived:
-                heal_update["death_saves"] = {}
-                # Regaining Hit Points ends the dying or knocked-out
-                # Unconscious, not one a still-running effect imposes.
-                kept = [
-                    cond
-                    for cond in c.conditions
-                    if cond.condition != "unconscious" or cond.source_effect_id in live_effect_ids
-                ]
-                if any(cond.condition == "unconscious" for cond in kept):
-                    heal_update["conditions"] = kept
-                    live.initiative[idx] = c.model_copy(update=heal_update)
-                    break
-                # SRD 5.2 Unconscious: "When this condition ends, you remain Prone."
-                if not any(cond.condition == "prone" for cond in kept):
-                    kept.append(
-                        ActiveCondition(
-                            condition="prone",
-                            source_entity_id="implied:revive",
-                            scope="combat",
-                            applied_round=live.round_number,
-                        )
-                    )
-                heal_update["conditions"] = kept
-                revived_ids.append(c.entity_id)
-            live.initiative[idx] = c.model_copy(update=heal_update)
-            break
-    for entity_id in revived_ids:
-        _emit(live, ConditionRemoved(target_id=entity_id, condition="unconscious"))
-        _emit(live, ConditionApplied(target_id=entity_id, condition="prone"))
-
-
-def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
-    """Fold a ``TempHpApplied`` into running state: max-not-additive temp-HP
-    tracking + initiative slot sync."""
-    # SRD §Temporary Hit Points — new amount replaces existing if higher,
-    # not additive.
-    current = live.tracked_temp_hp.get(event.target_id, 0)
-    new_temp = max(current, event.amount)
-    live.tracked_temp_hp[event.target_id] = new_temp
-    # Sync the initiative slot's temp_hp so downstream readers
-    # (hydration, passive projection) observe the post-grant state.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == event.target_id:
-            live.initiative[idx] = c.model_copy(update={"temp_hp": new_temp})
-            break
-
-
-def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
-    """Fold an ``EffectApplied`` into running state: track the active effect,
-    stamp one ``ActiveCondition`` entry per (status, effect) — the same key
-    the ``start_combat`` seed stamps (``_seed_active_effects``) — onto the
-    target's conditions, and record concentration spell-slot expenditure
-    for PCs."""
-    applied = event.effect
-    live.active_effects.setdefault(applied.target_id, []).append(applied)
-    # One entry per (status, effect), the seed's key: an effect that lands a
-    # condition the target already holds from another effect gets its own
-    # entry, so losing either effect later (``_emit_apply_effect_expired`` /
-    # ``_strip_condition_from_combatant``, both keyed on ``source_effect_id``)
-    # removes only its entry and the condition survives on the other's.
-    # Passive projections (advantage/disadvantage on attack, save, etc.)
-    # observe the new state immediately.
-    target_combatant = _find_combatant(live, applied.target_id)
-    added: list[str] = []
-    if target_combatant is not None and applied.statuses:
-        # Captured BEFORE any entry below is added: the first-landing hooks
-        # near the end of this function fire once per condition NAME newly
-        # held, not once per owning effect — a second effect landing a
-        # condition the creature already has isn't a new incapacitation
-        # (``_end_what_incapacitation_ends``'s own invariant: "runs once
-        # however the condition arrives").
-        already_named = {ac.condition for ac in target_combatant.conditions}
-        existing_keys = {(ac.condition, ac.source_effect_id) for ac in target_combatant.conditions}
-        new_conditions = list(target_combatant.conditions)
-        dirty = False
-        for status in sorted(applied.statuses):
-            # SRD §Condition Immunity — an immune target never acquires the
-            # condition. ``activities/effects.py::apply_activity_effects``
-            # already SUPPRESSES the matching ``ConditionApplied``; without the
-            # same gate here the status would still land on
-            # ``Combatant.conditions`` and drive every C12 projection (the
-            # Incapacitated action block, ``project_speed``, the STR/DEX save
-            # auto-fail, the within-5-ft auto-crit) against a creature that
-            # cannot have the condition — and would diverge from
-            # ``live.active_conditions``, the store ``views.py`` shows the host.
-            # The shared predicate, so a condition-granted immunity counts
-            # too: Petrified — held, or arriving in this same effect — keeps
-            # Poisoned off. Runs for every status regardless of whether the
-            # NAME is already held — being already Paralyzed grants no
-            # immunity to Paralyzed, so a second genuine source must still
-            # clear this gate on its own.
-            if is_condition_immune(target_combatant, status, imposed=applied.statuses):
-                _LOGGER.info(
-                    "condition_immune_not_folded status=%s target_id=%s",
-                    status,
-                    applied.target_id,
-                )
-                continue
-            # The seed's (status, effect id) key. Effect ids derive from the
-            # effect's name, so one spell from two casters lands two effects
-            # with one id: they share this entry, which the expiry and
-            # ConditionRemoved folds keep while either effect lasts.
-            if (status, applied.id) in existing_keys:
-                continue
-            # The implied-source marker: ``source_effect_id`` leads to the
-            # effect, whose origin tag names its creator
-            # (``_condition_source_entity``).
-            source_entity_id = "implied:effect"
-            new_conditions.append(
-                ActiveCondition(
-                    condition=status,
-                    source_entity_id=source_entity_id,
-                    scope="combat",
-                    source_effect_id=applied.id,
-                )
-            )
-            dirty = True
-            if status not in already_named:
-                added.append(status)
-        if dirty:
-            for idx, c in enumerate(live.initiative):
-                if c.entity_id == applied.target_id:
-                    live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-                    break
-        # C12 — a newly applied Speed-0 / Exhaustion condition immediately
-        # caps whatever movement the target had left this turn.
-        _clamp_movement_budget(live, applied.target_id)
-    # SRD spell-slot consumption: spell effects with concentration imply
-    # a slot was spent. The slot level is not on the event; we record under a
-    # coarse "slots" label keyed by name.
-    is_concentration = bool(applied.flags.get("concentration"))
-    if is_concentration and applied.target_id in live.party_ids:
-        bucket = live.expended_resources.setdefault(applied.target_id, {})
-        bucket[applied.name] = bucket.get(applied.name, 0) + 1
-    # This fold, not the ``ConditionApplied`` that follows, first writes an
-    # effect's status onto the combatant, so this is where an Incapacitated
-    # status ends concentration, grapples and Rage. The effect is fully folded
-    # first.
-    for status in added:
-        _end_what_incapacitation_ends(live, applied.target_id, status)
-
-
-def _emit_apply_effect_expired(live: _LiveCombat, event: EffectExpired) -> None:
-    """Fold an ``EffectExpired`` into running state: pop the matching effect,
-    then clear each status it imposed from both ``live.active_conditions`` and
-    the target's conditions — unless that status's own ``ActiveCondition``
-    entry is owned by a DIFFERENT effect still in ``live.active_effects``
-    (``source_effect_id``: the same per-entry signal
-    ``_strip_condition_from_combatant`` reads for ``ConditionRemoved``, so the
-    two folds agree without a second bookkeeping structure). Merely listing
-    the status in another effect's raw ``statuses`` does not count: SRD
-    Immunity means a withheld status (Petrified's Poisoned, see
-    ``is_condition_immune``) never gets an entry, so an effect that lists a
-    status it never landed can't keep a different, now-expiring effect's
-    status alive."""
-    target_effects = live.active_effects.get(event.target_id, [])
-    expired_effect: ActiveEffect | None = None
-    for i, eff in enumerate(target_effects):
-        if eff.id == event.effect_id and eff.origin == event.origin:
-            expired_effect = target_effects.pop(i)
-            live.ended_effects[(event.target_id, eff.id, eff.origin)] = expired_effect
-            live.repeat_save_on_turn_end.pop((event.target_id, eff.id, eff.origin), None)
-            break
-    if expired_effect is not None and expired_effect.statuses:
-        combatant = _find_combatant(live, event.target_id)
-        remaining_effect_ids = {eff.id for eff in live.active_effects.get(event.target_id, [])}
-        surviving_statuses: set[str] = set()
-        if combatant is not None:
-            new_conditions = [
-                ac
-                for ac in combatant.conditions
-                if ac.condition not in expired_effect.statuses
-                or (ac.source_effect_id is not None and ac.source_effect_id in remaining_effect_ids)
-                or _is_own_unconscious_entry(live, event.target_id, ac)
-            ]
-            if len(new_conditions) != len(combatant.conditions):
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id == event.target_id:
-                        live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-                        break
-            surviving_statuses = {ac.condition for ac in new_conditions}
-        # Also clear the status from live.active_conditions — the coarse
-        # per-entity name set a host mirrors into its own storage. Without
-        # this, a host's mirror re-attaches the expired status to its own
-        # state on the next sync. Derived from the same ``surviving_statuses``
-        # the typed list above just computed, so the two stores cannot
-        # disagree.
-        active_cond_set = live.active_conditions.get(event.target_id)
-        if active_cond_set is not None:
-            for status in expired_effect.statuses:
-                if status not in surviving_statuses:
-                    active_cond_set.discard(status)
-        # SRD 5.2 Unconscious: "When this condition ends, you remain Prone."
-        if "unconscious" in expired_effect.statuses - surviving_statuses:
-            target = _find_combatant(live, event.target_id)
-            if target is not None and target.is_alive:
-                _emit_condition_applied(live, target, "prone")
-    _end_anchor_dependents(live, event)
-    _revert_transform_on_expiry(live, event)
+_SURVIVOR: Final = "survivor"
 
 
 def _maybe_roll_death_save(live: _LiveCombat) -> None:
     """SRD §Dying — when a PC starts their turn at 0 HP, roll a death save.
 
-    Called immediately after a ``TurnStarted`` is emitted for a PC. If the
-    active combatant is a Character whose tracked HP is ≤ 0 and who is not
+    Called immediately after a ``TurnStarted`` is emitted. If the active
+    combatant makes death saves (``_makes_death_saves``), its tracked HP is ≤ 0 and it is not
     yet recorded dead, roll one death save via
     ``roll_death_save``, emit the returned events
     through ``_emit`` (so a host receives them), and apply the
@@ -7868,7 +3554,7 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     that turns its outcome into emitted ``CombatEvent`` instances.
     """
     actor = _current_actor(live)
-    if actor.entity_type != "Character":
+    if not _makes_death_saves(actor):
         return
     if actor.entity_id in live.dead_ids:
         return
@@ -7881,7 +3567,17 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     if actor.death_saves and actor.death_saves.get("is_stable"):
         return
     # PC is at 0 HP — roll one death save.
-    result = roll_death_save(actor, live.rng)
+    features = _features_in_force(live, actor)
+    helped = _save_entry(live, actor)
+    result = roll_death_save(
+        actor,
+        live.rng,
+        defies_death=_SURVIVOR in features,
+        lucky=HALFLING_LUCK in features,
+        bonus=_aura_of_protection(live, actor),
+        bonus_dice=helped.get("passive_save_bonus"),
+        helped_by=helped.get("death_save_adv", ()),
+    )
     for ev in result.events:
         _emit(live, ev)
     # Replace the combatant in initiative with the updated copy.
@@ -7901,969 +3597,6 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
         _emit(live, ConditionApplied(target_id=actor.entity_id, condition="prone"))
 
 
-def _hp_max_for(live: _LiveCombat, entity_id: str) -> int:
-    for c in live.initiative:
-        if c.entity_id == entity_id:
-            return c.hp_max or c.hp_current
-    return 0
-
-
-def _target_kind_for(live: _LiveCombat, entity_id: str) -> Literal["character", "npc", "monster"]:
-    for c in live.initiative:
-        if c.entity_id == entity_id:
-            if c.entity_type == "Character":
-                return "character"
-            if c.entity_type == "NPC":
-                return "npc"
-            return "monster"
-    return "monster"
-
-
-def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> None:
-    """Mark the entity dead and append its DeathRecord. Every death passes
-    here (damage to 0, massive damage, a third failed death save): it is the
-    one place a live creature becomes dead, and ``Combatant.is_alive`` the one
-    place that is stored (``_LiveCombat.dead_ids`` reads it). No path sets it
-    back: nothing the engine resolves returns the dead to life.
-
-    Killer attribution: ``killer_id`` is the creature that dealt the killing
-    damage (the actor of the resolution that emitted it, ``_emit``), whoever's
-    turn it is: an opportunity attack's reactor, a legendary action's monster,
-    a commanded summon, the owner of a spell's construct. A death by death
-    saves credits the creature whose damage at 0 Hit Points added the final
-    failure (``_apply_zero_hp_to_character``), and ``None`` when the failing
-    save was rolled on the dying creature's own turn (``_emit``'s ``Death``
-    fold); ``None`` too for a creature that killed itself.
-    Synthesized deaths from ``DamageApplied`` reuse this path.
-    """
-    if event.target_id in live.dead_ids:
-        return
-    _update_combatant(live, event.target_id, is_alive=False)
-    _end_knock_out(live, event.target_id)
-    live.deaths_recorded.append(
-        DeathRecord(
-            target_id=event.target_id,
-            target_kind=_target_kind_for(live, event.target_id),
-            location_id=live.scene_location_id,
-            reason=event.reason,
-            killer_id=killer_id if killer_id != event.target_id else None,
-        )
-    )
-    # SRD 5.2 §Concentration — "Your Concentration ends if ... you die."
-    # Idempotent for non-concentrating dead (empty-chain no-op), and safe
-    # inside the _emit fold: the cascade emits no DamageApplied/Death, so
-    # it cannot recurse into death synthesis.
-    _drop_concentration(live, event.target_id)
-    _release_grapple_victims_of(live, event.target_id)
-    # SRD 5.2 Wild Shape: "...or die"; shape-shifting: "You revert to your true
-    # form if you die."
-    _end_wild_shape(live, event.target_id, "source_dead")
-
-
-# ── Sidecar hydration (per-evaluation projection of session state) ──────────
-#
-# The per-effect handlers read sidecar surfaces off the hydration
-# payload — passive damage modifiers, save /
-# check modifiers, existing temp-HP, counter pools, narrative text sink,
-# spell book, available slots, active concentration, IEffect graph. The
-# orchestrator projects from ``_LiveCombat`` (the in-memory combat state)
-# and hands the payload to the active-effect projection immediately
-# before invoking the evaluator. ``set_sidecar_state`` resets ``_text_sink``
-# each call, so the per-evaluation narrative bag is fresh.
-#
-# Follow-ups (not in scope here):
-#   * passive damage / save / check modifiers projection requires reading
-#     active effect modifiers, which is async (a host's effect store). Today we
-#     project empty dicts; handlers tolerate the absent state by returning
-#     defaults (0 modifier, no resistances, no advantage/disadvantage).
-#   * spell_book / available_slots / existing_concentration are not yet
-#     carried on _LiveCombat. Project empty; spell-cast handler treats
-#     empty as ``CastFailed(no_slot)`` — the safe behavior.
-#   * counter pools (custom counters + spell-slot pool) likewise not yet
-#     on session state. Empty pools mean ``UseCounter`` warns rather than
-#     decrements.
-#   * ieffect_graph is hydrated empty; the per-evaluation ``triggering_ieffect``
-#     payload still flows through ``ctx.variables``.
-
-
-# Foundry-native attack-CATEGORY to-hit bonus change keys. An attack roll is melee
-# or ranged and made with a weapon or a spell, so each key folds into its OWN
-# category-scoped sidecar and ``attack.py`` reads the one of the attack it rolls:
-# a Wand of the War Mage ("a bonus to spell attack rolls", ``msak`` + ``rsak``)
-# never reaches a weapon attack, and Bless, which carries all four keys, adds its
-# die once.
-_FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR = {
-    "system.bonuses.mwak.attack": "passive_melee_to_hit_bonus",
-    "system.bonuses.rwak.attack": "passive_ranged_to_hit_bonus",
-    "system.bonuses.msak.attack": "passive_melee_spell_to_hit_bonus",
-    "system.bonuses.rsak.attack": "passive_ranged_spell_to_hit_bonus",
-}
-_FOUNDRY_SPELL_ATTACK_BONUS_KEYS = frozenset(
-    {"system.bonuses.msak.attack", "system.bonuses.rsak.attack"}
-)
-
-# Foundry-native attack-CATEGORY damage-bonus change keys (Rage's Rage Damage
-# rides ``mwak``; 's ranged analog rides ``rwak``; melee/ranged SPELL
-# attack damage bonuses ride ``msak``/``rsak``). A creature attacks in exactly
-# one category at a time (mirrors the to-hit fold above), so each key folds
-# into its OWN category-scoped sidecar (never a shared bucket) — the consumer
-# (``attack.py``) gates each on the swing's own melee/ranged + weapon/spell
-# shape.
-_FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR = {
-    "system.bonuses.mwak.damage": "passive_melee_damage_bonus",
-    "system.bonuses.rwak.damage": "passive_ranged_damage_bonus",
-    "system.bonuses.msak.damage": "passive_melee_spell_damage_bonus",
-    "system.bonuses.rsak.damage": "passive_ranged_spell_damage_bonus",
-}
-
-# Foundry-native flat/dice bonus to the CASTER's own spell save DC (e.g. a Rod
-# of the Pact Keeper). Folds into the save-DC path (item 1's real
-# spellcasting-ability formula) via ``build_context.py::_spell_dc_bonus``.
-_FOUNDRY_SPELL_DC_BONUS_KEY = "system.bonuses.spell.dc"
-
-# Foundry-native damage-RESISTANCE trait key on an ACTIVE effect (Rage's
-# activation-gated ``dr``: bludgeoning/piercing/slashing while raging). Foundry
-# ``mode=2`` here means "add this damage-type to the resistance SET", NOT "add to
-# a numeric bucket" — so the value is a damage-type STRING, not a signed number.
-# Handled at the very top of the change loop, BEFORE the numeric mode guard and
-# the signed-string coercion, appending into the ``resistances`` sidecar list
-# ``apply.py`` already reads (see docs/dev/passive-projection.md).
-_FOUNDRY_RESISTANCE_KEY = "system.traits.dr.value"
-
-# F1d — the three D20-test bonus buckets that land on the per-actor CHECK sidecar
-# (``check_modifiers[id]``) and the per-ability SAVE sidecar
-# (``save_modifiers[id]["saves"]``). Both the engine's short internal key form and
-# the Foundry-native ``system.bonuses.*`` / ``system.abilities.*`` form are
-# accepted, mirroring the ``system.bonuses.abilities.save`` → ``save.bonus``
-# aliasing above.
-#
-# ``abilities.check`` — a bonus to EVERY ability check (Guidance-shaped); it
-# reaches skill checks too, because a skill check IS an ability check (SRD 5.2
-# §Ability Checks).
-_FOUNDRY_CHECK_BONUS_KEYS = frozenset({"abilities.check", "system.bonuses.abilities.check"})
-# ``abilities.skill`` — a bonus to skill checks only.
-_FOUNDRY_SKILL_BONUS_KEYS = frozenset({"abilities.skill", "system.bonuses.abilities.skill"})
-# ``abilities.<ab>.save`` — a bonus to ONE ability's saving throw (the per-ability
-# counterpart of the generic ``system.bonuses.abilities.save`` bucket, which stays
-# on the action-agnostic ``passive_save_bonus`` dice sidecar).
-_FOUNDRY_PER_ABILITY_SAVE_KEYS: dict[str, str] = {
-    key: ability
-    for ability in ("str", "dex", "con", "int", "wis", "cha")
-    for key in (f"abilities.{ability}.save", f"system.abilities.{ability}.bonuses.save")
-}
-
-# Advantage (a positive value) or Disadvantage on ONE ability's saving throws:
-# Haste's Dexterity, Enlarge's and Reduce's Strength. Lands on the UPPER-case
-# ability lists the save resolver reads.
-_FOUNDRY_SAVE_MODE_KEYS: dict[str, str] = {
-    f"system.abilities.{ability}.save.roll.mode": ability.upper() for ability in ABILITY_CODES
-}
-
-# The two ways a spell sets an Armor Class outright instead of adding to it
-# (``_set_ac_gain``): Mage Armor's formula and Barkskin's floor.
-_FOUNDRY_AC_FORMULA_KEY = "system.attributes.ac.calc"
-_FOUNDRY_AC_FLOOR_KEY = "system.attributes.ac.min"
-_FOUNDRY_AC_BONUS_KEYS = frozenset({"ac.bonus", "system.attributes.ac.bonus"})
-
-_ENCHANTMENT_KEYS = frozenset({"system.magicalBonus", "system.properties"})
-_ADDED_KEYS = (
-    frozenset(_FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR)
-    | frozenset(_FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR)
-    | frozenset(_FOUNDRY_PER_ABILITY_SAVE_KEYS)
-    | frozenset(_FOUNDRY_SAVE_MODE_KEYS)
-    | _FOUNDRY_CHECK_BONUS_KEYS
-    | _FOUNDRY_SKILL_BONUS_KEYS
-    | _FOUNDRY_AC_BONUS_KEYS
-    | {
-        _FOUNDRY_SPELL_DC_BONUS_KEY,
-        "attack.roll.bonus",
-        "damage.bonus",
-        "save.bonus",
-        "speed.walk.bonus",
-        "system.bonuses.abilities.save",
-    }
-)
-# What a change says about how an item is shown, not what it does.
-_MOVEMENT = "system.attributes.movement."
-_COSMETIC_KEYS = frozenset({"img", "name", "system.description.value"})
-
-
-def unread_changes(effect: ActiveEffect) -> tuple[str, ...]:
-    """The keys of ``effect``'s changes that nothing in a combat reads, each
-    once and in order: what the effect says and the numbers do not show (a
-    doubled Speed, a raised Hit Point maximum, Disadvantage on ability checks).
-    A host tells its table to apply them. Empty for an effect wholly applied,
-    and for one with no changes at all. An effect that changes a walking Speed
-    changes the others with it (Haste's Fly, Climb, Swim and Burrow Speeds):
-    combat moves on foot, so those are not told apart."""
-    unread = dict.fromkeys(
-        change.key
-        for change in effect.changes
-        if change.key not in _COSMETIC_KEYS and not _is_read(change, effect)
-    )
-    walks = any(c.key == MOVE_WALK_KEY and _is_read(c, effect) for c in effect.changes)
-    return tuple(key for key in unread if not (walks and key.startswith(_MOVEMENT)))
-
-
-def _is_read(change: ActiveEffectChange, effect: ActiveEffect) -> bool:
-    key = change.key
-    if key in _ENCHANTMENT_KEYS:
-        return bool(effect.flags.get(ENCHANTED_WEAPON_FLAG))
-    if key == _FOUNDRY_AC_FORMULA_KEY:
-        return change.value == "mage"
-    if key == MOVE_WALK_KEY:
-        return _from_spell(effect) and change.mode in ("add", "multiply", "downgrade")
-    if key.startswith(("flags.advantage.", "flags.disadvantage.")):
-        return change.mode == "override"
-    return key in (_FOUNDRY_RESISTANCE_KEY, _FOUNDRY_AC_FLOOR_KEY) or (
-        change.mode == "add" and key in _ADDED_KEYS
-    )
-
-
-def _set_ac_gain(c: Combatant, active: Sequence[ActiveEffect]) -> int:
-    """What the effects that set ``c``'s Armor Class add to ``c.ac``.
-
-    SRD 5.2 Mage Armor: "Until the spell ends, the target's base AC becomes 13
-    plus its Dexterity modifier" for a creature "who isn't wearing armor"; a
-    Shield's 2 stays on top. Barkskin: "the target has an Armor Class of 17 if
-    its AC is lower than that", whatever raises it. Neither lowers an Armor
-    Class that is better already.
-    """
-    changes = [change for effect in active for change in effect.changes]
-    ac = c.ac
-    if c.worn_armor is None and any(
-        change.key == _FOUNDRY_AC_FORMULA_KEY and change.value == "mage" for change in changes
-    ):
-        ac = max(ac, 13 + ability_modifier(c.dexterity) + (2 if c.shield_equipped else 0))
-    floors = [
-        floor
-        for change in changes
-        if change.key == _FOUNDRY_AC_FLOOR_KEY
-        and (floor := _flat_change_value(change.value)) is not None
-    ]
-    if floors:
-        added = sum(
-            _flat_change_value(change.value) or 0
-            for change in changes
-            if change.key in _FOUNDRY_AC_BONUS_KEYS and change.mode == "add"
-        )
-        ac = max(ac, max(floors) - added)
-    return ac - c.ac
-
-
-def _flat_change_value(value: bool | int | str) -> int | None:
-    """The int a D20-test bonus change contributes, or ``None`` to skip it.
-
-    ``check_modifiers[id]["ability_mods"/"skills"]`` and
-    ``save_modifiers[id]["saves"]`` are RESOLVED INTEGER sidecars — the consumers
-    (``activities/check.py::resolve_check``, ``activities/save.py``) add them to a
-    natural d20 with no dice parser. So unlike the neighbouring
-    ``passive_save_bonus`` / ``passive_to_hit_bonus`` sidecars (signed dice
-    STRINGS their consumers roll), a dice-valued change on these buckets is
-    dropped rather than folded: rolling it here would both mis-type the sidecar
-    and consume RNG draws inside a projection that must stay draw-free
-    (determinism contract). Plain integer strings ("2", "-1") still fold.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    try:
-        return int(value.strip())
-    except ValueError:
-        return None
-
-
-def _fold_d20_test_bonus(
-    change: ActiveEffectChange,
-    per_target_check: dict[str, Any],
-    per_target_entry: dict[str, Any],
-) -> None:
-    """Fold one ``abilities.check`` / ``abilities.skill`` / ``abilities.<ab>.save``
-    ``add`` change into the per-actor check + per-ability save sidecars.
-
-    SRD 5.2 §Ability Checks — a skill check IS an ability check, so an
-    ``abilities.check`` bonus reaches both the six ability-check modifiers and
-    every proficient skill; ``abilities.skill`` reaches skills only.
-    """
-    amount = _flat_change_value(change.value)
-    if amount is None:
-        return
-    key = change.key
-    if key in _FOUNDRY_CHECK_BONUS_KEYS or key in _FOUNDRY_SKILL_BONUS_KEYS:
-        skills = per_target_check.setdefault("skills", {})
-        for skill in skills:
-            skills[skill] += amount
-        if key in _FOUNDRY_CHECK_BONUS_KEYS:
-            ability_mods = per_target_check.setdefault("ability_mods", {})
-            for ability in ability_mods:
-                ability_mods[ability] += amount
-        return
-    ability = _FOUNDRY_PER_ABILITY_SAVE_KEYS[key]
-    saves = per_target_entry.setdefault("saves", {})
-    saves[ability] = saves.get(ability, 0) + amount
-
-
-def _name_save_mode(entry: dict[str, Any], ability: str, cause: str) -> None:
-    """Note what gives Advantage or Disadvantage on these saves (``SaveRolled.causes``)."""
-    causes = entry.setdefault("save_mode_causes", {}).setdefault(ability, [])
-    if cause not in causes:
-        causes.append(cause)
-
-
-def _fold_active_effect_changes(
-    active: Sequence[ActiveEffect],
-    per_target_dmg: dict[str, Any],
-    per_target_entry: dict[str, Any],
-    per_target_check: dict[str, Any],
-) -> bool:
-    """Fold each live effect's Foundry-shaped ``changes`` into the per-target
-    ``per_target_dmg`` (attack/damage sidecar), ``per_target_entry`` (save/ac
-    sidecar) and ``per_target_check`` (ability/skill-check sidecar) dicts in
-    place. Returns whether ``per_target_dmg`` was mutated
-    (``dmg_dirty``) so the caller knows to re-store it.
-
-    Pure projection over the passed dicts — no ``live`` mutation.
-    """
-    dmg_dirty = False
-    for active_effect in active:
-        # Equipped enchantments and other
-        # ActiveEffects carry mechanically-relevant `changes` entries
-        # (Foundry-shaped: attack.roll.bonus / damage.bonus /
-        # ac.bonus / save.bonus / save.<ability>.bonus). Fold their
-        # int-valued mode=add changes into the engine's attack and
-        # save sidecar surfaces so the resolvers see them on
-        # monster-driven turns. Dice formulas ("1d4") pass through as
-        # additive strings — the handler's existing parser already
-        # handles them.
-        #
-        # An ``applicable_action_types`` restriction containing
-        # ``"attack"`` (a +1 weapon) routes the effect's
-        # attack.roll.bonus / damage.bonus to the weapon-only sidecars
-        # below, so it never buffs a spell attack.
-        applicable = active_effect.flags.get("applicable_action_types")
-        applicable_set: set[str] | None = None
-        if isinstance(applicable, list) and applicable:
-            applicable_set = {str(a).lower() for a in applicable}
-        for change in active_effect.changes:
-            # Rage's ``system.traits.dr.value`` resistance change.
-            # Foundry ``mode=2`` on this key means "add to the resistance SET"
-            # (value is a damage-type string like ``"bludgeoning"``), not a
-            # numeric bonus — so it must bypass BOTH the ``mode != "add"`` guard
-            # and the signed-string coercion below. Append the cleaned type into
-            # the ``resistances`` sidecar list ``apply.py`` unions with the
-            # target's static resistances. Producer-only fix.
-            if change.key == _FOUNDRY_RESISTANCE_KEY:
-                dmg_type = str(change.value).strip().strip('"').strip()
-                if dmg_type:
-                    existing = per_target_dmg.get("resistances")
-                    resist_list = list(existing) if existing else []
-                    if dmg_type not in resist_list:
-                        resist_list.append(dmg_type)
-                    per_target_dmg["resistances"] = resist_list
-                    dmg_dirty = True
-                continue
-            if change.mode != "add":
-                continue
-            if change.key in _FOUNDRY_SAVE_MODE_KEYS:
-                step = _flat_change_value(change.value) or 0
-                side = "passive_save_adv" if step > 0 else "passive_save_dis"
-                ability = _FOUNDRY_SAVE_MODE_KEYS[change.key]
-                per_target_entry.setdefault(side, []).append(ability)
-                _name_save_mode(per_target_entry, ability, active_effect.name)
-                continue
-            # F1d — the three D20-test buckets land on INT sidecars, so they are
-            # folded before the signed-dice-string coercion below.
-            if (
-                change.key in _FOUNDRY_CHECK_BONUS_KEYS
-                or change.key in _FOUNDRY_SKILL_BONUS_KEYS
-                or change.key in _FOUNDRY_PER_ABILITY_SAVE_KEYS
-            ):
-                _fold_d20_test_bonus(change, per_target_check, per_target_entry)
-                continue
-            val = change.value
-            if isinstance(val, bool):
-                continue
-            if isinstance(val, int):
-                signed_str = f"{val:+d}"
-            elif isinstance(val, str) and val:
-                signed_str = val if val.startswith("-") else f"+{val}"
-            else:
-                continue
-            key = change.key
-            # Route attack/damage by action-type tag. Effects
-            # tagged ["attack"] (right-hand weapon enchantments)
-            # write to a weapon-only sidecar surface
-            # (passive_weapon_to_hit_bonus / passive_weapon_damage_bonus);
-            # untagged effects write to the
-            # broadly-applicable passive_to_hit_bonus /
-            # passive_damage_bonus that buff weapon AND spell
-            # attacks alike. Defensive buckets (ac/save) ignore
-            # the tag — they apply against any attacker.
-            weapon_only = applicable_set is not None and "attack" in applicable_set
-            if key in _FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR:
-                # Foundry-native attack-bonus keys: each normalizes into its OWN
-                # category-scoped to-hit sidecar. An effect restricted to weapon
-                # attacks adds nothing to a spell attack, whatever keys it has.
-                if weapon_only and key in _FOUNDRY_SPELL_ATTACK_BONUS_KEYS:
-                    continue
-                to_hit_field = _FOUNDRY_ATTACK_BONUS_KEY_TO_SIDECAR[key]
-                existing = per_target_dmg.get(to_hit_field)
-                per_target_dmg[to_hit_field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
-            elif key in _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR:
-                # Rage's ``system.bonuses.mwak.damage`` (melee weapon attack
-                # damage) and its ``rwak``/``msak``/``rsak`` siblings
-                # 's ranged-weapon analog + melee/ranged spell-attack
-                # damage). Each normalizes into its OWN category-scoped
-                # damage-bonus sidecar; attack.py gates each on the swing's
-                # own melee/ranged + weapon/spell shape.
-                sidecar_field = _FOUNDRY_DAMAGE_BONUS_KEY_TO_SIDECAR[key]
-                existing = per_target_dmg.get(sidecar_field)
-                per_target_dmg[sidecar_field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
-            elif key == _FOUNDRY_SPELL_DC_BONUS_KEY:
-                # A flat/dice bonus to the CASTER's own spell save DC (e.g. a
-                # Rod of the Pact Keeper). Folds into the save-DC path
-                # (build_context.py::_spell_dc_bonus) on top of the real
-                # spellcasting-ability formula from item 1.
-                existing = per_target_dmg.get("passive_spell_dc_bonus")
-                per_target_dmg["passive_spell_dc_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-                continue
-            elif key == "system.bonuses.abilities.save":
-                key = "save.bonus"
-            elif key == "system.attributes.ac.bonus":
-                # SRD Shield's own change key (Foundry-native path). Alias to
-                # the existing "ac.bonus" branch below — not a new branch
-                # the branch already existed, the key never matched).
-                key = "ac.bonus"
-            if key == "attack.roll.bonus":
-                field = "passive_weapon_to_hit_bonus" if weapon_only else "passive_to_hit_bonus"
-                existing = per_target_dmg.get(field)
-                per_target_dmg[field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-            elif key == "save.bonus":
-                # project ONLY the
-                # generic save.bonus into the action-agnostic
-                # sidecar. Per-ability buckets (save.wisdom.bonus,
-                # save.dexterity.bonus) would silently leak into
-                # every saving throw via passive_save_bonus.
-                # combat.saving_throw and resolve_check read
-                # per-ability buckets directly from active_effects
-                # via apply_changes_to_check so the
-                # per-ability path is functional without the
-                # sidecar projection.
-                existing = per_target_entry.get("passive_save_bonus")
-                per_target_entry["passive_save_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-            elif key == "ac.bonus":
-                existing = per_target_entry.get("passive_ac_bonus")
-                per_target_entry["passive_ac_bonus"] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-            elif key == "damage.bonus":
-                field = "passive_weapon_damage_bonus" if weapon_only else "passive_damage_bonus"
-                existing = per_target_dmg.get(field)
-                per_target_dmg[field] = (
-                    f"{existing} {signed_str}" if existing else signed_str.lstrip("+")
-                )
-                dmg_dirty = True
-    return dmg_dirty
-
-
-def _project_target_modifiers(
-    c: Combatant,
-    live: _LiveCombat,
-    passive_damage_modifiers: dict[str, dict[str, Any]],
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Project one combatant's per-target save/check entries, folding SRD
-    conditions, per-creature resistances/immunities, and active-effect changes.
-
-    Mutates ``passive_damage_modifiers[c.entity_id]`` in place (the damage
-    projection lands there directly). Returns ``(save_entry, check_entry)``;
-    both are always present (F1d — every combatant carries the six ability-check
-    modifiers, so the check entry is no longer condition-gated).
-    """
-    cond_names = [ac.condition for ac in c.conditions]
-    damage_proj = project_passive_damage_modifiers(cond_names)
-    save_proj = project_passive_save_modifiers(cond_names)
-    check_proj = project_passive_check_modifiers(
-        cond_names, fear_source_in_sight=_fear_source_in_sight(live, c)
-    )
-    # Merge per-creature damage_resistances / damage_immunities (from the
-    # monster/character stat block) into the condition-derived projection.
-    # SRD §Damage Resistance / §Damage Immunity — both sources are
-    # additive (resistance + resistance does not stack per SRD, but
-    # union-set membership reflects that correctly: the handler only
-    # checks set membership, not count).
-    if c.damage_resistances:
-        merged_res = list(damage_proj.get("resistances", []) or [])
-        for dt in c.damage_resistances:
-            if dt not in merged_res:
-                merged_res.append(dt)
-        damage_proj["resistances"] = merged_res
-    if c.damage_immunities:
-        merged_imm = list(damage_proj.get("immunities", []) or [])
-        for dt in c.damage_immunities:
-            if dt not in merged_imm:
-                merged_imm.append(dt)
-        damage_proj["immunities"] = merged_imm
-    # fold the creature's static damage vulnerabilities into the same
-    # sidecar (the ONLY producer — vulnerability has no condition-derived
-    # source). ``apply.py`` reads ``sidecar["vulnerabilities"]`` and doubles a
-    # matching hit. Mirrors the resistances/immunities merge above exactly.
-    if c.damage_vulnerabilities:
-        merged_vuln = list(damage_proj.get("vulnerabilities", []) or [])
-        for dt in c.damage_vulnerabilities:
-            if dt not in merged_vuln:
-                merged_vuln.append(dt)
-        damage_proj["vulnerabilities"] = merged_vuln
-    if any(damage_proj.values()):
-        passive_damage_modifiers[c.entity_id] = dict(damage_proj)
-    # Per-target ``saves`` ability-code → modifier projection. SRD 5.2
-    # §Saving Throws: ``d20 + ability modifier + proficiency bonus (if
-    # proficient in that save)``. All six abilities project through
-    # ``actor_stats.save_modifier`` (F1c), which reads the hydrated
-    # ability scores, ``save_proficiencies`` and the level/CR-derived
-    # proficiency bonus off the ``Combatant``. save.py reads
-    # ``entry["saves"][ability]`` on the lower-case ability key.
-    per_target_entry: dict[str, Any] = dict(save_proj)
-    per_target_entry["saves"] = {ab: save_modifier(c, ab).total for ab in ABILITY_CODES}
-    for hindered in save_proj["passive_save_dis"]:
-        # Restrained; the other conditions on this list fail the save without a roll.
-        _name_save_mode(per_target_entry, hindered, "Restrained")
-
-    # Active-effect projection: fold each live effect's Foundry-shaped
-    # ``changes`` (Bless +1d4 save, Bane −1d4 save, +1 weapon, etc.) into
-    # the per-target save_modifiers and attack-side
-    # passive_damage_modifiers. The canonical store is
-    # ``live.active_effects[entity_id]`` (event-log-derived). The typed
-    # change-fold below is the sole source of these passive modifiers;
-    # condition-derived save adv/dis comes from the SRD-condition
-    # projection (``project_passive_save_modifiers``).
-    # Per-actor ability/skill CHECK projection. SRD 5.2 §D20 Tests: an ability
-    # check is ``d20 + ability modifier``, plus the proficiency bonus when the
-    # actor is proficient in the skill used (doubled with Expertise). All six
-    # ability modifiers and every proficient skill project through
-    # ``actor_stats.check_modifier`` (F1a); the condition-derived adv/dis lists
-    # (``passive_check_adv`` / ``passive_check_dis``) are MERGED, not replaced,
-    # and ``disadvantage`` is their resolved boolean for consumers that want the
-    # answer rather than the list. ``activities/check.py`` reads
-    # ``entry["skills"][slug]`` first, falling back to
-    # ``entry["ability_mods"][ability]``.
-    check_entry: dict[str, Any] = dict(check_proj)
-    check_entry["ability_mods"] = {ab: check_modifier(c, ab).total for ab in ABILITY_CODES}
-    skills: dict[str, int] = {}
-    for skill in c.skill_proficiencies:
-        ability = skill_ability(skill)
-        if ability is None:
-            # Not an SRD skill slug (a tool proficiency, or a Foundry 3-letter
-            # code): no governing ability to project, so the check falls back to
-            # the ability modifier rather than guessing.
-            continue
-        skills[skill] = check_modifier(c, ability, skill).total
-    check_entry["skills"] = skills
-    check_entry["disadvantage"] = bool(check_proj.get("passive_check_dis"))
-    check_entry["disadvantage_causes"] = list(_condition_check_sources(live, c).causes)
-
-    active = live.active_effects.get(c.entity_id, [])
-    if active:
-        per_target_dmg = passive_damage_modifiers.get(c.entity_id, dict(damage_proj))
-        dmg_dirty = _fold_active_effect_changes(
-            active, per_target_dmg, per_target_entry, check_entry
-        )
-        if dmg_dirty:
-            passive_damage_modifiers[c.entity_id] = per_target_dmg
-        gain = _set_ac_gain(c, active)
-        if gain:
-            added = per_target_entry.get("passive_ac_bonus")
-            per_target_entry["passive_ac_bonus"] = f"{added} +{gain}" if added else str(gain)
-
-    return per_target_entry, check_entry
-
-
-def _project_caster_pools(
-    live: _LiveCombat, caster: Combatant
-) -> tuple[dict[Any, dict[str, Any]], dict[str, dict[str, int]], dict[str, Any]]:
-    """Project the active caster's spell book, available slots, and counter
-    pool. Pure — reads ``live`` and ``caster``, mutates nothing.
-
-    Returns ``(spell_book, available_slots, counter_state)``.
-    """
-    spell_book: dict[Any, dict[str, Any]] = {}
-    available_slots: dict[str, dict[str, int]] = {}
-    counter_state: dict[str, Any] = {"custom_counters": {}, "spell_slots": {}}
-    # Slots — handler keys by str(level); CharacterSpec carries int keys.
-    slots = live.spell_slots_by_entity.get(caster.entity_id, {})
-    if slots:
-        slot_str_keyed = {str(level): int(count) for level, count in slots.items()}
-        available_slots[caster.entity_id] = slot_str_keyed
-        counter_state["spell_slots"] = dict(slot_str_keyed)
-    # Spell book — resolve slugs through the bundled lib corpus. Unknown
-    # slugs are silently dropped (the lib is the source of truth for what
-    # can be cast). This maps to typed ``Spell`` instances; the
-    # live ``cast``-delegation seam (``_build_cast_spell_book``) keys spells
-    # by Foundry uuid off the resolved intent's own activities instead, so
-    # this projection is not that seam's source — it is kept as a per-caster
-    # known-spells view (narration/UI), separate from delegation.
-    spells_known = live.spells_known_by_entity.get(caster.entity_id, [])
-    if spells_known:
-        lib_loader = get_lib_loader()
-        caster_book: dict[str, Any] = {}
-        for slug in spells_known:
-            spell = lib_loader.get_spell(slug)
-            if spell is not None:
-                caster_book[slug] = spell
-        if caster_book:
-            spell_book[caster.entity_id] = caster_book
-    # Custom counters — per-caster bag flowed into the single-caster
-    # counter_state dict (the handler reads the global accessor).
-    counters = live.custom_counters_by_entity.get(caster.entity_id, {})
-    if counters:
-        counter_state["custom_counters"] = {k: dict(v) for k, v in counters.items()}
-    return spell_book, available_slots, counter_state
-
-
-#: Species traits: "You have Advantage on saving throws you make to avoid or end
-#: the Poisoned [Frightened, Charmed] condition."
-_ADVANTAGE_TO_AVOID: Final = {
-    "dwarven-resilience": "poisoned",
-    "brave": "frightened",
-    "fey-ancestry": "charmed",
-}
-
-
-def _avoided_with_advantage(live: _LiveCombat, c: Combatant) -> list[str]:
-    """The conditions ``c`` has Advantage on saves to avoid or end. A shape-shifted
-    creature has none: species traits aren't among what SRD 5.2 Wild Shape and
-    Polymorph let it retain."""
-    if c.species_slug is None or c.entity_id in live.transforms:
-        return []
-    granted = _granted_feature_slugs(c)
-    return [condition for trait, condition in _ADVANTAGE_TO_AVOID.items() if trait in granted]
-
-
-def _build_hydration_payload(live: _LiveCombat, caster: Combatant | None = None) -> dict[str, Any]:
-    """Project the hydration-payload kwargs from live combat state.
-
-    Two projection scopes:
-
-    * **Per-combatant** (keyed by ``entity_id``): ``existing_temp_hp``,
-      ``passive_damage_modifiers``, ``save_modifiers``, ``check_modifiers``,
-      ``existing_concentration``. Derived from canonical
-      ``Combatant`` fields (``temp_hp``,
-      ``conditions``, ``concentration_effect_id``) plus the SRD-condition
-      projection in ``conditions``.
-
-    * **Per-caster** (single dict for the current evaluator turn): the
-      ``_counter_state`` accessor is a single dict the handler reads as
-      "the active caster's pool", so we project from ``caster``'s
-      ``spell_slots`` and ``custom_counters`` only. ``spell_book`` and
-      ``available_slots`` are also per-caster maps (``{caster_id: {...}}``)
-      but the spell handler only ever reads the active caster's row, so
-      we narrow projection to ``caster`` to avoid loading the SRD asset
-      corpus for every combatant.
-
-    Active-effect modifier projection (Bless +1d4, Bane −1d4, +1 weapon,
-    etc.) is folded in from each combatant's
-    ``active_effects`` row by reading the effects'
-    Foundry-shaped ``changes`` directly (the typed change-fold). The
-    int/dice ``add`` changes surface on the per-target ``save_modifiers`` /
-    ``passive_damage_modifiers`` entries under ``passive_save_bonus`` /
-    ``passive_to_hit_bonus`` / ``passive_ac_bonus`` / ``passive_damage_bonus``
-    keys. Condition-derived save adv/dis come from the SRD-condition
-    projection (``project_passive_save_modifiers`` →
-    ``passive_save_adv`` / ``passive_save_dis``).
-
-    ``caster=None`` (e.g. the start-of-combat hydration test path)
-    projects per-combatant surfaces only; per-caster pools resolve to
-    the canonical empty shape.
-    """
-    existing_temp_hp: dict[str, int] = {c.entity_id: int(c.temp_hp) for c in live.initiative}
-
-    # ── Per-target passive modifiers (from SRD conditions) ──────────────────
-    passive_damage_modifiers: dict[str, dict[str, Any]] = {}
-    save_modifiers: dict[str, dict[str, Any]] = {}
-    check_modifiers: dict[str, dict[str, Any]] = {}
-    for c in live.initiative:
-        per_target_entry, check_entry = _project_target_modifiers(c, live, passive_damage_modifiers)
-        save_modifiers[c.entity_id] = per_target_entry
-        check_modifiers[c.entity_id] = check_entry
-
-    # SRD 5.2 §Actions in Combat — Dodge: "you make Dexterity saving throws
-    # with Advantage" while the benefit is active. Folded onto the SAME
-    # per-target ``passive_save_adv`` list ``build_context.py`` reshapes
-    # into ``ActivityResolutionContext.passive_save_adv`` — no separate
-    # sidecar. SRD 5.2 gives this DEX-save half no "can see" conjunct at
-    # all — unlike the sibling attack-disadvantage half, whose "if you can
-    # see the attacker" conjunct is applied at the ``target_dodging`` ctx
-    # sites (C16b, ``_combatant_can_see``), this half stays unconditioned
-    # on vision.
-    for c in live.initiative:
-        if _dodge_benefit_active(live, c):
-            save_modifiers[c.entity_id]["passive_save_adv"].append("DEX")
-            _name_save_mode(save_modifiers[c.entity_id], "DEX", "Dodge")
-        if avoided := _avoided_with_advantage(live, c):
-            save_modifiers[c.entity_id]["save_adv_against"] = avoided
-
-    # ── C12 — SRD 5.2 Exhaustion ``-2 x level`` on every D20 Test, per entity ─
-    # Only exhausted entities get a row, so an unexhausted combat hands the
-    # resolvers an EMPTY dict and every d20 is byte-identical to before.
-    d20_penalty: dict[str, int] = {}
-    for c in live.initiative:
-        penalty = d20_test_penalty(c.conditions)
-        if penalty != 0:
-            d20_penalty[c.entity_id] = penalty
-
-    # ── Per-combatant concentration map ─────────────────────────────────────
-    # SRD §Concentration — surface ``{effect_name, effect_id}`` per the
-    # spell-handler contract (it reads ``effect_name``). The orchestrator
-    # does not yet carry effect-name metadata on Combatant; we mirror
-    # ``effect_id`` as the name so the single-conc check fires (matching
-    # the stub-fixture behavior in ``test_orchestrator_hydration``).
-    existing_concentration: dict[str, dict[str, Any]] = {}
-    for c in live.initiative:
-        if c.concentration_effect_id:
-            existing_concentration[c.entity_id] = {
-                "effect_id": c.concentration_effect_id,
-                "effect_name": c.concentration_effect_id,
-            }
-
-    # ── Per-caster spell book + slots + counter pool ───────────────────────
-    if caster is not None:
-        spell_book, available_slots, counter_state = _project_caster_pools(live, caster)
-    else:
-        spell_book = {}
-        available_slots = {}
-        counter_state = {"custom_counters": {}, "spell_slots": {}}
-
-    # IEffect parent/child graph: empty initially; the per-evaluation
-    # ``triggering_ieffect`` flows through ``ctx.variables`` for now.
-    ieffect_graph: dict[str, Any] = {}
-
-    # C18 §Monster action economy — Legendary Resistance. Fresh
-    # COPIES per resolution: ``activities/save_primitive.roll_save`` mutates
-    # both dicts in place on a conversion, and ``_sync_legendary_resistance``
-    # reads the resulting ``LegendaryResistanceUsed`` events afterward rather
-    # than these dicts directly, so mutating a throwaway copy here is safe.
-    legendary_resistance_armed = dict(live.legendary_resistance_armed)
-    legendary_resistances_remaining_by_entity = {
-        c.entity_id: c.legendary_resistances_remaining
-        for c in live.initiative
-        if MonsterTraitMechanic.LEGENDARY_RESISTANCE in c.trait_mechanics
-    }
-    return {
-        "passive_damage_modifiers": passive_damage_modifiers,
-        "save_modifiers": save_modifiers,
-        "check_modifiers": check_modifiers,
-        "d20_test_penalty": d20_penalty,
-        "existing_temp_hp": existing_temp_hp,
-        "counter_state": counter_state,
-        "spell_book": spell_book,
-        "available_slots": available_slots,
-        "existing_concentration": existing_concentration,
-        "ieffect_graph": ieffect_graph,
-        "legendary_resistance_armed": legendary_resistance_armed,
-        "legendary_resistances_remaining_by_entity": legendary_resistances_remaining_by_entity,
-    }
-
-
-# ── Areas of effect ─────────────────────────────────────────────────────────
-
-# SRD 5.2 §Areas of Effect — an activity that resolves against creatures and
-# carries a measured template (Foundry ``target.template``: Fireball's
-# sphere/20, Burning Hands' cone/15) affects the creatures in its area, whatever
-# the intent: a spell, a feature (a Breath Weapon) or an item (the Pipes of
-# Haunting). ``dnd5e_engine.areas`` holds the pure geometry and selection; this
-# section places the area, applies it and reports it (``AreaTargeted``).
-
-# The intents that resolve activities: the ones whose area, or whose
-# excluded_target_ids, the gate checks. An attack never places an area (_area_plan).
-_AREA_INTENTS: Final[frozenset[IntentType]] = frozenset(
-    {"attack", "cast_spell", "use_item", "use_feature"}
-)
-
-
-@dataclass(frozen=True)
-class _AreaPlan:
-    """How an intent's area activity resolves (``_area_plan``)."""
-
-    activity: Any
-    #: ``None`` for a template the engine can't place (a ``wall``, a formula size).
-    template: AreaTemplate | None
-    #: How far from the actor its point of origin can be; ``None`` for an area
-    #: that starts at the actor or has no range in feet.
-    range_ft: int | None
-    #: "up to N creatures" (``areas.creature_count``).
-    count: int | None
-    #: The creatures a counted area names: ``target_ids``, else a lone
-    #: ``target_id`` for a count of one ("a creature you can see").
-    named_ids: tuple[str, ...]
-    #: Whether its text leaves the actor out wherever the area lies.
-    spares_actor: bool
-
-    @property
-    def places_template(self) -> bool:
-        """The engine enumerates the template's cells: a template it can place,
-        unless the intent names the creatures a counted area affects."""
-        return self.template is not None and not (self.count is not None and self.named_ids)
-
-    @property
-    def placed_at_a_point(self) -> bool:
-        """The area appears at a point within a range, and so needs no path to the
-        creatures in it. One for a single creature is that creature's (Phantasmal
-        Force: "in the mind of a creature that you can see within range")."""
-        return self.template is not None and self.template.anchor == "target" and self.count != 1
-
-
-#: The one SRD 5.2 area at a point that spares its caster, which the data has no field
-#: for. Entangle: "Each creature (other than you) in the area when you cast the spell".
-_AREAS_SPARING_THE_CASTER: Final = frozenset({"entangle"})
-
-
-def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | None:
-    """The intent's area activity and how it resolves, or ``None`` when its
-    activities resolve against a named target.
-
-    SRD 5.2 §Making an Attack: an attack roll always targets one creature or
-    object, so no intent whose resolved activities include an attack roll
-    ever area-expands — an ``attack`` intent itself, or a multi-function item
-    or feature (the Rod of Lordly Might's buttons, Javelin of Lightning's
-    thrown attack alongside its Lightning Bolt) that bundles one with a
-    templated save, damage or heal. A ``use_item`` that resolves more than
-    one activity because no ``activity_id`` picked one and none is charged
-    is itself ambiguous and never area-expands either (Horn of Blasting's
-    Blow Horn alongside its other functions); an item whose area activity is
-    chosen via ``activity_id`` or is the charged one still gets its area. A
-    feature with several activities never gets here without ``activity_id``
-    (``_resolve_feature_invocation``).
-
-    An item whose one resolved activity casts a spell (a Wand of Fireballs, a
-    Necklace of Fireballs bead) places that spell's area, as the spell would
-    (``_delegated_cast``), or the area the item states for it
-    (``_with_item_template``).
-    """
-    if intent.intent_type == "attack":
-        return None
-    if intent.intent_type == "use_item" and not intent.activity_id and len(activities) > 1:
-        return None
-    wrapper: CastActivity | None = None
-    delegated = _delegated_cast(intent, activities)
-    if delegated is not None:
-        [wrapper], activities = activities, delegated[0].activities
-    if any(a.kind == "attack" for a in activities):
-        return None
-    activity = area_activity(activities)
-    if activity is None:
-        return None
-    if wrapper is not None:
-        activity = _with_item_template(activity, wrapper)
-    spell = delegated[0] if delegated is not None else None
-    if intent.intent_type == "cast_spell":
-        spell = get_lib_loader().get_spell(intent.spell_id or "")
-    if wrapper is not None and wrapper.range.override:
-        range_ft = _range_ft(wrapper.range)
-    elif spell is not None:
-        range_ft = _range_ft(spell.range)
-    else:
-        range_ft = _range_ft(activity.range)
-    # A direction alone asks for a Cube from the actor's own space.
-    at_a_point = range_ft is not None and (
-        intent.direction is None or intent.target_zone_id is not None
-    )
-    count = creature_count(activity)
-    named: tuple[str, ...] = ()
-    if count is not None:
-        if intent.target_ids:
-            named = tuple(intent.target_ids)
-        elif count == 1 and intent.target_id:
-            named = (intent.target_id,)
-    return _AreaPlan(
-        activity=activity,
-        template=area_template(activity, at_a_point=at_a_point),
-        range_ft=range_ft,
-        count=count,
-        named_ids=named,
-        spares_actor=spell is not None and spell.slug in _AREAS_SPARING_THE_CASTER,
-    )
-
-
-def _with_item_template(activity: Any, wrapper: CastActivity) -> Any:
-    """``activity``, the area of the spell an item casts, with the template (and
-    the range, where it states one) of the item's own ``cast`` activity in place
-    of the spell's. ``activity`` itself when the item overrides no template.
-
-    SRD 5.2 Cloak of Arachnida: "You can cast Web (save DC 13). The web created
-    by the spell fills twice its normal area." Whom the area affects stays the
-    spell's to say: the override's ``affects`` is not read."""
-    if not (wrapper.target.override and wrapper.target.template.type):
-        return activity
-    update: dict[str, Any] = {
-        "target": activity.target.model_copy(update={"template": wrapper.target.template})
-    }
-    if wrapper.range.override:
-        update["range"] = wrapper.range
-    return activity.model_copy(update=update)
-
-
-def _aimed_cell(live: _LiveCombat, intent: PlayerIntent) -> str | None:
-    """The cell an area is aimed at: the one the intent names, else its target's."""
-    if intent.target_zone_id is not None:
-        return intent.target_zone_id
-    return live.actor_zone.get(intent.target_id) if intent.target_id else None
-
-
-def _aoe_direction(
-    live: _LiveCombat, caster_id: str, intent: PlayerIntent, template: AreaTemplate
-) -> tuple[int, int] | None:
-    """Aim vector for a directional template: the intent's ``direction``, else
-    the one that covers the cell it is aimed at (``aim_through``); ``None`` when
-    neither exists."""
-    if intent.direction is not None:
-        return intent.direction
-    caster_cell = live.actor_zone.get(caster_id)
-    cell = _aimed_cell(live, intent)
-    if caster_cell is None or cell is None:
-        return None
-    return aim_through(live.topology, template, caster_cell, cell)
-
-
-def _area_origin(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
-) -> str:
-    """The area's SRD 5.2 point of origin: the cell a Sphere, a Cylinder or a Cube
-    within range is aimed at (Fireball, Web), else the actor's cell (Burning Hands,
-    Thunderwave, an Emanation)."""
-    actor_cell = live.actor_zone[actor_id]
-    if template.anchor == "target":
-        return _aimed_cell(live, intent) or actor_cell
-    return actor_cell
-
-
-def _area_cover_origin(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, activities: Sequence[Any]
-) -> str | None:
-    """SRD 5.2 §Cover — "if a target is behind an area of effect's point of
-    origin, measure cover from that point": the placed area's origin, or
-    ``None`` (the actor's cell) when the intent places no template."""
-    plan = _area_plan(intent, activities)
-    if plan is None or plan.template is None or not plan.places_template:
-        return None
-    return _area_origin(live, actor_id, intent, plan.template)
-
-
 def _area_target_failure(
     live: _LiveCombat,
     current: Combatant,
@@ -8881,7 +3614,7 @@ def _area_target_failure(
     - A named cell that isn't on the map, or is blocked.
     - ``excluded_target_ids`` naming a creature not in the combat, or sent with
       an intent that resolves no area of your choice and none that the actor can
-      sculpt (``_sculpts_around``).
+      sculpt (``_sculpts_around``), and is no Repelling Blast.
     - A counted area naming more creatures than it affects, one creature
       twice, a creature not in the combat, or one outside the area around a
       named cell.
@@ -8911,9 +3644,16 @@ def _area_target_failure(
         or (
             intent.excluded_target_ids is not None
             and (
-                plan is None
-                or not set(intent.excluded_target_ids) <= in_combat
-                or not (is_choice(plan.activity) or _sculpts_around(live, current, intent, plan))
+                not set(intent.excluded_target_ids) <= in_combat
+                or not (
+                    _repels(live, current, intent)
+                    or (
+                        plan is not None
+                        and (
+                            is_choice(plan.activity) or _sculpts_around(live, current, intent, plan)
+                        )
+                    )
+                )
             )
         )
         or (
@@ -8947,172 +3687,6 @@ def _area_target_failure(
     return CastFailed(actor_id=actor_id, spell_id=intent.spell_id or "", reason=reason)
 
 
-def _sculpts_around(
-    live: _LiveCombat, caster: Combatant, intent: PlayerIntent, plan: _AreaPlan
-) -> bool:
-    """SRD 5.2 Sculpt Spells: "When you cast an Evocation spell that affects other
-    creatures that you can see, you can choose a number of them equal to 1 plus the
-    spell's level. The chosen creatures automatically succeed on their saving throws
-    against the spell, and they take no damage if they would normally take half
-    damage on a successful save." Nothing is left of such an area for a creature
-    that succeeds and takes no damage, so the chosen ones count as excluded."""
-    spell = get_lib_loader().get_spell(intent.spell_id or "")
-    chosen = intent.excluded_target_ids or ()
-    if (
-        intent.intent_type != "cast_spell"
-        or spell is None
-        or spell.school != "evo"
-        or plan.activity.kind != "save"
-        or _SCULPT_SPELLS not in _granted_feature_slugs(caster)
-    ):
-        return False
-    return (
-        len(chosen) <= 1 + (intent.slot_level or spell.level)
-        and caster.entity_id not in chosen
-        and all(
-            _combatant_can_see(live, caster, c) for c in live.initiative if c.entity_id in chosen
-        )
-    )
-
-
-def _names_outside(
-    live: _LiveCombat, intent: PlayerIntent, plan: _AreaPlan, template: AreaTemplate
-) -> bool:
-    """Whether a counted area at a named cell names a creature that isn't in it."""
-    if intent.target_zone_id is None or not plan.named_ids:
-        return False
-    cells = area_cells(live.topology, template, intent.target_zone_id, None)
-    return any(live.actor_zone.get(named) not in cells for named in plan.named_ids)
-
-
-def _area_unaimed(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
-) -> bool:
-    """Whether an area that needs an aim has none, or one off the map."""
-    if intent.target_zone_id is not None and not _is_map_cell(live, intent.target_zone_id):
-        return True
-    if template.directional:
-        return _aoe_direction(live, actor_id, intent, template) is None
-    return (
-        template.shape == "cube"
-        and template.anchor == "target"
-        and _aimed_cell(live, intent) is None
-    )
-
-
-def _activities_bear_effects(activities: Sequence[Any]) -> bool:
-    """True iff any activity carries effect riders (``effects[]``).
-
-    A self-buff (Shield, Mirror Image, Disguise Self) hangs its mechanical
-    payload as effect riders on a ``UtilityActivity``; with no riders there is
-    nothing to apply to the caster and the self-target default is a no-op we
-    should skip.
-    """
-    return any(getattr(a, "effects", None) for a in activities)
-
-
-def _activities_target_self(activities: Sequence[Any]) -> bool:
-    """True iff every activity's ``target.affects.type`` is ``"self"``, or it
-    is a check, which its user makes (Fast Hands: "Make a Dexterity (Sleight
-    of Hand) check").
-
-    A class-feature invocation (Rage's self-buff, Second Wind's self-heal) names
-    no foe, so the named-target filter yields ``[]`` and the rider/heal would
-    apply to nobody. The typed ``target.affects.type == "self"`` is the
-    authoritative self-target signal (mirrors the spell self-target default).
-    """
-    return all(
-        getattr(a, "kind", None) == "check"
-        or getattr(getattr(a.target, "affects", None), "type", None) == "self"
-        for a in activities
-    )
-
-
-def _item_damages_its_user(intent: PlayerIntent, activities: Sequence[Any]) -> bool:
-    """True iff a ``use_item`` resolves only damage whose ``target.affects`` is
-    its user (the Staff of Power's and the Staff of the Magi's Retributive
-    Strike)."""
-    return (
-        intent.intent_type == "use_item"
-        and bool(activities)
-        and all(a.kind == "damage" and a.target.affects.type == "self" for a in activities)
-    )
-
-
-def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str | None) -> bool:
-    """True iff a cast resolves onto the caster rather than a named foe.
-
-    Two shapes qualify: a spell whose typed ``range.units`` is ``self``/``touch``
-    (Shield, Mirror Image, Disguise Self), OR any cast that named no target and
-    is not an AoE (the AoE branch sets its own target list from the template), nor
-    a spell with an area at a point within its range that the resolved activities
-    don't carry or place (Stinking Cloud, Silence).
-    """
-    if cast_spell is not None and cast_spell.range.units in (
-        SpellRangeUnits.SELF,
-        SpellRangeUnits.TOUCH,
-    ):
-        return True
-    return named_target_id is None and not (
-        cast_spell is not None
-        and _range_ft(cast_spell.range) is not None
-        and any(activity.target.template.type for activity in cast_spell.activities)
-    )
-
-
-def _placed_area(
-    live: _LiveCombat,
-    actor: Combatant,
-    intent: PlayerIntent,
-    plan: _AreaPlan,
-    template: AreaTemplate,
-) -> AreaPreview:
-    """Where an intent's template lies and whom it affects: the one selection
-    behind both the resolution (``_area_targets``) and ``preview_area``. Emits
-    nothing, draws no dice and changes nothing.
-
-    The template is placed at its point of origin, aimed and trimmed to the
-    cells with line of effect; ``areas.select_affected`` then applies the
-    activity's ``affects`` (an "each enemy" type, "of your choice", "up to N"),
-    the caster included only where the geometry and the choice say so —
-    Fireball still hits the caster in its own radius.
-    """
-    origin = _area_origin(live, actor.entity_id, intent, template)
-    # The ``_area_target_failure`` gate already refused an unaimed Cone, Cube
-    # or Line before anything was spent.
-    direction = (
-        _aoe_direction(live, actor.entity_id, intent, template) if template.directional else None
-    )
-    cells = area_cells(live.topology, template, origin, direction)
-    in_area = [
-        c.entity_id
-        for c in live.initiative
-        if c.is_alive
-        and live.actor_zone.get(c.entity_id) in cells
-        and not (plan.spares_actor and c.entity_id == actor.entity_id)
-    ]
-    allies = _allied_ids(live, actor.entity_id)
-    selection = select_affected(
-        in_area,
-        affects_type=plan.activity.target.affects.type,
-        choice=is_choice(plan.activity),
-        count=plan.count,
-        harmful=is_harmful([plan.activity]),
-        excluded_ids=intent.excluded_target_ids,
-        is_enemy=lambda other: _is_enemy(live, actor.entity_id, other),
-        is_ally=allies.__contains__,
-    )
-    return AreaPreview(
-        shape=template.shape,
-        size_ft=template.size_ft,
-        origin=origin,
-        direction=direction,
-        cells=tuple(sorted(cells, key=parse_cell)),
-        affected_ids=selection.affected_ids,
-        spared_ids=selection.spared_ids,
-    )
-
-
 def _area_targets(
     live: _LiveCombat, actor: Combatant, intent: PlayerIntent, plan: _AreaPlan
 ) -> list[Combatant]:
@@ -9121,7 +3695,8 @@ def _area_targets(
     A template the engine can place is placed (``_placed_area``) and reported
     in an ``AreaTargeted``. A counted area whose creatures the intent names
     affects exactly those. A template the engine can't place (a ``wall``, a
-    formula size) affects the named target only.
+    formula size) affects the named target only. An area that harms nobody before a
+    later moment is reported, and nobody resolves it now.
     """
     alive = [c for c in live.initiative if c.is_alive]
     excluded = intent.excluded_target_ids or ()
@@ -9149,18 +3724,7 @@ def _area_targets(
             excluded_ids=list(area.spared_ids),
         ),
     )
-    return [by_id[i] for i in area.affected_ids]
-
-
-def _area_source_id(intent: PlayerIntent) -> str:
-    """The slug of what makes the area: the spell, item or feature the intent
-    names."""
-    source = {
-        "cast_spell": intent.spell_id,
-        "use_item": intent.item_id,
-        "use_feature": intent.feature_id,
-    }
-    return source.get(intent.intent_type) or ""
+    return [] if plan.harms_later else [by_id[i] for i in area.affected_ids]
 
 
 # ── Teleporting (SRD 5.2 Teleportation) ─────────────────────────────────────
@@ -9260,265 +3824,6 @@ def _apply_teleport(
         )
 
 
-# ── Concentration writeback ─────────────────────────────────────────────────
-
-
-def _begins_concentration(event: CombatEvent) -> bool:
-    """Whether ``event`` applies an effect its caster now concentrates on. The anchor of
-    a spell that goes on without a creature in it (``_end_hold``) begins nothing."""
-    return (
-        isinstance(event, EffectApplied)
-        and bool(event.effect.flags.get("concentration"))
-        and not event.effect.flags.get(_GOES_ON_FLAG)
-    )
-
-
-def _writeback_concentration(live: _LiveCombat, caster: Combatant, pre_event_count: int) -> None:
-    """Project post-evaluation concentration events onto the caster's Combatant.
-
-    Per SRD §Concentration the caster carries at most one concentration
-    effect at a time. When the evaluator emits ``EffectApplied(is_concentration=True)``
-    during this turn, the caster's ``concentration_effect_id`` must be
-    updated so the next ``_build_hydration_payload`` projects the existing
-    concentration onto the sidecar (the ieffect2 handler's single-conc
-    rule reads it). Symmetric: when ``ConcentrationDropped`` or an
-    ``EffectExpired`` for the caster's tracked effect fires, clear it.
-
-    ``EffectApplied`` does not carry the caster's id; we rely on the
-    canonical pairing — the *current actor* (active caster on this turn)
-    is the one who emits the concentration spell. Events on prior turns
-    are ignored via ``pre_event_count`` slicing.
-    """
-    new_events = live.event_log[pre_event_count:]
-    tracked_name: str | None = None
-    for ev in new_events:
-        if isinstance(ev, EffectApplied) and _begins_concentration(ev):
-            # The active caster is the one who initiated this concentration
-            # spell. ``EffectApplied`` carries ``target_id`` on the
-            # embedded ActiveEffect (the affected combatant) but not the
-            # source caster — pairing by "active turn" is the canonical
-            # projection here.
-            tracked_name = ev.effect.id
-        elif isinstance(ev, ConcentrationDropped) and ev.target_id == caster.entity_id:
-            tracked_name = None
-    # Find caster's index in initiative and update in place. ``Combatant``
-    # is a pydantic model; ``model_copy`` returns a new instance.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == caster.entity_id:
-            if tracked_name is not None and c.concentration_effect_id != tracked_name:
-                live.initiative[idx] = c.model_copy(
-                    update={"concentration_effect_id": tracked_name}
-                )
-            elif tracked_name is None and c.concentration_effect_id is not None:
-                # Only clear if a ConcentrationDropped was observed this turn —
-                # not when no conc events fired at all (the absent EffectApplied
-                # case is "nothing happened", not "concentration dropped").
-                cleared = any(
-                    isinstance(ev, ConcentrationDropped) and ev.target_id == caster.entity_id
-                    for ev in new_events
-                )
-                if cleared:
-                    live.initiative[idx] = c.model_copy(update={"concentration_effect_id": None})
-            break
-
-
-# ── Persistent IEffect-graph lifecycle linkage ──────────────────────────────
-
-
-def _record_effect_lifecycle_links(
-    live: _LiveCombat,
-    caster: Combatant,
-    pre_event_count: int,
-    *,
-    actx: ActivityResolutionContext | None = None,
-    concentration_max_rounds: int | None = None,
-) -> None:
-    """Project this turn's effect-application events into persistent lifecycle state.
-
-    The ieffect2 handler's ``ctx.parent_chain`` is per-evaluation; the
-    cross-turn cascade walks (concentration drop → expire dependent
-    effects → remove sourced conditions) need a persistent index. We
-    walk the slice of ``live.event_log`` produced by this evaluator
-    call and fold three pieces of structure into ``_LiveCombat``:
-
-    * ``concentration_chain[caster_id][effect_name] = [target_ids]`` —
-      every ``EffectApplied(is_concentration=True)`` emitted while
-      ``caster`` was the active actor is owned by that caster. The
-      damage-driven concentration save in ``_emit`` consults this map
-      to decide whether to roll a save; ``_drop_concentration`` walks
-      it to cascade EffectExpired across every target.
-
-    * ``conditions_by_effect[(target_id, effect_name)] = [conditions]``
-      — every ``ConditionApplied`` that lands on a target within the
-      same evaluator call as an ``EffectApplied`` for that target is
-      attributed to that effect. SRD §Hold Person installs the
-      paralyzed condition as a structured passive on the ieffect2 node,
-      so the canonical pairing in the event stream is *(EffectApplied,
-      ConditionApplied)* on the same target inside the save's fail
-      branch. The orchestrator does not need IR-level parent links to
-      observe this — the emit order is the load-bearing signal.
-
-    * ``repeat_save_on_turn_end[identity]`` — for an effect of a spell whose
-      text gives a way out of it (``Spell.ending``), that way, with the DC of
-      the save that let the effect in, else the caster's spell save DC out of
-      ``actx``. Effects that end together share one spec.
-
-    Linkage scope: only events emitted by THIS evaluator call (the
-    ``pre_event_count`` slice). Events from prior turns have already
-    been folded in; re-walking them would double-count.
-    """
-    new_events = live.event_log[pre_event_count:]
-    # SRD 5.2 §Concentration — "You lose Concentration on an effect the
-    # moment you start casting a spell that requires Concentration."
-    # (Foundry mixin.mjs:470-476 ends the oldest effect before beginning
-    # the new one; attributes.concentration.limit is 1 for every SRD
-    # creature.) When THIS resolution applied a new concentration effect
-    # and the caster already had a chain from a PRIOR resolution, cascade
-    # the old drop first. Identities applied within this same slice (one
-    # multi-target cast) are never dropped against each other, and a
-    # same-spell/same-target recast (identical identity tuple) is a
-    # silent refresh rather than a drop-and-reapply.
-    new_conc_identities = [
-        (ev.effect.target_id, ev.effect.id, ev.effect.origin)
-        for ev in new_events
-        if isinstance(ev, EffectApplied) and _begins_concentration(ev)
-    ]
-    if new_conc_identities:
-        prior = [
-            entry
-            for entry in live.concentration_chain.get(caster.entity_id, [])
-            if entry not in new_conc_identities
-        ]
-        if prior:
-            live.concentration_chain[caster.entity_id] = prior
-            _drop_concentration(live, caster.entity_id)
-        if concentration_max_rounds is not None:
-            live.concentration_rounds_remaining[caster.entity_id] = concentration_max_rounds
-        else:
-            live.concentration_rounds_remaining.pop(caster.entity_id, None)
-    # Per-target tracking within this slice.
-    last_failed_save_by_target: dict[str, SaveRolled] = {}
-    last_effect_by_target: dict[str, ActiveEffect] = {}
-    for ev in new_events:
-        if isinstance(ev, SaveRolled) and ev.cause == "activity" and not ev.succeeded:
-            last_failed_save_by_target[ev.target_id] = ev
-            continue
-        if isinstance(ev, EffectApplied):
-            applied = ev.effect
-            _record_ending(
-                live, caster, applied, last_failed_save_by_target.get(applied.target_id), actx
-            )
-            if _begins_concentration(ev):
-                chain = live.concentration_chain.setdefault(caster.entity_id, [])
-                identity = (applied.target_id, applied.id, applied.origin)
-                if identity not in chain:
-                    chain.append(identity)
-            last_effect_by_target[applied.target_id] = applied
-            continue
-        if isinstance(ev, ConditionApplied):
-            eff = last_effect_by_target.get(ev.target_id)
-            if eff is None:
-                continue
-            key = (ev.target_id, eff.id, eff.origin)
-            live.conditions_by_effect.setdefault(key, []).append(ev.condition)
-            continue
-    # _writeback_concentration ran before this fold and pointed
-    # concentration_effect_id at the new effect; _drop_concentration's
-    # inline clear (correct for every other drop path) wiped it. Restore.
-    if new_conc_identities:
-        new_effect_id = new_conc_identities[-1][1]
-        for idx, c in enumerate(live.initiative):
-            if c.entity_id == caster.entity_id:
-                if c.concentration_effect_id != new_effect_id:
-                    live.initiative[idx] = c.model_copy(
-                        update={"concentration_effect_id": new_effect_id}
-                    )
-                break
-
-
-def _record_ending(
-    live: _LiveCombat,
-    caster: Combatant,
-    applied: ActiveEffect,
-    failed_save: SaveRolled | None,
-    actx: ActivityResolutionContext | None,
-) -> None:
-    """Keep how ``applied``'s target gets free of it, if its spell's text says how. An
-    effect whose conditions the target is immune to holds nobody."""
-    ending = _spell_ending(applied)
-    target = _find_combatant(live, applied.target_id)
-    if actx is None or ending is None or target is None:
-        return
-    if applied.statuses and all(ac.source_effect_id != applied.id for ac in target.conditions):
-        return
-    assert applied.source is not None  # ``_spell_ending`` read it
-    identity = (applied.target_id, applied.id, applied.origin)
-    # Caught again by the same spell: one hold, and one save against it.
-    live.active_effects[applied.target_id] = [
-        *(
-            e
-            for e in live.active_effects[applied.target_id]
-            if (e.id, e.origin) != (applied.id, applied.origin)
-        ),
-        applied,
-    ]
-    for (target_id, *_), specs in live.repeat_save_on_turn_end.items():
-        for spec in specs:
-            if (
-                target_id == applied.target_id
-                and spec.get("spell_id") == applied.source.id
-                and spec["caster_id"] == caster.entity_id
-                and identity not in spec["effects"]
-            ):
-                spec["effects"].append(identity)
-                return
-    live.repeat_save_on_turn_end[identity] = [
-        {
-            "ability": ending.save.ability if ending.save is not None else None,
-            "dc": failed_save.dc if failed_save is not None else spell_save_dc(actx),
-            "caster_id": caster.entity_id,
-            "source_id": failed_save.source_id if failed_save is not None else applied.source.id,
-            "spell_id": applied.source.id,
-            "slot_level": actx.slot_level,
-            "ending": ending,
-            "effects": [identity],
-            "successes": 0,
-            "failures": 0,
-        }
-    ]
-
-
-def _spell_ending(effect: ActiveEffect) -> SpellEnding | None:
-    """``Spell.ending`` of the spell ``effect`` comes from, if that is about ``effect``."""
-    if effect.source is None or effect.source.kind != "spell":
-        return None
-    spell = get_lib_loader().get_spell(effect.source.id)
-    if spell is None or spell.ending is None:
-        return None
-    held = {
-        effect_id_from_name(pe.name)
-        for pe in spell.passive_effects
-        if pe.id in spell.ending.effects
-    }
-    return spell.ending if effect.id in held else None
-
-
-#: ``ActiveEffect.flags`` key marking a concentration anchor: the caster-side
-#: effect a concentration spell holds when its resolution applied no
-#: concentration effect of its own.
-_ANCHOR_FLAG: Final = "concentration_anchor"
-
-#: ``ActiveEffect.flags`` key of the anchor a running spell keeps its caster's
-#: concentration on once its last creature is free of it.
-_GOES_ON_FLAG: Final = "concentration_goes_on"
-
-
-def _anchor_identity(spell_slug: str, caster_id: str) -> tuple[str, str, str]:
-    """``caster_id``'s anchor for ``spell_slug`` as a ``concentration_chain``
-    entry, ``(target_id, effect_id, origin)``: the caster holds it."""
-    return (caster_id, f"effect:{spell_slug}", f"cast:{spell_slug}:{caster_id}")
-
-
 def _apply_concentration_anchor(
     live: _LiveCombat, caster: Combatant, spell: Spell | None, pre_event_count: int
 ) -> None:
@@ -9537,6 +3842,10 @@ def _apply_concentration_anchor(
         return
     if any(_begins_concentration(ev) for ev in live.event_log[pre_event_count:]):
         return
+    if _saved_off(live, spell, pre_event_count):
+        # The caster's earlier concentration ended as the cast began.
+        _drop_concentration(live, caster.entity_id)
+        return
     if _anchor_identity(spell.slug, caster.entity_id) in live.concentration_chain.get(
         caster.entity_id, []
     ):
@@ -9544,20 +3853,14 @@ def _apply_concentration_anchor(
     _emit_anchor(live, caster.entity_id, spell)
 
 
-def _emit_anchor(live: _LiveCombat, caster_id: str, spell: Spell, **flags: bool) -> None:
-    target_id, effect_id, origin = _anchor_identity(spell.slug, caster_id)
-    _emit(
-        live,
-        EffectApplied(
-            effect=ActiveEffect(
-                id=effect_id,
-                name=spell.name,
-                origin=origin,
-                target_id=target_id,
-                flags={"concentration": True, _ANCHOR_FLAG: True} | flags,
-                source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-            )
-        ),
+def _saved_off(live: _LiveCombat, spell: Spell, pre_event_count: int) -> bool:
+    """SRD 5.2 Phantasmal Killer: "On a successful save, the target takes half as much
+    damage, and the spell ends." """
+    if spell.ending is None or not spell.ending.first_success_ends_spell:
+        return False
+    return any(
+        isinstance(ev, SaveRolled) and ev.source_id == spell.slug and ev.succeeded
+        for ev in live.event_log[pre_event_count:]
     )
 
 
@@ -9569,20 +3872,23 @@ def _fold_resolution_outcome(
     actx: ActivityResolutionContext | None,
     pre_event_count: int,
     concentration_max_rounds: int | None = None,
+    spared_ids: Collection[str] | None = None,
+    placed_since: int | None = None,
 ) -> None:
     """Fold one resolution into live state, the same way at every cast site
-    (on-turn, monster, readied). The anchor comes first so C13's writeback and
-    lifecycle links see it like any concentration effect: they record the
+    (on-turn, monster, readied). The anchor comes first so C13's lifecycle
+    links see it like any concentration effect: they record the
     chain and end a different concentration the caster held before this
     resolution. ``actx`` is the resolution's context, ``None`` when nothing
-    resolved."""
+    resolved. ``spared_ids`` is ``_raise_emanation``'s. ``placed_since`` counts the events
+    before its area was placed, where that came before ``pre_event_count``."""
     _apply_transform_requests(live, caster, actx)
     _apply_transform_riders(live, caster, actx, pre_event_count)
     _end_superseded_enchantments(live, caster, actx, pre_event_count)
     _apply_concentration_anchor(live, caster, spell, pre_event_count)
     _apply_construct_requests(live, caster, actx)
+    _raise_emanation(live, caster, spell, actx, spared_ids)
     _apply_summon_requests(live, caster, actx)
-    _writeback_concentration(live, caster, pre_event_count)
     _record_effect_lifecycle_links(
         live,
         caster,
@@ -9590,6 +3896,7 @@ def _fold_resolution_outcome(
         actx=actx,
         concentration_max_rounds=concentration_max_rounds,
     )
+    _lay_ground(live, caster, spell, actx, pre_event_count, placed_since)
 
 
 def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None:
@@ -9597,6 +3904,27 @@ def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None
     if actor_id is None:
         return
     _run_end_of_turn_saves(live, actor_id)
+
+
+def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_end`` hook: SRD 5.2 Moving around Other Creatures, "If you somehow end a turn in
+    a space with another creature, you have the Prone condition unless you are Tiny or are of a
+    larger size than the other creature." Not with a swarm: "The swarm can occupy another
+    creature's space and vice versa"."""
+    actor = _find_combatant(live, actor_id) if actor_id is not None else None
+    if actor is None or not actor.is_alive or "prone" in _condition_names(actor):
+        return
+    size = _SIZES.index(_size_of(live, actor))
+    for other in live.initiative:
+        if (
+            other is not actor
+            and other.is_alive
+            and live.actor_zone.get(other.entity_id) == live.actor_zone.get(actor.entity_id)
+            and 0 < size <= _SIZES.index(_size_of(live, other))
+            and not any(MonsterTraitMechanic.SWARM in c.trait_mechanics for c in (actor, other))
+        ):
+            _emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
+            return
 
 
 def _hook_tick_durations(live: _LiveCombat, actor_id: str | None) -> None:
@@ -9641,65 +3969,23 @@ def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
     lapse path. No RNG."""
     if actor_id is None:
         return
-    grants = live.vex_grants.get(actor_id)
-    if not grants:
-        return
-    for target_id in list(grants):
-        grants[target_id] -= 1
-        if grants[target_id] <= 0:
-            del grants[target_id]
-    if not grants:
-        del live.vex_grants[actor_id]
+    for held in (live.vex_grants, live.study_grants):
+        grants = held.get(actor_id, {})
+        for target_id in list(grants):
+            grants[target_id] -= 1
+            if grants[target_id] <= 0:
+                del grants[target_id]
+        if not grants:
+            held.pop(actor_id, None)
 
 
 _RAGE_FEATURE: Final = "rage"
-_PERSISTENT_RAGE_FEATURE: Final = "persistent-rage"
-# The id ``passive_effect_to_active_effect`` gives the corpus effect named
-# "Rage"; a Rage a host seeds through ``start_combat`` carries it too.
-_RAGE_EFFECT_ID: Final = "effect:rage"
+
 
 _WILD_SHAPE_FEATURE: Final = "wild-shape"
 # The effect a Wild Shape form rides (C21): not concentration; it ends through
 # ``_end_wild_shape``.
 _WILD_SHAPE_EFFECT_ID: Final = "effect:wild-shape"
-
-
-def _rage_effect(live: _LiveCombat, entity_id: str) -> ActiveEffect | None:
-    """``entity_id``'s live Rage, or ``None`` when it isn't raging."""
-    return _live_effect(live, entity_id, _RAGE_EFFECT_ID)
-
-
-def _end_rage(live: _LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
-    """End ``entity_id``'s Rage, if it has one."""
-    rage = _rage_effect(live, entity_id)
-    if rage is not None:
-        _emit(
-            live,
-            EffectExpired(
-                effect_id=rage.id, target_id=entity_id, origin=rage.origin, reason=reason
-            ),
-        )
-
-
-def _has_persistent_rage(live: _LiveCombat, entity_id: str) -> bool:
-    """SRD 5.2 Persistent Rage (Barbarian 15): "your Rage is so fierce that it
-    now lasts for 10 minutes without you needing to do anything to extend it
-    from round to round." """
-    c = _find_combatant(live, entity_id)
-    return c is not None and _PERSISTENT_RAGE_FEATURE in _granted_feature_slugs(c)
-
-
-def _end_rage_on_incapacitation(live: _LiveCombat, entity_id: str, condition: str) -> None:
-    """SRD 5.2 Rage: "it ends early if you don Heavy armor or have the
-    Incapacitated condition." ``condition`` is Incapacitated or implies it.
-    Persistent Rage: "Your Rage ends early if you have the Unconscious
-    condition (not just the Incapacitated condition)"."""
-    if _rage_effect(live, entity_id) is None:
-        return
-    unconscious = is_condition_active(Condition.UNCONSCIOUS, [condition])
-    if not unconscious and _has_persistent_rage(live, entity_id):
-        return
-    _end_rage(live, entity_id, "incapacitated")
 
 
 def _extends_rage(live: _LiveCombat, actor_id: str, event: CombatEvent) -> bool:
@@ -9753,10 +4039,16 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     hooks, after ``engine:timed-effect-expiry``, so a same-boundary repeat save
     (``engine:repeat-save``, registered first) still rolls against a live
     effect before the concentration cap can cascade its drop.
-    ``engine:rage-extension`` (C20) is appended LAST among the ``turn_end``
+    ``engine:emanation`` comes right after it: "whenever a creature ... ends its turn
+    there" (SRD 5.2 Spirit Guardians, and of what stays on the ground Moonbeam), while the
+    spell and the creature's other effects are still up. ``engine:ground`` is the LAST of the
+    ``turn_start`` hooks: whoever "starts its turn there" (Web) is caught once what ends at
+    that moment has ended.
+    ``engine:rage-extension`` (C20) comes after those ``turn_end``
     hooks: it reads only the ending turn's own events and Bonus-Action mark,
     and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
-    stays the outer cap.
+    stays the outer cap. ``engine:shared-space`` follows it: who falls Prone is Prone for the
+    next creature's turn, and no hook asks before.
     ``engine:repeat-save`` is registered FIRST among the ``turn_end`` hooks: the
     SRD repeat save (Hold Person, Slow, Confusion) must resolve
     while its source effect is still live, so it runs before
@@ -9774,6 +4066,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     append here rather than editing the advance path.
     """
     live.lifecycle.register("turn_end", _hook_run_end_of_turn_saves, key="engine:repeat-save")
+    live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
     live.lifecycle.register("turn_end", _hook_tick_durations, key="engine:duration-tick")
     live.lifecycle.register(
         "turn_end", _hook_expire_timed_effects, key="engine:timed-effect-expiry"
@@ -9783,12 +4076,16 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     )
     live.lifecycle.register("turn_end", _hook_expire_vex_grants, key="engine:vex-expiry")
     live.lifecycle.register("turn_end", _hook_rage_extension, key="engine:rage-extension")
+    live.lifecycle.register("turn_end", _hook_shared_space, key="engine:shared-space")
     live.lifecycle.register(
         "turn_start", _hook_expire_reaction_effects, key="engine:reaction-effect-expiry"
     )
     live.lifecycle.register(
         "turn_start", _hook_expire_at_turn_start, key="engine:turn-start-expiry"
     )
+    live.lifecycle.register("turn_start", _hook_heroism, key="engine:heroism")
+    live.lifecycle.register("turn_start", _hook_burning, key="engine:burning")
+    live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
 
 
 def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
@@ -9866,16 +4163,8 @@ def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
                 continue
             to_expire.append(identity)
 
-    for target_id, effect_id, origin in to_expire:
-        _emit(
-            live,
-            EffectExpired(
-                effect_id=effect_id,
-                target_id=target_id,
-                origin=origin,
-                reason="duration",
-            ),
-        )
+    for identity in to_expire:
+        _emit_expiry(live, identity, "duration")
 
 
 #: SRD 5.2 §Duration — "a round represents about 6 seconds in the game world".
@@ -9984,6 +4273,8 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
     grace when the effect was applied during that same actor's turn
     (``_effect_applied_during_current_turn``).
 
+    ``flags["until_end_of_turn"]`` — whoever's turn ends.
+
     Concentration-flagged effects are exempt from all three branches, exactly
     as they are from the round tick: the concentration cascade and the
     spell's own ways out own their lifetime, and the Foundry packs ship
@@ -10032,7 +4323,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             ):
                 expired = True
 
-            if expired:
+            if expired or eff.flags.get(UNTIL_END_OF_TURN):
                 to_expire.append((target_id, eff.id, eff.origin))
             elif duration is not eff.duration:
                 # Immutable replacement — previously emitted EffectApplied
@@ -10040,16 +4331,8 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
                 # tick's note), so never mutate the duration in place.
                 target_effects[idx] = eff.model_copy(update={"duration": duration})
 
-    for target_id, effect_id, origin in to_expire:
-        _emit(
-            live,
-            EffectExpired(
-                effect_id=effect_id,
-                target_id=target_id,
-                origin=origin,
-                reason="duration",
-            ),
-        )
+    for identity in to_expire:
+        _emit_expiry(live, identity, "duration")
 
 
 def _run_end_of_turn_saves(live: _LiveCombat, actor_id: str) -> None:
@@ -10060,18 +4343,6 @@ def _run_end_of_turn_saves(live: _LiveCombat, actor_id: str) -> None:
     for identity, spec in _endings_of(live, actor_id):
         if _repeats_now(live, identity, spec):
             _repeat_save(live, identity, spec)
-
-
-def _endings_of(
-    live: _LiveCombat, entity_id: str
-) -> Iterator[tuple[tuple[str, str, str], dict[str, Any]]]:
-    """Each way out of what holds ``entity_id``, as long as the ones before it leave it
-    alive and held."""
-    for identity, specs in list(live.repeat_save_on_turn_end.items()):
-        for spec in list(specs) if identity[0] == entity_id else ():
-            held = live.repeat_save_on_turn_end.get(identity, ())
-            if entity_id not in live.dead_ids and any(spec is each for each in held):
-                yield identity, spec
 
 
 def _repeats_now(live: _LiveCombat, identity: tuple[str, str, str], spec: dict[str, Any]) -> bool:
@@ -10089,242 +4360,6 @@ def _repeats_now(live: _LiveCombat, identity: tuple[str, str, str], spec: dict[s
             return False
         return not live.topology.has_line_of_sight(here, caster)
     return "turn_end" in when
-
-
-def _answer_damage(live: _LiveCombat, entity_id: str, dealer_id: str | None) -> None:
-    """What damage does to the spells that hold ``entity_id``. SRD 5.2 Hypnotic
-    Pattern: "The spell ends for an affected creature if it takes any damage";
-    Suggestion: "until you or your allies deal damage to the target"; Dominate
-    Person: "Whenever the target takes damage, it repeats the save"."""
-    if live.tracked_hp[entity_id] <= 0 and _target_kind_for(live, entity_id) != "character":
-        return
-    for identity, spec in _endings_of(live, entity_id):
-        ending: SpellEnding | None = spec.get("ending")
-        if ending is None:
-            continue
-        by_casters_side = dealer_id in _allied_ids(live, spec["caster_id"])
-        if ending.ends_on_damage == "any" or (
-            ending.ends_on_damage == "casters_side" and by_casters_side
-        ):
-            _end_hold(live, identity, spec, reason="damage")
-        elif ending.save is not None and "damage" in ending.save.when:
-            _repeat_save(live, identity, spec, better=ending.save.advantage_on_damage)
-
-
-def _repeat_save(
-    live: _LiveCombat,
-    identity: tuple[str, str, str],
-    spec: dict[str, Any],
-    *,
-    better: bool = False,
-) -> None:
-    """One more save of ``identity``'s target against ``spec``, and what follows."""
-    target = _find_combatant(live, identity[0])
-    if target is None:  # pragma: no cover - whoever leaves takes its effects along
-        return
-    ending: SpellEnding | None = spec.get("ending")
-    repeated = ending.save if ending is not None else None
-    save = _roll_repeated_save(live, target, identity, spec, better=better)
-    if save.succeeded:
-        if repeated is None or not repeated.of_three or _third(spec, "successes"):
-            _end_hold(live, identity, spec)
-        return
-    if "once" in spec:
-        action, then = spec["once"]
-        for effect in list(live.active_effects.get(target.entity_id, [])):
-            if (effect.id, effect.origin) == identity[1:]:
-                _expire_effect(live, effect, "duration")
-        worse = _impose_action_condition(
-            live, spec["caster_id"], target.entity_id, action, then, save=save
-        )
-        if worse and action.outcome is not None:
-            _emit_outcome_text(
-                live, spec["caster_id"], action, [target.entity_id], action.outcome.then_text
-            )
-        return
-    if repeated is None or (repeated.of_three and not _third(spec, "failures")):
-        return
-    if repeated.failure_damage_activity is not None:
-        _hurt_again(live, target, spec, repeated.failure_damage_activity)
-    if repeated.failure_condition is not None:
-        _worsen(live, identity, spec, cast(ConditionType, repeated.failure_condition))
-    elif repeated.of_three:
-        # SRD 5.2 Contagion: "If the target fails three of the saves, the spell
-        # lasts for 7 days on it."
-        live.repeat_save_on_turn_end.pop(identity, None)
-
-
-def _third(spec: dict[str, Any], outcome: Literal["successes", "failures"]) -> bool:
-    spec[outcome] += 1
-    return bool(spec[outcome] >= 3)
-
-
-def _roll_repeated_save(
-    live: _LiveCombat,
-    target: Combatant,
-    identity: tuple[str, str, str],
-    spec: dict[str, Any],
-    *,
-    better: bool,
-) -> SaveRolled:
-    """The target's real ability modifier and proficiency bonus, under the
-    conditions it has now: SRD 5.2 Paralyzed and its like fail a Strength or
-    Dexterity save without a die, Restrained rolls Dexterity at Disadvantage.
-    Advantage comes from a species trait (``_avoided_with_advantage``), or from
-    the spell when damage asked for the save (``better``)."""
-    ability: Ability = spec["ability"]
-    dc = int(spec["dc"])
-    conditions = live.conditions_by_effect.get(identity) or [spec.get("condition", "")]
-    save_proj = project_passive_save_modifiers(_condition_names(target))
-    ability_upper = ability.upper()
-    if ability_upper in save_proj.get("passive_save_auto_fail", []):
-        roll = None
-        succeeded = False
-    else:
-        modifier = save_modifier(target, ability).total + d20_test_penalty(target.conditions)
-        hindered = ability_upper in save_proj.get("passive_save_dis", [])
-        kept_from = [c for c in conditions if c in _avoided_with_advantage(live, target)]
-        sources = AdvantageSources(
-            advantage=(*(("trait",) if kept_from else ()), *(("effect",) if better else ())),
-            disadvantage=("condition:target",) if hindered else (),
-            causes=(
-                *(("Restrained",) if hindered else ()),
-                *(f"to end {condition.title()}" for condition in kept_from),
-                *(("damaged",) if better else ()),
-            ),
-        )
-        roll = roll_d20_test(live.rng, modifier, sources)
-        succeeded = roll.total >= dc
-    # C18 §Monster action economy — Legendary Resistance: this save bypasses
-    # ``activities/save_primitive.roll_save``, so the conversion is decided here,
-    # BEFORE ``SaveRolled`` is emitted (``LegendaryResistanceUsed`` follows it).
-    lr_remaining = None if succeeded else _consume_armed_legendary_resistance(live, target)
-    save = SaveRolled(
-        target_id=target.entity_id,
-        ability=ability,
-        dc=dc,
-        roll_total=roll.total if roll else 0,
-        succeeded=succeeded or lr_remaining is not None,
-        advantage=roll.mode if roll else "normal",
-        natural=roll.kept if roll else None,
-        modifier=roll.modifier if roll else 0,
-        sources=list(roll.sources) if roll else [],
-        causes=list(roll.causes) if roll else [],
-        dice=list(roll.dice) if roll else [],
-        source_entity_id=spec["caster_id"],
-        source_id=spec.get("source_id"),
-        cause="repeat",
-    )
-    _emit(live, save)
-    if lr_remaining is not None:
-        _emit_legendary_resistance_used(live, target.entity_id, lr_remaining)
-    return save
-
-
-def _hurt_again(
-    live: _LiveCombat, target: Combatant, spec: dict[str, Any], activity_id: str
-) -> None:
-    """The damage a repeated save deals on a failure (SRD 5.2 Weird, Phantasmal Killer),
-    as strong as the slot the spell was cast with."""
-    caster = _find_combatant(live, spec["caster_id"])
-    spell = get_lib_loader().get_spell(spec["spell_id"])
-    if caster is None or spell is None:  # pragma: no cover - both held as the spell began
-        return
-    payload = _build_hydration_payload(live, caster=caster)
-    ctx = build_activity_context(
-        caster,
-        [target],
-        rng=live.rng,
-        event_emitter=_resolution_emitter(live, caster),
-        slot_level=spec["slot_level"],
-        base_spell_level=spell.level,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
-        passive_damage_modifiers=payload["passive_damage_modifiers"],
-        save_modifiers=payload["save_modifiers"],
-        undead_fortitude_holds=live.undead_fortitude_holds,
-    )
-    [activity] = [a for a in spell.activities if a.id == activity_id]
-    deal_failed_save_damage(cast(SaveActivity, activity), ctx)
-
-
-def _worsen(
-    live: _LiveCombat,
-    identity: tuple[str, str, str],
-    spec: dict[str, Any],
-    condition: ConditionType,
-) -> None:
-    """A failure turns what the spell gave into ``condition``, for the rest of its
-    duration: SRD 5.2 Sleep's Unconscious, Flesh to Stone's Petrified."""
-    target = _find_combatant(live, identity[0])
-    effect = _known_effect(live, *identity)
-    if target is None or effect is None or is_condition_immune(target, condition):
-        _end_hold(live, identity, spec)
-        return
-    _expire_identity(live, identity, "duration")
-    worse = effect.model_copy(update={"statuses": {condition}, "changes": []})
-    _emit(live, EffectApplied(effect=worse))
-    _emit(live, ConditionApplied(target_id=target.entity_id, condition=condition))
-    live.conditions_by_effect[identity] = [condition]
-    ending: SpellEnding = spec["ending"]
-    live.repeat_save_on_turn_end[identity] = [
-        spec | {"ending": ending.model_copy(update={"save": None})}
-    ]
-
-
-def _end_hold(
-    live: _LiveCombat,
-    identity: tuple[str, str, str],
-    spec: dict[str, Any],
-    *,
-    reason: EffectExpiryReason = "freed",
-) -> None:
-    """``identity``'s target is free of the spell or action of ``spec``: all of its
-    effects end together. The caster's concentration ends with the last creature it
-    held, unless the spell goes on without one (``SpellEnding.spell_goes_on``): then
-    the caster concentrates on the spell itself, as after a cast that caught nobody."""
-    ended = spec.get("effects", [identity])
-    caster_id = spec["caster_id"]
-    chain = live.concentration_chain.get(caster_id, [])
-    left = [entry for entry in chain if entry not in ended]
-    last = len(left) < len(chain) and not any(_still_holds(live, *entry) for entry in left)
-    ending: SpellEnding | None = spec.get("ending")
-    goes_on = ending is not None and ending.spell_goes_on
-    if last and not goes_on:
-        _drop_concentration(live, caster_id, reason=reason)
-    elif len(left) < len(chain):
-        live.concentration_chain[caster_id] = left
-    for each in ended:
-        _expire_identity(live, each, reason)
-    spell = get_lib_loader().get_spell(spec["spell_id"]) if last and goes_on else None
-    if spell is not None:
-        _emit_anchor(live, caster_id, spell, **{_GOES_ON_FLAG: True})
-        anchor = _anchor_identity(spell.slug, caster_id)
-        live.concentration_chain[caster_id] = [anchor]
-        _update_combatant(live, caster_id, concentration_effect_id=anchor[1])
-
-
-def _still_holds(live: _LiveCombat, target_id: str, effect_id: str, origin: str) -> bool:
-    return target_id not in live.dead_ids and any(
-        (e.id, e.origin) == (effect_id, origin) for e in live.active_effects.get(target_id, [])
-    )
-
-
-def _expire_identity(
-    live: _LiveCombat, identity: tuple[str, str, str], reason: EffectExpiryReason
-) -> None:
-    """End one effect, and report the end of each condition it gave."""
-    for effect in list(live.active_effects.get(identity[0], [])):
-        if (effect.id, effect.origin) == identity[1:]:
-            _expire_effect(live, effect, reason)
-    live.repeat_save_on_turn_end.pop(identity, None)
-    for condition in dict.fromkeys(live.conditions_by_effect.pop(identity, [])):
-        _emit(
-            live,
-            ConditionRemoved(target_id=identity[0], condition=cast(ConditionType, condition)),
-        )
 
 
 # ── Public seam ─────────────────────────────────────────────────────────────
@@ -10370,29 +4405,6 @@ def _pc_condition_immunities(pc: PartyMemberSpec) -> list[str]:
         if ci not in immunities:
             immunities.append(ci)
     return immunities
-
-
-def _is_proficient_with_weapon(current: Combatant, weapon: Weapon | None) -> bool:
-    """SRD 5.2 §Weapon Proficiency — "Anyone can wield a weapon, but you must
-    have proficiency with it to add your Proficiency Bonus to an attack roll
-    you make with it." (packs/_source/content24/chapter-6/equipment.yml, id
-    dWQ2ZTLOuKr3PMAx). "A monster is proficient with any weapon in its stat
-    block" (same source) — monsters never carry an explicit
-    ``weapon_proficiencies`` list, so ``current.weapon_proficiencies is None``
-    covers them for free.
-
-    ``current.weapon_proficiencies is None`` is the unset sentinel: the host
-    never opted into enforcement (``PartyMemberSpec.weapon_proficiencies``
-    unset), so proficiency is assumed — this reproduces every pre-C15
-    fixture byte-identically. ``weapon is None`` covers non-weapon resolution
-    paths (spells, features) where proficiency never applies. Otherwise,
-    proficient iff the caster's explicit list (empty for "proficient
-    in nothing") names the weapon (``names_weapon``: its category, its slug or
-    the kind it is).
-    """
-    if current.weapon_proficiencies is None or weapon is None:
-        return True
-    return names_weapon(current.weapon_proficiencies, weapon)
 
 
 def _pc_weapon_masteries(pc: PartyMemberSpec) -> list[str] | None:
@@ -10443,6 +4455,7 @@ def _build_pc_combatants(
                 hp_current=pc.hp_current,
                 hp_max=pc.hp_max,
                 ac=pc.ac,
+                ac_on_top=pc.ac_on_top,
                 # C15 sentinel (mirrors weapon_proficiencies below): ``None``
                 # when the host never explicitly set
                 # ``PartyMemberSpec.attack_bonus`` — lets a bare-ability PC's
@@ -10586,6 +4599,7 @@ def _build_foe_combatants(
                     "skill_proficiencies": [
                         k for k, v in monster.skills.model_dump().items() if v is not None
                     ],
+                    "skill_expertise": _printed_expertise(monster),
                     "trait_mechanics": [
                         a.mechanic for a in monster.special_abilities if a.mechanic is not None
                     ],
@@ -10628,6 +4642,7 @@ def _build_foe_combatants(
                 physical_resistances_nonmagical_only=nonmagical_only,
                 base_speed=foe.base_speed,
                 movement_remaining=foe.base_speed,
+                like_a_character=foe.like_a_character,
                 **template_kw,
             )
         )
@@ -10671,7 +4686,8 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
     project active_conditions + per-combatant Combatant.conditions.
     """
     for eff in active_effects:
-        live.active_effects.setdefault(eff.target_id, []).append(eff)
+        with _following_hp_max(live, eff.target_id):
+            live.active_effects.setdefault(eff.target_id, []).append(eff)
 
         # Concentration chain: parse caster_id from origin convention
         # "cast:<slug>:<caster_id>". Equipped-item enchantments use
@@ -10688,21 +4704,11 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
                 identity = (eff.target_id, eff.id, eff.origin)
                 if identity not in chain:
                     chain.append(identity)
-                # also write the caster's
-                # Combatant.concentration_effect_id so _build_hydration_payload
-                # can derive existing_concentration. Without this, a seeded
-                # concentration effect (Bless carried over from a prior
-                # combat, future cross-combat persistence) looks like
-                # the caster isn't concentrating and the next cast won't
-                # drop the old one.
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id != caster_id:
-                        continue
-                    if c.concentration_effect_id is None:
-                        live.initiative[idx] = c.model_copy(
-                            update={"concentration_effect_id": eff.id}
-                        )
-                    break
+                # The caster's own field too, or a host doesn't see that they
+                # concentrate on it.
+                holder = _find_combatant(live, caster_id)
+                if holder is not None and holder.concentration_effect_id is None:
+                    _update_combatant(live, caster_id, concentration_effect_id=eff.id)
 
         # SRD §Condition Immunity — the same gate the runtime
         # ``EffectApplied`` fold and ``activities/effects.py`` apply: a status
@@ -10742,28 +4748,20 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
         # initiative[*].conditions (set below) and are silently dropped when
         # a host rebuilds its own condition storage from active_conditions.
         live.active_conditions.setdefault(eff.target_id, set()).update(statuses)
-        for idx, c in enumerate(live.initiative):
-            if c.entity_id != eff.target_id:
-                continue
-            current_conditions = c.conditions
-            existing_keys = {(ac.condition, ac.source_effect_id) for ac in current_conditions}
-            new_conditions = list(current_conditions)
-            dirty = False
-            for status in statuses:
-                if (status, eff.id) in existing_keys:
-                    continue
-                new_conditions.append(
-                    ActiveCondition(
-                        condition=status,
-                        source_entity_id="implied:effect",
-                        scope="combat",
-                        source_effect_id=eff.id,
-                    )
-                )
-                dirty = True
-            if dirty:
-                live.initiative[idx] = c.model_copy(update={"conditions": new_conditions})
-            break
+        if target_combatant is None:
+            continue
+        existing_keys = {(ac.condition, ac.source_effect_id) for ac in target_combatant.conditions}
+        added = [
+            ActiveCondition(
+                condition=status,
+                source_entity_id="implied:effect",
+                scope="combat",
+                source_effect_id=eff.id,
+            )
+            for status in statuses
+            if (status, eff.id) not in existing_keys
+        ]
+        _update_combatant(live, eff.target_id, conditions=[*target_combatant.conditions, *added])
 
 
 def _seeded_incapacitated_ids(active_effects: Sequence[ActiveEffect]) -> frozenset[str]:
@@ -10798,8 +4796,17 @@ def _resolve_initiative(
     if spec.initiative is not None:
         return spec.initiative
     disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated
-    sources = AdvantageSources(disadvantage=("condition:attacker",) if disadvantage else ())
-    return roll_d20_test(rng, _initiative_modifier(spec), sources).total
+    features = _granted_feature_slugs(spec) if isinstance(spec, PartyMemberSpec) else set()
+    sources = AdvantageSources(
+        advantage=("trait",) if features & _QUICK_TO_ACT else (),
+        disadvantage=("condition:attacker",) if disadvantage else (),
+    )
+    modifier = _initiative_modifier(spec)
+    return roll_d20_test(rng, modifier, sources, lucky=HALFLING_LUCK in features).total
+
+
+#: SRD 5.2 Feral Instinct, Remarkable Athlete: "you have Advantage on Initiative rolls".
+_QUICK_TO_ACT: Final = frozenset({"feral-instinct", "remarkable-athlete"})
 
 
 # SRD 5.2 feat slugs this module applies (``PartyMemberSpec.feats``).
@@ -10835,6 +4842,8 @@ async def start_combat(
     scene_location_id: str = "loc:unknown",
     active_effects: Sequence[ActiveEffect] = (),
     choose_reaction: ReactionChoice | None = None,
+    plays_legendary_actions: bool = False,
+    hide_takes_action: bool = False,
 ) -> StartCombatResult:
     """Open a combat, materialize runtime state, kick off the initiative loop.
 
@@ -10856,6 +4865,13 @@ async def start_combat(
     An exception it raises reaches the caller of the act that asked, and leaves
     the combat in the middle of that act: drop the handle and play the combat
     again from its start, with an answer.
+
+    With ``plays_legendary_actions`` each legendary creature of the encounter side takes a
+    Legendary Action by itself, "immediately after another creature's turn": before the
+    next turn begins, which a host's ``advance_monster_turn(legendary=True)`` comes after.
+
+    With ``hide_takes_action`` the Hide action spends the Action, as the SRD has it. Without
+    it Hide is free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
     """
     if not party:
         raise ValueError("start_combat: party must be non-empty")
@@ -10949,6 +4965,8 @@ async def start_combat(
         spells_known_by_entity=spells_known_by_entity,
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
+        plays_legendary_actions=plays_legendary_actions,
+        hide_takes_action=hide_takes_action,
         opportunity_attack_weapons={
             pc.entity_id: slug
             for pc in party
@@ -10962,6 +4980,10 @@ async def start_combat(
         monster = get_lib_loader().get_monster(slug)
         if monster is not None:
             live.monster_action_uses_by_entity[entity_id] = _hydrate_monster_action_uses(monster)
+    for member in encounter:
+        for uses in live.monster_action_uses_by_entity.get(member.entity_id, {}).values():
+            for key, left in uses.uses_remaining.items():
+                uses.uses_remaining[key] = max(0, left - member.uses_spent.get(key, 0))
     _REGISTRY[handle_id] = live
     _register_default_turn_hooks(live)
 
@@ -11000,7 +5022,7 @@ async def start_combat(
     # further up this function. Monsters are excluded — a monster at 0 HP is
     # dead, never Unconscious.
     for c in list(live.initiative):
-        if c.entity_type == "Character" and c.is_alive and c.hp_current <= 0:
+        if _makes_death_saves(c) and c.is_alive and c.hp_current <= 0:
             _fold_condition_onto_combatant(live, c.entity_id, "unconscious")
             _hold_own_unconscious(live, c.entity_id)
 
@@ -11025,29 +5047,6 @@ async def start_combat(
         handle=CombatHandle(handle_id=handle_id),
         events=start_events,
     )
-
-
-def _own_attacks_per_action(current: Combatant) -> int:
-    """SRD 5.2 Extra Attack: one attack plus the highest qualifying tier's extra
-    attacks (``rules.character.extra_attack_count``; tiers never add)."""
-    if current.class_slug is None:
-        return 1
-    return 1 + extra_attack_count(_granted_feature_slugs(current))
-
-
-def _attacks_per_action(live: _LiveCombat, current: Combatant) -> int:
-    """The swings one Attack action gives ``current``: its form's count while
-    it is transformed (C21 — the form's Multiattack, or for Wild Shape the
-    higher of that and the creature's own Extra Attack, as ``_apply_transform``
-    fixed it), a summon's Multiattack count at its spell's level (fixed when it
-    was seated), else its own (``_own_attacks_per_action``)."""
-    transform = _transform_of(live, current.entity_id)
-    if transform is not None:
-        return transform.attacks_per_action
-    summon = live.summons.get(current.entity_id)
-    if summon is not None:
-        return summon.attacks_per_action
-    return _own_attacks_per_action(current)
 
 
 def _offhand_window_open(current: Combatant) -> bool:
@@ -11100,9 +5099,9 @@ def _bonus_unarmed_strike_open(
     active — "while you are unarmed or wielding only Monk weapons and you
     aren't wearing armor or wielding a Shield". The attack itself shows what
     the Monk wields: ``weapon``, which must be a Monk weapon (the Unarmed
-    Strike is filed as one), or nothing for a feature that replaced the attack
-    (Breath Weapon). An attack naming neither a known weapon nor such a
-    feature, a stat-block action included, opens nothing."""
+    Strike is filed as one), or nothing for what replaced the attack (Breath
+    Weapon, a flask of Acid). An attack naming no known weapon, a stat-block
+    action included, opens nothing."""
     actor = _find_combatant(live, actor_id)
     return (
         actor is not None
@@ -11110,61 +5109,15 @@ def _bonus_unarmed_strike_open(
         and actor.bonus_action_available
         and not conditions_block_actions(_condition_names(actor))
         and _martial_arts_active(actor)
-        and (intent.intent_type == "use_feature" or is_monk_weapon(weapon))
-    )
-
-
-def _class_levels(c: Combatant | PartyMemberSpec) -> dict[str, int]:
-    """Per-class levels: the host's ``classes`` map, else the one class at the
-    total character level (every host before 0.6)."""
-    if c.classes:
-        return dict(c.classes)
-    return {c.class_slug: c.character_level} if c.class_slug else {}
-
-
-def _scale_values_of(c: Combatant) -> dict[str, int | str]:
-    """``c``'s ``@scale.*`` values: each class and its subclass at that class's
-    level, the species at the character level (``build_scale_values``)."""
-    return build_scale_values(
-        class_slug=c.class_slug,
-        subclass_slug=c.subclass_slug,
-        species_slug=c.species_slug,
-        level=c.character_level,
-        loader=get_lib_loader(),
-        classes=_class_levels(c),
+        and (intent.intent_type != "attack" or is_monk_weapon(weapon))
     )
 
 
 _POTENT_CANTRIP: Final = "potent-cantrip"
-_SCULPT_SPELLS: Final = "sculpt-spells"
+
+
 _DISCIPLE_OF_LIFE: Final = "disciple-of-life"
 _BLESSED_HEALER: Final = "blessed-healer"
-
-
-def _granted_feature_slugs(caster: Combatant) -> frozenset[str]:
-    """Feature slugs the caster's class(es) (+ subclass) + species grants at/below
-    each source's own level, plus the options picked from their feature-choice
-    pools (``Combatant.chosen_features``: an Eldritch Invocation, a Metamagic
-    option, a Giant Ancestry boon).
-
-    The USE_FEATURE repertoire gate: a PC may only invoke a feature its
-    class, subclass, or species ``granted_features`` list grants at a level no
-    higher than that source's own level — each class at its own level, the
-    subclass at its class's level, the species at character level. A host
-    routes both class AND species features through USE_FEATURE, so the
-    gate must accept either source. Monsters / casters with no classes and no
-    ``species_slug`` grant nothing (empty set ⇒ every USE_FEATURE rejected,
-    the correct default).
-    """
-    owners = feature_owners(
-        classes=_class_levels(caster),
-        subclass_slug=caster.subclass_slug,
-        species_slug=caster.species_slug,
-        level=caster.character_level,
-        loader=get_lib_loader(),
-    )
-    leveled = leveled_feature_slugs([(doc, level) for _, doc, level in owners])
-    return frozenset(leveled) | frozenset(caster.chosen_features)
 
 
 # The kinds of a ``special``-activation activity that costs nothing: it only
@@ -11213,62 +5166,14 @@ class _FeatureInvocation:
     use_cap: int | None = None
     # Uses this invocation spends — ``_feature_activity_cost``.
     use_cost: int = 1
+    # The feature whose uses are spent, when it is another one's.
+    pool: str | None = None
     # ``@scaling`` for this invocation: the pool points drawn, when the
     # activity scales by amount.
     scaling_value: int | None = None
     # The spellcasting ability of the class granting the feature
     # (``_feature_spellcasting_ability``): a ``spellcasting`` save DC reads it.
     spellcasting_ability: str | None = None
-
-
-def _uses_roll_data(caster: Combatant, scale_values: Mapping[str, int | str]) -> UsesRollData:
-    """The caster's numbers for a ``uses.max`` formula."""
-    return UsesRollData(
-        proficiency_bonus=proficiency_bonus_of(caster),
-        ability_modifiers={code: ability_modifier_of(caster, code) for code in ABILITY_CODES},
-        class_levels=_class_levels(caster),
-        scale_values=scale_values,
-    )
-
-
-def _feature_use_cap(feature: Any, roll_data: UsesRollData) -> int | None:
-    """Resolve a feature's per-rest use cap from its typed ``uses`` block.
-
-    ``None`` — UNCAPPED, never gated — for no ``uses`` block, an empty
-    ``uses.max``, a formula ``rules.uses.evaluate_uses_formula`` can't
-    evaluate, or a result below 1 (no SRD feature has zero uses).
-    """
-    uses = getattr(feature, "uses", None)
-    if uses is None:
-        return None
-    max_raw = str(getattr(uses, "max", "") or "").strip()
-    if not max_raw:
-        return None
-    cap = evaluate_uses_formula(max_raw, roll_data)
-    return cap if cap is not None and cap > 0 else None
-
-
-def _feature_use_counter_key(feature_id: str) -> str:
-    """The ``custom_counters`` sidecar key namespacing a feature's use tally."""
-    return f"{FEATURE_USE_COUNTER_PREFIX}{feature_id}"
-
-
-def _feature_use_spent(live: _LiveCombat, entity_id: str, feature_id: str) -> int:
-    """Uses of ``feature_id`` already spent by ``entity_id`` this rest cycle."""
-    return (
-        live.custom_counters_by_entity.get(entity_id, {})
-        .get(_feature_use_counter_key(feature_id), {})
-        .get("spent", 0)
-    )
-
-
-def _increment_feature_use(
-    live: _LiveCombat, entity_id: str, feature_id: str, amount: int = 1
-) -> None:
-    """Record ``amount`` spent uses of ``feature_id`` on the caster's sidecar counter."""
-    counters = live.custom_counters_by_entity.setdefault(entity_id, {})
-    counter = counters.setdefault(_feature_use_counter_key(feature_id), {"spent": 0})
-    counter["spent"] = counter.get("spent", 0) + amount
 
 
 def _feature_spend_fits_cap(
@@ -11324,7 +5229,8 @@ def _record_capped_feature_use(
         and feature_invocation.use_cap is not None
         and feature_invocation.use_cost > 0
     ):
-        _increment_feature_use(live, actor_id, feature_id, feature_invocation.use_cost)
+        pool = feature_invocation.pool or feature_id
+        _increment_feature_use(live, actor_id, pool, feature_invocation.use_cost)
 
 
 def _record_rage_extension(
@@ -11393,10 +5299,14 @@ def _activity_item_use_cost(item_slug: str, activity: Any) -> int:
 
 
 def _own_pool_targets(activity: Any) -> list[Any]:
-    """The activity's ``itemUses`` consumption targets on its OWN feature's pool
-    (an empty ``target``); a target naming another feature (Stunning Strike →
-    Monk's Focus) spends a different pool."""
-    return [t for t in activity.consumption.targets if t.type == "itemUses" and not t.target]
+    """The activity's ``itemUses`` consumption targets on the pool it spends: its
+    own feature's (an empty ``target``), or the one of another feature it names
+    (``_POOL_OF``, Stunning Strike → Monk's Focus)."""
+    return [
+        t
+        for t in activity.consumption.targets
+        if t.type == "itemUses" and (not t.target or t.target in _POOL_OF)
+    ]
 
 
 def _literal_int(value: str) -> int | None:
@@ -11504,10 +5414,11 @@ def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
 def _item_charge_cost(item: Any, activity_id: str | None) -> int:
     """Cost of ONE invocation: the selected activity's cost, else the first
     consuming activity's (Foundry activities are alternative invocations,
-    never a batch)."""
+    never a batch). What is used up when it is used (``uses.auto_destroy``: a Spell
+    Scroll) and has no activity goes with its one use."""
     activity = _item_charge_activity(item, activity_id)
     if activity is None:
-        return 0
+        return int(not item.activities and item.uses is not None and item.uses.auto_destroy)
     return _activity_item_use_cost(item.slug, activity)
 
 
@@ -11659,6 +5570,21 @@ def _resolve_charge_request(
     return requested
 
 
+def _own_uses(intent: PlayerIntent) -> tuple[str, int] | None:
+    """The counter and the most uses of what a ``use_item`` does, where that has uses of
+    its own beside the item's. SRD 5.2 Staff of Thunder and Lightning: "Once one of
+    these properties is used, it can't be used again until the next dawn"."""
+    item = get_lib_loader().get_item(intent.item_id or "")
+    used = _item_activities(item, intent.activity_id) if item is not None else []
+    if item is None or len(used) != 1:
+        return None
+    [activity] = used
+    most = _literal_int(activity.uses.max)
+    if most is None or all(t.type != "activityUses" for t in activity.consumption.targets):
+        return None
+    return f"{_item_use_counter_key(item.slug)}:{activity.id}", most
+
+
 def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """True (after emitting ``CastFailed``) when a capped item's remaining
     charges cannot cover this invocation's cost — reject before any budget
@@ -11672,6 +5598,12 @@ def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) ->
     item = get_lib_loader().get_item(intent.item_id)
     if item is None:
         return False  # refused by ``_unknown_content_failure``
+    own = _own_uses(intent)
+    if own is not None:
+        counters = live.custom_counters_by_entity.get(actor_id, {})
+        if counters.get(own[0], {}).get("spent", 0) >= own[1]:
+            _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining"))
+            return True
     cap = _carried_charge_cap(live, actor_id, item)
     requested = intent.charges_to_spend
     if cap is None:
@@ -11711,7 +5643,9 @@ def _gate_feature_and_item_uses(
         and feature_invocation is not None
         and (
             _feature_pool_request_failure(live, actor_id, intent, feature_invocation)
-            or _feature_uses_exhausted(live, actor_id, intent.feature_id, feature_invocation)
+            or _feature_uses_exhausted(
+                live, actor_id, feature_invocation.pool or intent.feature_id, feature_invocation
+            )
         )
     ):
         return True
@@ -11743,6 +5677,9 @@ def _record_item_charge_spend(live: _LiveCombat, actor_id: str, intent: PlayerIn
     """
     if intent.intent_type != "use_item" or not intent.item_id:
         return
+    if (own := _own_uses(intent)) is not None:
+        counters = live.custom_counters_by_entity.setdefault(actor_id, {})
+        counters.setdefault(own[0], {"spent": 0})["spent"] += 1
     item = get_lib_loader().get_item(intent.item_id)
     if item is None or _item_charge_cap(item) is None:
         return
@@ -11787,12 +5724,35 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("lay-on-hands", "gXZh9aGHcywV9huC"),  # Heal
         ("lay-on-hands", "K6UeXQwTyDHWvis8"),  # Remove Poison
         ("monks-focus", "2ghJTBhilLrFn9xT"),  # Flurry of Blows
+        _PATIENT_DEFENSE_POINT,
+        _STEP_OF_THE_WIND_POINT,
+        _STEADY_AIM,
+        _SACRED_WEAPON,
+        _STUNNING_STRIKE,
+        _TURN_UNDEAD,
+        _ADDLE,
+        _PUSH,
+        _TOPPLE,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
         ("wild-shape", "FsDnynyqno8XNHgf"),
     }
 )
+
+
+# The feature activities whose whole effect the orchestrator carries out
+# (``_apply_feature_resources``), so none reaches the activity resolver.
+_CARRIED_OUT_HERE: Final = frozenset(
+    {_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT, _STEADY_AIM, _SACRED_WEAPON}
+)
+# A consumption target naming another feature -> that feature, whose uses the
+# activity spends.
+_POOL_OF: Final = {
+    "feat:channel-divinity-paladin": "channel-divinity-paladin",
+    "Compendium.dnd5e.classes24.Item.phbscrFontOfMagi": "font-of-magic",
+    "Compendium.dnd5e.classes24.Item.phbmnkMonksFocus": "monks-focus",
+}
 
 
 def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | None:
@@ -11900,6 +5860,10 @@ def _resolve_feature_invocation(
     # ``@scale.*`` maximum (Second Wind's ``@scale.fighter.second-wind``, 3 at
     # Fighter 5) gives its level-scaled cap rather than a conservative floor.
     scale_values = _scale_values_of(caster)
+    pool = next(
+        (_POOL_OF[t.target] for t in selected.consumption.targets if t.target in _POOL_OF), None
+    )
+    capped = get_lib_loader().get_feature(pool) if pool else feature
     invocation = _FeatureInvocation(
         activities=[selected],
         # Rage's melee damage bonus and resistances ride a PassiveEffect on the
@@ -11909,12 +5873,26 @@ def _resolve_feature_invocation(
         effect_source=EffectSource(kind="feature", id=feature.slug, name=feature.name),
         is_bonus_action=activation == "bonus",
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
-        or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT,
-        use_cap=_feature_use_cap(feature, _uses_roll_data(caster, scale_values)),
+        or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT
+        # Part of the hit it follows.
+        or feature_id in (_STUNNING_STRIKE[0], _OPEN_HAND),
+        use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
+        pool=pool,
         use_cost=_feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
         scaling_value=scaling_value,
         spellcasting_ability=_feature_spellcasting_ability(caster, feature_id),
     )
+    if (feature_id, selected.id) == _STUNNING_STRIKE:
+        assert isinstance(selected, SaveActivity)
+        stunned = [e for e in selected.effects if e.id == _STUNNED_EFFECT_REF]
+        invocation = replace(
+            invocation,
+            activities=[selected.model_copy(update={"effects": stunned})],
+            passive_effects=[e for e in feature.passive_effects if e.id == _STUNNED_EFFECT_REF],
+        )
+    if (feature_id, selected.id) == _TURN_UNDEAD:
+        assert isinstance(selected, SaveActivity)
+        invocation = replace(invocation, activities=[_turn_undead(caster, selected)])
     if (feature_id, selected.id) == _FONT_OF_MAGIC_CREATE:
         # A slot the table refuses costs nothing here: ``_feature_activity_failure``
         # refuses it, as ``invalid_slot_level``, before anything is spent.
@@ -11932,12 +5910,51 @@ def _resolve_feature_invocation(
     return invocation
 
 
+def _turn_undead(cleric: Combatant, activity: SaveActivity) -> SaveActivity:
+    """SRD 5.2 Turn Undead: "Each Undead of your choice within 30 feet of you". Only
+    Sear Undead's activity carries that area in the dataset, so it is read from there,
+    and for a cleric who has Sear Undead its damage too: "a number of d8s equal to your
+    Wisdom modifier (minimum of 1d8)", in full to each Undead that fails."""
+    sear = get_lib_loader().get_feature(_SEAR_UNDEAD)
+    assert sear is not None
+    area = sear.activities[0]
+    assert isinstance(area, SaveActivity)
+    update: dict[str, Any] = {"target": area.target, "range": area.range}
+    if _SEAR_UNDEAD in _granted_feature_slugs(cleric):
+        dice = f"{max(1, ability_modifier_of(cleric, 'wis'))}d8"
+        [part] = area.damage.parts
+        custom = part.custom.model_copy(update={"formula": dice})
+        parts = [part.model_copy(update={"custom": custom})]
+        update["damage"] = area.damage.model_copy(update={"parts": parts})
+    return activity.model_copy(update=update)
+
+
+def _run_from_turners(live: _LiveCombat, creature: Combatant) -> None:
+    """SRD 5.2 Turn Undead: "For that duration, it tries to move as far from you as it can
+    on its turns", on its feet if it can. Frightened, it "can't willingly move closer to
+    the source of fear", by no step of the way. Damage on the way, as in another cleric's
+    Spirit Guardians, ends the turning and the run."""
+    creature = _stand_monster_up(live, creature, turned=True)
+    cells = [c for t in _turned_by(live, creature.entity_id) if (c := live.actor_zone.get(t))]
+    if not cells:
+        return
+    _walk_away(
+        live,
+        creature,
+        cells,
+        never_nearer=True,
+        goes_on=lambda: _turned_by(live, creature.entity_id),
+    )
+
+
 def _intent_feature_invocation(
     live: _LiveCombat, caster: Combatant, intent: PlayerIntent
 ) -> _FeatureInvocation | CastFailedReason:
     """``_resolve_feature_invocation`` for the feature ``intent`` names, with
-    what ``caster``'s live state says of its Rage and its form."""
-    return _resolve_feature_invocation(
+    what ``caster``'s live state says of its Rage and its form. A Stunning
+    Strike on a creature immune to Stunned keeps its save and carries no effect:
+    SRD 5.2 Immunity, "it doesn't affect you in any way"."""
+    invocation = _resolve_feature_invocation(
         caster,
         intent.feature_id or "",
         intent.activity_id,
@@ -11946,6 +5963,16 @@ def _intent_feature_invocation(
         raging=_rage_effect(live, caster.entity_id) is not None,
         leaving_form=intent.form_id is None and _is_wild_shaped(live, caster.entity_id),
     )
+    if intent.feature_id == _STUNNING_STRIKE[0] and intent.target_id:
+        target = _find_combatant(live, intent.target_id)
+        if (
+            not isinstance(invocation, str)
+            and target is not None
+            and is_condition_immune(target, "stunned")
+        ):
+            bare = [a.model_copy(update={"effects": []}) for a in invocation.activities]
+            return replace(invocation, activities=bare)
+    return invocation
 
 
 # SRD 5.2 Bardic Inspiration. The die a creature holds is the "Inspired" effect
@@ -11954,11 +5981,6 @@ def _intent_feature_invocation(
 _BARDIC_INSPIRATION: Final = "bardic-inspiration"
 _INSPIRED_EFFECT_ID: Final = "effect:inspired"
 _INSPIRED_ORIGIN_PREFIX: Final = "cast:inspired:"
-
-
-def _live_effect(live: _LiveCombat, entity_id: str, effect_id: str) -> ActiveEffect | None:
-    """``entity_id``'s live effect with id ``effect_id``, or ``None``."""
-    return next((e for e in live.active_effects.get(entity_id, []) if e.id == effect_id), None)
 
 
 def _inspiration_effect(live: _LiveCombat, entity_id: str) -> ActiveEffect | None:
@@ -12031,15 +6053,7 @@ def _expend_granted_die(
     effect = _inspiration_effect(live, holder.entity_id)
     if not actx.granted_die_rolls or effect is None:
         return
-    _emit(
-        live,
-        EffectExpired(
-            effect_id=effect.id,
-            target_id=holder.entity_id,
-            origin=effect.origin,
-            reason="expended",
-        ),
-    )
+    _expire_effect(live, effect, "expended")
 
 
 def _begin_turn(live: _LiveCombat, *, new_round: bool) -> None:
@@ -12059,6 +6073,7 @@ def _begin_turn(live: _LiveCombat, *, new_round: bool) -> None:
         )
         run_round_start(live)
     actor_id = _current_actor(live).entity_id
+    live.turn_of_the_dead = actor_id in live.dead_ids
     _emit(live, TurnStarted(actor_id=actor_id))
     _emit(
         live,
@@ -12119,7 +6134,12 @@ def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
         _hand_off_departed_turn(live)
         return
     _close_turn(live, actor_id)
-    live.current_turn_index += 1
+    if live.departed_actor_id == actor_id:
+        # A summon that dropped to 0 Hit Points as its turn ended: the pointer names the
+        # next creature already.
+        live.departed_actor_id = None
+    else:
+        live.current_turn_index += 1
     _open_turn_at_current_index(live)
 
 
@@ -12132,10 +6152,27 @@ def _close_turn(live: _LiveCombat, actor_id: str) -> None:
     )
     run_turn_end(live, actor_id)
     _emit(live, TurnEnded(actor_id=actor_id))
+    if live.turn_of_the_dead:
+        # No "another creature's turn" for a Legendary Action to follow.
+        live.last_ended_turn = None
+        return
     # C18 §Monster action economy — record the window a legendary action may
     # be taken in, BEFORE the caller's round/turn-index bump moves
     # ``live.round_number`` past the round this turn just ended in.
     live.last_ended_turn = (live.round_number, actor_id)
+    _play_legendary_actions(live)
+
+
+def _play_legendary_actions(live: _LiveCombat) -> None:
+    """One Legendary Action of each creature that has one left and somebody to use it on."""
+    if not live.plays_legendary_actions:
+        return
+    for monster_id in [c.entity_id for c in live.initiative if c.legendary_actions_max > 0]:
+        try:
+            _take_legendary_action(live, _eligible_legendary_actor(live, monster_id))
+        except IntentRejectedError as refused:
+            if refused.reason != "no_legendary_action":
+                raise
 
 
 def _hand_off_departed_turn(live: _LiveCombat, *, turn_began: bool = True) -> None:
@@ -12182,151 +6219,6 @@ def _end_action(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
         _maybe_roll_death_save(live)
         return
     _end_turn_and_advance(live, actor_id)
-
-
-def _insert_into_roster(
-    live: _LiveCombat, combatant: Combatant, index: int, *, zone_id: str
-) -> None:
-    """Seat ``combatant`` at ``index`` of the initiative order (C21).
-
-    A positional insert, never a re-sort: SRD 5.2 Summon Dragon, "the
-    creature shares your Initiative count, but it takes its turn immediately
-    after yours". An insert at or before the current slot moves the pointer
-    on by one, so the creature whose turn it is keeps it. Registers the
-    creature's zone and tracked Hit Points; emits nothing (the caller emits
-    ``CombatantJoined`` with the seat's own fields).
-    """
-    live.initiative.insert(index, combatant)
-    if index <= live.current_turn_index:
-        live.current_turn_index += 1
-    live.actor_zone[combatant.entity_id] = zone_id
-    live.tracked_hp[combatant.entity_id] = combatant.hp_current
-
-
-def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
-    """Drop every trace of a creature that left the initiative order (C21):
-    its own per-entity state, the marks and grants it holds or sourced, the
-    constructs it owns, and the effect identities that target it.
-
-    Another caster's concentration on it keeps running (its
-    ``concentration_chain`` entry is kept): SRD 5.2 is silent on a spell whose
-    target vanishes, so when that concentration ends its cascade still runs
-    and may name the departed id. Its own chain is only dropped here: its
-    concentration must already have ended through ``_drop_concentration``
-    (``_leave_roster`` runs it first), or the effects it maintained on other
-    creatures would outlive it with nothing left to end them.
-    """
-    per_entity: tuple[dict[str, Any], ...] = (
-        live.actor_zone,
-        live.monster_slug_by_entity,
-        live.xp_value_by_entity,
-        live.tracked_hp,
-        live.tracked_temp_hp,
-        live.undead_fortitude_holds,
-        live.active_conditions,
-        live.active_effects,
-        live.expended_resources,
-        live.spell_slots_by_entity,
-        live.pact_slots_by_entity,
-        live.spells_known_by_entity,
-        live.custom_counters_by_entity,
-        live.concentration_chain,
-        live.concentration_rounds_remaining,
-        live.reaction_effects_pending_expiry,
-        live.help_grants,
-        live.vex_grants,
-        live.sap_marks,
-        live.slow_marks,
-        live.monster_action_uses_by_entity,
-        live.legendary_resistance_armed,
-        live.transforms,
-        live.summons,
-    )
-    for eff in live.active_effects.get(entity_id, []):
-        live.ended_effects[(entity_id, eff.id, eff.origin)] = eff
-    for state in per_entity:
-        state.pop(entity_id, None)
-    live.hidden_entities.discard(entity_id)
-    live.rage_bonus_extensions.discard(entity_id)
-    live.exhalations.discard(entity_id)
-    by_identity: tuple[dict[tuple[str, str, str], Any], ...] = (
-        live.conditions_by_effect,
-        live.repeat_save_on_turn_end,
-    )
-    for identities in by_identity:
-        for identity in [key for key in identities if key[0] == entity_id]:
-            del identities[identity]
-    live.pending_reactions[:] = [r for r in live.pending_reactions if r.owner_id != entity_id]
-    for construct_id in [k for k, c in live.constructs.items() if c.owner_id == entity_id]:
-        del live.constructs[construct_id]
-    _purge_references_to(live, entity_id)
-
-
-def _purge_references_to(live: _LiveCombat, entity_id: str) -> None:
-    """Drop ``entity_id`` where it appears inside another creature's entry: a
-    Help grant it gave, a Vex grant against it, a Sap mark it sourced, a Slow
-    mark it sourced. An entry left empty goes with it."""
-    for target in list(live.help_grants):
-        helpers = [h for h in live.help_grants[target] if h != entity_id]
-        if helpers:
-            live.help_grants[target] = helpers
-        else:
-            del live.help_grants[target]
-    for attacker in list(live.vex_grants):
-        live.vex_grants[attacker].pop(entity_id, None)
-        if not live.vex_grants[attacker]:
-            del live.vex_grants[attacker]
-    for sapped in [s for s, source in live.sap_marks.items() if source == entity_id]:
-        del live.sap_marks[sapped]
-    for slowed in list(live.slow_marks):
-        live.slow_marks[slowed].discard(entity_id)
-        if not live.slow_marks[slowed]:
-            del live.slow_marks[slowed]
-
-
-def _remove_from_roster(live: _LiveCombat, entity_id: str) -> bool:
-    """Splice ``entity_id`` out of the initiative order and purge its state
-    (C21); return whether it was the current actor.
-
-    A removal before the current slot moves the pointer back by one, so the
-    current actor keeps its turn. Removing the current actor leaves the
-    pointer where it is: that slot now names the next creature, or runs past
-    the last slot (the caller opens that turn). Precondition: ``entity_id``
-    is in the roster.
-    """
-    index = next(i for i, c in enumerate(live.initiative) if c.entity_id == entity_id)
-    del live.initiative[index]
-    _purge_entity_state(live, entity_id)
-    was_current = index == live.current_turn_index
-    if index < live.current_turn_index:
-        live.current_turn_index -= 1
-    return was_current
-
-
-def _leave_roster(live: _LiveCombat, entity_id: str, reason: CombatantLeftReason) -> None:
-    """A creature disappears from the combat (C21). SRD 5.2 Summon Dragon:
-    "The creature disappears when it drops to 0 Hit Points or when the spell
-    ends."
-
-    Ends whatever it concentrates on through the drop cascade (nothing it
-    maintained outlives it) and lets go of whom it grapples, then splices it out and emits
-    ``CombatantLeft``. When it was the current
-    actor, the turn passes on — nobody skipped — once the resolution in
-    progress completes (``_hand_off_departed_turn``), so the rest of that
-    resolution never lands inside the next turn. While that hand-off is
-    pending no turn is running, so a creature removed from the slot the
-    pointer names never had a turn to end. A no-op for an id not in the
-    roster, so two expiries in one cascade never remove it twice. Draws
-    nothing.
-    """
-    if _find_combatant(live, entity_id) is None:
-        return
-    _drop_concentration(live, entity_id)
-    _release_grapple_victims_of(live, entity_id)
-    was_current = _remove_from_roster(live, entity_id)
-    _emit(live, CombatantLeft(entity_id=entity_id, reason=reason))
-    if was_current and live.departed_actor_id is None:
-        live.departed_actor_id = entity_id
 
 
 def _validate_intent_preconditions(
@@ -12446,7 +6338,8 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     Every opportunity attack a step provokes, from either side, fires before
     the mover leaves its cell (``_fire_opportunity_attacks_on_step``). A step
     that provokes closes the ``ActorMoved`` run walked so far, so the attack
-    lands between two events. A mover an attack stops (0 HP, Speed 0, gone)
+    lands between two events, and so does one that brings somebody into or out of
+    an Emanation (``_follow_areas``). A mover an attack stops (0 HP, Speed 0, gone)
     stays on the cell it was leaving; a mover an attack pushes stops where
     the push leaves it, keeping its unspent movement.
     """
@@ -12486,8 +6379,27 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         return
     # "To enter a square, you must have enough movement left to pay for
     # entering" — the whole route is priced up front so a rejection is atomic.
-    total_cost = _path_total_distance(live.topology, path, slow=slow)
-    if total_cost is None or current.movement_remaining < total_cost:
+    harm = _areas_against(live, actor_id)
+    if not harm.isdisjoint(path[1:-1]):
+        # Of two ways as long, the one that comes into no Emanation.
+        round_it = live.topology.shortest_path(
+            start_zone, destination, avoid=barred | harm, slow=slow
+        )
+        cost = _path_total_distance(live.topology, path, slow=slow)
+        if round_it and _path_total_distance(live.topology, round_it, slow=slow) == cost:
+            path = round_it
+    by_cell = _movement_by_cell(live, current)
+    budget_ft = current.movement_remaining
+    if not _walks_all(live.topology, path, slow, budget_ft, by_cell):
+        # Where an Emanation halves its Speed, a longer way round it can be the shorter.
+        path = (
+            live.topology.shortest_path(
+                start_zone, destination, avoid=barred, slow=slow, budget_at=by_cell
+            )
+            if by_cell is not None
+            else []
+        )
+    if not path:
         _emit(live, MoveFailed(actor_id=actor_id, reason="insufficient_movement"))
         return
     # SRD 5.2 Frightened: "You can't willingly move closer to the source of
@@ -12496,10 +6408,14 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     feared = _cell_feared(live, current)
     if feared is not None:
         path = live.topology.shortest_path(
-            start_zone, destination, avoid=barred, slow=slow, never_nearer_to=feared
+            start_zone,
+            destination,
+            avoid=barred,
+            slow=slow,
+            never_nearer_to=feared,
+            budget_at=by_cell,
         )
-        total_cost = _path_total_distance(live.topology, path, slow=slow)
-        if not path or total_cost is None or current.movement_remaining < total_cost:
+        if not path or not _walks_all(live.topology, path, slow, budget_ft, by_cell):
             _emit(live, MoveFailed(actor_id=actor_id, reason="frightened"))
             return
     # Accepted: every gate has passed. Recorded before the first step, so an
@@ -12510,6 +6426,16 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # steps: a step that provokes first closes the run walked so far, so the
     # attack lands between the two events.
     run_start, run_ft, position = start_zone, 0, start_zone
+
+    def tell_run() -> None:
+        _emit(
+            live,
+            ActorMoved(
+                actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
+            ),
+        )
+
+    upright = "prone" not in _condition_names(current)
     for next_cell in path[1:]:
         step_distance = live.topology.edge_distance(position, next_cell, slow=slow)
         if step_distance is None:  # pragma: no cover - route is legal by construction
@@ -12517,12 +6443,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         if run_ft and _opportunity_attackers(
             live, mover_id=actor_id, from_cell=position, to_cell=next_cell
         ):
-            _emit(
-                live,
-                ActorMoved(
-                    actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
-                ),
-            )
+            tell_run()
             run_start, run_ft = position, 0
         if _fire_opportunity_attacks_on_step(
             live, mover_id=actor_id, from_cell=position, to_cell=next_cell
@@ -12537,15 +6458,15 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         live.actor_zone[actor_id] = next_cell
         position = next_cell
         run_ft += step_distance
+        if _step_is_told(live, actor_id):
+            tell_run()
+            run_start, run_ft = position, 0
+            if _walk_must_stop(live, actor_id, upright=upright):
+                break
     # A summon dropped to 0 HP on the way has left the order, and its
     # departure already opened the next turn: no ActorMoved.
     if run_ft and _find_combatant(live, actor_id) is not None:
-        _emit(
-            live,
-            ActorMoved(
-                actor_id=actor_id, from_zone=run_start, to_zone=position, distance_ft=run_ft
-            ),
-        )
+        tell_run()
     # Turn stays live — no TurnEnded, no current_turn_index advance.
 
 
@@ -12703,15 +6624,7 @@ def _end_superseded_enchantments(
         and id(effect) not in applied_now
     ]
     for effect in superseded:
-        _emit(
-            live,
-            EffectExpired(
-                effect_id=effect.id,
-                target_id=effect.target_id,
-                origin=effect.origin,
-                reason="remove_ieffect",
-            ),
-        )
+        _expire_effect(live, effect, "remove_ieffect")
 
 
 def _enchanted_weapon(
@@ -12781,11 +6694,7 @@ def _construct_cast_failure(
         return None
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(spell_id)
-    range_ft = (
-        spell.range.value
-        if spell is not None and spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
+    range_ft = _range_ft(spell.range) if spell is not None else None
     in_range = intent.target_zone_id is None or (
         caster_cell is not None
         and range_ft is not None
@@ -12982,7 +6891,7 @@ def _resolve_construct_attack(
     target_list = [target]
     ability = _construct_spellcasting_ability(owner, construct.spell_id)
     attack_bonus, modifier = spell_attack_magnitudes(owner, ability)
-    payload = _build_hydration_payload(live, caster=owner)
+    payload = _build_hydration_payload(live)
     pre_event_count = len(live.event_log)
     target_cell = live.actor_zone.get(target.entity_id)
     distance = live.topology.distance_ft(construct.cell, target_cell) if target_cell else None
@@ -13036,24 +6945,6 @@ def _resolve_construct_attack_intent(
     _break_hide_on_attack_or_verbal_cast(live, current, intent, None)
 
 
-def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
-    """Remove every construct and summon whose concentration anchor just
-    expired: the force "lasts for the duration" of its concentration spell,
-    and a summoned creature "disappears ... when the spell ends", so a broken
-    or dropped concentration, the spell's end, its owner's death or
-    Incapacitated condition, and a recast all end them here. A summon leaves
-    with ``spell_ended`` at the spell's maximum duration and with
-    ``concentration_drop`` on every other path."""
-    identity = (event.target_id, event.effect_id, event.origin)
-    for construct_id in [cid for cid, c in live.constructs.items() if c.anchor == identity]:
-        del live.constructs[construct_id]
-    reason: CombatantLeftReason = (
-        "spell_ended" if event.reason == "duration" else "concentration_drop"
-    )
-    for summon_id in [sid for sid, s in live.summons.items() if s.anchor == identity]:
-        _leave_roster(live, summon_id, reason)
-
-
 # ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────
 
 
@@ -13071,16 +6962,6 @@ def _grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int)
         and (distance := topology.distance_ft(origin, cid) or 0) <= radius_ft
     )
     return [cell_id(c, r) for _, r, c in ranked]
-
-
-def _is_map_cell(live: _LiveCombat, cell: str) -> bool:
-    """One of the grid's own cell ids (``col,row``) that nothing blocks.
-    ``is_valid_cell`` parses with ``int()``, which also reads "1, 1": a creature
-    placed there would match no other position check."""
-    try:
-        return live.topology.is_valid_cell(cell) and cell == cell_id(*parse_cell(cell))
-    except ValueError:
-        return False
 
 
 def _is_free_cell(live: _LiveCombat, cell: str) -> bool:
@@ -13121,11 +7002,7 @@ def _summon_placement(
     """
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(intent.spell_id or "")
-    range_ft = (
-        spell.range.value
-        if spell is not None and spell.range.units == SpellRangeUnits.FEET
-        else None
-    )
+    range_ft = _range_ft(spell.range) if spell is not None else None
     if caster_cell is None or range_ft is None:
         return None, "out_of_range"
     if intent.target_zone_id is not None:
@@ -13181,10 +7058,8 @@ def _summon_command_failure(
     """
     if current.entity_id not in live.summons:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
+    if (refused := _no_spells(current, intent)) is not None:
+        return refused
     if intent.intent_type in ("grapple", "shove") or (
         intent.intent_type == "attack" and not intent.stat_block_action_id
     ):
@@ -13326,7 +7201,7 @@ def _run_uncommanded_summon_turn(live: _LiveCombat, current: Combatant) -> None:
     actor_id = current.entity_id
     if current.action_available and not conditions_block_actions(_condition_names(current)):
         _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dodge"))
-        _set_dodging(live, actor_id)
+        _update_combatant(live, actor_id, dodging=True)
     else:
         _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="pass"))
     _end_turn_and_advance(live, actor_id)
@@ -13347,8 +7222,20 @@ def _apply_summon_requests(
 # ── C21 transformations (SRD 5.2 Wild Shape, Polymorph) ────────────────────
 
 
-def _transform_of(live: _LiveCombat, entity_id: str) -> _Transform | None:
-    return live.transforms.get(entity_id)
+def _printed_expertise(monster: Monster) -> list[str]:
+    """The skills whose printed bonus holds the Proficiency Bonus twice (Priest: "Skills
+    Medicine +7", with Wisdom +3 and a Proficiency Bonus of +2)."""
+
+    def modifier(skill: str) -> int:
+        ability = skill_ability(skill)
+        assert ability is not None  # ``Monster.skills`` has the SRD's skills alone
+        return ability_modifier(getattr(monster.ability_scores, ability))
+
+    return [
+        skill
+        for skill, bonus in monster.skills.model_dump().items()
+        if bonus is not None and bonus >= modifier(skill) + 2 * monster.proficiency_bonus
+    ]
 
 
 def _stat_block_fields(monster: Monster) -> dict[str, Any]:
@@ -13370,7 +7257,7 @@ def _stat_block_fields(monster: Monster) -> dict[str, Any]:
             a for a in ABILITY_CODES if getattr(monster.saving_throws, a) is not None
         ],
         "skill_proficiencies": [k for k, v in monster.skills.model_dump().items() if v is not None],
-        "skill_expertise": [],
+        "skill_expertise": _printed_expertise(monster),
         "spellcasting_ability": monster.spellcasting_ability,
         "legendary_actions_max": legendary_actions,
         "legendary_actions_remaining": legendary_actions,
@@ -13397,6 +7284,8 @@ def _physical_stat_fields(form: Monster) -> dict[str, Any]:
     scores = form.ability_scores
     return {
         "ac": form.ac,
+        # What the creature wore melds into the form, or is the form's own Armor Class.
+        "ac_on_top": 0,
         "strength": scores.str,
         "dexterity": scores.dex,
         "constitution": scores.con,
@@ -13510,58 +7399,6 @@ def _apply_transform(
     _emit(live, TempHpApplied(target_id=target_id, amount=temp_hp))
 
 
-def _end_transform(live: _LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
-    """End ``entity_id``'s transformation, if any, through its effect: a
-    transformation its caster concentrates on (Polymorph) ends that
-    concentration, the one path C13 cascades; any other (Wild Shape) expires
-    its effect directly. Either way ``_revert_transform_on_expiry`` reverts it."""
-    transform = live.transforms.get(entity_id)
-    if transform is None:
-        return
-    identity = (entity_id, transform.effect_id, transform.origin)
-    caster_id = transform.origin.split(":", 2)[-1]
-    if identity in live.concentration_chain.get(caster_id, []):
-        _drop_concentration(live, caster_id, reason=reason)
-        return
-    _emit(
-        live,
-        EffectExpired(
-            effect_id=transform.effect_id,
-            target_id=entity_id,
-            origin=transform.origin,
-            reason=reason,
-        ),
-    )
-
-
-def _revert_transform_on_expiry(live: _LiveCombat, event: EffectExpired) -> None:
-    """Revert the creature whose transformation effect just expired: restore
-    every stashed field and the monster's own actions, re-clamp its movement,
-    and — for Polymorph's own grant — empty its Temporary Hit Points ("These
-    Temporary Hit Points vanish if any remain when the spell ends"). Wild
-    Shape's Temporary Hit Points stay."""
-    transform = live.transforms.get(event.target_id)
-    if transform is None or (transform.effect_id, transform.origin) != (
-        event.effect_id,
-        event.origin,
-    ):
-        return
-    del live.transforms[event.target_id]
-    _update_combatant(live, event.target_id, **transform.stash)
-    if transform.original_monster_slug is None:
-        live.monster_slug_by_entity.pop(event.target_id, None)
-    else:
-        live.monster_slug_by_entity[event.target_id] = transform.original_monster_slug
-    if transform.original_action_uses is None:
-        live.monster_action_uses_by_entity.pop(event.target_id, None)
-    else:
-        live.monster_action_uses_by_entity[event.target_id] = transform.original_action_uses
-    _clamp_movement_budget(live, event.target_id)
-    if transform.clears_temp_hp_on_end:
-        live.tracked_temp_hp[event.target_id] = 0
-        _update_combatant(live, event.target_id, temp_hp=0)
-
-
 def _validated_beast_form(form_id: str | None) -> Monster | None:
     """The corpus Beast ``form_id`` names when a shape-shift can take it (C21:
     Wild Shape and Polymorph turn a creature into "a Beast form"): a Beast
@@ -13576,22 +7413,6 @@ def _validated_beast_form(form_id: str | None) -> Monster | None:
     ):
         return None
     return form
-
-
-def _is_wild_shaped(live: _LiveCombat, entity_id: str) -> bool:
-    """``entity_id`` is in a Wild Shape form; a polymorphed creature has no
-    form of its own to leave."""
-    transform = _transform_of(live, entity_id)
-    return transform is not None and transform.source == "wild-shape"
-
-
-def _end_wild_shape(live: _LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
-    """End ``entity_id``'s Wild Shape form, if it is in one. SRD 5.2: "You stay
-    in that form ... until you use Wild Shape again, have the Incapacitated
-    condition, or die. You can also leave the form early as a Bonus Action."
-    A Polymorph form is its spell's to end."""
-    if _is_wild_shaped(live, entity_id):
-        _end_transform(live, entity_id, reason)
 
 
 def _apply_transform_requests(
@@ -13694,72 +7515,6 @@ def _apply_transform_riders(
         )
 
 
-def _end_polymorph_on_depletion(live: _LiveCombat, target_id: str) -> None:
-    """SRD 5.2 Polymorph: "The spell ends early on the target if it has no
-    Temporary Hit Points left." The damage fold calls this after Temporary Hit
-    Points absorb a hit and before it writes Hit Points, so the rest of that
-    hit lands on the creature's own Hit Points. A Wild Shape form is kept: it
-    does not end with its Temporary Hit Points."""
-    transform = _transform_of(live, target_id)
-    if (
-        transform is not None
-        and transform.source == "polymorph"
-        and live.tracked_temp_hp.get(target_id, 0) == 0
-    ):
-        _end_transform(live, target_id, "temp_hp_depleted")
-
-
-def _stat_block_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
-    """A transformed actor's stat-block numbers: its current six scores (the
-    form's physical ones; Wild Shape keeps its own INT / WIS / CHA) and the
-    form's Proficiency Bonus, which its stat-block attacks use. A summon's are
-    the ones fixed when it was seated, its summoner's to-hit and damage bonus
-    included. ``None`` for any other creature."""
-    transform = live.transforms.get(current.entity_id)
-    if transform is None:
-        summon = live.summons.get(current.entity_id)
-        return summon.magnitudes if summon is not None else None
-    return StatBlockMagnitudes(
-        ability_scores=ability_scores_of(current),
-        proficiency_bonus=transform.form_proficiency_bonus,
-    )
-
-
-def _own_attack_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
-    """The numbers ``current``'s own stat-block actions roll with: a transformed
-    creature's or a summon's (``_stat_block_magnitudes_of``), else a template
-    monster's current six scores and its stat block's Proficiency Bonus. SRD 5.2
-    prints an action's to-hit, damage modifier and save DC from those: the
-    Tough's Mace is "+4 ... 1d6 + 2", the Adult Red Dragon's Fire Breath DC 21.
-    A to-hit the host pinned (``EncounterMemberSpec.attack_bonus``) replaces the
-    attacks' own and nothing else. ``None``, which keeps the uniform
-    ``attack_bonus`` model, for a creature with no stat block and for one whose
-    block prints its summoner's numbers (Draconic Spirit: "Bonus equals your
-    spell attack modifier"), fought with no summoner."""
-    magnitudes = _stat_block_magnitudes_of(live, current)
-    if (
-        magnitudes is not None
-        or current.proficiency_bonus_override is None
-        or live.monster_slug_by_entity.get(current.entity_id) in SUMMONED_STAT_BLOCKS
-    ):
-        return magnitudes
-    return StatBlockMagnitudes(
-        ability_scores=ability_scores_of(current),
-        proficiency_bonus=current.proficiency_bonus_override,
-        attack_bonus=current.attack_bonus,
-    )
-
-
-def _current_stat_block_slug(live: _LiveCombat, entity_id: str) -> str | None:
-    """The stat block ``entity_id`` acts from: its form's while it is
-    transformed (C21), else its monster template's; ``None`` with neither (a
-    PC, a template-less foe)."""
-    transform = _transform_of(live, entity_id)
-    if transform is not None:
-        return transform.form_slug
-    return live.monster_slug_by_entity.get(entity_id)
-
-
 def _stat_block_action(
     stat_block_slug: str | None, action_id: str | None
 ) -> tuple[Monster, MonsterAction] | None:
@@ -13783,11 +7538,21 @@ def _stat_block_target_out_of_range(
     explicit ``ft`` range, else the attacker's melee reach). ``False`` with no
     target or an untracked position, as the weapon-reach gate does."""
     range_ft = _monster_attack_range_ft(activities, current.melee_reach_ft)
-    attacker_zone = live.actor_zone.get(current.entity_id)
-    target_zone = live.actor_zone.get(target_id) if target_id is not None else None
-    if range_ft is None or attacker_zone is None or target_zone is None:
+    if range_ft is None or target_id is None:
         return False
-    return not _in_range_with_los(live.topology, attacker_zone, target_zone, range_ft)
+    return not _id_reaches(live, current.entity_id, target_id, range_ft)
+
+
+def _no_spells(current: Combatant, intent: PlayerIntent) -> CastFailed | None:
+    """``CastFailed(reason="no_spellcasting")`` for a cast or a readied spell of a
+    creature that can't cast any, ``None`` for any other intent."""
+    if intent.intent_type != "cast_spell" and not (
+        intent.intent_type == "ready" and intent.spell_id
+    ):
+        return None
+    return CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
+    )
 
 
 def _raging_cast_failure(
@@ -13798,11 +7563,7 @@ def _raging_cast_failure(
     maintain Concentration, and you can't cast spells." ``None`` otherwise."""
     if _rage_effect(live, current.entity_id) is None:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
-    return None
+    return _no_spells(current, intent)
 
 
 def _shape_shifted_failure(
@@ -13820,10 +7581,8 @@ def _shape_shifted_failure(
     target's gear melds into the new form"."""
     if current.entity_id not in live.transforms:
         return None
-    if intent.intent_type == "cast_spell" or (intent.intent_type == "ready" and intent.spell_id):
-        return CastFailed(
-            actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_spellcasting"
-        )
+    if (refused := _no_spells(current, intent)) is not None:
+        return refused
     if intent.intent_type == "attack" and intent.weapon_id:
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="action_unavailable"
@@ -13847,22 +7606,18 @@ class _ActionCost:
 
 
 def _classify_action_cost(
-    intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+    intent: PlayerIntent, feature_invocation: _FeatureInvocation | None, rider: str | None = None
 ) -> _ActionCost:
     """SRD §Action Economy — classify an intent's action cost BEFORE emitting
     IntentSubmitted. Cast spells consult their asset's typed
     ``casting_time.unit``; a feature invocation reads its resolved cost; an
     item use reads its activities' ``activation.type``; all other intents
     are Actions."""
-    cast_spell_for_timing = (
-        get_lib_loader().get_spell(intent.spell_id)
-        if intent.intent_type == "cast_spell" and intent.spell_id
-        else None
-    )
+    cast_spell_for_timing = _spell_cast_by(intent)
     casting_unit = (
         cast_spell_for_timing.casting_time.unit if cast_spell_for_timing is not None else None
     )
-    is_bonus_action = casting_unit == CastingTimeUnit.BONUS
+    is_bonus_action = casting_unit == CastingTimeUnit.BONUS or rider == _QUICKENED_SPELL
     # SRD §Action Economy — a class feature is a Bonus Action when its (single)
     # activity's ``activation.type`` is ``"bonus"`` (Rage, Second Wind). A bonus
     # action does NOT end the turn, so the actor may rage then swing on the same
@@ -13887,6 +7642,60 @@ def _classify_action_cost(
     )
 
 
+def _cast_or_item_activities(intent: PlayerIntent, spell: Spell) -> list[Any]:
+    """The activities of ``spell`` a cast resolves, or the item's that casts it."""
+    if intent.intent_type == "cast_spell":
+        return list(cast_activities(spell, intent.activity_id))
+    item = get_lib_loader().get_item(intent.item_id or "")
+    return _item_activities(item, intent.activity_id) if item is not None else []
+
+
+def _item_reach_ft(item: Any, activity: Any) -> int | None:
+    """How far a use of ``item`` reaches; ``None`` where its data gives no distance. SRD
+    5.2 Potions: "administer it to another creature within 5 feet"; a weapon's further
+    power goes with a hit."""
+    template = getattr(activity.target, "template", None)
+    if activity.range.units == "ft":
+        return _literal_int(str(activity.range.value or ""))
+    if template is not None and template.type:
+        return None
+    used_up = item.uses is not None and item.uses.auto_destroy
+    on_another = activity.range.units == "self" and (used_up or item.item_kind == "weapon")
+    return 5 if activity.range.units == "touch" or on_another else None
+
+
+def _item_out_of_range_failure(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="out_of_range")`` when a ``use_item`` names someone, or a point,
+    beyond the item's range or out of sight: the range of the spell it casts, else its
+    activity's (``_item_reach_ft``). SRD 5.2 Acid: "Target one creature or object you can
+    see within 20 feet of yourself". One of the ``pre_resolution_gates``."""
+    if intent.intent_type != "use_item" or not intent.item_id:
+        return None
+    item = get_lib_loader().get_item(intent.item_id)
+    here = live.actor_zone.get(actor_id)
+    if item is None or here is None:
+        return None
+    activities = _item_activities(item, intent.activity_id)
+    spell = _spell_from_item(intent)
+    if spell is not None and not activities[0].range.override:
+        far = _spell_out_of_range(live, actor_id, intent, spell)
+    else:
+        reaches = [_item_reach_ft(item, activity) for activity in activities]
+        if not reaches or None in reaches:
+            return None
+        named = [i for i in _named_ids(intent) if i != actor_id]
+        aimed_at = [live.actor_zone[i] for i in named if i in live.actor_zone]
+        if intent.target_zone_id is not None:
+            aimed_at = [intent.target_zone_id]
+        reach = max(ft for ft in reaches if ft is not None)
+        far = any(not _in_range_with_los(live.topology, here, cell, reach) for cell in aimed_at)
+    if not far:
+        return None
+    return CastFailed(actor_id=actor_id, spell_id="", reason="out_of_range")
+
+
 def _spell_out_of_range(
     live: _LiveCombat,
     actor_id: str,
@@ -13903,13 +7712,13 @@ def _spell_out_of_range(
     Weapon's force "appears within range", and its target need only be "within 5
     feet of the force". Nor has an area at a named point to the creatures in it."""
     spell = cast_spell_for_timing
-    if intent.intent_type != "cast_spell" or spell is None:
+    if spell is None:
         return False
     range_ft = _spell_reach_ft(spell, _current_actor(live))
     caster_zone = live.actor_zone.get(actor_id)
     if range_ft is None or caster_zone is None:
         return False
-    plan = _area_plan(intent, cast_activities(spell, intent.activity_id))
+    plan = _area_plan(intent, _cast_or_item_activities(intent, spell))
     placed = intent.target_zone_id is not None and (
         spell.slug in CONSTRUCTS or (plan is not None and plan.placed_at_a_point)
     )
@@ -13944,7 +7753,9 @@ def _spell_out_of_range_failure(
     """``CastFailed(reason="out_of_range")`` when ``intent`` is a spell-range-
     gated cast; ``None`` otherwise. One of the ``pre_resolution_gates``
     failure-builders consumed by ``submit_player_intent``."""
-    if not _spell_out_of_range(live, actor_id, intent, cast_spell_for_timing):
+    if intent.intent_type != "cast_spell" or not _spell_out_of_range(
+        live, actor_id, intent, cast_spell_for_timing
+    ):
         return None
     return CastFailed(actor_id=actor_id, spell_id=intent.spell_id or "", reason="out_of_range")
 
@@ -13979,11 +7790,36 @@ def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
     return not (ranged and follows_a_hit(spell) == "melee")
 
 
+def _hit_followed(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent, spell: Spell | None
+) -> AttackRolled | None:
+    """The hit whose damage ``spell`` adds to, for one such as Divine Smite."""
+    if spell is None or follows_a_hit(spell) is None:
+        return None
+    return next((h for h in _last_hits(live, actor_id) if h.target_id == intent.target_id), None)
+
+
+def _die_floor_of(live: _LiveCombat, hit: AttackRolled | None) -> int | None:
+    """The least that a damage die of ``hit`` counts, as its damage tells. SRD 5.2 Divine Smite
+    is "damage from the attack", so what lifts the dice of the one lifts those of the other."""
+    if hit is None:
+        return None
+    dealt = None
+    for event in reversed(live.event_log):
+        if event is hit:
+            break
+        if isinstance(event, DamageApplied) and event.target_id == hit.target_id:
+            dealt = event
+    if dealt is None or dealt.roll is None:
+        return None
+    return max((group.minimum for group in dealt.roll.dice), default=None)
+
+
 def _lacks_its_hit(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """Whether this is a spell that goes with a hit and its target was not just hit so
     by its caster."""
-    spell = get_lib_loader().get_spell(intent.spell_id) if intent.spell_id else None
-    if intent.intent_type != "cast_spell" or spell is None or follows_a_hit(spell) is None:
+    spell = _spell_cast_by(intent)
+    if spell is None or follows_a_hit(spell) is None:
         return False
     return not any(
         _named_ids(intent) == [hit.target_id] and _goes_with(spell, hit)
@@ -14012,12 +7848,12 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
 
 
 def _is_dying(live: _LiveCombat, entity_id: str | None) -> bool:
-    """Whether somebody can be made Stable: a character with 0 Hit Points, neither dead
-    nor Stable. A monster dies at 0 Hit Points."""
+    """Whether somebody can be made Stable: a creature that makes death saves, with 0 Hit
+    Points, neither dead nor Stable. Any other dies at 0 Hit Points."""
     target = _find_combatant(live, entity_id) if entity_id else None
     return (
         target is not None
-        and target.entity_type == "Character"
+        and _makes_death_saves(target)
         and target.is_alive
         and live.tracked_hp.get(target.entity_id, target.hp_current) <= 0
         and not DeathSaveState.from_dict(target.death_saves or {}).is_stable
@@ -14078,7 +7914,7 @@ def _cast_target_invalid_failure(
 # has a casting time of an action or use a feature or magic item that requires
 # a Magic action to be activated." The corpus does not mark which features or
 # items need it, so every Action-costed cast, item use and feature use counts,
-# except a feature activity that replaces an attack (``_economy_intent_type``).
+# except what replaces an attack (``_economy_intent_type``).
 # Of the resolved feature activities only Divine Spark costs an Action, and it
 # is "a Magic action".
 _MAGIC_ACTION_INTENTS: Final[frozenset[IntentType]] = frozenset(
@@ -14093,25 +7929,40 @@ _DAMAGE_RESISTANCE_TRAIT: Final = "dr:"
 # replace one of your attacks with an exhalation". The exhalation is one swing
 # of the Attack action: it starts that action if none is under way, and an
 # Extra Attack swing remains after it. One per Attack action
-# (``_second_exhalation_failure``); Action Surge's extra action is another
-# Attack action, which may hold one more.
+# (``_second_replacement_failure``); Action Surge's extra action is another
+# Attack action, which may hold one more. SRD 5.2 Acid, Alchemist's Fire, Holy
+# Water, Net and Oil say the same of throwing one.
 _ATTACK_REPLACING_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
     {("breath-weapon", "dxCRYmNSSGp6L2yh"), ("breath-weapon", "iyK44COq6gbdbkc2")}
 )
+_ATTACK_REPLACING_ITEMS: Final[Mapping[str, str]] = {
+    "acid": "PnWlLChqr5JsfCJC",
+    "alchemists-fire": "NVclbplLi9uFhKQE",
+    "holy-water": "ArV3jMOIvfj5c5y9",
+    "net": "3u15g2fvhp6MyN5O",
+    "oil": "FoeoumkYcnAsGCRo",
+}
 
 
 _UNARMED_OPTIONS: Final[frozenset[IntentType]] = frozenset({"grapple", "shove"})
 
 
+def _replaces_an_attack(intent: PlayerIntent) -> str | None:
+    """The feature or the item whose use replaces one attack of the Attack action
+    (``_ATTACK_REPLACING_ACTIVITIES``, ``_ATTACK_REPLACING_ITEMS``), else ``None``."""
+    if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
+        return intent.feature_id
+    slug = (intent.intent_type == "use_item" and intent.item_id) or ""
+    item = get_lib_loader().get_item(slug) if slug in _ATTACK_REPLACING_ITEMS else None
+    used = _item_activities(item, intent.activity_id) if item is not None else []
+    return slug if [a.id for a in used] == [_ATTACK_REPLACING_ITEMS.get(slug)] else None
+
+
 def _economy_intent_type(intent: PlayerIntent) -> IntentType:
-    """The intent kind the action economy charges: ``attack`` for a feature
-    activity that replaces one attack of the Attack action
-    (``_ATTACK_REPLACING_ACTIVITIES``) and for the two options of an Unarmed Strike
-    besides damage, the intent's own kind otherwise."""
-    if (
-        intent.intent_type in _UNARMED_OPTIONS
-        or (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES
-    ):
+    """The intent kind the action economy charges: ``attack`` for what replaces one
+    attack of the Attack action (``_replaces_an_attack``) and for the two options of
+    an Unarmed Strike besides damage, the intent's own kind otherwise."""
+    if intent.intent_type in _UNARMED_OPTIONS or _replaces_an_attack(intent) is not None:
         return "attack"
     return intent.intent_type
 
@@ -14148,16 +7999,13 @@ def _consume_action_budget(
     else an Action Surge extra action); a free ``special`` activation pays nothing."""
     if cost.is_free_action:
         return _current_actor(live)
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            if cost.is_bonus_action:
-                update: dict[str, Any] = {"bonus_action_available": False}
-            elif cost.is_reaction_cast:
-                update = {"reaction_available": False}
-            else:
-                update = _action_payment(c, intent_type)
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    if cost.is_bonus_action:
+        payment: dict[str, Any] = {"bonus_action_available": False}
+    elif cost.is_reaction_cast:
+        payment = {"reaction_available": False}
+    else:
+        payment = _action_payment(_current_actor(live), intent_type)
+    _update_combatant(live, actor_id, **payment)
     return _current_actor(live)
 
 
@@ -14201,27 +8049,18 @@ def _action_economy_gate_failure(
     """
     if intent.intent_type == "pass":
         return None
+    unpaid = CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="no_action_economy"
+    )
     if is_bonus_action:
-        if not current.bonus_action_available:
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
-        return None
+        return None if current.bonus_action_available else unpaid
     if is_reaction_cast:
-        if not current.reaction_available:
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
-        return None
+        return None if current.reaction_available else unpaid
     intent_type = _economy_intent_type(intent)
     extra_action = _extra_action_funds(current, intent_type)
     if intent_type == "attack":
         if current.attacks_remaining <= 0 and not extra_action:
-            if intent.intent_type == "use_feature":
+            if _replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
@@ -14242,7 +8081,7 @@ def _action_economy_gate_failure(
         # (``attack_action_engaged`` True) skip this: the Action was
         # already paid for, or soft-consumed, by the first swing.
         if not current.attack_action_engaged and not current.action_available and not extra_action:
-            if intent.intent_type == "use_feature":
+            if _replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
@@ -14253,11 +8092,7 @@ def _action_economy_gate_failure(
         return None
     if not current.action_available and not extra_action:
         if intent.intent_type == "cast_spell":
-            return CastFailed(
-                actor_id=current.entity_id,
-                spell_id=intent.spell_id or "",
-                reason="no_action_economy",
-            )
+            return unpaid
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={current.entity_id!r} has no Action remaining this turn",
@@ -14265,23 +8100,22 @@ def _action_economy_gate_failure(
     return None
 
 
-def _second_exhalation_failure(
+def _second_replacement_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
-    """``CastFailed(reason="no_action_economy")`` for a Breath Weapon
-    exhalation in an Attack action that already holds one: SRD 5.2, "you can
-    replace one of your attacks with an exhalation". An exhalation that starts
+    """``CastFailed(reason="no_action_economy")`` for a Breath Weapon exhalation, or
+    a second flask of the same kind, in an Attack action that already holds one: SRD
+    5.2, "you can replace one of your attacks with an exhalation". One that starts
     a new Attack action (none under way, or its attacks spent and an Action
     Surge extra action left) passes. ``None`` otherwise."""
-    if (intent.feature_id, intent.activity_id) not in _ATTACK_REPLACING_ACTIVITIES:
-        return None
+    replacing = _replaces_an_attack(intent)
     same_action = current.attack_action_engaged and current.attacks_remaining > 0
-    if same_action and current.entity_id in live.exhalations:
+    if same_action and replacing in live.attacks_replaced.get(current.entity_id, ()):
         return CastFailed(actor_id=current.entity_id, spell_id="", reason="no_action_economy")
     return None
 
 
-def _consume_attack_budget(live: _LiveCombat, actor_id: str, current: Combatant) -> Combatant:
+def _consume_attack_budget(live: _LiveCombat, actor_id: str) -> Combatant:
     """SRD §Extra Attack — soft-consume the Action for a main-hand attack:
     the Action is spent only on the FIRST swing of a multi-attack
     sequence (``attack_action_engaged`` False); a later swing this Action
@@ -14292,29 +8126,27 @@ def _consume_attack_budget(live: _LiveCombat, actor_id: str, current: Combatant)
     Attack action on an extra action, with fresh swings. The first swing
     takes the Action's count as it stands (C21: a form adopted earlier this
     turn)."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            if not c.attack_action_engaged or c.attacks_remaining <= 0:
-                # A new Attack action: it holds no exhalation yet.
-                live.exhalations.discard(actor_id)
-            if not c.attack_action_engaged:
-                update: dict[str, Any] = {
-                    **_action_payment(c, "attack"),
-                    "attack_action_engaged": True,
-                    # The count is read as the Action is taken: a form adopted
-                    # earlier this turn (Wild Shape is a Bonus Action) swings
-                    # with the form's count.
-                    "attacks_remaining": _attacks_per_action(live, c) - 1,
-                }
-            elif c.attacks_remaining > 0:
-                update = {"attacks_remaining": c.attacks_remaining - 1}
-            else:
-                update = {
-                    **_action_payment(c, "attack"),
-                    "attacks_remaining": _attacks_per_action(live, c) - 1,
-                }
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    c = _current_actor(live)
+    if not c.attack_action_engaged or c.attacks_remaining <= 0:
+        # A new Attack action: nothing has replaced an attack of it yet.
+        live.attacks_replaced.pop(actor_id, None)
+    if not c.attack_action_engaged:
+        update: dict[str, Any] = {
+            **_action_payment(c, "attack"),
+            "attack_action_engaged": True,
+            # The count is read as the Action is taken: a form adopted
+            # earlier this turn (Wild Shape is a Bonus Action) swings
+            # with the form's count.
+            "attacks_remaining": _attacks_per_action(live, c) - 1,
+        }
+    elif c.attacks_remaining > 0:
+        update = {"attacks_remaining": c.attacks_remaining - 1}
+    else:
+        update = {
+            **_action_payment(c, "attack"),
+            "attacks_remaining": _attacks_per_action(live, c) - 1,
+        }
+    _update_combatant(live, actor_id, **update)
     return _current_actor(live)
 
 
@@ -14384,7 +8216,7 @@ def _is_offhand_attack_swing(
 
 
 def _consume_offhand_attack_budget(
-    live: _LiveCombat, actor_id: str, current: Combatant, weapon: Weapon | None
+    live: _LiveCombat, actor_id: str, weapon: Weapon | None
 ) -> Combatant:
     """SRD 5.2 §Two-Weapon Fighting — the off-hand swing spends the Bonus
     Action, NOT the per-Action attack budget: ``attacks_remaining`` is left
@@ -14406,10 +8238,7 @@ def _consume_offhand_attack_budget(
     update: dict[str, bool] = {"offhand_attack_spent": True}
     if not _is_nick_weapon(weapon):
         update["bonus_action_available"] = False
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update=update)
-            break
+    _update_combatant(live, actor_id, **update)
     return _current_actor(live)
 
 
@@ -14479,6 +8308,16 @@ def _feature_activity_failure(
             reason = "no_slot"
         elif _feature_use_spent(live, current.entity_id, _FONT_OF_MAGIC) == 0:
             reason = "nothing_to_regain"
+    elif intent.feature_id == _STUNNING_STRIKE[0]:
+        reason = _stunning_strike_failure(live, current, intent.target_id)
+    elif intent.feature_id == _OPEN_HAND:
+        if current.open_hand_on != intent.target_id:
+            reason = "no_qualifying_hit"
+    elif intent.feature_id == _SACRED_WEAPON[0]:
+        reason = _sacred_weapon_failure(current, intent.weapon_id)
+    elif intent.feature_id == _STEADY_AIM[0]:
+        if _moved_this_turn(live, current.entity_id):
+            reason = "already_moved"
     elif selected == _LAY_ON_HANDS_REMOVE_POISON:
         # ``_feature_target_failure`` already refused a missing or dead target.
         target = _find_combatant(live, intent.target_id) if intent.target_id else None
@@ -14487,6 +8326,127 @@ def _feature_activity_failure(
     if reason is None:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason=reason)
+
+
+def _stunning_strike_failure(
+    live: _LiveCombat, current: Combatant, target_id: str | None
+) -> Literal["no_action_economy", "no_qualifying_hit"] | None:
+    """SRD 5.2 Stunning Strike: "Once per turn when you hit a creature with a
+    Monk weapon or an Unarmed Strike". The hit is one of the last attack's."""
+    if current.stunning_strike_used_this_turn:
+        return "no_action_economy"
+    if not any(
+        hit.target_id == target_id
+        and hit.weapon_id is not None
+        and is_monk_weapon(get_lib_loader().get_weapon(hit.weapon_id))
+        for hit in _last_hits(live, current.entity_id)
+    ):
+        return "no_qualifying_hit"
+    return None
+
+
+def _after_stunning_strike(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent, pre_event_count: int
+) -> None:
+    """ "On a successful save, the target's Speed is halved until the start of
+    your next turn, and the next attack roll made against the target before
+    then has Advantage." """
+    if intent.feature_id != _STUNNING_STRIKE[0] or intent.target_id is None:
+        return
+    if any(
+        isinstance(event, SaveRolled) and event.target_id == intent.target_id and event.succeeded
+        for event in live.event_log[pre_event_count:]
+    ):
+        _update_combatant(
+            live, intent.target_id, speed_halved_by=actor_id, open_to_attack_by=actor_id
+        )
+        _clamp_movement_budget(live, intent.target_id)
+
+
+def _after_open_hand(
+    live: _LiveCombat,
+    actor_id: str,
+    intent: PlayerIntent,
+    pre_event_count: int,
+    funding: AttackFunding,
+) -> None:
+    """SRD 5.2 Open Hand Technique. An attack opens it on the creature it hit when Flurry
+    of Blows granted it, and closes it on any other. Push: "The target must succeed on a
+    Strength saving throw or be pushed up to 15 feet away from you", here the whole way."""
+    since = live.event_log[pre_event_count:]
+    if intent.intent_type == "attack":
+        hit = funding == "flurry" and any(
+            isinstance(event, AttackRolled) and event.attacker_id == actor_id and event.is_hit
+            for event in since
+        )
+        _update_combatant(live, actor_id, open_hand_on=intent.target_id if hit else None)
+    elif (intent.feature_id, intent.activity_id) == _PUSH and intent.target_id is not None:
+        saved = next(event for event in since if isinstance(event, SaveRolled))
+        if not saved.succeeded:
+            push_combatant(live, intent.target_id, live.actor_zone[actor_id], 15)
+
+
+def _sacred_weapon_failure(
+    current: Combatant, weapon_id: str | None
+) -> Literal["invalid_weapon", "no_attack_action"] | None:
+    """SRD 5.2 Sacred Weapon: "When you take the Attack action, you can expend
+    one use of your Channel Divinity to imbue one Melee weapon that you are
+    holding". The Attack action must be under way or still to be had."""
+    weapon = get_lib_loader().get_weapon(weapon_id) if weapon_id else None
+    if (
+        weapon is None
+        or weapon.slug == _UNARMED_STRIKE
+        or not weapon.weapon_category.endswith("_melee")
+        or (current.equipment and weapon.slug not in current.equipment)
+    ):
+        return "invalid_weapon"
+    under_way = current.attack_action_engaged and current.attacks_remaining > 0
+    if not (current.action_available or current.extra_actions_remaining or under_way):
+        return "no_attack_action"
+    return None
+
+
+def _imbue_weapon(live: _LiveCombat, actor_id: str, weapon_id: str) -> None:
+    """SRD 5.2 Sacred Weapon, "For 10 minutes or until you use this feature
+    again". The weapon's light and ending it early are not modelled."""
+    older = _live_effect(live, actor_id, _SACRED_WEAPON_EFFECT_ID)
+    if older is not None:
+        _expire_effect(live, older, "remove_ieffect")
+    _emit(
+        live,
+        EffectApplied(
+            effect=ActiveEffect(
+                id=_SACRED_WEAPON_EFFECT_ID,
+                name="Sacred Weapon",
+                origin=f"cast:sacred_weapon:{actor_id}",
+                target_id=actor_id,
+                duration=ActiveEffectDuration(rounds=100),
+                flags={_SACRED_WEAPON_FLAG: weapon_id},
+                source=EffectSource(kind="feature", id=_SACRED_WEAPON[0], name="Sacred Weapon"),
+            )
+        ),
+    )
+
+
+def _sacred_to_hit(live: _LiveCombat, attacker: Combatant, weapon: Weapon | None) -> int:
+    """ "You add your Charisma modifier to attack rolls you make with that weapon
+    (minimum bonus of +1)"."""
+    if not _imbued_with(live, attacker.entity_id, weapon):
+        return 0
+    return max(1, ability_modifier_of(attacker, "cha"))
+
+
+def _moved_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+    """Whether the creature has walked or teleported since the turn started.
+    Standing up is no move, and nor is being pushed."""
+    for event in reversed(live.event_log):
+        if isinstance(event, TurnStarted):
+            break
+        if isinstance(event, ActorMoved) and event.actor_id == actor_id:
+            return True
+        if isinstance(event, CombatantMoved) and event.actor_id == actor_id and not event.forced:
+            return True
+    return False
 
 
 # SRD 5.2 Lay on Hands: "you can touch a creature". Its corpus activities give
@@ -14502,6 +8462,10 @@ _CREATURE_TARGET_ACTIVITIES: Final[Mapping[tuple[str, str], bool]] = {
     ("bardic-inspiration", "dnd5eactivity000"): False,
     ("channel-divinity-cleric", "UdbUwbvrWwgDuNy9"): False,
     ("channel-divinity-cleric", "OY9UrTXvlRL0JUoI"): False,
+    _STUNNING_STRIKE: False,
+    _ADDLE: False,
+    _PUSH: False,
+    _TOPPLE: False,
     ("lay-on-hands", "gXZh9aGHcywV9huC"): True,
     _LAY_ON_HANDS_REMOVE_POISON: True,
 }
@@ -14660,9 +8624,27 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
       the invocation's ``use_cost``); a converted slot is expended, and its
       level in Sorcery Points is regained, no more than were expended.
     * Lay on Hands, Remove Poison: the target's Poisoned condition ends.
+    * Patient Defense and Step of the Wind with a Focus Point
+      (``_take_monks_focus``).
+    * Steady Aim: Advantage on the next attack roll of the turn, and Speed 0.
     """
     actor_id = current.entity_id
     selected = (intent.feature_id, intent.activity_id)
+    if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
+        _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+        return
+    if intent.feature_id == _STUNNING_STRIKE[0]:
+        _update_combatant(live, actor_id, stunning_strike_used_this_turn=True)
+        return
+    if intent.feature_id == _OPEN_HAND:
+        _update_combatant(live, actor_id, open_hand_on=None)
+        return
+    if intent.feature_id == _SACRED_WEAPON[0]:
+        _imbue_weapon(live, actor_id, intent.weapon_id or "")
+        return
+    if intent.feature_id == _STEADY_AIM[0]:
+        _update_combatant(live, actor_id, steady_aim=True, speed_held=True, movement_remaining=0)
+        return
     if selected == _FONT_OF_MAGIC_CREATE and intent.slot_level is not None:
         pool = live.spell_slots_by_entity.setdefault(actor_id, {})
         pool[intent.slot_level] = int(pool.get(intent.slot_level, 0)) + 1
@@ -14674,6 +8656,35 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
         _remove_condition(live, intent.target_id, "poisoned")
 
 
+def _take_monks_focus(live: _LiveCombat, actor_id: str, *, patient: bool) -> None:
+    """SRD 5.2 Monk's Focus, with a Focus Point, as one Bonus Action. Patient
+    Defense: "both the Disengage and the Dodge actions". Step of the Wind: "both
+    the Disengage and Dash actions". Heightened Focus adds to Patient Defense
+    "Temporary Hit Points equal to two rolls of your Martial Arts die"; taking a
+    creature along with Step of the Wind, and the doubled jump, are not
+    modelled."""
+    _update_combatant(live, actor_id, disengaging_this_turn=True)
+    monk = _current_actor(live)
+    if patient:
+        _update_combatant(live, actor_id, dodging=True)
+        die = _scale_values_of(monk).get("monk.die")
+        if isinstance(die, str) and _HEIGHTENED_FOCUS in _granted_feature_slugs(monk):
+            two = roll_expr(f"2{die}" if die.startswith("d") else die, live.rng)
+            _emit(live, TempHpApplied(target_id=actor_id, amount=two))
+        return
+    movement = _dashed_movement(live, monk)
+    _update_combatant(live, actor_id, movement_remaining=movement)
+    live.dashes_this_turn += 1
+    _emit(
+        live,
+        DashTaken(
+            actor_id=actor_id,
+            doubled_movement_remaining=movement,
+            budget_consumed="bonus_action",
+        ),
+    )
+
+
 def _remove_condition(live: _LiveCombat, target_id: str, condition: ConditionType) -> None:
     """End ``condition`` on ``target_id``, and unlink it from any effect that
     imposed it, so that effect's later end does not remove it again."""
@@ -14681,15 +8692,6 @@ def _remove_condition(live: _LiveCombat, target_id: str, condition: ConditionTyp
     for identity, conditions in live.conditions_by_effect.items():
         if identity[0] == target_id and condition in conditions:
             live.conditions_by_effect[identity] = [c for c in conditions if c != condition]
-
-
-def _update_combatant(live: _LiveCombat, entity_id: str, **fields: Any) -> None:
-    """Write ``fields`` onto ``entity_id``'s initiative slot (``model_copy``), so
-    later reads of ``live.initiative`` see them."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == entity_id:
-            live.initiative[idx] = c.model_copy(update=fields)
-            return
 
 
 def _classify_attack_funding(
@@ -14763,19 +8765,19 @@ def _consume_intent_budget(
 ) -> Combatant:
     """Spend what pays for ``intent`` and return the refreshed current actor
     (``current`` is a stale snapshot). A non-attack intent spends its classified
-    Action / Bonus Action / Reaction; an attack, or a feature activity that
-    replaces one (``_economy_intent_type``), spends what ``funding`` names:
+    Action / Bonus Action / Reaction; an attack, or what replaces one
+    (``_economy_intent_type``), spends what ``funding`` names:
     the Attack action's soft-consume, the Light extra attack's Bonus Action
     (none with Nick), one owed Flurry strike, or the Bonus Action."""
     if _economy_intent_type(intent) != "attack":
         return _consume_action_budget(live, actor_id, cost, intent.intent_type)
     if funding == "action":
-        refreshed = _consume_attack_budget(live, actor_id, current)
-        if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
-            live.exhalations.add(actor_id)
+        refreshed = _consume_attack_budget(live, actor_id)
+        if (replacing := _replaces_an_attack(intent)) is not None:
+            live.attacks_replaced.setdefault(actor_id, set()).add(replacing)
         return refreshed
     if funding == "light_offhand":
-        return _consume_offhand_attack_budget(live, actor_id, current, weapon)
+        return _consume_offhand_attack_budget(live, actor_id, weapon)
     if funding == "flurry":
         _update_combatant(
             live, actor_id, flurry_strikes_remaining=current.flurry_strikes_remaining - 1
@@ -14825,30 +8827,97 @@ def _grant_action_surge(live: _LiveCombat, actor_id: str, intent: PlayerIntent) 
     )
 
 
-def _record_light_weapon_swing(
-    live: _LiveCombat, actor_id: str, current: Combatant, weapon_slug: str
-) -> Combatant:
-    """Record ``weapon_slug`` as this turn's main-hand Light-weapon swing so
-    ``_twf_window_open`` opens for a same-turn off-hand Bonus Action swing
-    (SRD 5.2 §Two-Weapon Fighting)."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"light_weapon_swing_slug": weapon_slug})
-            break
-    return _current_actor(live)
+def _spell_cast_by(intent: PlayerIntent) -> Spell | None:
+    """The spell a ``cast_spell`` intent names; ``None`` for any other intent and
+    for an id nothing has."""
+    if intent.intent_type != "cast_spell":
+        return None
+    return get_lib_loader().get_spell(intent.spell_id or "")
 
 
-def _record_loading_weapon_fired(live: _LiveCombat, actor_id: str, current: Combatant) -> Combatant:
-    """Record that this turn's one permitted Loading-weapon shot has been
-    fired (SRD 5.2 Loading), closing the window for any further same-turn
-    attack attempt with a Loading weapon (checked pre-budget in
-    ``submit_player_intent``). Reset to False at the actor's own
-    TurnStarted."""
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == actor_id:
-            live.initiative[idx] = c.model_copy(update={"loading_weapon_fired_this_turn": True})
-            break
-    return _current_actor(live)
+def _spell_from_item(intent: PlayerIntent) -> Spell | None:
+    """The spell a ``use_item`` casts (``_delegated_cast``); ``None`` for any other intent
+    and for an item that casts none."""
+    if intent.intent_type != "use_item" or not intent.item_id:
+        return None
+    item = get_lib_loader().get_item(intent.item_id)
+    if item is None:
+        return None
+    delegated = _delegated_cast(intent, _item_activities(item, intent.activity_id))
+    return delegated[0] if delegated is not None else None
+
+
+# What an item's text leaves of a spell's options, by name. SRD 5.2 Potion of
+# Diminution: "you gain the 'reduce' effect of the Enlarge/Reduce spell".
+_ITEM_SPELL_OPTIONS: Final = {
+    "potion-of-diminution": "Reduced",
+    "potion-of-growth": "Enlarged",
+}
+
+
+def _spell_option_of(intent: PlayerIntent) -> str | None:
+    """Which of ``cast_options`` a cast takes, by the caster or from an item."""
+    if intent.intent_type == "cast_spell":
+        return intent.activity_id
+    fixed = _ITEM_SPELL_OPTIONS.get(intent.item_id or "")
+    spell = _spell_from_item(intent) if fixed else None
+    if spell is None:
+        return intent.spell_option_id
+    return next(option.id for option in cast_options(spell) if option.name == fixed)
+
+
+def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+    """The refusal for a cast, by the caster or from an item, that chooses what the spell
+    doesn't offer: ``invalid_damage_type`` (``damage_choices``, and an item without its
+    ``resistance_choices``), ``unsupported_activity`` (``cast_options``). One of the
+    ``pre_resolution_gates``: nothing is spent."""
+    refused = CastFailed(
+        actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="invalid_damage_type"
+    )
+    resistances = _resistances_offered(intent)
+    if resistances and intent.damage_type not in resistances:
+        return refused
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    if spell is None:
+        return None
+    offered = damage_choices(spell)
+    if offered and intent.damage_type is not None and intent.damage_type not in offered:
+        return refused
+    if intent.spell_option_id is not None and intent.spell_option_id not in {
+        option.id for option in cast_options(spell)
+    }:
+        return refused.model_copy(update={"reason": "unsupported_activity"})
+    return None
+
+
+def _with_the_resistance_chosen(activity: Any, intent: PlayerIntent) -> Any:
+    """The activity without the Resistances that weren't asked for."""
+    resistances = _resistances_offered(intent)
+    others = {effect for kind, effect in resistances.items() if kind != intent.damage_type}
+    if not others:
+        return activity
+    kept = [ref for ref in activity.effects if ref.id not in others]
+    return activity.model_copy(update={"effects": kept})
+
+
+def _resistances_offered(intent: PlayerIntent) -> dict[str, str]:
+    """``resistance_choices`` of the item a ``use_item`` names."""
+    item = get_lib_loader().get_item(intent.item_id or "")
+    return resistance_choices(item) if intent.intent_type == "use_item" and item else {}
+
+
+def _chosen_spell_damage(intent: PlayerIntent) -> dict[str, str]:
+    """``ActivityResolutionContext.damage_type_choices`` for a spell whose caster chooses
+    the type (``damage_choices``)."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    if spell is None or intent.damage_type is None or not damage_choices(spell):
+        return {}
+    return {activity.id: str(intent.damage_type) for activity in spell.activities}
+
+
+def _asked_level(asked: PlayerIntent | _PendingReaction, spell: Spell) -> int:
+    """The level to cast ``spell`` at: the one asked for, else its own."""
+    return asked.slot_level if asked.slot_level is not None else spell.level
 
 
 def _slot_available(live: _LiveCombat, entity_id: str, slot_level: int) -> bool:
@@ -14867,10 +8936,13 @@ def _slotless_cast_available(
     you regain the ability to cast it in that way when you finish a Long
     Rest." True when ``spell``, cast at its own level, is one ``caster`` casts
     at will, or one of its slotless casts with a use left in the
-    ``custom_counters`` tally: as many uses as it is named."""
+    ``custom_counters`` tally: as many uses as it is named. A Hex or Hunter's
+    Mark whose creature has fallen moves on without a slot, too (``_marks_to_move``)."""
     if slot_level != spell.level:
         return False
     if spell.slug in caster.at_will_casts:
+        return True
+    if spell.slug in _marks_to_move(live, caster.entity_id):
         return True
     counters = live.custom_counters_by_entity.get(caster.entity_id, {})
     spent = counters.get(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell.slug}", {}).get("spent", 0)
@@ -14881,10 +8953,11 @@ def _cast_payable(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
     """Can ``caster`` pay for a leveled ``spell`` at ``slot_level``: its
     slotless cast, else a slot (``_slot_available``)? Never below the spell's
     own level (SRD 5.2 Spell Slots: "you expend a slot of that spell's level or
-    higher")."""
+    higher"), and never with a second slot in one turn, a Reaction's included (SRD 5.2:
+    "On a turn, you can expend only one spell slot to cast a spell")."""
     return slot_level >= spell.level and (
         _slotless_cast_available(live, caster, spell, slot_level)
-        or _slot_available(live, caster.entity_id, slot_level)
+        or (not caster.spent_slot_this_turn and _slot_available(live, caster.entity_id, slot_level))
     )
 
 
@@ -14894,6 +8967,10 @@ def _pay_for_cast(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
     using any spell slots you have." The slotless cast goes first because a
     slot can pay for any spell and the slotless cast only for this one.
     Returns ``False`` and spends nothing when neither is available."""
+    if slot_level == spell.level and spell.slug in _marks_to_move(live, caster.entity_id):
+        return True
+    if spell.level > 0:
+        _update_combatant(live, caster.entity_id, cast_leveled_spell_this_turn=True)
     if _slotless_cast_available(live, caster, spell, slot_level):
         if spell.slug in caster.at_will_casts:
             return True
@@ -14901,7 +8978,10 @@ def _pay_for_cast(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level
         counter = counters.setdefault(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell.slug}", {"spent": 0})
         counter["spent"] = counter.get("spent", 0) + 1
         return True
-    return _take_spell_slot(live, caster.entity_id, slot_level)
+    if not _take_spell_slot(live, caster.entity_id, slot_level):
+        return False
+    _update_combatant(live, caster.entity_id, spent_slot_this_turn=True)
+    return True
 
 
 def _spend_countered_slotless_cast(
@@ -14912,7 +8992,7 @@ def _spend_countered_slotless_cast(
     pays for (``_pay_for_cast`` spends that before a slot) still spends it."""
     spell = get_lib_loader().get_spell(intent.spell_id or "")
     if spell is not None and spell.level > 0:
-        slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+        slot_level = _asked_level(intent, spell)
         if _slotless_cast_available(live, caster, spell, slot_level):
             _pay_for_cast(live, caster, spell, slot_level)
 
@@ -14976,19 +9056,21 @@ def _uncastable_failure(
     cantrip asked for at a slot level (a caller bug, never silently demoted). One of
     ``submit_player_intent``'s ``pre_resolution_gates``, so it comes before a
     readied Counterspell can be drawn by a cast that was never going to
-    resolve, and nothing is spent."""
-    if intent.intent_type != "cast_spell" or not intent.spell_id:
-        return None
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
+    the turn is in the way."""
+    spell = _spell_cast_by(intent)
     if spell is None:
         return None
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     if intent.as_ritual:
         reason: CastFailedReason = "ritual_in_combat"
     elif (
         slot_level != 0 if spell.level == 0 else not _cast_payable(live, current, spell, slot_level)
     ):
-        reason = "no_slot"
+        held = slot_level >= spell.level > 0 and _slot_available(
+            live, current.entity_id, slot_level
+        )
+        reason = "slot_spent_this_turn" if held else "no_slot"
     else:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id, reason=reason)
@@ -15001,12 +9083,10 @@ def _spend_spell_slot(live: _LiveCombat, current: Combatant, intent: PlayerInten
     higher." The typed resolver walks the spell's own activities and never
     touches a slot, so this is the only place an on-turn cast is paid for.
     ``_uncastable_failure`` has refused one nothing can pay for."""
-    if intent.intent_type != "cast_spell" or not intent.spell_id:
-        return 0
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    spell = _spell_cast_by(intent)
     if spell is None or spell.level == 0:
         return 0
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     slotless = _slotless_cast_available(live, current, spell, slot_level)
     _pay_for_cast(live, current, spell, slot_level)
     return 0 if slotless else slot_level
@@ -15034,6 +9114,57 @@ def _bless_healer(live: _LiveCombat, current: Combatant, slot: int, since: int) 
         )
     ):
         _emit(live, HealingApplied(target_id=current.entity_id, amount=_LIFE_HEALING + slot))
+
+
+def _brutal_blows(
+    live: _LiveCombat, attacker_id: str, intent: PlayerIntent, actx: ActivityResolutionContext
+) -> None:
+    """The effects of a Brutal Strike (``combat.brutal_strike``) on the creature it hit."""
+    if "brutal_roll" in actx.spent_once:
+        _update_combatant(live, attacker_id, brutal_strike_used_this_turn=True)
+    target = _find_combatant(live, intent.target_id or "")
+    if "brutal_hit" not in actx.spent_once or target is None:
+        return
+    for blow in intent.brutal_strike:
+        if blow == FORCEFUL_BLOW:
+            push_combatant(live, target.entity_id, live.actor_zone[attacker_id], 15)
+        for left in left_by(blow, attacker_id, target.entity_id):
+            if target.entity_id in live.dead_ids:
+                break
+            # "A target can be affected by only one Hamstring Blow at a time - the most recent
+            # one", and the barbarian's own earlier blow of another kind goes on no further.
+            for older in list(live.active_effects.get(target.entity_id, [])):
+                if older.id == left.id and (older.id == HAMSTRUNG or older.origin == left.origin):
+                    _expire_effect(live, older, "remove_ieffect")
+            _emit(live, EffectApplied(effect=left))
+    if FORCEFUL_BLOW in intent.brutal_strike and intent.target_zone_id is not None:
+        _follow_the_blow(live, attacker_id, target.entity_id, intent.target_zone_id)
+
+
+def _follow_the_blow(live: _LiveCombat, mover_id: str, target_id: str, destination: str) -> None:
+    """SRD 5.2 Forceful Blow: "You can then move up to half your Speed straight toward the
+    target without provoking Opportunity Attacks." To ``destination``, or not at all."""
+    mover = _find_combatant(live, mover_id)
+    here, there = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
+    if mover is None or here is None or there is None or _cell_feared(live, mover) == there:
+        return
+    way = live.topology.way_toward(here, there)
+    if destination not in way or destination in _occupied_cells(live, exclude=(mover_id,)):
+        return
+    path = [here, *way[: way.index(destination) + 1]]
+    barred, slow = _spaces_in_the_way(live, mover_id)
+    half = _effective_speed(mover, live) // 2
+    walked = _path_total_distance(live.topology, path, slow=slow)
+    if walked is None or walked > half or not barred.isdisjoint(path):
+        return
+    _update_combatant(live, mover_id, movement_remaining=half, disengaging_this_turn=True)
+    _walk_path(live, mover_id, path)
+    _update_combatant(
+        live,
+        mover_id,
+        movement_remaining=mover.movement_remaining,
+        disengaging_this_turn=mover.disengaging_this_turn,
+    )
 
 
 def _drain_life(live: _LiveCombat, current: Combatant, intent: PlayerIntent, since: int) -> None:
@@ -15082,12 +9213,10 @@ def _emit_spell_cast_for_on_turn_intent(
     reaches this) and emit its component metadata. No-op for non-cast intents
     or an unknown ``spell_id`` (mirrors every other lib-loader miss in this
     module — silently skip rather than raise)."""
-    if not (intent.intent_type == "cast_spell" and intent.spell_id):
-        return
-    spell = get_lib_loader().get_spell(intent.spell_id)
+    spell = _spell_cast_by(intent)
     if spell is None:
         return
-    slot_level = intent.slot_level if intent.slot_level is not None else spell.level
+    slot_level = _asked_level(intent, spell)
     _emit_spell_cast(live, actor_id, spell, slot_level)
 
 
@@ -15166,26 +9295,62 @@ def _item_spell_modifier(user: Combatant) -> int:
     return max((ability_modifier_of(user, cast("Ability", a)) for a in abilities if a), default=0)
 
 
-# The follow-ups of an action of their own that the data ships with no
-# activation, as (weapon, Foundry activity id): a swing never fires them. SRD 5.2
-# Staff of Power and Staff of the Magi, Retributive Strike: "You can take a Magic
-# action to break the staff over your knee or against a solid surface."
+# What the data ships with no activation and a swing never fires, as (weapon, Foundry
+# activity id): follow-ups of an action of their own. SRD 5.2 Staff of Power and Staff
+# of the Magi, Retributive Strike: "You can take a Magic action to break the staff over
+# your knee or against a solid surface"; Thunderous Greatclub, Earthquake: "As a Magic
+# action, you can strike the weapon against the ground".
 _NOT_SWING_RIDERS: Final[frozenset[tuple[str, str]]] = frozenset(
-    {("staff-of-power", "3CrTUVjWDAG17HYK"), ("staff-of-the-magi", "214FXhkTH9yenAGw")}
+    {
+        ("staff-of-power", "3CrTUVjWDAG17HYK"),
+        ("staff-of-the-magi", "214FXhkTH9yenAGw"),
+        ("thunderous-greatclub", "4bCa4M3YWvFBx4Hz"),
+        ("thunderous-greatclub", "hCBV3X0BsH2JPEJr"),
+        ("thunderous-greatclub", "yLcHX3mcjhGVnbPj"),
+    }
 )
+# SRD 5.2 Mace of Disruption: "When you hit a Fiend or an Undead with this magic weapon".
+_RIDES_ON_ONLY: Final = {"mace-of-disruption": frozenset({"fiend", "undead"})}
 
 
-def _rides_the_swing(weapon: Weapon, activity: Any) -> bool:
+def _rides_the_swing(weapon: Weapon, activity: Any, target_type: str | None) -> bool:
     """Whether an ``attack`` with this activity's weapon fires it. SRD 5.2
-    §Making an Attack: the swing fires the weapon's attacks and the riders the
-    hit triggers, which carry no activation of their own (a Mace of
+    §Making an Attack: the swing fires the weapon's attack and what every hit
+    brings about, which carries no activation of its own (a Mace of
     Disruption's save). Any other activity the wielder activates (a Trident of
     Fish Command's Dominate Beast, a Mace of Terror's Wave of Terror) is a use
-    of the item, priced and charged through ``use_item``; so are the
-    ``_NOT_SWING_RIDERS``, which should state one and don't."""
+    of the item, priced and charged through ``use_item``; so is what a hit
+    lets the wielder spend a charge or a daily use on (Staff of Withering: "you
+    can expend 1 charge"), and so are the ``_NOT_SWING_RIDERS``."""
     if (weapon.slug, activity.id) in _NOT_SWING_RIDERS:
         return False
-    return activity.kind == "attack" or not activity.activation.type
+    only = _RIDES_ON_ONLY.get(weapon.slug)
+    if only is not None and activity.kind != "attack" and (target_type or "").lower() not in only:
+        return False
+    return activity.kind == "attack" or not (
+        activity.activation.type or activity.consumption.targets
+    )
+
+
+# Which attack a swing makes with a weapon of several, by name; every other weapon's
+# first. SRD 5.2 Mace of Smiting: "The bonus increases to +3 when you use the weapon to
+# attack a Construct"; Dwarven Thrower: "When you hit with a ranged attack using this
+# weapon".
+_ATTACK_ON_A_CONSTRUCT: Final = {"mace-of-smiting": "Attack Construct"}
+_THROWN_ATTACK: Final = {"dwarven-thrower": "Throw"}
+
+
+def _swung_activities(weapon: Weapon, target_type: str | None, *, thrown: bool) -> list[Any]:
+    """What one swing of ``weapon`` resolves: one attack, since the attacks of a weapon
+    with several are alternatives (the Rod of Lordly Might's buttons), and what rides on
+    it (``_rides_the_swing``)."""
+    riding = [a for a in weapon.activities if _rides_the_swing(weapon, a, target_type)]
+    attacks = [a for a in riding if a.kind == "attack"]
+    wanted = _THROWN_ATTACK.get(weapon.slug) if thrown else None
+    if (target_type or "").lower() == "construct":
+        wanted = _ATTACK_ON_A_CONSTRUCT.get(weapon.slug)
+    chosen = next((a for a in attacks if a.name == wanted), attacks[0] if attacks else None)
+    return [a for a in riding if a.kind != "attack" or a is chosen]
 
 
 def _item_activities(item: Any, activity_id: str | None) -> list[Any]:
@@ -15207,13 +9372,15 @@ def _resolve_intent_activities(
     *,
     stat_block_slug: str | None = None,
     target_type: str | None = None,
+    thrown: bool = False,
 ) -> _ResolvedActivities:
     """Fetch the typed entity for the intent's kind from the lib loader and
     collect the activities the resolver will walk. This is the sole PC
     resolution path.
     ``stat_block_slug`` is the stat block an ``attack`` naming
     ``stat_block_action_id`` swings from (``_current_stat_block_slug``);
-    ``target_type`` the creature type of a cast's target, once it is known."""
+    ``target_type`` the creature type of a cast's or a swing's target, once it is known;
+    ``thrown`` says that the target is beyond a swing's reach."""
     cast_spell: Spell | None = None
     fetched_weapon: Weapon | None = None
     activities: list[Any] = []
@@ -15231,9 +9398,7 @@ def _resolve_intent_activities(
         fetched_weapon = get_lib_loader().get_weapon(intent.weapon_id)
         if fetched_weapon is not None:
             fetched_weapon = _wielded(fetched_weapon, caster)
-            activities = [
-                a for a in fetched_weapon.activities if _rides_the_swing(fetched_weapon, a)
-            ]
+            activities = _swung_activities(fetched_weapon, target_type, thrown=thrown)
             # SRD §Weapon Attacks — most mundane weapons ship the AttackActivity
             # on ``Weapon.activities``; a handful of magic weapons whose attack
             # rides their base weapon ship empty activities. Synthesize one from
@@ -15269,7 +9434,10 @@ def _resolve_intent_activities(
         if fetched_item is not None:
             source_passive_effects = list(fetched_item.passive_effects)
             effect_source = EffectSource(kind="item", id=fetched_item.slug, name=fetched_item.name)
-            activities = _item_activities(fetched_item, intent.activity_id)
+            activities = [
+                _with_the_resistance_chosen(activity, intent)
+                for activity in _item_activities(fetched_item, intent.activity_id)
+            ]
             item_spell_modifier = _item_spell_modifier(caster)
             # SRD 5.2 Spells Cast from Items: a spell the item casts uses the
             # user's spellcasting ability. A monster's or an NPC's item use
@@ -15284,10 +9452,13 @@ def _resolve_intent_activities(
         # the resolved activity + its PassiveEffect riders.
         assert feature_invocation is not None
         # A Rage extension or a Wild Shape leave resolves nothing: the Rage it
-        # extends is already on the caster, and the form's end is committed.
+        # extends is already on the caster, and the form's end is committed. Nor
+        # does what the orchestrator carries out itself (``_CARRIED_OUT_HERE``).
         activities = (
             []
-            if feature_invocation.extends_rage or feature_invocation.leaves_form
+            if feature_invocation.extends_rage
+            or feature_invocation.leaves_form
+            or (intent.feature_id, feature_invocation.activities[0].id) in _CARRIED_OUT_HERE
             else feature_invocation.activities
         )
         source_passive_effects = feature_invocation.passive_effects
@@ -15391,28 +9562,31 @@ def _unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = _resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
-    ctx = build_activity_context(
-        current,
-        [],
-        rng=random.Random(0),  # nosec B311 - a scratch stream, never the combat's
-        event_emitter=lambda _event: None,
-        slot_level=intent.slot_level,
-        base_spell_level=spell.level if spell is not None else None,
-        spellcasting_ability=resolved.spellcasting_ability,
-        concentration=False,
-        source_passive_effects=resolved.source_passive_effects,
-        spell_book=_build_cast_spell_book(resolved.activities),
-        passive_damage_modifiers={},
-        save_modifiers={},
-        scale_values=_scale_values_of(current),
-        class_levels=_class_levels(current),
-        cast_level_override=_item_cast_level_override(intent),
-        activities_state_own_dc=not casts_spell,
-        item_user_abilities=resolved.item_user_abilities,
-        item_spell_modifier=resolved.item_spell_modifier,
-        item_uses_remaining=_item_uses_remaining(live, current.entity_id, intent),
+    # Only an active effect can give a bonus that the engine can't read.
+    payload = _build_hydration_payload(live) if any(live.active_effects.values()) else {}
+    error = _formula_error(
+        lambda: build_activity_context(
+            current,
+            [],
+            **_scratch_context_args(),
+            slot_level=intent.slot_level,
+            base_spell_level=spell.level if spell is not None else None,
+            spellcasting_ability=resolved.spellcasting_ability,
+            concentration=False,
+            source_passive_effects=resolved.source_passive_effects,
+            spell_book=_build_cast_spell_book(resolved.activities),
+            passive_damage_modifiers=payload.get("passive_damage_modifiers", {}),
+            save_modifiers=payload.get("save_modifiers", {}),
+            scale_values=_scale_values_of(current),
+            class_levels=_class_levels(current),
+            cast_level_override=_item_cast_level_override(intent),
+            activities_state_own_dc=not casts_spell,
+            item_user_abilities=resolved.item_user_abilities,
+            item_spell_modifier=resolved.item_spell_modifier,
+            item_uses_remaining=_item_uses_remaining(live, current.entity_id, intent),
+        ),
+        resolved.activities,
     )
-    error = unresolvable_formula(resolved.activities, ctx)
     if error is None and casts_spell and any(map(_swings_a_weapon, resolved.activities)):
         error = ValueError("the spell's attack is made with a weapon, which a cast does not name")
     if error is None:
@@ -15430,6 +9604,46 @@ def _unresolvable_formula_failure(
     )
 
 
+def _unreadable_bonus_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``AttackFailed(reason="no_attack")`` for an ``attack`` to which an active effect
+    gives a bonus the engine can't read, ``None`` otherwise. A creature's own attack is
+    refused for it too (``_monster_act_refused``). One of ``submit_player_intent``'s
+    ``pre_resolution_gates``: nothing is spent."""
+    if intent.intent_type != "attack" or not any(live.active_effects.values()):
+        return None
+    resolved = _resolve_intent_activities(
+        intent, None, current, stat_block_slug=_current_stat_block_slug(live, current.entity_id)
+    )
+    weapon = _enchanted_weapon(live, current, resolved.fetched_weapon)
+    error = _formula_error(
+        lambda: build_activity_context(
+            current,
+            [],
+            **_scratch_context_args(),
+            **_NO_SPELL,
+            stat_block_magnitudes=(
+                _own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
+            ),
+            **_pc_attack_context_kwargs(
+                live,
+                current,
+                [],
+                base_weapon=resolved.fetched_weapon,
+                weapon=weapon,
+                payload=_build_hydration_payload(live),
+            ),
+        ),
+        resolved.activities,
+        weapon,
+    )
+    if error is None:
+        return None
+    _LOGGER.warning("intent_attack_unresolvable slug=%s error=%s", intent.weapon_id, error)
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason="no_attack")
+
+
 def _swings_a_weapon(activity: Any) -> bool:
     """Whether a spell's activity is an attack whose damage is the weapon's own.
     SRD 5.2 True Strike: "you make one attack with the weapon used in the
@@ -15439,25 +9653,6 @@ def _swings_a_weapon(activity: Any) -> bool:
         and activity.damage.include_base
         and not activity.damage.parts
     )
-
-
-def _build_cast_spell_book(activities: Sequence[Any]) -> dict[str, Spell]:
-    """uuid -> Spell map for the ``cast`` activities among the resolved
-    intent's activities — the delegation seam a scroll/wand's ``CastActivity``
-    (``activities/cast.py``) looks its referenced spell up in. A miss (an
-    absent uuid, or one the lib can't resolve) stays out of the book; it is
-    never silent — ``resolve_cast`` logs ``cast_spell_unresolved`` on a
-    lookup failure."""
-    book: dict[str, Spell] = {}
-    loader = get_lib_loader()
-    for activity in activities:
-        uuid = getattr(getattr(activity, "spell", None), "uuid", "")
-        if not uuid or uuid in book:
-            continue
-        spell = loader.get_spell_by_uuid(uuid)
-        if spell is not None:
-            book[uuid] = spell
-    return book
 
 
 def _item_cast_level_override(intent: PlayerIntent) -> int | None:
@@ -15497,26 +9692,20 @@ def _item_cast_level_override(intent: PlayerIntent) -> int | None:
     return int(base_level) + (intent.charges_to_spend - base_cost)
 
 
-def _delegated_cast(
-    intent: PlayerIntent, activities: Sequence[Any]
-) -> tuple[Spell, int | None] | None:
-    """The spell a ``use_item`` casts, and the item's own printed cast level
-    (``None``: the spell's own), when its resolved activities are exactly one
-    ``cast`` whose spell the lib resolves; ``None`` otherwise.
-
-    SRD 5.2 Wand of Fireballs: "you can expend ... charges to cast Fireball";
-    the item's one cast targets as the spell it casts (its area, its darts).
-    The lookup is the one the ``cast`` handler's spell book uses
-    (``_build_cast_spell_book``)."""
-    if intent.intent_type != "use_item" or len(activities) != 1:
-        return None
-    [activity] = activities
-    if activity.kind != "cast":
-        return None
-    spell = get_lib_loader().get_spell_by_uuid(activity.spell.uuid)
-    if spell is None:
-        return None
-    return spell, activity.spell.level
+def _what_was_cast(
+    intent: PlayerIntent,
+    activities: Sequence[Any],
+    cast_spell: Spell | None,
+    actx: ActivityResolutionContext | None,
+) -> tuple[Spell | None, ActivityResolutionContext | None]:
+    """``cast_spell`` and its context, or the spell with an area that lasts (Spirit
+    Guardians, Web) that the item used casts, in the item's: its level and its DC."""
+    delegated = _delegated_cast(intent, activities)
+    if delegated is None or actx is None:
+        return cast_spell, actx
+    if lasting_emanation(delegated[0]) is None and lasting_ground(delegated[0]) is None:
+        return cast_spell, actx
+    return delegate_cast(activities[0], actx) or (cast_spell, actx)
 
 
 def _counted_cast(
@@ -15547,9 +9736,7 @@ def _spell_and_level(
     """The spell an intent casts and the level it is cast at
     (``_counted_cast``), or ``None``."""
     if intent.intent_type == "cast_spell" and cast_spell is not None:
-        return cast_spell, (
-            intent.slot_level if intent.slot_level is not None else cast_spell.level
-        )
+        return cast_spell, _asked_level(intent, cast_spell)
     delegated = _delegated_cast(intent, activities)
     if delegated is None:
         return None
@@ -15619,15 +9806,10 @@ def _count_scaled_targets(
         return None
     activity, n = counted
     targets = _named_targets(live, intent)
-    # A single implicit target on a damage-kind count activity (Magic Missile
-    # with a bare ``target_id``, no explicit ``target_ids``) fans every dart at
-    # that one creature: one shared damage roll applied N times.
-    if (
-        intent.target_ids is None
-        and len(targets) == 1
-        and getattr(activity, "kind", None) == "damage"
-    ):
-        targets = targets * n
+    # Magic Missile's darts go round the named creatures in turn until none is left, as
+    # beams do: one shared damage roll, applied once per dart.
+    if targets and activity.kind == "damage":
+        return [targets[i % len(targets)] for i in range(n)]
     return targets
 
 
@@ -15673,9 +9855,10 @@ def _resolve_targets(
         # ``target_id`` names.
         if intent.feature_id and activities and _activities_target_self(activities):
             targets = [current]
-        # So does an item's damage to its own user (Staff of Power's Retributive
-        # Strike: "you take Force damage").
-        if _item_damages_its_user(intent, activities):
+        # So does what an item does to its user alone: a Periapt of Health's Hit Points,
+        # Boots of Levitation, a Staff of Power's Retributive Strike ("you take Force
+        # damage").
+        if intent.intent_type == "use_item" and _activities_affect_self(activities):
             targets = [current]
         # SRD §Range: Self — an effect-bearing self/targetless buff (Shield,
         # Mirror Image, Disguise Self) names no foe, so the named-target filter
@@ -15690,7 +9873,81 @@ def _resolve_targets(
             and _spell_is_self_or_targetless(cast_spell, intent.target_id)
         ):
             targets = [current]
-    return targets
+        # A spell with range Self that has no area heals or guards its caster, from an
+        # item too (False Life, Shield).
+        cast = cast_spell or _spell_from_item(intent)
+        if (
+            not targets
+            and cast is not None
+            and cast.range.units == "self"
+            and not any(a.kind in ("attack", "damage", "save") for a in cast.activities)
+        ):
+            targets = [current]
+    # SRD 5.2 Calm Emotions: "Each Humanoid in a 20-foot-radius Sphere".
+    return [target for target in targets if can_affect(_whose_text(intent), target)]
+
+
+def _binding_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="target_invalid")`` for Manacles or a Chain on nobody, or on a
+    creature that nothing holds yet. One of the ``pre_resolution_gates``."""
+    if (
+        intent.intent_type != "use_item"
+        or (intent.item_id, intent.activity_id) not in ITEMS_THAT_BIND
+    ):
+        return None
+    target = _find_combatant(live, intent.target_id) if intent.target_id else None
+    if target is not None and can_be_bound(target):
+        return None
+    return CastFailed(actor_id=current.entity_id, spell_id="", reason="target_invalid")
+
+
+def _whose_text(intent: PlayerIntent) -> str:
+    """The slug of the spell or item whose text says whom ``intent`` can affect."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    return spell.slug if spell is not None else intent.item_id or ""
+
+
+def _wrong_creature_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """``CastFailed(reason="target_invalid")`` for a creature that the spell or item can do
+    nothing to (``spell_clauses.ONLY_ON``), and for an enemy where the spell affects only the
+    willing (SRD 5.2 Sequester). One of the ``pre_resolution_gates``."""
+    if intent.intent_type not in ("cast_spell", "use_item"):
+        return None
+    texts = (
+        _whose_text(intent),
+        intent.item_id or "",
+        f"{intent.item_id}:{intent.activity_id}",
+    )
+    named = [c for c in live.initiative if c.entity_id in _named_ids(intent)]
+    for creature in named:
+        unwilling = NOT_ON_THE_UNWILLING.intersection(texts) and _is_enemy(
+            live, current.entity_id, creature.entity_id
+        )
+        if unwilling or not all(can_affect(slug, creature) for slug in texts):
+            return CastFailed(
+                actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="target_invalid"
+            )
+    return None
+
+
+def _willing_ids(
+    intent: PlayerIntent, current: Combatant, activities: Sequence[Any]
+) -> frozenset[str]:
+    """Who chooses to fail the saves of ``intent``: those it names, and the caster of a
+    spell that hurts nobody on itself alone. SRD 5.2 Potion of Growth: "you gain the
+    'enlarge' effect", no save asked."""
+    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    itself = (
+        spell is not None
+        and set(_named_ids(intent)) <= {current.entity_id}
+        and _area_plan(intent, activities) is None
+        and not any(getattr(getattr(a, "damage", None), "parts", None) for a in spell.activities)
+    )
+    return frozenset(intent.willing_target_ids) | ({current.entity_id} if itself else set())
 
 
 # ── pre-armed reaction queue ─────────────────────────────────────
@@ -15804,6 +10061,8 @@ def _can_cast_as_reaction(live: _LiveCombat, reactor: Combatant) -> bool:
         reactor.is_alive
         and reactor.hp_current > 0
         and reactor.reaction_available
+        # Every spell a Reaction releases is level 1+ (Quickened Spell).
+        and not reactor.quickened_this_turn
         and reactor.entity_id not in live.transforms
         and _rage_effect(live, reactor.entity_id) is None
         and not conditions_block_actions(_condition_names(reactor))
@@ -15937,57 +10196,38 @@ def _pop_pending_reaction(
     return None
 
 
-def _resolve_readied_spell_cast(
-    live: _LiveCombat, reactor: Combatant, popped: _PendingReaction
-) -> None:
-    """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
-
-    Consumes the reactor's Reaction and pays for the spell (``_pay_for_cast``:
-    its slotless cast, else a slot), emits ``ReactionTriggered``,
-    then resolves the spell's own activities against the reactor as sole
-    target through the SAME typed resolver every on-turn cast uses — no
-    bespoke Shield-only mechanics. Any ``EffectApplied`` this produces on the
-    reactor with a round-scoped duration is registered for the off-turn
-    expiry fix (``reaction_effects_pending_expiry`` — see
-    ``docs/dev/reaction-queue.md``), since the reactor is by construction NOT
-    the active turn-actor when a reaction fires.
-    """
-    spell = get_lib_loader().get_spell(popped.spell_id or "")
-    if spell is None:
-        return
-
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == reactor.entity_id:
-            live.initiative[idx] = c.model_copy(update={"reaction_available": False})
-            break
-
-    slot_level = popped.slot_level if popped.slot_level is not None else spell.level
+def _cast_as_reaction(
+    live: _LiveCombat,
+    reactor: Combatant,
+    spell: Spell,
+    popped: _PendingReaction,
+    targets: list[Combatant],
+) -> ActivityResolutionContext:
+    """Take ``reactor``'s Reaction, pay for ``spell`` (``_pay_for_cast``: its
+    slotless cast, else a slot) and report both; the context its activities
+    resolve in against ``targets``."""
+    _update_combatant(live, reactor.entity_id, reaction_available=False)
+    slot_level = _asked_level(popped, spell)
     if spell.level > 0:
         _pay_for_cast(live, reactor, spell, slot_level)
-    # ``_emit_spell_cast`` normalises ``slot_level`` to ``None`` for a
-    # cantrip; ``slot_level`` here stays the raw popped/derived value the
-    # payment above used.
-
     _emit(
         live,
         ReactionTriggered(
-            actor_id=reactor.entity_id,
-            reaction_name=popped.spell_id or "",
-            trigger_event_uuid="",
+            actor_id=reactor.entity_id, reaction_name=spell.slug, trigger_event_uuid=""
         ),
     )
     _emit_spell_cast(live, reactor.entity_id, spell, slot_level)
-
-    spellcasting_ability = _spellcasting_ability_for(reactor, spell.slug)
-    payload = _build_hydration_payload(live, caster=reactor)
-    actx = build_activity_context(
+    if SpellComponent.VOCAL in spell.components:
+        _break_hide(live, reactor.entity_id)
+    payload = _build_hydration_payload(live)
+    return build_activity_context(
         reactor,
-        [reactor],
+        targets,
         rng=live.rng,
         event_emitter=_resolution_emitter(live, reactor),
         slot_level=slot_level,
         base_spell_level=spell.level,
-        spellcasting_ability=spellcasting_ability,
+        spellcasting_ability=_spellcasting_ability_for(reactor, spell.slug),
         concentration=spell.concentration,
         source_passive_effects=list(spell.passive_effects),
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
@@ -15999,11 +10239,9 @@ def _resolve_readied_spell_cast(
         save_modifiers=payload["save_modifiers"],
         check_modifiers=payload["check_modifiers"],
         d20_test_penalty=payload["d20_test_penalty"],
-        # C15: is_proficient_attack left on default (True) — this reaction
-        # path only resolves cast SaveActivity/DamageActivity from a Spell
-        # (Shield's own reaction cast), never an AttackActivity with a
-        # fetched Weapon, so the proficiency gate never applies here.
-        target_distance_ft=_target_distance_map(live, reactor.entity_id, [reactor]),
+        # C15: is_proficient_attack left on default (True): neither Shield nor
+        # Counterspell swings a weapon.
+        target_distance_ft=_target_distance_map(live, reactor.entity_id, targets),
         attacker_grappler_id=_condition_source_entity(live, reactor, "grappled"),
         legendary_resistance_armed=payload["legendary_resistance_armed"],
         legendary_resistances_remaining_by_entity=payload[
@@ -16011,9 +10249,30 @@ def _resolve_readied_spell_cast(
         ],
         undead_fortitude_holds=live.undead_fortitude_holds,
     )
+
+
+def _resolve_readied_spell_cast(
+    live: _LiveCombat, reactor: Combatant, popped: _PendingReaction
+) -> None:
+    """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
+
+    ``_cast_as_reaction``, then the spell's own activities against the reactor as
+    sole target through the SAME typed resolver every on-turn cast uses: no
+    bespoke Shield-only mechanics. Any ``EffectApplied`` this produces on the
+    reactor with a round-scoped duration is registered for the off-turn
+    expiry fix (``reaction_effects_pending_expiry`` — see
+    ``docs/dev/reaction-queue.md``), since the reactor is by construction NOT
+    the active turn-actor when a reaction fires.
+    """
+    spell = get_lib_loader().get_spell(popped.spell_id or "")
+    if spell is None:
+        return
+
+    actx = _cast_as_reaction(live, reactor, spell, popped, [reactor])
     pre_event_count = len(live.event_log)
-    for activity in cast_activities(spell):
-        resolve_activity(activity, actx, weapon=None)
+    if lasting_emanation(spell) is None:  # not on its caster: ``_raise_emanation``
+        for activity in cast_activities(spell):
+            resolve_activity(activity, actx, weapon=None)
 
     # A readied concentration spell concentrates like an on-turn cast.
     _fold_resolution_outcome(
@@ -16048,7 +10307,7 @@ def _readied_cast_eligible(
     spell = get_lib_loader().get_spell(pending.spell_id or "")
     if spell is None or spell.level == 0:
         return True
-    level = pending.slot_level if pending.slot_level is not None else spell.level
+    level = _asked_level(pending, spell)
     return _cast_payable(live, reactor, spell, level)
 
 
@@ -16139,17 +10398,14 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if counterspell is None:
         return False
     actor_id = current.entity_id
-    caster_zone = live.actor_zone.get(actor_id)
+    # A host's own content may give Counterspell no range in feet: then any distance will do.
+    range_ft = _range_ft(counterspell.range)
 
-    def _reaches(reactor: Combatant) -> bool:
-        range_ft = counterspell.range.value
-        reactor_zone = live.actor_zone.get(reactor.entity_id)
-        if range_ft is None or reactor_zone is None or caster_zone is None:
-            return True  # no geometry ⇒ no penalty (engine-wide convention)
-        return _in_range_with_los(live.topology, reactor_zone, caster_zone, int(range_ft))
+    def _in_range(reactor: Combatant) -> bool:
+        return range_ft is None or _reaches(live, reactor, current, range_ft)
 
     def _eligible(reactor: Combatant, pending: _PendingReaction) -> bool:
-        return _readied_cast_eligible(live, reactor, pending) and _reaches(reactor)
+        return _readied_cast_eligible(live, reactor, pending) and _in_range(reactor)
 
     popped = _pop_pending_reaction(
         live, "cast_spell", triggering_actor_id=actor_id, eligible=_eligible
@@ -16160,7 +10416,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
                 chosen
                 for c in list(live.initiative)
                 if _is_enemy(live, c.entity_id, actor_id)
-                and _reaches(c)
+                and _in_range(c)
                 and _combatant_can_see(live, c, current)
                 and (
                     chosen := _chosen_reaction(
@@ -16184,58 +10440,9 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     if save_activity is None:
         return False
 
-    # Counterspell is paid for (a slot, or its slotless cast) whether or not
-    # it succeeds — only the INTERRUPTED spell's slot is preserved, below.
-    for idx, c in enumerate(live.initiative):
-        if c.entity_id == reactor.entity_id:
-            live.initiative[idx] = c.model_copy(update={"reaction_available": False})
-            break
-    cs_level = popped.slot_level if popped.slot_level is not None else counterspell.level
-    if counterspell.level > 0:
-        _pay_for_cast(live, reactor, counterspell, cs_level)
-
-    _emit(
-        live,
-        ReactionTriggered(
-            actor_id=reactor.entity_id,
-            reaction_name=counterspell.slug,
-            trigger_event_uuid="",
-        ),
-    )
-    _emit_spell_cast(live, reactor.entity_id, counterspell, cs_level)
-
-    reactor_spellcasting_ability = _spellcasting_ability_for(reactor, counterspell.slug)
-    payload = _build_hydration_payload(live, caster=reactor)
-    actx = build_activity_context(
-        reactor,
-        [current],
-        rng=live.rng,
-        event_emitter=_resolution_emitter(live, reactor),
-        slot_level=cs_level,
-        base_spell_level=counterspell.level,
-        spellcasting_ability=reactor_spellcasting_ability,
-        concentration=False,
-        source_passive_effects=list(counterspell.passive_effects),
-        effect_source=EffectSource(kind="spell", id=counterspell.slug, name=counterspell.name),
-        # Monster/reaction paths don't delegate casts yet — PC-path
-        # delegation lives in _build_cast_spell_book; extending it here is a
-        # recorded follow-up.
-        spell_book={},
-        passive_damage_modifiers=payload["passive_damage_modifiers"],
-        save_modifiers=payload["save_modifiers"],
-        check_modifiers=payload["check_modifiers"],
-        d20_test_penalty=payload["d20_test_penalty"],
-        target_distance_ft=_target_distance_map(live, reactor.entity_id, [current]),
-        # C15: is_proficient_attack left on default (True) — Counterspell
-        # resolves a SaveActivity, never an AttackActivity with a fetched
-        # Weapon, so the proficiency gate never applies here.
-        attacker_grappler_id=_condition_source_entity(live, reactor, "grappled"),
-        legendary_resistance_armed=payload["legendary_resistance_armed"],
-        legendary_resistances_remaining_by_entity=payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        undead_fortitude_holds=live.undead_fortitude_holds,
-    )
+    # Counterspell is paid for whether or not it succeeds, only the
+    # INTERRUPTED spell's slot is preserved, below.
+    actx = _cast_as_reaction(live, reactor, counterspell, popped, [current])
     pre_event_count = len(live.event_log)
     resolve_activity(save_activity, actx, weapon=None)
     _sync_legendary_resistance(live, pre_event_count)
@@ -16283,9 +10490,8 @@ async def _dispatch_turn_nonending_intent(
       keeps the actor on turn.
     * ``hide`` — SRD §Actions in Combat, Hide: gate on cover/obscurement,
       roll a DC 15 Dexterity (Stealth) check, grant Invisible on success.
-      Touches NO Action-economy budget (see
-      ``_handle_hide``'s docstring for the divergence from strict SRD
-      cost) and keeps the actor on turn.
+      Spends the Action where the host asked for it (``start_combat``'s
+      ``hide_takes_action``) and keeps the actor on turn.
     * ``stand_up`` — SRD 5.2 Prone, Restricted Movement: spend half Speed
       (rounded down) of movement to end Prone. Touches NO Action/Bonus
       Action budget — movement only — and keeps the actor on turn.
@@ -16306,7 +10512,7 @@ async def _dispatch_turn_nonending_intent(
         _handle_disengage(live, current, intent)
         return True
     if intent.intent_type == "drop_concentration":
-        _handle_drop_concentration(live, current, intent)
+        _handle_drop_concentration(live, current)
         return True
     if intent.intent_type == "hide":
         _handle_hide(live, current, intent)
@@ -16329,50 +10535,14 @@ def _pc_attack_context_kwargs(
 ) -> dict[str, Any]:
     """The ``build_activity_context`` keyword block a character's resolution
     shares between its on-turn intent (``submit_player_intent``) and its
-    opportunity attack (``_resolve_opportunity_attack``): every argument that
-    depends on the attacker, its targets (``geometry_targets``), the weapon it
-    swings (``base_weapon`` as fetched, ``weapon`` with its enchantments) and
-    the hydration ``payload`` — never on the intent. ``cover_origin`` is an
+    opportunity attack (``_resolve_opportunity_attack``):
+    ``_attacker_context_kwargs`` and every argument that depends on what only a
+    character has or on the weapon it swings (``base_weapon`` as fetched,
+    ``weapon`` with its enchantments), never on the intent. ``cover_origin`` is an
     area's point of origin, ``None`` for the attacker's own cell."""
-    target_unseen, attacker_unseen_by = _target_visibility_maps(live, current, geometry_targets)
-    attacker_invisibility_pierced_by, target_invisibility_pierced = _invisibility_pierced_maps(
-        live, current, geometry_targets
-    )
-    return {
-        "on_hit_extra_damage": _on_hit_extra_damage(live, current.entity_id),
-        "passive_damage_modifiers": payload["passive_damage_modifiers"],
-        "save_modifiers": payload["save_modifiers"],
-        "check_modifiers": payload["check_modifiers"],
-        "d20_test_penalty": payload["d20_test_penalty"],
-        # The degenerate case where an area's point of origin coincides with
-        # the target's own cell (a small sphere centred on the lone creature
-        # it affects) is handled inside ``_target_cover_map`` itself.
-        "target_cover": _target_cover_map(
-            live, current.entity_id, geometry_targets, origin_cell=cover_origin
-        ),
-        "target_distance_ft": _target_distance_map(live, current.entity_id, geometry_targets),
-        # SRD 5.2 §Actions in Combat — Dodge: per-target dodge-benefit flag
-        # folded into attack disadvantage (attack.py). C16b: *"any attack roll
-        # made against you has Disadvantage if you can see the attacker"* —
-        # the dodging target must also see THIS attacker (``current``).
-        "target_dodging": {
-            t.entity_id: _dodge_benefit_active(live, t) and _combatant_can_see(live, t, current)
-            for t in geometry_targets
-        },
-        # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll:
-        # per-target ally-of-attacker Help grant folded into attack
-        # advantage (attack.py); the one-use pop fires after resolution.
-        "target_help_advantage": _target_help_advantage_map(
-            live, current.entity_id, geometry_targets
-        ),
-        "attacker_grappler_id": _condition_source_entity(live, current, "grappled"),
-        "target_unseen": target_unseen,
-        "attacker_unseen_by": attacker_unseen_by,
-        "attacker_invisibility_pierced_by": attacker_invisibility_pierced_by,
-        "target_invisibility_pierced": target_invisibility_pierced,
-        # SRD 5.2 Frightened line-of-sight gate (C16b): PRE-RESOLVED
-        # attacker-own-perception flag.
-        "attacker_fear_source_in_sight": _fear_source_in_sight(live, current),
+    return _attacker_context_kwargs(
+        live, current, geometry_targets, payload, origin_cell=cover_origin
+    ) | {
         # The caster's ScaleValue magnitudes + class levels, pre-resolved at
         # the seam (loader access here): ``@scale.*`` /
         # ``@classes.<class>.levels`` formula tokens read these carriers.
@@ -16405,33 +10575,8 @@ def _pc_attack_context_kwargs(
         "target_beyond_normal_range": _target_beyond_normal_range_map(
             live, current.entity_id, weapon, geometry_targets
         ),
-        # SRD 5.2 "Ranged Attacks in Close Combat": per-ATTACKER
-        # flag folded into attack disadvantage (attack.py, "ranged_in_melee")
-        # for an effectively-ranged attack.
-        "attacker_ranged_in_melee": _hostile_adjacent_to_attacker(live, current),
-        # SRD 5.2 §Weapon Mastery — Vex / Sap: PRE-RESOLVED
-        # per-target vex-grant / per-attacker sap-mark flags, mirroring the
-        # Help geometry above. The one-use pops fire after resolution.
-        "attacker_vex_advantage": _attacker_vex_advantage_map(
-            live, current.entity_id, geometry_targets
-        ),
-        "attacker_sapped": current.entity_id in live.sap_marks,
-        # C18 §Monster action economy — Legendary Resistance sidecars:
-        # a PC attack/cast/item/feature can force a save on a monster
-        # target holding a pre-armed conversion.
-        "legendary_resistance_armed": payload["legendary_resistance_armed"],
-        "legendary_resistances_remaining_by_entity": payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        # C18 §Monster action economy — Undead Fortitude
-        # write-back handshake (see ``_LiveCombat.undead_fortitude_holds``):
-        # the live object itself, never a copy.
-        "undead_fortitude_holds": live.undead_fortitude_holds,
-        "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon),
-        # SRD 5.2 stat-block trait "Pack Tactics" holds whichever entry point
-        # drives its bearer: a form's (C21) or a host-driven monster's.
-        # ``attack.py`` applies it only to an attacker carrying the trait.
-        "pack_tactics_ally_adjacent": _pack_tactics_map(live, current, geometry_targets),
+        "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon)
+        + _sacred_to_hit(live, current, weapon),
     }
 
 
@@ -16469,11 +10614,144 @@ async def submit_player_intent(
         live.submitted_intent = None
 
 
+# A feature that goes with an attack or a cast rides it: the same intent names it
+# in ``feature_id``, and is otherwise the attack or cast it would be without.
+_RECKLESS_ATTACK: Final = "reckless-attack"
+_QUICKENED_SPELL: Final = "quickened-spell"
+_QUICKENED_COST: Final = 2  # Sorcery Points
+_RIDERS: Final = frozenset({("attack", _RECKLESS_ATTACK), ("cast_spell", _QUICKENED_SPELL)})
+
+
+def _split_rider(intent: PlayerIntent) -> tuple[PlayerIntent, str | None]:
+    """``intent`` without the feature riding it, and that feature."""
+    if (intent.intent_type, intent.feature_id) not in _RIDERS:
+        return intent, None
+    return intent.model_copy(update={"feature_id": None}), intent.feature_id
+
+
+def _rider_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> CombatEvent | None:
+    """Why the feature riding ``intent`` can't, before anything is spent."""
+    if rider == _QUICKENED_SPELL:
+        return _quickened_failure(live, current, intent)
+    if rider != _RECKLESS_ATTACK:
+        return None
+    reason: Literal["feature_not_granted", "not_first_attack"]
+    if rider not in _granted_feature_slugs(current):
+        reason = "feature_not_granted"
+    elif _attacked_this_turn(live, current.entity_id):
+        reason = "not_first_attack"
+    else:
+        return None
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
+
+
+def _brutal_strike_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> CombatEvent | None:
+    if intent.intent_type != "attack" or not intent.brutal_strike:
+        return None
+    reckless = current.reckless or rider == _RECKLESS_ATTACK
+    reason = brutal_strike_refusal(live, current, intent, reckless=reckless)
+    weapon = get_lib_loader().get_weapon(intent.weapon_id or "")
+    if reason is None and weapon is not None and not can_take_strength(weapon):
+        reason = "no_strength_attack"
+    if reason is None:
+        return None
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
+
+
+def _quickened_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+) -> CombatEvent | None:
+    """SRD 5.2 Quickened Spell: "When you cast a spell that has a casting time of
+    an action, you can spend 2 Sorcery Points to change the casting time to a
+    Bonus Action for this casting." """
+    spell = get_lib_loader().get_spell(intent.spell_id or "")
+    font = get_lib_loader().get_feature(_FONT_OF_MAGIC)
+    cap = _feature_use_cap(font, _uses_roll_data(current, _scale_values_of(current)))
+    reason: CastFailedReason
+    if _QUICKENED_SPELL not in _granted_feature_slugs(current):
+        reason = "feature_not_granted"
+    elif spell is None:
+        return None  # ``_unknown_content_failure`` refuses it
+    elif spell.casting_time.unit != CastingTimeUnit.ACTION:
+        reason = "not_an_action_spell"
+    elif current.cast_leveled_spell_this_turn:
+        reason = "leveled_spell_cast"
+    elif not _feature_spend_fits_cap(
+        live, current.entity_id, _FONT_OF_MAGIC, cap=cap, cost=_QUICKENED_COST
+    ):
+        reason = "no_uses_remaining"
+    else:
+        return None
+    return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id or "", reason=reason)
+
+
+def _leveled_spell_of(current: Combatant, intent: PlayerIntent) -> bool:
+    """Whether ``intent`` casts a spell of level 1 or higher."""
+    loader = get_lib_loader()
+    if intent.intent_type == "ready":
+        spell = loader.get_spell(intent.spell_id or "")
+    elif intent.intent_type == "cast_spell":
+        spell = _resolve_intent_activities(intent, None, current).cast_spell
+    elif intent.intent_type == "use_item":
+        # An item holds its spell in a ``cast`` activity, at its own printed level.
+        for activity in _resolve_intent_activities(intent, None, current).activities:
+            if activity.kind == "cast":
+                held = loader.get_spell_by_uuid(activity.spell.uuid)
+                if held is not None and (activity.spell.level or held.level) > 0:
+                    return True
+        return False
+    else:
+        return False
+    return spell is not None and spell.level > 0
+
+
+def _after_quickening_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+    if not current.quickened_this_turn or not _leveled_spell_of(current, intent):
+        return None
+    return CastFailed(
+        actor_id=current.entity_id,
+        spell_id=intent.spell_id or "",
+        reason="quickened_this_turn",
+    )
+
+
+def _attacked_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+    for event in reversed(live.event_log):
+        if isinstance(event, TurnStarted):
+            break
+        if isinstance(event, AttackRolled) and event.attacker_id == actor_id:
+            return True
+    return False
+
+
+def _take_rider(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> Combatant:
+    """Put the riding feature in force for the attack or cast about to be made,
+    and remember a cast of a level 1+ spell for Quickened Spell's sake."""
+    actor_id = current.entity_id
+    if _leveled_spell_of(current, intent):
+        _update_combatant(live, actor_id, cast_leveled_spell_this_turn=True)
+    if rider == _QUICKENED_SPELL:
+        _update_combatant(live, actor_id, quickened_this_turn=True)
+        _increment_feature_use(live, actor_id, _FONT_OF_MAGIC, _QUICKENED_COST)
+    if rider != _RECKLESS_ATTACK:
+        return _current_actor(live)
+    frenzy = "frenzy" in _granted_feature_slugs(current) and _rage_effect(live, actor_id)
+    _update_combatant(live, actor_id, reckless=True, frenzy_ready=bool(frenzy))
+    return _current_actor(live)
+
+
 async def _resolve_player_intent(
     live: _LiveCombat, current: Combatant, actor_id: str, intent: PlayerIntent
 ) -> None:
     """Refuse or resolve an ``intent`` whose actor may act now: the body of
     ``submit_player_intent``."""
+    intent, rider = _split_rider(intent)
     _reject_knock_out_not_melee(live, current, intent)
     _reject_ready_that_never_fires(intent)
 
@@ -16525,7 +10803,7 @@ async def _resolve_player_intent(
     # the turn like an Action so existing reaction-spell scenarios keep
     # working. The proper off-turn path will reject reactions through
     # this entrypoint.
-    action_cost = _classify_action_cost(intent, feature_invocation)
+    action_cost = _classify_action_cost(intent, feature_invocation, rider)
     cast_spell_for_timing = action_cost.cast_spell_for_timing
     is_bonus_action = action_cost.is_bonus_action
     is_reaction_cast = action_cost.is_reaction_cast
@@ -16571,19 +10849,26 @@ async def _resolve_player_intent(
     # (``_feature_activity_failure``: Font of Magic's slot level and slot, Lay
     # on Hands' Remove Poison target) -> a cast or an item use naming a spell or
     # item the dataset does not hold (``_unknown_content_failure``) -> an attack
-    # with nothing to roll (``_no_attack_failure``) -> a cast or item use whose
+    # with nothing to roll (``_no_attack_failure``) or with a bonus that cannot be
+    # read (``_unreadable_bonus_failure``) -> a cast or item use whose
     # formulas cannot be evaluated (``_unresolvable_formula_failure``) -> a cast
     # nothing can pay for, or a Ritual (``_uncastable_failure``) -> more named
     # creatures than a counted spell affects (``_over_count_targets_failure``).
     # The first gate whose failure-builder returns a non-``None`` event wins; that
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
+        lambda: _rider_failure(live, current, intent, rider),
+        lambda: _brutal_strike_failure(live, current, intent, rider),
+        lambda: _after_quickening_failure(current, intent),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
+        lambda: _item_out_of_range_failure(live, actor_id, intent),
         lambda: _attack_out_of_range_failure(live, actor_id, intent),
         lambda: _loading_weapon_already_fired_failure(current, actor_id, intent, attack_weapon),
         lambda: _charmed_target_failure(live, actor_id, current, intent),
         lambda: _cast_target_invalid_failure(live, current, actor_id, intent),
         lambda: _stabilizing_failure(live, actor_id, intent),
+        lambda: _binding_failure(live, current, intent),
+        lambda: _wrong_creature_failure(live, current, intent),
         lambda: _area_target_failure(live, current, actor_id, intent, feature_invocation),
         lambda: _action_surge_failure(current, intent),
         lambda: _feature_target_failure(live, actor_id, intent, feature_invocation),
@@ -16594,9 +10879,11 @@ async def _resolve_player_intent(
         lambda: _feature_activity_failure(live, current, intent),
         lambda: _feature_out_of_range_failure(live, actor_id, intent, feature_invocation),
         lambda: _feature_damage_type_failure(current, intent, feature_invocation),
-        lambda: _second_exhalation_failure(live, current, intent),
+        lambda: _second_replacement_failure(live, current, intent),
         lambda: _unknown_content_failure(current, intent),
+        lambda: _spell_choice_failure(current, intent),
         lambda: _no_attack_failure(current, intent),
+        lambda: _unreadable_bonus_failure(live, current, intent),
         lambda: _unresolvable_formula_failure(live, current, intent),
         lambda: _uncastable_failure(live, current, intent),
         lambda: _over_count_targets_failure(live, current, intent),
@@ -16616,19 +10903,14 @@ async def _resolve_player_intent(
     # within 5 feet of you". Gate BEFORE any budget is consumed — same
     # placement discipline as the ``pre_resolution_gates`` tuple above (spell
     # range / weapon reach / Charmed / cast target_invalid), so a rejected
-    # Help spends no Action and leaves the turn untouched. Split out (like
-    # ``_set_dodging``) purely to keep this dispatcher's cyclomatic
-    # complexity under the lint ceiling.
+    # Help spends no Action and leaves the turn untouched. Split out
+    # purely to keep this dispatcher's cyclomatic complexity under the lint
+    # ceiling.
     _reject_invalid_help_target(live, actor_id, intent)
 
-    # SRD 5.2 Unarmed Strike — Grapple: same reach-gate placement discipline
-    # as Help above. Split out purely to keep this dispatcher's cyclomatic
-    # complexity under the lint ceiling.
-    _reject_invalid_grapple_target(live, actor_id, intent)
-
-    # SRD 5.2 Unarmed Strike — Shove: same reach-gate placement discipline
-    # as Grapple above.
-    _reject_invalid_shove_target(live, actor_id, intent)
+    # SRD 5.2 Unarmed Strike, Grapple and Shove: same reach-gate placement
+    # discipline as Help above.
+    _reject_invalid_unarmed_option_target(live, actor_id, intent)
 
     # SRD 5.2 "Ending a Grapple" — an ``escape_grapple`` intent from an actor
     # that nothing holds has nothing to escape from. Gated BEFORE any budget is
@@ -16651,16 +10933,17 @@ async def _resolve_player_intent(
             spell_id=intent.spell_id,
             target_id=intent.target_id,
             item_id=intent.item_id,
-            feature_id=intent.feature_id,
+            feature_id=rider or intent.feature_id,
         ),
     )
+    current = _take_rider(live, current, intent, rider)
 
     # SRD §Actions in Combat — Dodge / Help / Unarmed Strike Grapple/Shove /
     # "Ending a Grapple". Every one is Action-cost (already spent above),
     # resolves no activities of its own, and ends the turn immediately; each
     # target/actor-state gate already ran before any budget was touched
-    # (``_reject_invalid_help_target`` / ``_reject_invalid_grapple_target`` /
-    # ``_reject_invalid_shove_target`` / ``_named_escape``). Collapsed into
+    # (``_reject_invalid_help_target`` / ``_reject_invalid_unarmed_option_target`` /
+    # ``_named_escape``). Collapsed into
     # one dispatch call — see ``_dispatch_simple_turn_ending_intent``'s
     # docstring.
     if _dispatch_simple_turn_ending_intent(live, current, actor_id, intent):
@@ -16749,6 +11032,8 @@ async def _resolve_player_intent(
         current,
         stat_block_slug=_current_stat_block_slug(live, current.entity_id),
         target_type=aimed_at.creature_type if aimed_at is not None else None,
+        thrown=aimed_at is not None
+        and not _reaches(live, current, aimed_at, current.melee_reach_ft),
     )
     activities = resolved.activities
     cast_spell = resolved.cast_spell
@@ -16758,6 +11043,7 @@ async def _resolve_player_intent(
     # SRD 5.2 §Areas of Effect — an intent whose save, damage or heal activity
     # carries a template resolves against the creatures that area affects
     # (``_area_targets``); any other intent resolves against its named target.
+    placed_since = len(live.event_log)
     targets = _resolve_targets(live, current, intent, activities, cast_spell)
 
     # SRD §Reactions — drain any pending target-owned reactions (Shield)
@@ -16770,7 +11056,7 @@ async def _resolve_player_intent(
     # The orchestrator already owns the per-entity passive sidecars; project
     # them once and hand the two dicts ``build_activity_context`` needs in
     # (it stays pure — no orchestrator import, no double-compute).
-    payload = _build_hydration_payload(live, caster=current)
+    payload = _build_hydration_payload(live)
 
     # SRD Shield — *"...and you take no damage from Magic Missile."* Inject
     # the transient, spell-slug-scoped force carve-out into THIS payload only
@@ -16835,6 +11121,8 @@ async def _resolve_player_intent(
         use_versatile_damage = intent.two_handed and _versatile_grip_applies(
             fetched_weapon, _primary_distance_ft
         )
+        casting = _spell_and_level(intent, activities, cast_spell)
+        source = cast_spell or _spell_from_item(intent)
         actx = build_activity_context(
             current,
             targets,
@@ -16846,6 +11134,13 @@ async def _resolve_player_intent(
             concentration=cast_spell.concentration if cast_spell is not None else False,
             source_passive_effects=resolved.source_passive_effects,
             effect_source=resolved.effect_source,
+            settled_saves=_settled_saves(
+                live,
+                current,
+                source.slug if source is not None else intent.item_id or "",
+                targets,
+                payload["save_modifiers"],
+            ),
             activity_source_id=intent.weapon_id or intent.stat_block_action_id,
             # ``spell_book`` is the Foundry-uuid → Spell map a ``CastActivity``
             # delegates through (scroll/wand casting a referenced spell) — the
@@ -16906,8 +11201,24 @@ async def _resolve_player_intent(
             # own ``attack`` only (``_reject_knock_out_not_melee`` vetted it).
             knock_out=intent.knock_out and intent.intent_type == "attack",
             knock_out_exempt_ids=frozenset(live.summons),
-            damage_type_choices=_feature_damage_type_choices(current, intent, feature_invocation),
+            # A character has no alignment here: ``damage_type`` "necrotic" says
+            # that an evil one casts Spirit Guardians.
+            damage_type_choices=(
+                _feature_damage_type_choices(current, intent, feature_invocation)
+                | _chosen_spell_damage(intent)
+                | _damage_by_alignment(
+                    casting[0] if casting else None, evil=intent.damage_type == "necrotic"
+                )
+            ),
             healing_minimums=_feature_healing_minimums(intent, feature_invocation),
+            # "Each time you hit with it, you cause it to deal its normal damage
+            # type or Radiant damage", chosen with the attack.
+            weapon_damage_type=(
+                "radiant"
+                if intent.damage_type == "radiant"
+                and _imbued_with(live, current.entity_id, resolved.fetched_weapon)
+                else None
+            ),
             **_pc_attack_context_kwargs(
                 live,
                 current,
@@ -16922,26 +11233,31 @@ async def _resolve_player_intent(
                 cover_origin=_area_cover_origin(live, current.entity_id, intent, activities),
             ),
         )
+        followed = _hit_followed(live, actor_id, intent, cast_spell)
         actx = replace(
             actx,
             hit_reaction=_shield_reaction(live, current),
-            willing_ids=frozenset(intent.willing_target_ids),
+            willing_ids=_willing_ids(intent, current, activities),
+            spell_option_id=_spell_option_of(intent),
+            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
             healing_bonus=(
                 _LIFE_HEALING + slot_spent
                 if slot_spent and _DISCIPLE_OF_LIFE in _granted_feature_slugs(current)
                 else 0
             ),
+            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
+            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
+            affinity=affinity(live, current, cast_spell),
+            strike=strike(live, current, intent, fetched_weapon),
+            brutal_dice=brutal_strike_dice(current, intent),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
+            heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
                 actx.variables | {"in_crit": 1}
-                if cast_spell is not None
-                and follows_a_hit(cast_spell)
-                and any(
-                    hit.is_crit and hit.target_id == intent.target_id
-                    for hit in _last_hits(live, actor_id)
-                )
+                if followed is not None and followed.is_crit
                 else actx.variables
             ),
+            attack_die_floor=_die_floor_of(live, followed),
         )
         with _simultaneous_volley(
             live, simultaneous=_strikes_simultaneously(intent, activities, cast_spell)
@@ -16993,6 +11309,10 @@ async def _resolve_player_intent(
         # save/damage resolution so the push never perturbs the seeded roll
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
+        _repel(live, current, intent, pre_event_count)
+        _brutal_blows(live, actor_id, intent, actx)
+        _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
+        _after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 
         # SRD 5.2 §Two-Weapon Fighting — after a resolved MAIN-HAND swing
         # (never the off-hand swing itself) with a Light weapon, record its
@@ -17007,7 +11327,8 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LIGHT in fetched_weapon.properties
         ):
-            current = _record_light_weapon_swing(live, actor_id, current, fetched_weapon.slug)
+            _update_combatant(live, actor_id, light_weapon_swing_slug=fetched_weapon.slug)
+            current = _current_actor(live)
 
         # SRD 5.2 Loading — after ANY resolved swing (main-hand or off-hand)
         # with a Loading weapon, mark the actor's one-fire-per-turn cap so a
@@ -17020,15 +11341,17 @@ async def _resolve_player_intent(
             and fetched_weapon is not None
             and WeaponProperty.LOADING in fetched_weapon.properties
         ):
-            current = _record_loading_weapon_fired(live, actor_id, current)
+            _update_combatant(live, actor_id, loading_weapon_fired_this_turn=True)
+            current = _current_actor(live)
 
     _apply_teleport(live, current, intent, activities)
     if _stabilizes(intent) and intent.target_id is not None:
         _emit(live, Stabilized(target_id=intent.target_id))
 
-    # SRD §Concentration — the concentration anchor, then C13's writeback of
-    # ``Combatant.concentration_effect_id`` and its persistent lifecycle links
+    # SRD §Concentration — the concentration anchor, then ``Combatant.concentration_effect_id``
+    # and the persistent lifecycle links
     # (concentration ownership, effect→condition bijection, ways out).
+    cast_spell, actx = _what_was_cast(intent, activities, cast_spell, actx)
     _fold_resolution_outcome(
         live,
         current,
@@ -17036,6 +11359,8 @@ async def _resolve_player_intent(
         actx=actx,
         pre_event_count=pre_event_count,
         concentration_max_rounds=_concentration_max_rounds(cast_spell),
+        spared_ids=intent.excluded_target_ids,
+        placed_since=placed_since,
     )
     _sync_legendary_resistance(live, pre_event_count)
 
@@ -17104,10 +11429,12 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer"). The step provokes when ``from_cell`` is within
-    that attack's reach, with line of sight and short of total cover, and
-    ``to_cell`` is not: reach is Chebyshev, so stepping around inside it never
-    provokes. A mover that took the Disengage action
+    can't attack the charmer"), under a monk's Addle or a Staggering Blow, or holding back
+    (``hold_opportunity_attacks``). Nobody takes it against an
+    Undead that their own side turned (``_spares_turned``). The step provokes when
+    ``from_cell`` is within that attack's reach, with line of sight and short of
+    total cover, and ``to_cell`` is not: reach is Chebyshev, so stepping around
+    inside it never provokes. A mover that took the Disengage action
     this turn provokes nothing, from either side ("Your movement doesn't
     provoke Opportunity Attacks for the rest of the turn").
     """
@@ -17123,7 +11450,7 @@ def _opportunity_attackers(
             continue
         if not reactor.is_alive or reactor.hp_current <= 0 or not reactor.reaction_available:
             continue
-        if conditions_block_actions(_condition_names(reactor)):
+        if reactor.holds_opportunity_attacks or conditions_block_actions(_condition_names(reactor)):
             continue
         reactor_cell = live.actor_zone.get(reactor_id)
         if reactor_cell is None or not _steps_away(live.topology, reactor_cell, from_cell, to_cell):
@@ -17139,6 +11466,10 @@ def _opportunity_attackers(
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
             continue
+        if any(_live_effect(live, reactor_id, e) for e in (_ADDLED_EFFECT_ID, OFF_BALANCE)):
+            continue
+        if _spares_turned(live, reactor_id, mover_id):
+            continue
         reactors.append(reactor_id)
     return reactors
 
@@ -17149,16 +11480,18 @@ def _steps_away(topology: GridTopology, here: str, from_cell: str, to_cell: str)
     return before is not None and after is not None and before < after
 
 
-def _walk_must_stop(live: _LiveCombat, mover_id: str) -> bool:
+def _walk_must_stop(live: _LiveCombat, mover_id: str, *, upright: bool = False) -> bool:
     """Whether a walk ends where its mover now stands: the mover left the
     initiative order (a summon at 0 HP), died, dropped to 0 HP, or its
-    effective Speed fell to 0 (SRD 5.2 Unconscious, Grappled: "Speed 0")."""
+    effective Speed fell to 0 (SRD 5.2 Unconscious, Grappled: "Speed 0"). One that set
+    out ``upright`` and fell Prone on the way stops too: it can crawl on or stand up."""
     mover = _find_combatant(live, mover_id)
     return (
         mover is None
         or mover_id in live.dead_ids
         or mover.hp_current <= 0
         or _effective_speed(mover, live) == 0
+        or (upright and "prone" in _condition_names(mover))
     )
 
 
@@ -17187,14 +11520,15 @@ def _fire_opportunity_attacks_on_step(
         mover = _find_combatant(live, mover_id)
         if reactor is None or mover is None:
             continue
-        if _opportunity_attack_refused(live, reactor, mover):
+        attack = _opportunity_attack_of(live, reactor, mover)
+        if attack is None or _opportunity_attack_refused(live, reactor, mover, attack):
             continue
         _emit(
             live,
             IntentSubmitted(actor_id=reactor_id, intent_type="reaction", target_id=mover_id),
         )
         _update_combatant(live, reactor_id, reaction_available=False)
-        _resolve_opportunity_attack(live, reactor, mover)
+        _resolve_opportunity_attack(live, reactor, mover, attack)
         # An attack's forced movement (the Push mastery) carried the mover
         # off from_cell: the walk ends where it landed, and later reactors
         # no longer see it leave their reach.
@@ -17261,14 +11595,14 @@ def _opportunity_attack_weapon(
     ]
     if len(attacks) < 2:
         return attacks[0] if attacks else None
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
 
     def expected(attack: _OpportunityAttack) -> float:
         weapon = cast(Weapon, _enchanted_weapon(live, reactor, attack.weapon))
         ctx = _weapon_opportunity_attack_context(
             live, reactor, mover, attack, weapon, payload, **_scratch_context_args()
         )
-        return expected_weapon_damage(attack.activities[0], ctx, weapon, mover.ac)
+        return expected_weapon_damage(attack.activities[0], ctx, weapon, mover)
 
     try:
         return max(attacks, key=expected)
@@ -17378,25 +11712,20 @@ def _weapon_opportunity_attack_context(
         targets,
         rng=rng,
         event_emitter=event_emitter,
-        slot_level=None,
-        base_spell_level=None,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
+        **_NO_SPELL,
         is_opportunity_attack=True,
         activity_source_id=attack.source_id,
+        knock_out_ids=_knocked_out_unasked(live, reactor, targets),
         **kwargs,
     )
 
 
-def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Combatant) -> bool:
-    """Whether the engine can't evaluate ``reactor``'s opportunity attack on
+def _opportunity_attack_refused(
+    live: _LiveCombat, reactor: Combatant, mover: Combatant, attack: _OpportunityAttack
+) -> bool:
+    """Whether the engine can't evaluate ``reactor``'s opportunity ``attack`` on
     ``mover``, reported if so (``_refuse_act``). Asked before the Reaction is
     spent."""
-    attack = _opportunity_attack_of(live, reactor, mover)
-    if attack is None:  # pragma: no cover - _opportunity_attackers skips it
-        return True
     slug = attack.source_id or attack.activities[0].id
     if attack.weapon is None:
         return _monster_act_refused(
@@ -17410,7 +11739,7 @@ def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Co
             mover,
             attack,
             weapon,
-            _build_hydration_payload(live, caster=reactor),
+            _build_hydration_payload(live),
             **_scratch_context_args(),
         ),
         attack.activities,
@@ -17421,17 +11750,16 @@ def _opportunity_attack_refused(live: _LiveCombat, reactor: Combatant, mover: Co
     return error is not None
 
 
-def _resolve_opportunity_attack(live: _LiveCombat, reactor: Combatant, mover: Combatant) -> None:
-    """Resolve ``reactor``'s opportunity attack (``_opportunity_attack_of``)
+def _resolve_opportunity_attack(
+    live: _LiveCombat, reactor: Combatant, mover: Combatant, attack: _OpportunityAttack
+) -> None:
+    """Resolve ``reactor``'s opportunity ``attack`` (``_opportunity_attack_of``)
     on ``mover`` through the activity context its own turn's attack uses —
     cover, Fighting Styles, Martial Arts, proficiency, enchantments, weapon
     mastery, Sneak Attack and the target's readied Shield — flagged
     ``is_opportunity_attack``. It is a Reaction, not the Attack action, so
     none of that action's own bookkeeping applies: no Cleave, no Light
     property extra attack, no Loading mark, no Bardic Inspiration die."""
-    attack = _opportunity_attack_of(live, reactor, mover)
-    if attack is None:  # pragma: no cover - _opportunity_attackers skips it
-        return
     if attack.weapon is None:
         _resolve_monster_attack_activities(
             live,
@@ -17447,7 +11775,7 @@ def _resolve_opportunity_attack(live: _LiveCombat, reactor: Combatant, mover: Co
     _drain_targeted_reactions(
         live, trigger="hit_by_attack", triggering_actor_id=reactor.entity_id, targets=targets
     )
-    payload = _build_hydration_payload(live, caster=reactor)
+    payload = _build_hydration_payload(live)
     pre_event_count = len(live.event_log)
     actx = _weapon_opportunity_attack_context(
         live,
@@ -17517,6 +11845,100 @@ def _take_monster_bonus_action(
             return
 
 
+def _help_the_dying(live: _LiveCombat, helper_id: str) -> bool:
+    """What an ally the engine plays does for its own side before it fights: a creature
+    that makes death saves lies dying, and the ally can walk to where it can help. It
+    casts a healing spell of a Bonus Action (a Priest's Divine Aid), and acts as usual
+    after that; else, if it is a Humanoid that doesn't want to flee, it tries first aid
+    (``_try_to_stabilize``). Whether that took its Action. The other side's creatures
+    leave theirs to the host."""
+    if helper_id not in live.party_ids:
+        return False
+    for fallen in [c for c in live.initiative if c.entity_id in live.party_ids]:
+        helper = _still_acting(live, helper_id)
+        if helper is None:
+            return False
+        if not _is_dying(live, fallen.entity_id) or fallen.entity_id == helper_id:
+            continue
+        for action, activity, spell in _healing_casts(live, helper):
+            reach = _spell_reach_ft(spell, helper, touch_ft=5)
+            healer = _walk_to_help(live, helper, fallen, reach or 0)
+            if healer is not None:
+                _cast_as_bonus_action(live, healer, fallen, action, activity, spell)
+                break
+        else:
+            if (
+                helper.creature_type == "humanoid"
+                and not _monster_is_fleeing(helper)
+                and (aide := _walk_to_help(live, helper, fallen, 5))
+            ):
+                _update_combatant(live, helper_id, action_available=False)
+                _emit(
+                    live,
+                    IntentSubmitted(
+                        actor_id=helper_id, intent_type="help", target_id=fallen.entity_id
+                    ),
+                )
+                _try_to_stabilize(live, aide, fallen.entity_id)
+                return True
+    return False
+
+
+# How much of its Hit Points a creature has left when an ally that can heal thinks of it.
+_BADLY_HURT = 0.25
+
+
+def _heal_the_wounded(live: _LiveCombat, healer_id: str) -> None:
+    """An ally the engine plays casts a healing spell of its Bonus Action, if it still has
+    both, on itself when it is badly hurt, else on the worst hurt of its side that it
+    reaches from where it stands. The dying came first (``_help_the_dying``)."""
+    healer = _still_acting(live, healer_id) if healer_id in live.party_ids else None
+    casts = _healing_casts(live, healer) if healer is not None else []
+    if healer is None or not casts:
+        return
+    hurt = [
+        c
+        for c in live.initiative
+        if c.entity_id in live.party_ids
+        and c.is_alive
+        and c.hp_current <= c.hp_max * _BADLY_HURT
+        and not _is_dying(live, c.entity_id)
+    ]
+    hurt.sort(key=lambda c: (c.entity_id != healer_id, c.hp_current / max(1, c.hp_max)))
+    for wounded in hurt:
+        for action, activity, spell in casts:
+            if _reaches(live, healer, wounded, _spell_reach_ft(spell, healer, touch_ft=5) or 0):
+                _cast_as_bonus_action(live, healer, wounded, action, activity, spell)
+                return
+
+
+def _cast_as_bonus_action(
+    live: _LiveCombat,
+    healer: Combatant,
+    target: Combatant,
+    action: MonsterAction,
+    activity: CastActivity,
+    spell: Spell,
+) -> None:
+    _update_combatant(live, healer.entity_id, bonus_action_available=False)
+    _resolve_monster_cast(live, healer, target, action, activity, spell)
+    _mark_monster_action_used(live, healer, action)
+
+
+def _walk_to_help(
+    live: _LiveCombat, helper: Combatant, fallen: Combatant, range_ft: int
+) -> Combatant | None:
+    """``helper`` within ``range_ft`` of ``fallen``, walking there without a Dash if it has
+    to; ``None`` when it can't get there, or an attack on the way stopped it."""
+    if not _reaches(live, helper, fallen, range_ft):
+        if not _walks_into_reach(live, helper, fallen, range_ft):
+            return None
+        there = live.actor_zone[fallen.entity_id]
+        _walk_path(live, helper.entity_id, _plan_closing_route(live, helper, there, range_ft).route)
+    now = _still_acting(live, helper.entity_id)
+    return now if now is not None and _reaches(live, now, fallen, range_ft) else None
+
+
 async def advance_monster_turn(
     handle: CombatHandle,
     *,
@@ -17541,7 +11963,9 @@ async def advance_monster_turn(
     fewest Hit Points, first in initiative order on a tie; when it can harm none, the
     one with the fewest that it can walk to. The pool is the party's members and the
     summons they own, a charmer excepted (``_select_monster_targets``). A creature
-    held in a Grapple that can harm nobody from there tries to escape.
+    held in a Grapple that can harm nobody from there tries to escape. An ally of the
+    party first helps a dying one (``_help_the_dying``), or with a healing spell left itself or a
+    badly hurt one (``_heal_the_wounded``), before it thinks of fleeing.
     ``target_id`` names the target instead: the monster walks toward it
     (Dashing when it must) and attacks it, or targets it with a stat-block
     cast. It must be in the same pool; any other id, and any id on a
@@ -17619,6 +12043,19 @@ async def advance_monster_turn(
         _run_uncommanded_summon_turn(live, current)
         return
 
+    if current.is_alive and current.hp_current > 0 and _turned_by(live, current.entity_id):
+        _run_from_turners(live, current)
+        current = _current_actor(live)
+
+    # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
+    # there is nobody to harm or to help.
+    lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
+    helped = False
+    if host_target is None and not lost:
+        helped = _help_the_dying(live, current.entity_id)
+        _heal_the_wounded(live, current.entity_id)
+    current = _current_actor(live)
+
     # Dead / unconscious monsters skip with a no-op record. A fleeing one joins
     # them below, once it has run.
     skip_to_record_pass = (
@@ -17638,7 +12075,7 @@ async def advance_monster_turn(
     # not flee the creature that has charmed you) and SRD-silent, but it is
     # a second consequence of this one filter.
     enemies = _select_monster_targets(live, current)
-    if not enemies:
+    if not enemies and host_target is None:
         skip_to_record_pass = True
 
     # ── Fleeing retreat ──────────────────────────────────────────
@@ -17651,16 +12088,13 @@ async def advance_monster_turn(
     # One that an enemy beside it has at bay fights from where it stands.
     current = _apply_monster_flee_stance(live, current, enemies)
     skip_to_record_pass = skip_to_record_pass or current.has_fled
-    # Its escape from what held it, before it ran, was its action.
-    escaping = current.has_fled and not current.action_available
+    # First aid, or its escape from what held it before it ran, was its action.
+    escaping = helped or (current.has_fled and not current.action_available)
     foes = [host_target] if host_target is not None else enemies
 
     chosen_target: Combatant | None = _lowest_hp_target(foes)
     plan = None
-    # SRD 5.2 Maze: "You banish a creature ... into a labyrinthine demiplane", where
-    # there is nobody to harm.
-    lost = any(hold.way.spell_id == "maze" for hold in _ways_out(live, current))
-    if not skip_to_record_pass and not lost:
+    if not skip_to_record_pass and not lost and not helped:
         if _monster_is_fleeing(current):
             chosen_target, plan = _choose_monster_act(live, current, foes, ("here",))
             plan = plan and replace(plan, rather_ft=None)
@@ -17698,15 +12132,12 @@ async def advance_monster_turn(
             if dashed_budget is not None:
                 dashed_this_turn = True
                 live.dashes_this_turn += 1
-                for idx, c in enumerate(live.initiative):
-                    if c.entity_id == current.entity_id:
-                        live.initiative[idx] = c.model_copy(
-                            update={
-                                "action_available": False,
-                                "movement_remaining": dashed_budget,
-                            }
-                        )
-                        break
+                _update_combatant(
+                    live,
+                    current.entity_id,
+                    action_available=False,
+                    movement_remaining=dashed_budget,
+                )
                 _emit(
                     live,
                     DashTaken(
@@ -17798,7 +12229,13 @@ def adjudicate(handle: CombatHandle, adjudication: Adjudication) -> None:
         _check_adjudicated_condition(live, target, adjudication.kind, adjudication.condition)
     _emit(live, Adjudicated(target_id=target.entity_id, reason=adjudication.reason))
     if adjudication.kind == "damage" and adjudication.damage_type is not None:
-        _deal_adjudicated_damage(live, target, adjudication.amount, adjudication.damage_type)
+        _deal_plain_damage(
+            live,
+            target,
+            adjudication.amount,
+            adjudication.damage_type,
+            source_id="adjudication",
+        )
     elif adjudication.kind == "healing":
         _emit(live, HealingApplied(target_id=target.entity_id, amount=adjudication.amount))
     elif adjudication.kind == "condition" and adjudication.condition is not None:
@@ -17852,9 +12289,10 @@ def _check_adjudicated_condition(
         raise IntentRejectedError("target_invalid", f"{target.name} {why}")
 
 
-def _deal_adjudicated_damage(
-    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType
+def _deal_plain_damage(
+    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
 ) -> None:
+    """Damage that no attack, spell or activity deals."""
     payload = _build_hydration_payload(live)
     apply_damage(
         target,
@@ -17864,17 +12302,12 @@ def _deal_adjudicated_damage(
             [target],
             rng=live.rng,
             event_emitter=lambda event: _emit(live, event),
-            slot_level=None,
-            base_spell_level=None,
-            spellcasting_ability=None,
-            concentration=False,
-            source_passive_effects=[],
-            spell_book={},
+            **_NO_SPELL,
             passive_damage_modifiers=payload["passive_damage_modifiers"],
             save_modifiers=payload["save_modifiers"],
             undead_fortitude_holds=live.undead_fortitude_holds,
         ),
-        source_id="adjudication",
+        source_id=source_id,
     )
 
 
@@ -17926,14 +12359,14 @@ def _derive_ended_reason(live: _LiveCombat) -> Literal["victory", "defeat_tpk", 
     """SRD §Combat resolution — derive ``ended_reason`` from final tracked state.
 
     A creature is out of the fight when it is dead or knocked out (SRD 5.2
-    Knocking Out a Creature), on either side.
+    Knocking Out a Creature), on either side, and a hostile at 0 Hit Points.
 
     - every encounter member out → victory
     - every party member out → defeat_tpk
-    - every foe still in the fight has fled (``Combatant.has_fled``) → flee
+    - every foe still in the fight has fled (``Combatant.has_fled``) or is turned → flee
     - otherwise → forced (caller closed mid-combat)
     """
-    out = live.dead_ids | live.knocked_out_ids
+    out = _out_of_the_fight(live)
     if live.encounter_ids and live.encounter_ids <= out:
         return "victory"
     if live.party_ids and live.party_ids <= out:
@@ -17941,7 +12374,7 @@ def _derive_ended_reason(live: _LiveCombat) -> Literal["victory", "defeat_tpk", 
     living_foes = [
         c for c in live.initiative if c.entity_id in live.encounter_ids and c.entity_id not in out
     ]
-    if living_foes and all(c.has_fled for c in living_foes):
+    if living_foes and all(c.has_fled or _turned_by(live, c.entity_id) for c in living_foes):
         return "flee"
     return "forced"
 
@@ -17976,10 +12409,10 @@ def _project_outcome(live: _LiveCombat) -> CombatOutcome:
     }
 
     # SRD 5.2 Experience Points: "XP is awarded for defeating the monster in
-    # combat or otherwise neutralizing it." A foe dead or still knocked out is
+    # combat or otherwise neutralizing it." A foe dead, down or still knocked out is
     # worth its XP; the total is divided among surviving characters, and a
     # party-side ally takes no share.
-    neutralized = live.dead_ids | live.knocked_out_ids
+    neutralized = _out_of_the_fight(live)
     total_xp = sum(
         live.xp_value_by_entity.get(eid, 0) for eid in neutralized if eid in live.encounter_ids
     )
@@ -17994,15 +12427,12 @@ def _project_outcome(live: _LiveCombat) -> CombatOutcome:
         if per_pc > 0:
             xp_awarded = {pc: per_pc for pc in surviving_pcs}
 
-    loot_drops: list[LootDrop] = []
-
     return CombatOutcome(
         handle_id=live.handle_id,
         ended_reason=_derive_ended_reason(live),
         deaths=[record.model_copy() for record in live.deaths_recorded],
         residual_hp=residual_hp,
         residual_temp_hp=residual_temp_hp,
-        loot_drops=loot_drops,
         xp_awarded=xp_awarded,
         expended_resources={k: dict(v) for k, v in live.expended_resources.items()},
         knock_outs=[record.model_copy() for record in live.knock_outs],
@@ -18143,6 +12573,7 @@ def _reset_registry_for_tests() -> None:
 
 
 __all__ = [
+    "REACTION_FEATURES",
     "AreaPreview",
     "BonusAttack",
     "CombatHandle",
@@ -18154,16 +12585,19 @@ __all__ = [
     "LiveCombatView",
     "PartyMemberSpec",
     "PlayerIntent",
+    "ReactionOffer",
     "StartCombatResult",
     "UnknownHandleError",
     "adjudicate",
     "advance_monster_turn",
+    "brutal_strike_choice",
     "can_use_mastery",
     "drain_pending_events",
     "end_combat",
     "freeze_combat",
     "get_actor_active_effects",
     "get_live",
+    "hold_opportunity_attacks",
     "narration_events",
     "open_bonus_attacks",
     "preview_area",

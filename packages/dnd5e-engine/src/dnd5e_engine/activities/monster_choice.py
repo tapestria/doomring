@@ -108,6 +108,8 @@ class Act:
 
     uses: tuple[Use, ...]
     worth: float
+    #: Whether a Multiattack leaves out an attack of its own that can't be made on the target.
+    leaves_out: bool = False
 
     @property
     def reach_ft(self) -> int | None:
@@ -229,4 +231,8 @@ def _multiattack_act(
     chosen = [*replacing, *((use, worth) for _, use, worth in slots if use is not None)]
     if not chosen:
         return None
-    return Act(tuple(use for use, _ in chosen), sum(worth for _, worth in chosen))
+    return Act(
+        tuple(use for use, _ in chosen),
+        sum(worth for _, worth in chosen),
+        leaves_out=any(step.attack and use is None for step, use, _ in slots),
+    )

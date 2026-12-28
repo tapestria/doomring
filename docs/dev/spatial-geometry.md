@@ -28,7 +28,7 @@ prior "always True" behavior.
 
 This directly grounds SRD 5.2 §Areas of Effect's blocking rule (an
 obstruction blocks a line only by providing Total Cover — i.e. a wall) and is
-the geometry the existing `_in_range_with_los` gate (`orchestrator.py`) was
+the geometry the existing `_in_range_with_los` gate (`combat/targeting.py`) was
 already wired to consume; no consumer-side change was needed, only the
 geometry backing it.
 
@@ -55,7 +55,7 @@ Consumers:
   grants "a bonus to AC **and Dexterity saving throws**" — it is a bonus to
   the covered creature's own roll, not a DC adjustment). Non-DEX saves are
   unaffected.
-- `orchestrator._in_range_with_los` gains a third conjunct,
+- `combat.targeting._in_range_with_los` gains a third conjunct,
   `topology.cover_between(a, b) != "total"` — total cover makes a target
   untargetable (SRD 5.2 §Cover: "can't be targeted directly"), reusing the
   existing `AttackFailed(reason="out_of_range")` surface every other
@@ -203,7 +203,9 @@ one `cell_size_ft` apart in height. A scene without heights takes none of the pa
   its space lies above the line between the middles of the two spaces, which on level
   ground it always does. That is the engine's reading of "covers at least half of the
   target" too.
-- **Pushes.** `push_path` asks `edge_distance`, so a push stops at a ledge, up or down.
+- **Pushes.** `push_path` asks `edge_distance`, so a push stops at a ledge, up or down. Its
+  cells, and those of `way_toward` for a move "straight toward" somebody, are the nearest ones
+  to the straight line between two cells (`_line`), which looks at columns and rows alone.
 - **Areas.** A Sphere follows from the distance. A Cone, Cube and Line have one outline at
   every height, cut off `size_ft` above and below their origin.
 - **The monster AI's walk.** On level ground the way to a target always leads through the
@@ -280,7 +282,7 @@ the spatial seam.
 unobstructed from `a`"), but several SRD 5.2 rules ask a narrower "can see"
 question that also depends on the *viewer's* and *target's* conditions —
 Blinded blocks a viewer's sight outright, and Invisible defeats a target's
-visibility, unless a special sense pierces either. `orchestrator.py`'s
+visibility, unless a special sense pierces either. `combat/targeting.py`'s
 `_combatant_can_see(live, viewer, target)` (C16b) composes
 the two:
 

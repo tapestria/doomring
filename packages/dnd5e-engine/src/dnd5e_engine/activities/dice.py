@@ -37,17 +37,20 @@ import copy
 import logging
 import random
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, get_args
 
 import d20
 
-from dnd5e_engine.events import DamageRoll, DiceGroup, DiceRole
+from dnd5e_engine.events import DamageRoll, DamageType, DiceGroup, DiceRole
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import DamagePart, DamagePartBlock
 
 _LOGGER = logging.getLogger(__name__)
+
+_DAMAGE_TYPES: Final[frozenset[str]] = frozenset(get_args(DamageType))
 
 
 @dataclass(frozen=True)
@@ -89,21 +92,6 @@ class RolledDice:
     def as_damage_roll(self) -> DamageRoll:
         """The breakdown ``DamageApplied.roll`` reports."""
         return DamageRoll(dice=self.dice, flat_bonus=self.flat_bonus, total=self.total)
-
-
-def damage_part_to_expr(part: DamagePart | DamagePartBlock) -> str:
-    """Build a ``d20`` dice expression string from a damage primitive.
-
-    * Weapon ``DamagePart`` (``common.py:125``) carries a verbatim ``.dice``
-      string ("1d8", "2d6+3") — passed through unchanged.
-    * Activity ``DamagePartBlock`` (``common.py:313``) mirrors Foundry's
-      ``DamageData._automaticFormula``: ``{number}d{denomination}`` plus an
-      optional ``+{bonus}``; ``custom.formula`` wins when ``custom.enabled``.
-    """
-    dice = getattr(part, "dice", None)
-    if dice is not None:
-        return str(dice)
-    return _block_to_expr(part)  # type: ignore[arg-type]
 
 
 def _block_to_expr(part: DamagePartBlock, *, die_increase: int = 0) -> str:
@@ -156,7 +144,9 @@ def roll_expr(expr: str, rng: random.Random, *, crit: bool = False) -> int:
     return rolled_expr(expr, rng, crit=crit).total
 
 
-def rolled_expr(expr: str, rng: random.Random, *, crit: bool = False) -> RolledDice:
+def rolled_expr(
+    expr: str, rng: random.Random, *, crit: bool = False, die_floor: int | None = None
+) -> RolledDice:
     """Parse ``expr`` and evaluate it against ``rng`` for deterministic dice.
 
     Each ``Dice`` node draws
@@ -168,12 +158,51 @@ def rolled_expr(expr: str, rng: random.Random, *, crit: bool = False) -> RolledD
     ``_double_dice`` idiom ``rolled_damage_part`` uses (each ``Dice.num`` doubles —
     ``3d6`` rolls as six sequential d6 draws; literal modifiers untouched), so a
     crit-doubled sidecar expression (the Sneak Attack rider) lands in the seeded
-    stream exactly like a crit-doubled damage part.
+    stream exactly like a crit-doubled damage part. ``die_floor`` is
+    ``rolled_damage_part``'s.
     """
     ast = _parse(expr)
     if crit:
         ast = _double_dice(ast)
-    return _eval_node(ast.roll, rng)
+    return _eval_node(ast.roll, rng, die_floor)
+
+
+def rolled_by_type(
+    expr: str, rng: random.Random, *, crit: bool = False, die_floor: int | None = None
+) -> list[tuple[str | None, RolledDice]]:
+    """``rolled_expr`` for a bonus to damage, term by term, each with its damage type.
+
+    The dataset writes extra damage of a type of its own with the type in brackets:
+    Divine Favor's ``1d4[radiant]``. ``None`` is a term without one, which belongs to
+    the damage it is added to. ``crit`` doubles the dice of the terms with a type, and
+    leaves the others as they are. ``die_floor`` is ``rolled_damage_part``'s, but for
+    a term that takes damage away (Ray of Enfeeblement's ``- 1d8``): its dice are no
+    damage dice. Brackets that hold no damage type are a ``ValueError``.
+    """
+    rolled: list[tuple[str | None, RolledDice]] = []
+    for sign, term in _terms(_parse(expr).roll):
+        kind = None
+        if isinstance(term, d20.ast.AnnotatedNumber):
+            kind = "".join(term.annotations).strip("[] ").lower()
+            if kind not in _DAMAGE_TYPES:
+                raise ValueError(f"No damage type in the brackets of {expr!r}")
+            term = _double_dice(term.value) if crit else term.value
+        floor = die_floor if sign > 0 else None
+        rolled.append((kind, _eval_node(term, rng, floor).times(sign)))
+    return rolled
+
+
+def _terms(node: d20.ast.Node, sign: int = 1) -> Iterator[tuple[int, d20.ast.Node]]:
+    """The terms that ``node`` adds up, in the order they are written, each with its sign."""
+    if isinstance(node, d20.ast.BinOp) and node.op in ("+", "-"):
+        yield from _terms(node.left, sign)
+        yield from _terms(node.right, sign if node.op == "+" else -sign)
+    elif isinstance(node, d20.ast.UnOp) and node.op in ("+", "-"):
+        yield from _terms(node.value, sign if node.op == "+" else -sign)
+    elif isinstance(node, d20.ast.Parenthetical):
+        yield from _terms(node.value, sign)
+    else:
+        yield sign, node
 
 
 def _eval_node(node: d20.ast.Node, rng: random.Random, die_floor: int | None = None) -> RolledDice:
@@ -187,7 +216,7 @@ def _eval_node(node: d20.ast.Node, rng: random.Random, die_floor: int | None = N
         # A floor (SRD 5.2 Great Weapon Fighting) changes what a face counts as,
         # never the number of draws, so the seeded stream is the same with or
         # without it.
-        minimum = 1 if die_floor is None else die_floor
+        minimum = 1 if die_floor is None else min(die_floor, size)
         return RolledDice((DiceGroup(die_size=size, faces=faces, minimum=minimum),))
     if isinstance(node, d20.ast.UnOp):
         inner = _eval_node(node.value, rng, die_floor)
@@ -273,7 +302,7 @@ def rolled_damage_part(
     scaled) dice count. Crit doubles dice only, never the modifier.
 
     * ``die_floor`` raises every rolled face to at least that value — Great
-      Weapon Fighting's 3.
+      Weapon Fighting's 3 — or to the highest of its die.
     * ``character_level`` drives cantrip scaling (SRD §Cantrips: 1 die ≤4, 2
       dice 5–10, 3 dice 11–16, 4 dice 17+), applied via the part's
       ``scaling.number`` step size — mirrors Foundry treating cantrip growth as
@@ -326,7 +355,8 @@ def _scaling_steps(
 
     * cantrip (``base_level == 0`` — the EXPLICIT cantrip marker):
       ``character_level`` → SRD tier dice count → steps = tier−1. A leveled
-      spell's ``character_level`` is inert here.
+      spell's ``character_level`` is inert here. A blank ``scaling.mode`` marks the
+      one cantrip whose dice stay as they are: Eldritch Blast gains beams instead.
     * leveled spell (``base_level >= 1``): ``slot_level − base_level``, halved
       when ``scaling.mode == "half"``. The cantrip table is never consulted.
     * non-spell (``base_level is None`` — item / monster activity): NO scaling
@@ -348,7 +378,7 @@ def _scaling_steps(
     # like Ring of the Ram / basic poison carry no spell level but still pass the
     # caster's level through ``resolve_attack`` / ``resolve_damage``).
     if base_level == 0 and character_level is not None:
-        return _cantrip_dice_count(character_level) - 1
+        return _cantrip_dice_count(character_level) - 1 if scaling.mode else 0
     if slot_level is not None and base_level is not None and base_level >= 1:
         steps = max(slot_level - base_level, 0)
         if scaling.mode == "half":

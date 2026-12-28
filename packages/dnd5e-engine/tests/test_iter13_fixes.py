@@ -5,8 +5,7 @@ must NOT flatten into the action-agnostic passive_save_bonus sidecar.
 Otherwise a Wisdom-only buff would apply to every save.
 
 Seeding a concentration effect via start_combat must also set the
-caster Combatant's concentration_effect_id so _build_hydration_payload
-derives existing_concentration correctly.
+caster Combatant's concentration_effect_id, which hosts read.
 """
 
 from __future__ import annotations
@@ -80,7 +79,7 @@ def test_per_ability_save_bucket_stays_out_of_passive_save_bonus():
 
     result = asyncio.run(_run())
     live = _get_live(result.handle)
-    payload = _build_hydration_payload(live, caster=None)
+    payload = _build_hydration_payload(live)
     save_modifiers = payload["save_modifiers"].get("char:cleric", {})
     # Per-ability bucket no longer leaks into the generic sidecar.
     assert save_modifiers.get("passive_save_bonus") is None
@@ -109,7 +108,7 @@ def test_generic_save_bucket_still_flows_through():
 
     result = asyncio.run(_run())
     live = _get_live(result.handle)
-    payload = _build_hydration_payload(live, caster=None)
+    payload = _build_hydration_payload(live)
     save_modifiers = payload["save_modifiers"].get("char:cleric", {})
     assert save_modifiers.get("passive_save_bonus") == "1"
 
@@ -141,39 +140,7 @@ def test_seeded_concentration_sets_caster_concentration_effect_id():
     live = _get_live(result.handle)
     cleric = next(c for c in live.initiative if c.entity_id == "char:cleric")
     assert cleric.concentration_effect_id == "effect:bless", (
-        "seeded concentration effect must populate caster.concentration_effect_id "
-        "so _build_hydration_payload sees existing_concentration"
-    )
-
-
-def test_seeded_concentration_existing_concentration_in_hydration():
-    """The hydration payload reflects the seeded concentration."""
-
-    async def _run():
-        bless = ActiveEffect(
-            id="effect:bless",
-            name="Bless",
-            origin="cast:bless:char:cleric",
-            target_id="char:cleric",
-            duration=ActiveEffectDuration(rounds=10),
-            flags={"concentration": True},
-        )
-        return await start_combat(
-            session_id="sess-hydration-conc",
-            party=_party(),
-            encounter=_encounter(),
-            grid_scene=_topology(),
-            rng_seed=1,
-            active_effects=(bless,),
-        )
-
-    result = asyncio.run(_run())
-    live = _get_live(result.handle)
-    cleric = next(c for c in live.initiative if c.entity_id == "char:cleric")
-    payload = _build_hydration_payload(live, caster=cleric)
-    existing = payload.get("existing_concentration") or {}
-    assert "char:cleric" in existing, (
-        "_build_hydration_payload must report the cleric as concentrating on the seeded Bless"
+        "seeded concentration effect must populate caster.concentration_effect_id"
     )
 
 

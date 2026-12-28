@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hmac
 import logging
+import re
+import secrets
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from html import escape
 from pathlib import Path
@@ -28,12 +31,13 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
-from glitnir_mcp import __version__, homebrew
+from glitnir_mcp import __version__, homebrew, pictures, tokens
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.drawing import badge, is_a_part, legend, picture
 from glitnir_mcp.errors import GameError, where
 from glitnir_mcp.fights import as_it_stands
 from glitnir_mcp.limits import Viewers
+from glitnir_mcp.pictures import Picture, Pictures
 from glitnir_mcp.store import Look, Store
 from glitnir_mcp.visiting import Door, SignInError
 from glitnir_mcp.watching import Creature, Shown, shown
@@ -43,7 +47,8 @@ _LOGGER = logging.getLogger("glitnir_mcp")
 PATH = "/f/"
 # Where the sign-in service sends browsers back to. Whoever hosts the server registers it there.
 SIGNED_IN = f"{PATH}signed-in"
-# All drawings together. One is between 5 and 60 KB.
+# All drawings together, with the pictures of their creatures. A drawing is between 5 and 100 KB, a
+# picture 4 KB as a rule.
 _MOST_BYTES = 8 * 1024 * 1024
 _HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; "
@@ -54,6 +59,11 @@ _HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex",
 }
+# A picture's address changes with it, so it can be kept for good.
+_KEPT_FOR_GOOD = {"Cache-Control": "public, max-age=31536000, immutable"}
+# The addresses of the creatures' pictures are keyed: the tiles are public, so from the bytes alone
+# anybody could work out an address and ask whether some campaign here shows that creature.
+_KEY = secrets.token_bytes(32)
 # Neither a browser nor a server on the way keeps a page: it ends with its campaign.
 _KEPT_NOWHERE = {"Cache-Control": "no-store"}
 _HTML = "text/html; charset=utf-8"
@@ -77,6 +87,12 @@ _NO_COOKIE = (
 _TOO_MANY_SIGN_INS = "Too many sign-ins right now. Try again in a minute."
 _TOO_MANY_CLICKS = "This page is asked for too often right now. Try again in a minute."
 _NOT_FROM_HERE = "This didn't come from the map's own page, so nothing was changed."
+# Under a map with a picture. The style sheet alone does the switching.
+_SWITCH = (
+    '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
+    '<p class="switch quiet">Whatever has no mark is only decoration. '
+    "So are light and weather.</p>"
+)
 
 
 @dataclass(frozen=True)
@@ -89,15 +105,40 @@ class _Drawn:
     line: str
     # As it is sent, which is also what it takes in memory.
     fight: bytes
+    # Of the creatures on it, by the last part of their addresses.
+    pictures: Mapping[str, bytes] = field(default_factory=dict)
+
+
+class _Album:
+    """The pictures of the creatures of one drawing."""
+
+    def __init__(self) -> None:
+        self.pictures: dict[str, bytes] = {}
+
+    def __call__(
+        self, token: str, rim: tokens.Color | None = None, *, lying: bool, dead: bool
+    ) -> str:
+        content = tokens.picture(token, rim, lying=lying, dead=dead)
+        name = f"{hmac.new(_KEY, content, sha256).hexdigest()[:32]}.png"
+        self.pictures[name] = content
+        return f"{PATH}token/{name}"
 
 
 class _Shelf:
-    """The latest drawing of each page. The ones untouched for longest go first."""
+    """The latest drawing of each page, and the pictures that these have, each once. The drawings
+    untouched for longest go first."""
 
     def __init__(self, most_bytes: int) -> None:
         self._most = most_bytes
         self._drawn: OrderedDict[str, _Drawn] = OrderedDict()
         self._size = 0
+        # Name to the picture and the number of drawings that have it.
+        self._pictures: dict[str, tuple[bytes, int]] = {}
+
+    def picture(self, name: str) -> bytes | None:
+        """One that a drawing here has."""
+        found = self._pictures.get(name)
+        return None if found is None else found[0]
 
     def find(self, page: str, as_of: str) -> _Drawn | None:
         drawn = self._drawn.get(page)
@@ -110,16 +151,30 @@ class _Shelf:
         self.forget(page)
         self._drawn[page] = drawn
         self._size += len(drawn.fight)
+        for name, content in drawn.pictures.items():
+            _, held = self._pictures.get(name, (content, 0))
+            self._pictures[name] = content, held + 1
+            self._size += 0 if held else len(content)
         while self._size > self._most:
             self.forget(next(iter(self._drawn)))
 
     def forget(self, page: str) -> None:
-        if gone := self._drawn.pop(page, None):
-            self._size -= len(gone.fight)
+        if not (gone := self._drawn.pop(page, None)):
+            return
+        self._size -= len(gone.fight)
+        for name in gone.pictures:
+            content, held = self._pictures.pop(name)
+            if held > 1:
+                self._pictures[name] = content, held - 1
+            else:
+                self._size -= len(content)
 
 
 class _Pages:
-    def __init__(self, store: Store, door: Door, viewers: Viewers, sign_ins: Viewers) -> None:
+    def __init__(
+        self, store: Store, door: Door, viewers: Viewers, sign_ins: Viewers, grounds: Pictures
+    ) -> None:
+        self._grounds = grounds
         self._store = store
         self._door = door
         self._viewers = viewers
@@ -135,7 +190,18 @@ class _Pages:
 
     async def whole(self, request: Request) -> Response:
         """The page, with the fight as it stands: it can be read without the script too."""
-        return await self._answer(request, whole=True)
+        answer = await self._answer(request, whole=True)
+        # For this page and for whatever the script puts into it later.
+        answer.headers["Content-Security-Policy"] += "; img-src 'self'"
+        return answer
+
+    async def token(self, request: Request) -> Response:
+        """A creature's picture, while a drawing here has it. Nothing is drawn for the asking."""
+        name = request.path_params["name"]
+        content = self._shelf.picture(name)
+        if content is None:
+            return _nothing()
+        return _kept_for_good(request, content, "image/png", f'"{name.removesuffix(".png")}"')
 
     async def now(self, request: Request) -> Response:
         """What the script puts into the page, or 304 when the page has it already."""
@@ -153,7 +219,7 @@ class _Pages:
             return _html(text, {"Retry-After": _TRY_AGAIN}, status=429)
         drawn = None
         if look and look.allowed:
-            etag = _etag(look.as_of, look)
+            etag = self._etag(look.as_of, look)
             # A server on the way that packs the reply marks the tag as a weak one.
             if request.headers.get("if-none-match", "").removeprefix("W/") == etag:
                 return Response(status_code=304, headers=_HEADERS | _KEPT_NOWHERE | {"ETag": etag})
@@ -166,8 +232,17 @@ class _Pages:
             return _shown(_PRIVATE, _private(page, look), whole=whole, status=403)
         if look is None or drawn is None:
             return _nothing(whole=whole)
-        etag = _etag(drawn.as_of, look)
+        etag = self._etag(drawn.as_of, look)
         return _shown(drawn.campaign, _campaign(page, look, drawn), whole=whole, etag=etag)
+
+    def _etag(self, as_of: str, look: Look) -> str:
+        # Another version of the server, or other pictures, may draw the same fight differently.
+        seen = f"{__version__} {as_of} {look.shared} {look.signed_in} {look.owns}"
+        if self._grounds.of_maps:
+            seen += f" {self._grounds.digest}"
+        # A server that started anew has other addresses for the creatures' pictures.
+        seen += f" {hmac.new(_KEY, b'etag', sha256).hexdigest()}"
+        return f'"{sha256(seen.encode()).hexdigest()[:20]}"'
 
     def _fits(self, page: str, look: Look | None) -> bool:
         """Whether one more request for this page fits."""
@@ -207,8 +282,9 @@ class _Pages:
                 return None
             as_of, row = found
             homebrew.use(row.campaign, row.library)
-            line, fight = asyncio.run(_body(row.campaign))
-            return _Drawn(as_of, row.campaign.name, line, fight.encode())
+            pictures.IN_USE.set(self._grounds)
+            line, fight, creatures = asyncio.run(_body(row.campaign))
+            return _Drawn(as_of, row.campaign.name, line, fight.encode(), creatures)
         except Exception as exc:  # noqa: BLE001  # the web server would log its message
             _LOGGER.error("a page crashed: %s", where(exc))  # noqa: TRY400  # the message stays out
             return _Drawn(as_of, "Glitnir", _CANT_BE_SHOWN, b"")
@@ -283,23 +359,20 @@ class _Pages:
         return answer
 
 
-def _etag(as_of: str, look: Look) -> str:
-    # Another version of the server may draw the same fight differently.
-    seen = f"{__version__} {as_of} {look.shared} {look.signed_in} {look.owns}"
-    return f'"{sha256(seen.encode()).hexdigest()[:20]}"'
-
-
-async def _body(campaign: Campaign) -> tuple[str, str]:
-    """The line under the title, and the fight below it."""
+async def _body(campaign: Campaign) -> tuple[str, str, Mapping[str, bytes]]:
+    """The line under the title, the fight below it, and the pictures that it has."""
     if campaign.fight is None:
-        return _OVER, ""
+        return _OVER, "", {}
     try:
         async with as_it_stands(campaign, keeps=False) as battle:
             assert battle is not None  # nosec B101  # a fight is running
-            fight = shown(campaign.fight, battle)
-            return f"<b>Round {fight.round}.</b> {escape(fight.turn)}", _fight(fight)
+            fight = shown(campaign, battle)
+            album = _Album()
+            drawn = _fight(fight, album)
+            line = f"<b>Round {fight.round}.</b> {escape(fight.turn)}"
+            return line, drawn, album.pictures
     except GameError:  # its reason names every foe
-        return _CANT_BE_SHOWN, ""
+        return _CANT_BE_SHOWN, "", {}
 
 
 # ── the page's text ──────────────────────────────────────────────────────────
@@ -379,26 +452,47 @@ def _sign_in(page: str) -> str:
     return f"{PATH}sign-in?to={page}"
 
 
-def _fight(fight: Shown) -> str:
+def _fight(fight: Shown, album: _Album) -> str:
     ours = [c for c in fight.creatures if c.ours]
     theirs = [c for c in fight.creatures if not c.ours]
     part = (
         "The map is bigger: only the part around the fight is shown. " if is_a_part(fight) else ""
     )
-    marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in legend(fight))
+    found = pictures.IN_USE.get().find(fight.map_name, fight.look, fight.scene)
+    entries = legend(fight, painted=found is not None)
+    marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in entries)
+    drawn = picture(fight, album, _address(found) if found else None)
+    switch = _SWITCH if found else ""
+    # ``data-keep``: the script looks inside for what changed, so that the switch stays as it is
+    # and a map that is scrolled stays where it is.
     return (
-        f'<div class="fight"><div>{picture(fight)}<ul class="legend">{marks}</ul></div>'
-        f"<div><h2>The heroes&#x27; side</h2>{_people(ours)}<h2>Foes in sight</h2>"
-        f"{_people(theirs) if theirs else '<p>None.</p>'}"
+        '<div class="fight" data-keep><div data-keep><div class="map-box" data-keep '
+        'role="group" aria-label="The map. In a narrow window it scrolls sideways.">'
+        f'<div class="stage" data-keep>{drawn}{_floor(drawn)}</div></div>'
+        f'{switch}<ul class="legend">{marks}</ul></div>'
+        f"<div><h2>The heroes&#x27; side</h2>{_people(ours, album)}<h2>Foes in sight</h2>"
+        f"{_people(theirs, album) if theirs else '<p>None.</p>'}"
         '<p class="quiet">Foes that no hero can see are never shown here. '
         f"{part}Places are column, row on the map, and one square is 5 ft.</p></div></div>"
     )
 
 
-def _people(creatures: Sequence[Creature]) -> str:
-    standing = "".join(_person(c) for c in creatures if c.state != "dead")
+def _floor(drawn: str) -> str:
+    """As wide as a narrow window lets the map get, 28 pixels a square. Below that the map
+    scrolls in its own box."""
+    found = re.search(r' width="(\d+)"', drawn)
+    assert found is not None  # nosec B101  # the map says how wide it is
+    return f'<svg class="floor" width="{int(found[1]) * 7 // 10}" height="0" aria-hidden="true"/>'
+
+
+def _address(found: Picture) -> str:
+    return f"{PATH}map/{found.file}"
+
+
+def _people(creatures: Sequence[Creature], album: _Album) -> str:
+    standing = "".join(_person(c, album) for c in creatures if c.state != "dead")
     dead = "".join(
-        f"<li>{badge(c)}{escape(c.name)}, {c.health}, at {c.cell}</li>"
+        f"<li>{badge(c, album)}{escape(c.name)}, {c.health}, at {c.cell}</li>"
         for c in creatures
         if c.state == "dead"
     )
@@ -407,12 +501,14 @@ def _people(creatures: Sequence[Creature]) -> str:
     )
 
 
-def _person(creature: Creature) -> str:
-    more = ", ".join([f"at {creature.cell}", *creature.notes])
+def _person(creature: Creature, album: _Album) -> str:
+    size = [creature.size] if creature.big else []
+    more = ", ".join([f"at {creature.cell}", *size, *creature.notes])
     return (
-        f"<li{' class="turn"' if creature.turn else ''}>{badge(creature)}"
+        f"<li{' class="turn"' if creature.turn else ''}>{badge(creature, album)}"
         f"<div><p><span><strong>{escape(creature.name)}</strong>"
-        f"{' <em>acting now</em>' if creature.turn else ''}</span> "
+        f"{' <em>acting now</em>' if creature.turn else ''}"
+        f"{' <em>can use a Reaction</em>' if creature.asked else ''}</span> "
         f"<span>{escape(creature.health)}</span></p>"
         f'{_bar(creature.left)}<span class="more">{escape(more)}</span></div></li>'
     )
@@ -510,22 +606,41 @@ def _file(name: str, kind: str) -> Route:
     return Route(f"{PATH}{name}", send)
 
 
+def _picture(found: Picture) -> Route:
+    """A map's picture, for anybody: it holds nothing of a campaign."""
+
+    async def send(request: Request) -> Response:
+        return _kept_for_good(request, found.content, found.kind, f'"{found.digest}"')
+
+    return Route(_address(found), send)
+
+
+def _kept_for_good(request: Request, content: bytes, kind: str, etag: str) -> Response:
+    headers = _HEADERS | _KEPT_FOR_GOOD | {"ETag": etag}
+    if request.headers.get("if-none-match", "").removeprefix("W/") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content, headers=headers, media_type=kind)
+
+
 def add_pages(
     app: Starlette,
     store: Store,
     door: Door,
     viewers: Viewers | None = None,
     sign_ins: Viewers | None = None,
+    grounds: Pictures = pictures.NONE,
 ) -> None:
     """Serve the pages of the campaigns in ``store`` below ``PATH``. Their owners come in by
-    ``door``."""
+    ``door``. ``grounds``: pictures of built-in maps, for the fights on them."""
     # Each one asks the sign-in service.
     sign_ins = sign_ins or Viewers(of_a_page=30, together=300)
-    pages = _Pages(store, door, viewers or Viewers(), sign_ins)
+    pages = _Pages(store, door, viewers or Viewers(), sign_ins, grounds)
     app.router.routes.extend(
         [
             _file("page.css", "text/css; charset=utf-8"),
             _file("page.js", "text/javascript; charset=utf-8"),
+            *map(_picture, grounds.of_maps.values()),
+            Route(f"{PATH}token/{{name}}", pages.token),
             Route(f"{PATH}sign-in", pages.sign_in),
             Route(SIGNED_IN, pages.signed_in),
             Route(f"{PATH}{{page}}", pages.whole),

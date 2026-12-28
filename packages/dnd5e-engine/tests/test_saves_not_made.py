@@ -147,6 +147,35 @@ def test_a_higher_slot_spares_more() -> None:
         assert _hurt(live) == ([] if refused else ["mon:5"])
 
 
+def test_a_condition_that_fails_a_save_is_named() -> None:
+    """SRD 5.2 Paralyzed: "You automatically fail Strength and Dexterity saving throws." """
+    party = [
+        _evoker(spells_known=["hold-person"]),
+        wizard(SECOND, initiative=15, zone_id=cell_id(4, 5), spells_known=["fireball"]),
+        pc(ALLY, initiative=10, zone_id=cell_id(5, 5)),
+    ]
+    party[1] = party[1].model_copy(update={"spell_slots": {3: 1}})
+    held = {
+        "intent_type": "cast_spell",
+        "spell_id": "hold-person",
+        "slot_level": 2,
+        "target_id": ALLY,
+        "willing_target_ids": (ALLY,),
+    }
+    fireball = {
+        "intent_type": "cast_spell",
+        "spell_id": "fireball",
+        "slot_level": 3,
+        "target_zone_id": cell_id(7, 7),
+    }
+    for second in ({"intent_type": "grapple", "target_id": ALLY}, fireball):
+        handle, live = start(party, seed=1, encounter=[foe(zone_id=cell_id(9, 9))])
+        act(handle, WIZ, **held)
+        act(handle, SECOND, **second)
+        _, save = [e for e in events(live, SaveRolled) if e.target_id == ALLY][:2]
+        assert (save.succeeded, save.dice, save.causes) == (False, [], ["Paralyzed"])
+
+
 def _webbed(destination: str) -> _LiveCombat:
     """The ally, caught in webs at (3,3) to (6,6), steps through the mist."""
     party = [

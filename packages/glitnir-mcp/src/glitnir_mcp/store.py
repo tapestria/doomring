@@ -17,16 +17,19 @@ import secrets
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
+
+from pydantic import ValidationError
 
 from glitnir_mcp import items, monsters
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.homebrew import MOST, Library, take_in
 from glitnir_mcp.items import CustomItem
+from glitnir_mcp.kept import SHELF
 from glitnir_mcp.monsters import CustomMonster
 
 _SCHEMA = """
@@ -384,6 +387,10 @@ class Store:
                 "nothing was deleted. Ask the player which campaign they mean."
             )
         self._erase(row["key"], "DELETE FROM campaigns WHERE key = ?")
+        # One that can't be read is in no memory.
+        with suppress(ValidationError):
+            if fight := Campaign.model_validate_json(row["state"]).fight:
+                SHELF.forget(fight)
         return real_name
 
     def delete_account(self, owner: str) -> tuple[int, int]:
@@ -501,7 +508,7 @@ def _unshelve(db: sqlite3.Connection, owner: str, removed: CustomItem | CustomMo
     theirs = _shelved(db, owner, removed)
     if theirs is None:
         return "none"
-    if theirs != removed:
+    if _rules(theirs) != _rules(removed):
         return "other"
     db.execute(
         "DELETE FROM homebrew WHERE owner = ? AND kind = ? AND slug = ?",
@@ -520,7 +527,8 @@ def _shelve(
     kind, state = _kind(made), made.model_dump_json()
     theirs = _shelved(db, owner, made)
     if theirs is not None:
-        if theirs not in (before, made) and not _lost(theirs):
+        ours = [_rules(each) for each in (before, made) if each is not None]
+        if _rules(theirs) not in ours and not _lost(theirs):
             return "other"
         db.execute(
             "UPDATE homebrew SET state = ? WHERE owner = ? AND kind = ? AND slug = ?",
@@ -543,6 +551,12 @@ def _shelve(
         (owner, kind, made.slug, state),
     )
     return "same"
+
+
+def _rules(made: CustomItem | CustomMonster) -> dict[str, Any]:
+    """All of a thing but its picture: a server from before the pictures drops that when it saves,
+    and the thing is the same one."""
+    return made.model_dump(exclude={"token"})
 
 
 def _lost(made: CustomItem | CustomMonster) -> bool:

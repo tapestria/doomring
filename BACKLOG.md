@@ -10,8 +10,8 @@ application concerns (narrators, persistence, world state, UI) are out of scope.
 closes it. When you discover one, add it under the right section with a date and
 a `packages/…` file anchor. Keep entries engine/data-centric — no host-app paths.
 
-Anchors are current as of `dnd5e-engine` / `dnd5e-srd-data` **v0.8.2**
-(re-verified 2026-11-14: every anchor names a file that exists, and any
+Anchors are current as of `dnd5e-engine` / `dnd5e-srd-data` **v0.15.0**
+(re-verified 2026-12-27: every anchor names a file that exists, and any
 symbol it names is in that file; never a line number).
 
 The user-facing summary of the same information is
@@ -42,23 +42,29 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **About 65 spell effects are only a name (2026-12-22).** Their
   `passive_effects` entry has no `changes` and no condition, so
   `EffectApplied` lands and nothing reads it: Vicious Mockery's Disadvantage,
-  Guiding Bolt's and Faerie Fire's Advantage, Chill Touch's stopped healing,
-  Shocking Grasp's lost Opportunity Attacks. The effect ends on time but never
-  acts. A host can spot one by its empty `changes` and `statuses`.
+  Chill Touch's stopped healing, Shocking Grasp's lost Opportunity Attacks. The
+  effect ends on time but never acts. A host can spot one by its empty `changes`
+  and `statuses`, but for those that the engine knows by their spell: Hunter's
+  Mark, Death Ward, Guiding Bolt, Faerie Fire and Starry Wisp (2026-12-27). The
+  Dim or Bright Light that the last two and Shining Smite shed lights no cell.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::passive_effect_to_active_effect`)
 - **Some changes a spell's effect makes are never read (2026-12-24).**
   `unread_changes` lists them for a host: Advantage or Disadvantage on ability
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
-  without Trace), a raised Hit Point maximum (Aid), a Fly, Climb or Swim Speed,
-  senses, immunity to conditions. Advantage on a saving throw is read for the
-  save a spell or a feature calls for, not for a Grapple, a Shove or a save that
-  is repeated. Haste's additional action has no change
-  at all.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::unread_changes`)
+  without Trace), a Fly, Climb or Swim Speed, senses,
+  immunity to conditions.
+  Haste's additional action has no change at all.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
+- **Repelling Blast pushes once all beams are rolled, and the whole 10 feet (2026-12-27).**
+  SRD 5.2: "When you hit a Large or smaller creature with that cantrip, you can push the
+  creature up to 10 feet". A creature beside the caster still gives the second beam its
+  Disadvantage, nobody chooses 5 feet, and a readied Eldritch Blast pushes nobody. It goes
+  with Eldritch Blast alone, as the cantrip that was chosen isn't kept.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_repel`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
   reads two item-change keys (`system.magicalBonus`, `system.properties`);
-  Sacred Weapon, Shillelagh, True Strike, Contingency, Pact of the Blade and
+  Shillelagh, True Strike, Contingency, Pact of the Blade and
   40 item enchantments need a general item-change interpreter (a damage die,
   an attack ability, a damage type) and a carrier naming their item. True
   Polymorph, Animal Shapes and Shapechange ship no `transform` activity.
@@ -68,8 +74,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   save against its stated DC with the item's own effect riders, but an
   `attack` gives the save its hit triggers the attacker's spell save DC and no
   rider source: the Mace of Disruption's save ("DC 15 Wisdom saving throw ...
-  have the Frightened condition") rolls against the wrong DC and never
-  Frightens.
+  have the Frightened condition") rolls against the wrong DC, on a target of more than
+  25 Hit Points too, and never Frightens. Its extra 2d6 Radiant damage has no dice in the
+  data and deals 0.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
 - **Monster summon riders stay narrative (2026-09-25, C21a).** A monster
   attack or an item never gets a conjuration carrier, so the 16 monster
@@ -97,19 +104,20 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   would reach after a walk. In 13,760 random fights of every stat block that was the one
   turn lost beside an enemy the monster could have harmed: a Harpy that Dashed toward the
   weaker hero, and could have walked and sung.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_plan_monster_act`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_plan_monster_act`)
 - **A monster may spend its breath on a friend and a foe alike (2026-12-25).** Such an area
   is worth nothing to it, and it still uses it when it can harm nobody else this turn, in
   place of a walk: 7 of 19,298 monster turns in random fights, all in a corridor behind
   the friend.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_choose_monster_act`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
 - **A Troll dies at 0 Hit Points (2026-12-24).** SRD 5.2 Troll and Troll Limb:
   "The troll dies only if it starts its turn with 0 Hit Points and doesn't
   regenerate." The engine kills every monster the instant it drops to 0. Playing
   it needs a monster that is down but not dead: no turn, a target for Fire and
-  Acid, back up at its turn's start.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_damage`,
-  `_apply_regeneration`)
+  Acid, back up at its turn's start. One seated with
+  `EncounterMemberSpec.like_a_character` does lie there, and only makes death saves.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_damage`,
+  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_regeneration`)
 - **Every behaviour profile aims an area the same way (2026-10-04, C26b).**
   The AI always takes the placement that affects the most enemies minus
   allies and never catches itself, trading allies for enemies one for one, and
@@ -190,17 +198,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   text protects against.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
 - **Undead Fortitude's trigger ignores temporary HP on the live combat
-  path** (2026-09-23). `activities/apply.py::apply_damage` gates the trait's
-  CON save on `final_amount >= target.hp_current` — the pure resolver's
-  snapshot of REAL HP only. Temp HP is a separate bucket the orchestrator
-  absorbs damage from AFTER this event is emitted
-  (`_emit_apply_damage`/`_emit_apply_temp_hp`), so a hit that the bearer's
-  temp HP would have fully absorbed (no real-HP loss at all) can still force
-  a needless CON save and, on a failure, an incorrect Death. Relatedly, the
-  gate compares EACH damage part's amount against the same un-decremented
-  `hp_current` snapshot, so a multi-type hit whose parts each fall short of
-  the bearer's HP but together exceed it never triggers the save at all and
-  the bearer drops without rolling.
+  path (2026-09-23; narrowed 2026-12-27).** `activities/apply.py::_undead_fortitude_holds`
+  compares the damage of the whole hit with the bearer's real Hit Points. The orchestrator
+  takes Temporary Hit Points off only after that, so a hit that they absorb whole still forces
+  the Constitution save.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/apply.py`)
 
 ## Core combat rules not modelled (2026-08-22)
@@ -222,38 +223,17 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   target within 5 feet of you"), so a host that sets `reach_ft=10` sees a
   10-ft opportunity attack its on-turn attack can't match.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_pc_attack_out_of_range`)
-- **An `attack` that names no weapon resolves nothing but spends the Action
-  (2026-09-27, C23).** A character's `attack` with neither `weapon_id` nor
-  `stat_block_action_id` emits only `IntentSubmitted` and ends the turn: no
-  attack roll, the Action gone. It should be refused before anything is spent.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
-- **An `attack` still resolves every attack and every activation-less
-  activity on its weapon, and an unchosen `use_item` with no charged activity
-  resolves every activity on its item (2026-10-04, C26a; narrowed
-  2026-11-27).** An `attack` no longer fires a weapon's activated abilities
-  (an activity with an activation of its own that is not an attack), but it
-  still swings every attack activity (Mace of Smiting's Attack Construct
-  beside its plain attack, the Rod of Lordly Might's buttons, the Dwarven
-  Thrower's throw) and resolves every activation-less activity on every
-  swing, hit or miss: optional on-hit riders that should spend a charge (the
-  Staff of Withering, the Staff of Thunder and Lightning's Thunder and
-  Lightning) fire free, and the follow-ups of an activated ability (Thunderous
-  Greatclub's Earthquake fissure and object damage) fire as if it had been
-  activated. An on-hit rider the data gives an activation (the Hammer of
-  Thunderbolts' critical-hit save, the Staff of Striking's charge damage)
-  fires only through `use_item`, detached from the hit. An item's
-  alternative modes with no charged activity (Javelin of Lightning, Horn of
-  Blasting) all resolve together on an unchosen `use_item`. C26a's area
-  resolver guards the one visible symptom (none of these intents ever
-  area-expands), but the proper fix resolves only the chosen activity,
-  requiring `activity_id` when an item carries alternatives, as a feature
-  already does, and gates on-hit riders on the hit. Three items also
-  carry a formula that reads `@scaling`, which the item path never supplies:
-  the Hat of Many Spells' Unknown Spell Check (`10 + @scaling`), the Helm of
-  Brilliance's Explosive Emanation and the Staff of Striking's Charge Damage
-  (`(@scaling)d6`). An unchosen use resolves that activity too, so it is
-  refused `unsupported_activity` with nothing spent (amended 2026-12-21;
-  before, it raised `ValueError` after the Action was spent).
+- **What a weapon's power adds to a hit is never offered (2026-10-04, C26a; narrowed
+  2026-12-27).** An `attack` makes one attack and deals its damage, and no longer fires what
+  costs a charge or a daily use, nor the follow-ups of an activated ability. So the riders
+  that go with a hit (the Staff of Withering, the Staff of Striking's charge
+  damage, the Hammer of Thunderbolts' critical save) stay with the host:
+  `use_item` can fire some of them, detached from the hit. It needs a "just hit" gate, as
+  Stunning Strike has. An unchosen `use_item` with no charged activity still resolves every
+  activity on its item. Three items carry a formula that reads `@scaling`, which the item path
+  never supplies: the Hat of Many Spells' Unknown Spell Check (`10 + @scaling`), the Helm of
+  Brilliance's Explosive Emanation and the Staff of Striking's Charge Damage (`(@scaling)d6`).
+  They are refused `unsupported_activity` with nothing spent.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
 - **An `attack` naming a magic weapon whose activities hold no attack makes
   no attack roll (2026-11-14).** Flame Tongue, Frost Brand, Vorpal Sword,
@@ -288,11 +268,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Grapple's/Shove's size gate and free-hand gate are not modelled**
   (2026-09-01). SRD 5.2 Grapple/Shove require "a hand free" (Grapple only) and
   cap the actor at one size larger than the target. `_size_of` reads a creature's
-  size since 2026-12-24, and only stat-block actions ask it. The Push weapon mastery's "if it is Large or smaller" gate
-  (2026-09-02, C15) doesn't ask it either
-  and pushes every target.
+  size since 2026-12-24, and neither asks it.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_grapple`,
-  `::_handle_shove`, `::_fold_mastery_procs`)
+  `::_handle_shove`)
 - **Ritual casting is out-of-combat only (2026-09-03, C17).** `spellcasting.
   resolve_ritual_cast(spell, *, prepared, ritual_adept=False)` is the host
   seam: it validates the Ritual tag + prepared/Ritual-Adept gate and returns
@@ -314,10 +292,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (2026-10-03, C24).** The trigger knows only Disengage, sight, Charmed and
   Incapacitated. Unmodelled: the Agile trait (Deer, Rat: "doesn't provoke an
   Opportunity Attack when it moves out of an enemy's reach"); "can't make
-  Opportunity Attacks" riders (Shocking Grasp, Open Hand Technique's Addle,
-  Improved Brutal Strike's Staggering Blow, Mace of Terror); moves "without
-  provoking Opportunity Attacks" (Tactical Shift, Cunning Strike's Withdraw,
-  Brutal Strike's Forceful Blow, Remarkable Athlete); Disadvantage on
+  Opportunity Attacks" riders other than a monk's Addle and a barbarian's
+  Staggering Blow (Shocking Grasp, Mace of Terror); moves "without
+  provoking Opportunity Attacks" but the one after a Forceful Blow (Tactical
+  Shift, Cunning Strike's Withdraw, Remarkable Athlete); Disadvantage on
   opportunity attacks against a creature (Hunter's Escape the Horde, Boots of
   Speed). Flyby and Nimble Escape are recorded under "Typed traits are
   hydrated".
@@ -330,7 +308,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Weapon's immediate attack roll, and a recast of Summon Dragon places its new
   spirit while the old one still stands: the old spirit's space counts as
   occupied, though the old spirit leaves before the new one joins.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_record_effect_lifecycle_links`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_record_effect_lifecycle_links`)
 - **A cast longer than a turn resolves as an Action (2026-09-25, C21a;
   amended 2026-09-26, C21b).** `_classify_action_cost` special-cases only
   Bonus Action and Reaction casts, so a 1-minute or 1-hour cast resolves
@@ -361,7 +339,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (a turn, a monster's stat block, a Ready) but not at `use_item`, whose fold
   gets no spell: a Staff of Frost's Fog Cloud leaves no concentration, while a
   Necklace of Prayer Beads' Bless, which applies a concentration effect, does
-  concentrate. Potions are the SRD's stated exception (see "A potion's spell
+  concentrate, and so does Spirit Guardians, whose Emanation needs it
+  (`_what_was_cast`, 2026-12-26). Potions are the SRD's stated exception (see "A potion's spell
   concentrates").
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_resolution_outcome`)
 - **A user with several spellcasting abilities can't choose one for an item
@@ -405,26 +384,49 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Hold Person or Polymorph that the monster saves against is counted (the
   anchor sits on the caster), one it fails is not (the effect sits on the
   monster), and a Polymorph on a PC ally charges the ally.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_effect_applied`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_applied`)
 - **"Of your choice" targeting is unmodelled on a `utility` activity or a
-  templateless save (2026-10-04, C26a).** Spirit Guardians, Holy Aura and
+  templateless save (2026-10-04, C26a).** Holy Aura and
   Nature's Sanctuary carry their `affects.choice` flag on a `utility`
   activity, and Rod of Rulership's choice save carries no measured template;
-  none of the four resolves an area, so `PlayerIntent.excluded_target_ids`
-  sent with any of them is refused with `target_invalid`. Spirit Guardians'
-  "designate creatures to be unaffected" stays unexpressed until a persistent
-  emanation is modelled (see "No ongoing-damage producer").
+  none of the three resolves an area, so `PlayerIntent.excluded_target_ids`
+  sent with any of them is refused with `target_invalid`.
+  (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::is_choice`,
+  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_target_failure`)
+- **Some areas that last still end with the cast (2026-12-26).** `_LastingArea` plays two
+  Emanations (Spirit Guardians, Conjure Woodland Beings) and the ten grounds of
+  `_LASTING_GROUNDS`: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam,
+  Insect Plague, Black Tentacles and Cloudkill. A spell needs one line there when its area lies
+  still, has a shape of the grid and does the same to everyone. These need more:
+  - Stinking Cloud: its Poisoned lasts for the turn and takes the action and the Bonus Action.
+  - Incendiary Cloud: it drifts where its caster chooses, each turn.
+  - Wall of Fire, Wall of Thorns, Wind Wall, Blade Barrier and Prismatic Wall: a wall has no place
+    on the grid, and hurts on one side.
+  - Flaming Sphere, Guardian of Faith, Conjure Animals and Conjure Celestial: the caster moves it, or
+    it is used up by the damage it deals.
+  - Earthquake, Storm of Vengeance, Gust of Wind, Reverse Gravity and Plant Growth: each round, each
+    square or each creature has a rule of its own.
+  - Silence, Zone of Truth and Fog Cloud: their data has no save or damage that the engine places.
+- **What a lasting area leaves out (2026-12-26).** Nobody moves a Moonbeam with a Magic action.
+  None of them hides anything (Lightly and Heavily Obscured), Web doesn't burn and holds up nobody
+  above the ground, and Spike Growth warns of nothing. Conjure Woodland Beings gives no Disengage as a
+  Bonus Action. A cast released by a readied Reaction emits no `AreaTargeted` and leaves no ground.
+  The rounds of Grease and Ice Storm are counted at their caster's turns, so they stay when that
+  caster dies. A monster walks into an area without a thought and doesn't leave one on purpose; it
+  only takes the cheaper way. A flying creature is caught by Grease, webs and spikes, as every
+  creature stands on the ground here ("No flying altitude" below). Web Walker and Ice Walk are read
+  from stat blocks, and items that do the like aren't: Ring of Free Action, Boots of the Winterlands
+  and Cloak of Arachnida. An ally spares the Undead that its side has turned by the time of the
+  cast, but one turned later is caught when the ally walks near it, and that damage ends the turning.
+  Of several castings of one spell the highest slot counts, then the newest, and the save DC of
+  another caster isn't weighed.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_lay_ground`,
+  `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_ground`)
 - **Sculpt Spells protects from a cast only (2026-12-24).** An Evoker who casts an
   Evocation spell from an item can't name the creatures to protect: the intent is
   refused with `target_invalid`. SRD 5.2 doesn't say whether "when you cast an
   Evocation spell" includes an item's.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_sculpts_around`)
-- **An area spell for one type of creature takes in every type (2026-12-24).** Calm
-  Emotions is for "each Humanoid in a 20-foot-radius Sphere", and the data has that
-  only as text: a Wolf in the area makes the save too.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`)
-  (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::is_choice`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_target_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/area_aiming.py::_sculpts_around`)
 
 ## Movement (2026-08-22)
 
@@ -447,7 +449,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   An area in a monster's own space can catch no one else: the Water
   Elemental's Whelm ("each creature in the elemental's space") is never used.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_summon_placement`,
-  `::_monster_aim`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_aim`)
 - **`start_combat` seats two combatants on one cell (2026-10-03, C25).** It
   checks that each start cell is in bounds and unblocked, not that it is free,
   so two creatures can start on one cell, which no move can produce (SRD 5.2:
@@ -467,12 +469,6 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `CombatEvent` union only because a host imports it. Drop it in a later
   breaking minor, once no host does.
   (`packages/dnd5e-engine/src/dnd5e_engine/events.py::ZoneTransit`)
-- **`DeathRecord.killer_id` names the current actor, not the attacker
-  (2026-09-27, C23).** Every death is recorded with `live.current_actor_id`,
-  so a kill landed off the killer's own turn names whoever's turn it is: an
-  opportunity attack that kills a moving creature credits the mover itself,
-  and a readied spell or a reaction credits the creature whose turn it is.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_record_death`)
 - **A second late `narration_events` consumer on an ended combat awaits
   forever (2026-09-27, C23).** `end_combat` enqueues a `None` sentinel;
   `narration_events` takes it off the queue and returns without putting it
@@ -549,8 +545,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   all of them out for itself (`packages/glitnir-mcp/src/glitnir_mcp/grants.py`).
   (`packages/dnd5e-engine/src/dnd5e_engine/build_spec.py::derive_sheet`)
 - **Two choices have no `selected_choices` token (2026-12-23).** A Draconic
-  Sorcerer's Elemental Affinity damage type (`dr:fire` is read as a species
-  choice, so its Resistance is missing too), and a second pick of a repeatable Eldritch Invocation such as Agonizing Blast
+  Sorcerer's Elemental Affinity damage type, which a host puts in
+  `PartyMemberSpec.chosen_traits` for the damage (`affinity:fire`; its Resistance is
+  missing), and a second pick of a repeatable Eldritch Invocation such as Agonizing Blast
   (refused as a repeated token).
   (`packages/dnd5e-engine/src/dnd5e_engine/rules/choices.py::parse_selected_choices`,
   `packages/dnd5e-engine/src/dnd5e_engine/build_spec.py::_trait_choices`)
@@ -588,7 +585,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   through a closed `ReactionTrigger` literal that names a specific spell
   (`"targeted_by_magic_missile"`), plus per-spell branches
   (`_apply_magic_missile_shield_carveout`, `_hellish_rebuke_target_invalid`,
-  `_drain_counterspell_reaction`, `_shield_reaction`). This contradicts the project's central design
+  `_drain_counterspell_reaction`, `_shield_reaction`), and `_damage_reaction` for
+  three features. This contradicts the project's central design
   claim that new content is a data change, not an engine change: The typed
   vocabulary now ships (`ActivationBlock.reaction_conditions` /
   `ReactionTriggerKind`, C22); the orchestrator's `ReactionTrigger` Literal and
@@ -606,11 +604,11 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   fall back to the Python registry. Still open after C12 and C18 (neither
   reads the category); unowned.
   (`packages/dnd5e-engine/src/dnd5e_engine/rules/conditions.py`)
-- **`orchestrator.py` is about 17,300 lines**, half of the engine,
-  holding the reaction queue, item/feature charge accounting, the monster
-  turn, the effect lifecycle, the conjurations and the turn loop. Each is a
-  coherent module; splitting them would make the combat loop readable
-  without changing behaviour.
+- **`orchestrator.py` is still about 12,300 lines** after nine parts of it
+  moved to `combat/`. It holds the reaction queue, item/feature charge
+  accounting, the handlers of the intents, the conjurations, the opportunity
+  attacks and the turn loop. Those depend on each other more than what has
+  moved, so a further split needs a look at where their seams are.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
 
 ## Spatial mechanics (grid backend is in place; these are additive)
@@ -630,14 +628,6 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   one cell wide, so a 5-ft-wide Lightning Bolt is treated as a 1-cell ray and a
   wider `template.width` is ignored.
   (`packages/dnd5e-engine/src/dnd5e_engine/spatial.py::cells_in_template`)
-- **An opportunity attack can leave a walking monster on its ally's cell**
-  (2026-11-14). The closing walk passes through an ally's space and plans to end
-  on a free cell (SRD 5.2: "You can't willingly end a move in a space occupied by
-  another creature"), but an opportunity attack that drops its Speed to 0
-  mid-route (a Slow hit on a Speed-10 monster) leaves it on the cell it was
-  leaving, which may be that ally's. It did not choose to end there; the SRD's Prone consequence for
-  ending a turn in another creature's space is not applied.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_plan_closing_route`)
 - **A spaced cell id is stored as written (2026-09-27, C21b).**
   `GridTopology.is_valid_cell` parses with `int()`, which also reads `"1, 1"`
   or `" 1,1"`, so `start_combat` seats a combatant at such a `zone_id` and
@@ -669,7 +659,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   pierces the Invisible condition either (C16b) — only
   blindsight/
   truesight in range with line of sight do, via
-  `orchestrator.py::_pierces_invisibility`; an effect-vocabulary carve-out is
+  `combat/targeting.py::_pierces_invisibility`; an effect-vocabulary carve-out is
   a future cluster's seam.
   (`packages/dnd5e-engine/src/dnd5e_engine/spatial.py::GridTopology.can_see`)
 - **An area the engine can't map onto the grid affects only its named target
@@ -682,7 +672,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   against the creature the AI targets (amended 2026-10-04, C26b).
   (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::area_template`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`,
-  `::_monster_area`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_area`)
 - **A counted area's named creatures are checked against it only at a named
   cell (2026-10-04, C26a; amended 2026-12-24).** For "up to N creatures" (Slow's
   six, Mass Cure Wounds' six, Phantasmal Force's one) the engine takes the
@@ -690,18 +680,13 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   wherever they stand. With `target_zone_id` those of Slow and Mass Cure Wounds
   must be in the area around that cell. Phantasmal Force's Cube is the
   illusion's size, not its target area.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_plan`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/area_aiming.py::_area_plan`)
 - **A monster's Magic Missile fires one dart (2026-11-14).** A stat-block
   cast resolves the spell's activities against the turn's one target (or the
   area it places), and never expands a count-bearing activity: the Night Hag's
   level 4 Magic Missile deals one dart's damage, not six. A player's cast and
   an item's cast split their darts (`_count_scaled_targets`).
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_monster_cast`)
-- **An item's cast at a creature is not range-gated (2026-11-14; amended
-  2026-12-24).** The spell range gate reads only a `cast_spell` intent, so a
-  `use_item` that casts a spell reaches a named target at any distance. The point
-  of an area it casts must be in range.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_spell_out_of_range`)
 - **Monster-cast AoE applies no forced-movement rider** (2026-08-27). Only the
   player-intent cast path calls `activities/forced_movement.py`, so a monster
   casting Thunderwave deals damage but pushes nobody.
@@ -721,7 +706,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Not aliased, deliberately, so F1d stayed behaviour-preserving; neither C12
   nor C19 took it up.
   (`packages/dnd5e-engine/src/dnd5e_engine/check.py::_KIND_TO_BUCKETS`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_d20_test_bonus`).
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::_fold_d20_test_bonus`).
 ## Class / species feature mechanics
 
 - **Unconsumed `system.bonuses.heal.*` buckets (2026-08-26).**
@@ -755,21 +740,23 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   lasts for 10 minutes".
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::start_combat`,
   `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/persistent-rage.json`)
-- **Monk's Focus features other than Flurry of Blows don't reach the action
-  economy (2026-09-24, C20 scope cut).** SRD 5.2 Patient Defense: "You can take
-  the Disengage action as a Bonus Action. Alternatively, you can expend 1
-  Focus Point to take both the Disengage and the Dodge actions as a Bonus
-  Action." Step of the Wind: "You can take the Dash action as a Bonus Action.
-  Alternatively, you can expend 1 Focus Point to take both the Disengage and
-  Dash actions as a Bonus Action, and your jump distance is doubled for the
-  turn." Their corpus effects are markers (a "Disengaged" effect, a `dodging`
-  status) that never set `Combatant.disengaging_this_turn` or `dodging`, Step
-  of the Wind adds no movement, and the corpus ships only its Focus Point
-  version, so `use_feature` refuses both (`unsupported_activity`) before
-  anything is spent (amended 2026-12-03). Stunning Strike's Focus Point is
-  another feature's pool (see "Feature options that spend another feature's
-  use").
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
+- **Step of the Wind takes nobody along (2026-12-26).** Monk 10's Heightened
+  Focus: "When you expend a Focus Point to use Step of the Wind, you can choose a
+  willing creature within 5 feet of yourself that is Large or smaller." The
+  engine moves only the monk. The doubled jump distance isn't part of a fight.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_monks_focus`)
+- **Stunning Strike isn't open on an Opportunity Attack's hit (2026-12-26).** SRD
+  5.2 Stunning Strike: "Once per turn when you hit a creature with a Monk weapon
+  or an Unarmed Strike". A hit on another creature's turn can't be followed by
+  `use_feature`, which is taken on the monk's own turn.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_stunning_strike_failure`)
+- **Sacred Weapon is partly modelled (2026-12-26).** SRD 5.2: "The weapon also
+  emits Bright Light in a 20-foot radius" and "You can end this effect early (no
+  action required)": neither is modelled. An Opportunity Attack with the weapon
+  gets the Charisma modifier and deals its normal damage type, as no choice can
+  be named there. It can be imbued and another action taken instead of the Attack
+  action.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_imbue_weapon`)
 - **A Monk's Self-Restoration is text only (2026-12-24).** SRD 5.2: "you can remove one of the
   following conditions from yourself at the end of each of your turns: Charmed, Frightened, or
   Poisoned". The engine doesn't offer it; a host ends the condition with `adjudicate`.
@@ -843,19 +830,12 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Shortswords the bonus reaches both, the Light extra attack's included.
   Telling them apart needs an intent that names one copy.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_conjuration_carrier`)
-- **Brutal Strike isn't tied to a Reckless Attack hit (2026-09-25; predates
-  C20).** SRD 5.2 Brutal Strike (Barbarian 9): "If you use Reckless Attack,
-  you can forgo any Advantage on one Strength-based attack roll of your choice
-  on your turn. The chosen attack roll mustn't have Disadvantage. If the
-  chosen attack roll hits, the target takes an extra 1d10 damage of the same
-  type dealt by the weapon or Unarmed Strike, and you can cause one Brutal
-  Strike effect of your choice." The corpus carries it as a
-  `special`-activation damage activity, and Reckless Attack has no activity,
-  so nothing binds it to an attack roll: `use_feature brutal-strike` is
-  refused (`unsupported_activity`) before anything is spent (amended
-  2026-12-03).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`,
-  `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/brutal-strike.json`)
+- **A Staggering Blow doesn't touch a Death Saving Throw (2026-12-27).** SRD 5.2
+  Improved Brutal Strike: "The target has Disadvantage on the next saving throw
+  it makes". The engine gives it on the next save with an ability and on the next
+  Concentration save. A creature at 0 Hit Points rolls its Death Saving Throw
+  without it.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/brutal_strike.py`)
 - **Bardic Inspiration applies to weapon attack rolls only (2026-09-24, C20
   scope cut).** SRD 5.2: "Once within the next hour when the creature fails a
   D20 Test, the creature can roll the Bardic Inspiration die and add the number
@@ -891,32 +871,47 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Features that ride a hit, a spell or another activity (2026-12-03).**
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
-  Hunter's Prey, Superior Hunter's Prey, Foe Slayer, Frenzy, Brutal Strike and
-  Improved Brutal Strike, Stunning Strike, Open Hand Technique, Quivering
+  Hunter's Prey, Superior Hunter's Prey, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
-  Elemental Affinity, Empowered Evocation, Overchannel, Improved Blessed Strikes, Dark One's Blessing, Land's
-  Aid's healing, and the picks Blessed Strikes (Divine Strike, Potent
-  Spellcasting), Elemental Fury's Primal Strike, every Metamagic option
-  ("When you cast a spell"), Eldritch Smite, Lifedrinker ("when you hit a
+  Overchannel, Improved Blessed Strikes' Temporary Hit Points, Dark One's Blessing, Land's
+  Aid's healing, and the picks: every Metamagic option but
+  Quickened Spell ("When you cast a spell"), Eldritch Smite, Lifedrinker ("when you hit a
   creature with your pact weapon") and the Goliath's Fire's Burn, Frost's
   Chill and Hill's Tumble add to a hit, a spell or another activity. Their corpus
   activities carry no such link, so they are refused rather than resolved on
   their own; several also use formula shapes the activity layer cannot
-  evaluate (see "Feature formula shapes" below).
+  evaluate (see "Feature formula shapes" below). Frenzy and Foe Slayer count by
+  themselves on the hit, and so do Elemental Affinity, Empowered Evocation, Potent
+  Spellcasting, Divine Strike, Primal Strike and Agonizing Blast (2026-12-27,
+  `combat/feature_damage.py`), the last with Eldritch Blast only, as no token names its
+  cantrip. Quickened Spell is named with the cast in `feature_id` (2026-12-26);
+  `use_feature` refuses all of them.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
-  Words, Countercharm, Deflect Attacks, Deflect Energy, Slow Fall, Uncanny
-  Dodge, Retaliation, Superior Hunter's Defense, Multiattack Defense,
-  Relentless Rage, Relentless Endurance, Tactical Mind ("When you fail an
+  Words, Countercharm, Slow Fall, Retaliation, Multiattack Defense,
+  Tactical Mind ("When you fail an
   ability check, you can expend a use of your Second Wind"), Indomitable,
-  Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor, Disciplined
-  Survivor, and the picks Stone's Endurance and Storm's Thunder ("When you
+  Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor's
+  Heroic Rally, Disciplined Survivor, and the pick Storm's Thunder ("When you
   take damage"), Gift of the Protectors' protection and Investment of the
   Chain Master's Resistance act on an event (a hit, a failed save or check, a drop
   to 0 Hit Points) that `use_feature` on the user's own turn cannot name. They
-  are refused (see "Reactions are not data-driven").
+  are refused (see "Reactions are not data-driven"). Deflect Attacks, Deflect
+  Energy, Uncanny Dodge, Superior Hunter's Defense and Stone's Endurance are asked about
+  through `choose_reaction`. Relentless
+  Rage and Relentless Endurance answer a fall to 0 Hit Points by themselves (2026-12-27),
+  whether or not the player would rather save the use.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+- **What the Reactions to damage leave out (2026-12-26).** `_damage_reaction`
+  asks for damage that an attack, a spell or another activity deals. Damage the
+  host deals by `adjudicate` asks nobody, though SRD 5.2 Stone's Endurance is
+  "When you take damage, you can take a Reaction". Several creatures damaged
+  by one Fireball are asked one after the other, each before its own damage. A
+  host without `choose_reaction` never sees these features used, and the monsters
+  that have such a Reaction (Parry) don't take it. Of an attack with several types,
+  Superior Hunter's Defense is offered for the one that deals the most.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_damage_reaction`)
 - **Activities that regain or convert a resource (2026-12-03).** Uncanny
   Metabolism ("When you roll Initiative, you can regain all expended Focus
   Points"), Persistent Rage, Archdruid, Font of Inspiration's recharge, Intimidating Presence's, Holy Nimbus's, Dragon
@@ -927,10 +922,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   and no event reports a regained slot or point (see "Event stream
   observability"); Font of Magic is the one resolved conversion.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_feature_resources`)
-- **Enchantments other than Magic Weapon (2026-12-03).** Sacred Weapon ("imbue
-  one Melee weapon that you are holding with positive energy"),
-  Martial Arts' Master weapons, Spell Mastery's and Signature Spells' choices,
-  and the picks Eldritch Spear and Repelling Blast (a chosen cantrip) and Pact
+- **Enchantments other than Magic Weapon (2026-12-03).** Martial Arts' Master
+  weapons, Spell Mastery's and Signature Spells' choices,
+  and the pick Eldritch Spear (a chosen cantrip) and Pact
   of the Blade (a bonded pact weapon, and its attack with that weapon) change
   a weapon or a spell the engine does not change mid-combat; they are
   refused.
@@ -948,24 +942,21 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   through the spell's own rules (a free cast's damage rides the cast, not a
   later hit; Find Familiar has no summon), so they are refused. A host plays
   most of them as casts instead, with `PartyMemberSpec.slotless_casts` and
-  `at_will_casts` (2026-12-24). Not covered that way: Fiendish Vigor takes the
-  highest number of False Life's die, which is still rolled; One with Shadows
+  `at_will_casts` (2026-12-24). Not covered that way: One with Shadows
   needs Dim Light or Darkness, which nothing checks; and the slots that
   Natural Recovery, Arcane Recovery and Magical Cunning give back.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/cast.py`)
-- **Feature options that spend another feature's use (2026-12-03).** Sear
-  Undead and Preserve Life (a use of Channel Divinity), Abjure Foes ("expend
+- **Feature options that spend another feature's use (2026-12-03; amended
+  2026-12-26).** Preserve Life (a use of Channel Divinity), Abjure Foes ("expend
   one use of this class's Channel Divinity") and Land's Aid ("expend a use of
   your Wild Shape") name another feature's pool in their
-  `consumption.targets`; `_feature_activity_cost` charges only the feature's
-  own pool, so they are refused rather than resolved for free. Sear Undead
-  also needs its "minimum of 1d8" on a Wisdom modifier of 0 or less.
+  `consumption.targets`, which `_feature_activity_cost` does not charge
+  (`_POOL_OF` names the pools it does), so they are refused rather than resolved
+  for free. Sear Undead's damage counts by itself in Turn Undead; `use_feature`
+  refuses its own activity.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
-- **Feature effects the engine does not apply (2026-12-03).** Turn Undead
-  ("Each Undead of your choice within 30 feet of you": the activity hits one
-  named creature of any type), Divine Sense, Innate Sorcery, Steady Aim ("You
-  can use this feature only if you haven't moved during this turn"), Aura of
-  Protection, Aura of Courage, Holy Nimbus, Nature's Sanctuary, Nature's Veil,
+- **Feature effects the engine does not apply (2026-12-03).** Divine Sense, Innate Sorcery,
+  Aura of Courage, Holy Nimbus, Nature's Sanctuary, Nature's Veil,
   Tireless, Restoring Touch, Superior Defense, Quivering Palm's End
   Vibrations, Intimidating Presence, Dragon Wings, Fast Hands' Use an Object,
   the picks Gaze of Two Minds and Gift of the Protectors' names, and the
@@ -994,32 +985,19 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   this turn.
   (`packages/dnd5e-engine/src/dnd5e_engine/views.py`)
 - **Feature formula shapes the activity layer cannot evaluate (2026-09-25;
-  predates C20; amended 2026-12-21).** Until 0.8.5 these 19 feature
-  activities raised `ValueError` out of `submit_player_intent` after their
+  predates C20; amended 2026-12-26).** Until 0.8.5 such a feature
+  activity raised `ValueError` out of `submit_player_intent` after its
   cost was spent; `use_feature` now refuses them before anything is spent
   (they are outside its allowlist), but each needs its formula shape before
-  it can resolve. By cause:
-  - a save DC by ability (`save.dc.calculation` `wis`, `dex` or empty), which
-    `activities/save.py::_resolve_dc` refuses — SRD 5.2 Monk's Focus: "Some
-    features that use Focus Points require your target to make a saving
-    throw. The save DC equals 8 plus your Wisdom modifier and Proficiency
-    Bonus.": Stunning Strike, Open Hand Technique (2 activities), Deflect
-    Attacks, Deflect Energy and Quivering Palm; Cunning Strike: "If a Cunning
-    Strike effect requires a saving throw, the DC equals 8 plus your
-    Dexterity modifier and Proficiency Bonus." (2), and Devious Strikes (3),
-    whose effects "are now among your Cunning Strike options"; Relentless
-    Rage: "you can make a DC 10 Constitution saving throw … Each time you use
-    this feature after the first, the DC increases by 5."; and Intimidating
-    Presence: "a Wisdom saving throw (DC 8 plus your Strength modifier and
-    Proficiency Bonus)";
+  it can resolve. A save DC by ability ("8 plus your Wisdom modifier and
+  Proficiency Bonus") is read. By cause:
   - an unhandled roll-data token in `activities/formula.py`: `@scaling` in
     Disciple of Life and Blessed Healer, which the engine applies to a cast itself, and in
     Cunning Strike, `@item.uses.spent` in
-    Overchannel;
+    Overchannel and in Relentless Rage's DC;
   - a dice expression `activities/dice.py` can't parse: `max(…)` in Tireless
     and Dark One's Blessing.
-  (`packages/dnd5e-engine/src/dnd5e_engine/activities/save.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/activities/formula.py`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/activities/formula.py`,
   `packages/dnd5e-engine/src/dnd5e_engine/activities/dice.py`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
 - **An Emanation never includes its creature of origin, even when its text
@@ -1039,29 +1017,15 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   creator — see above), so it can't heal itself ("which can include you"),
   and the "no more than half its Hit Point maximum" cap is not applied.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`)
-- **`affects.special` creature-type restrictions are not honoured
-  (2026-10-04, C26a).** Sear Undead's save and the Helm of Brilliance's
-  Diamond Light both carry `target.affects.special == "Undead"`; a Calm
-  Emotions-style "Each Humanoid" is narrower still — its restriction lives
-  only in description prose, with no typed field at all. `select_affected`
-  reads `affects_type` (`"enemy"`/`"ally"`), `choice` and `count`, but never
-  `special`, so now that these feature and item areas resolve (C26a), they
-  catch every creature, or every enemy, in range rather than only the
-  named creature type.
-  (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::select_affected`)
 - **Item text that changes whom a delegated spell targets is not honoured
-  (2026-11-14; amended 2026-12-22).** An item's one `cast` places the template
+  (2026-11-14; amended 2026-12-27).** An item's one `cast` places the template
   its own `target.override` states (the Cloak of Arachnida's 40-foot Cube, the
   Wand of Fear's 60-foot Cone), but whom the area affects is still read off the
   spell. The Ring of Animal Influence casts "Fear (affects Beasts only)", a
   restriction that lives only in the activity's name and the description, so its
   Cone catches allies and non-Beasts alike and can Frighten creatures the item
-  text excludes. The `affects` of an override is not read either: the Ring of
-  Jumping ("can target only yourself") and the Ring of Water Walking
-  ("targeting only yourself") override it to `self`, and the use still lands on
-  the creature `target_id` names. An override's range is carried onto the area,
-  but nothing checks it: see "An item's cast is not range-gated".
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_with_item_template`)
+  text excludes.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/area_aiming.py::_with_item_template`)
 - **Item formulas the engine cannot evaluate (2026-11-27; amended
   2026-12-21).** A `use_item` that resolves one is refused
   `unsupported_activity` with nothing spent (`activities/preflight.py`); it
@@ -1158,7 +1122,7 @@ zone + apply logic:
   larger and can't tell sources apart: Polymorph's end empties the bucket
   only when its grant raised it; otherwise the creature keeps the older
   Temporary Hit Points, and their running out ends the spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_revert_transform_on_expiry`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_revert_transform_on_expiry`)
 - **No monster casts a construct or summon spell (2026-09-26, C21a; amended
   2026-09-26, C21b).** The monster AI skips a spell with no attack, save or
   damage activity of its own, so no monster casts Spiritual Weapon or Summon
@@ -1171,7 +1135,7 @@ zone + apply logic:
   stay narrative), and a foe the host drives can't cast it either: an
   `EncounterMemberSpec` carries no spell slots. A summon's allegiance already
   resolves through its caster, on either side.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_measure_uses`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_measure_uses`)
 - **Spiritual Weapon's force moves through walls (2026-09-25, C21a).** Its
   Bonus-Action move is checked as a distance (the force floats), with no
   pathing, so it can cross a wall to a cell 20 feet away.
@@ -1185,7 +1149,7 @@ zone + apply logic:
   combatant's weapon gives no bonus to hit or damage on that monster's own
   driven turn, its legendary action, or (since C24) its opportunity attack —
   all three share `_resolve_monster_attack_activities`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_context_kwargs`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_monster_context_kwargs`)
 - **A Multiattack that "uses" an action counts it as a swing (2026-09-26,
   C21a).** SRD 5.2 Giant Constrictor Snake: "The snake makes one Bite attack
   and uses Constrict." `multiattack_count` sums every item the clause names,
@@ -1202,7 +1166,7 @@ zone + apply logic:
   form's second swing. A monster's own turn has the same shape: a Giant
   Constrictor Snake form whose Bite breaks the Polymorph's concentration still
   resolves its Constrict, at the form's DC, after the revert.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_revert_transform_on_expiry`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_revert_transform_on_expiry`)
 - **A second caster's Polymorph ends the first caster's concentration
   (2026-09-26, C21a).** SRD 5.2 Combining Spell Effects: "The most recent
   effect applies if the castings are equally potent and their durations
@@ -1272,7 +1236,7 @@ zone + apply logic:
   condition, a weapon-mastery mark — still names it after its `CombatantLeft`
   and may leave a stale entry keyed by its id, read by nothing that walks the
   roster.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_purge_entity_state`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/roster.py::_purge_entity_state`)
 - **A readied conjuration is refused (2026-09-27, C21b).** SRD 5.2 Ready:
   "When you Ready a spell, you cast it as normal (expending any resources used
   to cast it) but hold its energy, which you release with your Reaction when
@@ -1352,18 +1316,6 @@ zone + apply logic:
   check-advantage producer exists). Deliberately deferred from C14 in full:
   none of the four has an agreed intent shape or acceptance scenario yet.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
-- **Hide costs no Action** (2026-09-01). SRD 5.2 costs an Action to Hide;
-  `_handle_hide` deliberately charges no Action/Bonus-Action budget (the
-  same turn-keeping shape as Dash/`drop_concentration`) because the
-  approved S02 catalog script requires a hide-then-attack sequence inside
-  one turn, and the first attack swing hard-requires the Action — an
-  Action-consuming Hide would make that script unsatisfiable. Tighten once
-  strict Attack-action accounting lands. Cunning Action's Hide
-  (`use_bonus_action`, or its `use_feature` activity) charges the Bonus Action
-  (amended 2026-12-04), as SRD 5.2 Cunning Action says, so until the plain
-  Hide costs its Action, Cunning Action's Hide costs a Bonus Action that the
-  plain Hide, with the same check, does not.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_hide`)
 - **Help's ability-check flavor is unimplemented.** No check-advantage
   producer exists on the check-resolution path, so a helper cannot grant
   Advantage on an ally's upcoming ability check (only the attack-roll
@@ -1375,9 +1327,10 @@ zone + apply logic:
   accepts any `target_id`, including the helper's own ally or self, with no
   validation.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_dispatch_simple_turn_ending_intent`)
-- **Monster AI never selects Dodge, Hide, Help, Grapple, or Shove.**
-  `advance_monster_turn` has no branch that chooses any of the five C14
-  actions; a monster only ever attacks, casts, moves, flees, or tries to escape a
+- **Monster AI never selects Dodge, Hide, Grapple, or Shove**, and Help only for first aid to a
+  dying creature on the party's side (`_help_the_dying`).
+  `advance_monster_turn` has no branch that chooses any other of the five C14
+  actions; else a monster only ever attacks, casts, moves, flees, or tries to escape a
   grapple or a spell. So it never shakes a sleeping ally awake (Sleep, Eyebite,
   Hypnotic Pattern), and it can't act against a stat block's or an item's effect with
   an escape in its text (a Gelatinous Cube's Engulf, a Net): with nobody in reach it passes.
@@ -1385,9 +1338,10 @@ zone + apply logic:
 - **No ongoing-damage producer.** (2026-08-26, narrowed 2026-09-03 C18) F3a
   gave it a place to land — `turn_lifecycle.py` runs `round_start` /
   `turn_start` / `turn_end` hooks off the single `_end_turn_and_advance` path —
-  but the only registered hooks are the pre-existing duration tick and
-  reaction-effect expiry, plus F3b's timed-effect expiry. Start-of-turn damage
-  (Acid Arrow, Spirit Guardians) still has no producer. (Regeneration and
+  but start-of-turn damage has a producer only for Burning, by an Alchemist's Fire
+  (2026-12-27, `_hook_burning`); that of a spell (Acid Arrow) has none. Creatures set on
+  fire by a stat block's text (Fire Elemental, Magmin) don't burn, and a creature the
+  engine plays douses nobody but itself. (Regeneration and
   recharge rolls closed C18 — they run at the head of a driven monster turn,
   `_run_monster_turn_start`, rather than as a registered `turn_start` hook;
   see `docs/migration/v0.5-to-v0.6.md`.)
@@ -1405,17 +1359,16 @@ zone + apply logic:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_stand_up`).
   An enemy's space can be passed, as Difficult Terrain, only while that enemy is
   Incapacitated (2026-12-24): the SRD's Tiny and two-sizes pass-through needs creature
-  size, which the grid doesn't model. The forced Prone of ending a turn in a shared space
-  is not applied either.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_spaces_in_the_way`)
+  size, which the grid doesn't model.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_spaces_in_the_way`)
 
 ## Audit 2026-08-26 — spellcasting & concentration
 
-- **Nothing holds a creature to one spell slot a turn (2026-12-24).** SRD 5.2: "On a
-  turn, you can expend only one spell slot to cast a spell." A Bonus Action spell and an
-  Action spell can both spend one, and so can a Shield or Counterspell cast on one's own turn
-  (against an opportunity attack, or another's Counterspell).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_cast_payable`)
+- **Who is immune to Unconscious falls Unconscious at 0 Hit Points
+  (2026-12-26).** An Air Elemental seated with
+  `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.
+  The SRD says nothing of such a creature: its monsters die at 0.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_apply_zero_hp_to_character`)
 - **A monster seated at 0 Hit Points is not dead (2026-12-21).** A monster dies
   when damage drops it to 0; one a host seats with `hp_current=0` never took
   that damage, so it starts alive at 0, takes no action on its turn, and keeps
@@ -1434,11 +1387,13 @@ zone + apply logic:
   dead). A resolution reports no `HealingApplied` on a dead creature, but a
   heal spell cast on one still spends its slot. A host returns a creature to
   life between combats.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_healing`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_healing`)
 - **What a spell does on a later turn has no intent, Hunter's Mark's move
-  excepted (2026-12-21; widened 2026-12-24).** A cast leaves out the activities
-  of a later turn (`spellcasting.later_activities`), and only Hunter's Mark has
-  an intent for that turn (`move_mark`). Hex's "Curse New Creature", Eyebite's
+  excepted (2026-12-21; widened 2026-12-24, narrowed 2026-12-27).** A cast leaves
+  out the activities of a later turn (`spellcasting.later_activities`), and only
+  Hunter's Mark has an intent for that turn (`move_mark`). Hex and Hunter's Mark
+  move on with a new cast, which takes no slot once their creature is at 0 Hit
+  Points, but starts the duration over. Eyebite's
   "While Concentrating", Sunbeam's "Create New Sunbeam", Heat Metal's "Reheat",
   Detect Thoughts' "Probe Deeper", Freezing Sphere's held globe and Alter Self's
   natural weapons can't be used. Flame Blade and Dragon's Breath resolve their
@@ -1452,20 +1407,17 @@ zone + apply logic:
   "End of Turn Damage", Aura of Life's Hit Point, a wall's damage to who enters it, Storm of Vengeance's
   turns 2 to 5, Ensnaring Strike's and Searing Smite's start-of-turn damage, the
   Lethargy that follows Haste. `later_activities` names them so a host can tell
-  its table. Conjure Celestial, Spirit Guardians and Stinking Cloud, whose cast
+  its table. Conjure Celestial and Stinking Cloud, whose cast
   is their first use, still resolve it at the cast and never again, Stinking Cloud
   on a named creature only: it has no save for who stands in the cloud around a
   cell, and its Poisoned, "can't take an action or a Bonus Action", costs neither.
-  Web's save happens at the cast too, where SRD 5.2 has it when a creature
-  "enters the webs" or "starts its turn there"; and nothing in a fight burns
-  it. Silence at a cell deafens nobody. Needs a
+  Silence at a cell deafens nobody. Needs a
   per-activity timing signal and a turn-boundary producer (see "No
   ongoing-damage producer").
   (`packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::later_activities`)
-- **Divine Word and Prismatic Spray land every effect they list (2026-12-24).**
-  Divine Word's four effects go by the target's Hit Points and Prismatic Spray's
-  by a d8 rolled for each target; the data holds neither, so a failed save lands
-  all of them.
+- **Prismatic Spray lands every effect it lists (2026-12-24; narrowed 2026-12-27).** They go
+  by a d8 rolled for each target, which the data doesn't hold, so a failed save lands
+  them all.
   (`packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::cast_options`)
 - **An item's hazard area saves at use time, not when a creature enters it
   (2026-10-04, C26a).** SRD 5.2 Ball Bearings and Caltrops: "A creature that
@@ -1489,6 +1441,25 @@ zone + apply logic:
   nothing there but look for the way out, but others can still attack it, as they can
   after Banishment, and a character can act from it.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
+- **Nobody can command a creature (2026-12-27).** Dominate Beast, Person and Monster, Command,
+  Compulsion and Charm Person's "Friendly" leave a creature the engine plays to its own AI, which
+  only spares the one who charmed it. Needs an intent that names an act for another creature, and
+  an AI that reads whose friend it is.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
+- **What a spell forces on somebody else's turn isn't played (2026-12-27).** Fear's flight and
+  dropped weapons, Dissonant Whispers' flight with the Reaction, Irresistible Dance's movement and
+  Disadvantage, Slow's Reactions and its choice between an action and a Bonus Action, Warding Bond's
+  shared damage, Fire Shield's burn and Harm's lower Hit Point maximum are in the text alone.
+  Aura of Life holds for the creatures it is cast on, foes among them, and not for its caster. A
+  Chromatic Orb doesn't leap. `glitnir-mcp` says each when it comes up (`leftovers.py`).
+  (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py`)
+- **A Two-Handed weapon goes with a Shield (2026-12-27).** An attack with one is resolved and the
+  Armor Class keeps the Shield, as nothing says what a character has in its hands. Refusing it would
+  forbid the bow of everybody who carries a Shield.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
+- **Two copies of an item share one count of uses (2026-12-27).** `item_use:<slug>` counts by the
+  item, so a second Wand of Magic Missiles adds no charges.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_item_use_counter_key`)
 - **An escape ends the turn (2026-12-25).** SRD 5.2 lets a creature move after its
   action; a character that gets free with `escape_grapple` moves on its next turn. A
   creature the engine plays uses its movement at once.
@@ -1553,14 +1524,6 @@ zone + apply logic:
   Sunbeam or Wall of Ice hits its own caster; only a self-targeted spell
   (Shield) resolves as written.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_readied_spell_cast`)
-- **A potion's spell concentrates (2026-09-26, pre-existing).** SRD 5.2
-  potions give a spell's effect "(no Concentration required)" — Potion of
-  Speed: "the effect of the *Haste* spell for 1 minute (no Concentration
-  required) without suffering the wave of lethargy". A potion's effects keep
-  the spell's concentration flag and join the drinker's concentration chain,
-  and both options land at once: Potion of Speed applies `effect:hasted` and
-  `effect:lethargy`, Potion of Growth `effect:enlarged` and `effect:reduced`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_writeback_concentration`)
 
 ## Audit 2026-08-26 — character derivation
 
@@ -1641,10 +1604,18 @@ now calls the engine rather than standing in for it. Residual gaps:
   should roll at Disadvantage), Undead Fortitude
   (CON save to hold at 1 HP), Swarm (no HP/temp-HP gain) and Legendary
   Resistance. Flyby (no flying-movement tracking) and Nimble Escape
-  (untyped bonus action; the monster AI takes no bonus actions) are not
+  (untyped bonus action; the monster AI takes only a Bonus Action that harms) are not
   modelled; Keen Senses and Aggressive are absent from the SRD 5.2 corpus
   entirely.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/save_primitive.py`)
+- **Most traits that change a fight's numbers are a text (2026-12-27).** Greater Magic Resistance,
+  the golems' absorptions, Death Burst, Death Throes, Fire Aura, Stench, Fear Aura, Aura of
+  Authority, Blood Frenzy, Bloodied Fury, Blurred Form, Evasion, Reflective Carapace, a Hydra's heads
+  and more have no `MonsterTraitMechanic`, and nothing plays them. `glitnir-mcp` tells them as a
+  fight starts. (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::MonsterTraitMechanic`)
+- **A Dryad keeps every creature it charmed (2026-12-27).** SRD 5.2: her Charm Monster "ends early if
+  the dryad casts the spell again". The clause is in the action's description alone.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
 - **A monster's skills lose its Expertise (2026-12-23).** Seating a stat block
   keeps the names of its skills and not their modifiers, so each adds the
   Proficiency Bonus once. 158 printed modifiers on 126 monsters are higher: an
@@ -1654,11 +1625,9 @@ now calls the engine rather than standing in for it. Residual gaps:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::start_combat`)
 - **The monster AI picks the enemy with the fewest Hit Points (amended 2026-12-24).** Of
   those it can harm this turn, else of those it can walk to: a character, a party-side
-  ally or a summon. It weighs no threat, never consults `_combatant_can_see`, and a
-  Frightened monster still walks toward the source of its fear, which SRD 5.2 forbids ("You
-  can't willingly move closer to the source of fear"); a `move` intent keeps to that.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_choose_monster_act`,
-  `::_plan_closing_route`)
+  ally or a summon. It weighs no threat and never consults `_combatant_can_see`. One
+  that is Frightened and can harm nobody without coming nearer to what it fears stands still.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
 - **The default of `physical_resistances_nonmagical_only` is the 2014 rule**
   (2026-08-30; amended 2026-12-25). In SRD 5.2 a magic weapon or a spell gets
   past no Resistance. Both specs take `False`, and `build_party_member` and the
@@ -1666,13 +1635,19 @@ now calls the engine rather than standing in for it. Residual gaps:
   (`packages/dnd5e-engine/src/dnd5e_engine/specs.py`)
 - **All rays and leaps of a spell are aimed before the first is rolled
   (2026-12-25).** Rays left over when their target dies hit the dead creature.
-  SRD 5.2 lets a caster aim each Scorching Ray after seeing the last.
+  SRD 5.2 lets a caster aim each Scorching Ray after seeing the last. The
+  hits of one cast also read the target's Hit Points from before the cast, so
+  Undead Fortitude is rolled for a ray that strikes a fallen creature (it changes
+  nothing), and not for one that takes the last Hit Points after another ray.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
 - **A stat block's creature doesn't look after itself on the party's side
   (2026-12-25).** An allied Commoner with 1 Hit Point walks up to its foes, and
   a wounded Priest takes an Opportunity Attack to reach another one: the AI
-  weighs what it can harm, and flees only under its profile's threshold.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_is_fleeing`)
+  weighs what it can harm, and flees only under its profile's threshold, a tenth of its Hit
+  Points for most. It heals the dying, itself and the badly hurt with a Bonus Action's spell
+  alone (`_heal_the_wounded`): one that takes an action (the Guardian Naga's) is never cast. The
+  encounter's side heals nobody.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_is_fleeing`)
 - **Bridge does not serve the `conditions` / `traits` / `rules` categories**
   (2026-08-27) — `routes_content._CATEGORIES` predates C22.
   (`packages/nat20-bridge/src/nat20_bridge/routes_content.py`)
@@ -1682,7 +1657,7 @@ now calls the engine rather than standing in for it. Residual gaps:
   doesn't have. `test_every_stat_block_resolves.py` fights the whole corpus and lists
   what is still refused. An act the engine can't evaluate no longer raises from a
   monster's turn, a legendary action or an opportunity attack.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_measure_uses`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_measure_uses`)
 - **Damage that a stat-block attack deals at a later turn boundary is never dealt
   (amended 2026-12-24).** The Stirge's attached 2d4 Necrotic ("at the start of
   each of the stirge's turns") and the Pit Fiend's 6d6 Poison come out as
@@ -1751,13 +1726,6 @@ a cluster; they are consolidated here so they are not re-discovered.
   single `current_turn_start_index` computed once in `_begin_turn` and have
   both hooks read it.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_begin_turn`)
-- **The two orchestrator-level save paths skip effect-derived save bonuses.**
-  The concentration check and a repeated save now honour the
-  condition projections (auto-fail, Restrained DEX disadvantage, exhaustion)
-  but still not the effect-derived `passive_save_bonus` (Bless/Bane). The
-  repeat-save path also honours `passive_save_dis` but not `passive_save_adv`.
-  Unowned since C13.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
 - **A turn-start or round-start hook that removes a creature would strand
   the turn (2026-09-27, C23).** A current actor that leaves the initiative
   order hands its turn on through `_hand_off_departed_turn` once the intent
@@ -1782,7 +1750,7 @@ damage types one failure.
   stream see the `DamageApplied` but never learn a failure landed (only
   `DeathSaveRolled`, from the turn-start roll, carries counters). The fix needs
   a new `CombatEvent` member or a counters payload on an existing one.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_zero_hp_to_character`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_apply_zero_hp_to_character`)
 
 ## Sides and knocking out (2026-11-14)
 
@@ -1793,15 +1761,16 @@ damage types one failure.
   creature in combat; no intent spends an action on first aid. The Short Rest
   the knock-out starts (at the end of which the condition ends) is left to
   the host, after the fight.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_knock_out`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_knock_out`)
 - **A melee spell attack cannot knock a creature out.** `PlayerIntent.knock_out`
   is read on an `attack` intent only: a `cast_spell` ignores it, so a Shocking
   Grasp that drops a creature to 0 Hit Points kills it, though the rule covers
   any melee attack. An `attack` naming a `spell_id` (a Spiritual Weapon's
   repeat) is refused with `knock_out_not_melee`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_reject_knock_out_not_melee`)
-- **A monster-driven turn never pulls a blow.** `advance_monster_turn` has no
-  knock-out choice, and an opportunity attack never carries one, so a foe or an ally the engine drives always kills at 0 Hit Points. A
+- **A monster-driven turn pulls a blow in one case only.** A melee attack for the party's side,
+  and a character's opportunity attack, knock out a hostile seated with `like_a_character`.
+  Otherwise neither has a choice, and they kill at 0 Hit Points. A
   host that wants a creature to pull its blow commands it through
   `submit_player_intent`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
@@ -1844,15 +1813,15 @@ cluster owns.
   `is_condition_immune` either: a character that regains Hit Points, or
   rolls a 20 on a death save, is left Prone even when immune to it (Wind
   Walk, or a host-listed `condition_immunities`).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_active_effect_changes`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::_fold_active_effect_changes`,
   `packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::is_condition_immune`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_healing`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_healing`)
 - **Invisible's "Concealed" is not modelled (2026-10-06, C27).** SRD 5.2: "You
   aren't affected by any effect that requires its target to be seen unless
   the effect's creator can somehow see you." No spell or effect checks that
   its creator can see its target, so Hold Person ("a Humanoid that you can
   see") holds an Invisible one.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_combatant_can_see`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_combatant_can_see`)
 - **Grappled's "Movable" is not modelled (2026-10-06, C27).** SRD 5.2: "The
   grappler can drag or carry you when it moves, but every foot of movement
   costs it 1 extra foot unless you are Tiny or two or more sizes smaller than
@@ -1863,7 +1832,7 @@ cluster owns.
   creature two others Frighten may still approach the second, even once the
   first is dead or gone: `_condition_source_entity` returns the first known
   source, and `LiveCombatView.condition_sources_by_entity` names that one.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_condition_source_entity`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_condition_source_entity`)
 - **An ending effect also clears a same-name condition entry no effect owns
   (2026-10-06, C27).** `_emit_apply_effect_expired` keeps an entry only when
   a different live effect still owns it (`source_effect_id`); an entry with
@@ -1874,8 +1843,8 @@ cluster owns.
   no entry of its own (`_fold_condition_onto_combatant` keeps one entry per
   name), so a Shove's Prone ends with that effect, and a Grapple's escape DC
   is never stored, so `escape_grapple` is refused.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_effect_expired`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_condition_onto_combatant`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_expired`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_fold_condition_onto_combatant`)
 - **`ConditionRemoved` announces an ending effect's condition even while
   another live effect keeps it (2026-10-06, C27).** `_drop_concentration`
   and the end of a repeated save or an escape (`_expire_identity`) emit it for every condition the
@@ -1883,7 +1852,7 @@ cluster owns.
   list and `active_conditions` keep the entry the other effect owns — but
   narration reading the event stream may report a removal that did not
   happen.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_drop_concentration`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_drop_concentration`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_run_end_of_turn_saves`)
 - **A non-condition status an effect brings mid-combat reaches only the typed
   condition list (2026-10-06, C27).** Foundry statuses that are not SRD
@@ -1893,7 +1862,7 @@ cluster owns.
   fold. No `ConditionApplied` follows, so `active_conditions` never lists
   them, while a seeded effect writes them to both stores. No rule reads
   them; the two stores just disagree on them.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_emit_apply_effect_applied`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_applied`)
 
 ## C12 deferred minors (2026-08-27)
 
@@ -1904,14 +1873,6 @@ re-discovered.
   untested.** The exhaustion penalty is pinned on the ability branch only; the
   `return int(skills[key]) + penalty` line has no direct test.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/check.py`)
-- **`_monster_dash_movement_budget`'s parameter is still named `base_speed`**
-  although its caller now passes the condition/exhaustion-PROJECTED speed. A
-  rename to `effective_speed` is cosmetic but removes a real reading trap.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_dash_movement_budget`)
-- **The `enumerate(live.initiative)` → `model_copy` → slot-replace loop is
-  still open-coded 38 times**, although `_update_combatant(live, entity_id,
-  **fields)` now exists (C21) and 9 call sites use it.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
 
 ## Blocked
 
@@ -2022,18 +1983,14 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
 
 `derive_sheet`'s AC formula reads each worn armor's `armor_category` and
 `dex_bonus_max`. Several corpus items disagree with real armor math:
-`dwarven-plate` ships `armor_category: "light"` with `dex_bonus_max: null`
-(uncapped) on a base AC of 18, so a derived sheet adds the wearer's FULL
-Dexterity modifier on top of 18 instead of a capped or ignored one;
-`elven-chain`, `demon-armor` and `plate-armor-of-etherealness` carry the
-same class of category/cap defect. The `armor-1-2-or-3`, `shield-1-2-or-3`,
+`elven-chain` (a Chain Mail or Chain Shirt) ships `armor_category: "light"`, and so does
+`demon-armor` (any armor). The latter and the `armor-1-2-or-3`, `shield-1-2-or-3`,
 `adamantine-armor` and `mithral-armor` crafting templates all ship
 `base_ac: 10` regardless of the real armor they are meant to modify —
 placeholders for a translator rule that never resolves the underlying base
 item. None of this is a `derive_sheet` bug; the fix belongs in the
 translator/dataset.
-(`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/items/dwarven-plate.json`,
-`elven-chain.json`, `demon-armor.json`, `plate-armor-of-etherealness.json`,
+(`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/items/elven-chain.json`, `demon-armor.json`,
 `armor-1-2-or-3.json`, `adamantine-armor.json`, `mithral-armor.json`)
 
 ## Unattuned weapon damage types (2026-12-03)
@@ -2152,12 +2109,12 @@ pool entries.
   resolves nothing (Command, Confusion, Faerie Fire). A host can name a target with
   `advance_monster_turn`, but no action.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/monster_choice.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_measure_uses`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_measure_uses`)
 - **A monster's ranged attack never uses its long range (2026-12-24).** A Longbow's "range
   150/600 ft." reaches 150 feet, though the dataset has the 600 (`RangeBlock.long`). A "Melee or
   Ranged" attack is aimed by its range alone; its reach (`RangeBlock.reach`) says only when it has
   the Disadvantage of a ranged attack beside an enemy.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_monster_attack_range_ft`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_monster_attack_range_ft`)
 - **The Sphinx of Valor's second and third Roar are its first (2026-12-24).** SRD 5.2: "Whenever
   it roars, the roar has a different effect". The engine resolves the First Roar each time.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/monster_actions.py::resolved_activities`)
@@ -2177,6 +2134,43 @@ pool entries.
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_action_outcome`)
 
 ---
+
+# glitnir-mcp
+
+Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
+
+- **What the game master decides comes too late.** What Stinking Cloud does as a turn starts, or
+  Vicious Mockery to the next attack, falls in turns that the same reply has played
+  (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
+- **Some long spells cast before a fight still don't count in it.** Foresight and Warding Bond, of which
+  the engine plays only a part, Magic Weapon, Invisibility, and Hex or Hunter's Mark carried from one
+  creature to the next. Nor does what a potion leaves
+  (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::SPELLS`).
+- **Nothing ends a spell from before the fight in it, other than Concentration.** Dispel Magic on a
+  Mage Armor takes `end_fight`, the ending and a new `start_fight`, and the refusal says so. An
+  ending in the fight would be a new kind of recorded step, and a server one version back couldn't
+  open the campaign with it (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
+- **The weaker or older of two casts is gone at once.** SRD 5.2: the most potent one applies "while
+  their durations overlap", so an Aid from a lower slot, or the first of two Stoneskins, should
+  count again when the other ends (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::with_one_more`).
+- **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
+  a Bonus Action. Only its Sleight of Hand check is played
+  (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).
+- **A question in the middle of a fight comes without the map (2026-12-28).** The reply before has it, and
+  the lines above the question say who moved since. Only the start of a fight and `get_campaign` show the
+  field with the question. Showing it every time would make these replies some 500 characters longer
+  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_report`).
+- **The chat's map doesn't draw the ground of a spell.** The line below it says which columns and rows
+  it covers (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_lying`).
+- **An NPC's armor isn't known.** A stat block has an Armor Class and no armor to read, so Mage Armor on
+  a Guard is taken, and raises nothing that is higher already
+  (`packages/glitnir-mcp/src/glitnir_mcp/casting.py::_is_armored`).
+- **An NPC uses no items by a tool.** Neither side of a fight plays an NPC's potion, and outside one it
+  takes `change_inventory` and `change_hp` (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
+- **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes
+  of level 1 from one of level 4 (`packages/glitnir-mcp/src/glitnir_mcp/story.py::_scene`).
+- **The shade's dots blur on a wide map in a small window** (50 squares on a side)
+  (`packages/glitnir-mcp/src/glitnir_mcp/drawing.py::_unseen_pattern`).
 
 # Test & fidelity
 

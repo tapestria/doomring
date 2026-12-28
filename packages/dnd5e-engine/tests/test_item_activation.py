@@ -109,7 +109,7 @@ def test_a_swing_still_fires_a_rider_the_hit_triggers() -> None:
 
 def test_a_mace_of_disruption_swing_still_forces_its_save() -> None:
     hero = pc(equipment=("mace-of-disruption",), attuned_items=("mace-of-disruption",))
-    handle, live = start([hero], seed=1)
+    handle, live = start([hero], seed=1, encounter=[foe(creature_type="undead")])
     act(
         handle,
         "char:hero",

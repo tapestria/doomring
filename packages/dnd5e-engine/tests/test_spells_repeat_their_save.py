@@ -117,7 +117,7 @@ def _foes_turn(handle: CombatHandle, live: _LiveCombat) -> None:
     ],
 )
 def test_a_success_at_the_end_of_a_turn_ends_the_spell(spell: str, ability: str) -> None:
-    handle, live, dice = _cast(spell, foe(ac=11, creature_type="humanoid"))
+    handle, live, dice = _cast(spell, foe(ac=11, creature_type="humanoid", hp_current=150))
     held = _held(live)
     assert held
 
@@ -404,6 +404,47 @@ def test_concentration_ends_with_the_last_creature_held() -> None:
     assert combatant(live, WIZ).concentration_effect_id is None
     assert live.concentration_chain.get(WIZ, []) == []
     assert WIZ not in live.concentration_rounds_remaining
+
+
+def test_a_first_success_ends_phantasmal_killer() -> None:
+    """SRD 5.2: "On a successful save, the target takes half as much damage, and the spell
+    ends." The spell the caster concentrated on before it is over too."""
+    handle, live, dice = _cast("phantasmal-killer")
+    assert combatant(live, WIZ).concentration_effect_id is not None
+    monster_turn(handle)
+    dice.face = 20
+    since = len(live.event_log)
+    act(
+        handle,
+        WIZ,
+        intent_type="cast_spell",
+        spell_id="phantasmal-killer",
+        slot_level=4,
+        target_id=FOE,
+    )
+    told = live.event_log[since:]
+    assert [e.succeeded for e in told if isinstance(e, SaveRolled)] == [True]
+    assert [e.amount for e in told if isinstance(e, DamageApplied)] == [20]  # half of 4d10
+    assert len([e for e in told if isinstance(e, ConcentrationDropped)]) == 1
+    assert _held(live) == set()
+    assert combatant(live, WIZ).concentration_effect_id is None
+    assert live.concentration_chain.get(WIZ, []) == []
+    assert WIZ not in live.concentration_rounds_remaining
+
+
+def test_a_first_success_against_another_spell_leaves_its_caster_concentrating() -> None:
+    """Hold Person says nothing of the kind."""
+    dice = Dice()
+    dice.face = 20
+    with rng_factory(lambda _: dice):
+        handle, live = start(
+            [pc(WIZ, class_slug="wizard", spells_known=["hold-person"], spell_slots={2: 1})],
+            seed=1,
+            encounter=[foe(ac=11, creature_type="humanoid")],
+        )
+    act(handle, WIZ, intent_type="cast_spell", spell_id="hold-person", slot_level=2, target_id=FOE)
+    assert [e.succeeded for e in events(live, SaveRolled)] == [True]
+    assert combatant(live, WIZ).concentration_effect_id == "effect:hold-person"
 
 
 def test_concentration_goes_on_while_another_creature_is_held() -> None:

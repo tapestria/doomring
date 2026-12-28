@@ -13,16 +13,21 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from hashlib import sha256
+from time import monotonic
 from zlib import compress, decompress
 
 from glitnir_mcp import srd
 from glitnir_mcp.campaign import Fight
 
-# All fights together.
+# All fights together: some 140 of 300 actions between 18 creatures on the biggest map, or 650 of
+# 30 actions.
 MOST_BYTES = 16 * 1024 * 1024
+# After an evening nobody comes back to it soon. A campaign deleted by another process, as
+# ``--delete`` is, leaves the memory this way too.
+MOST_IDLE_S = 6 * 60 * 60
 
 
-@dataclass(frozen=True)
+@dataclass
 class Kept:
     """A fight after its first ``steps`` commands, which used ``answers`` of its Reactions."""
 
@@ -32,6 +37,7 @@ class Kept:
     past: bytes
     # Mostly the events so far, which shrink to a tenth.
     packed: bytes
+    used_at: float
 
     @property
     def battle(self) -> bytes:
@@ -41,9 +47,11 @@ class Kept:
 
 @dataclass
 class Shelf:
-    """One copy of each fight. The ones untouched for longest go first."""
+    """One copy of each fight. The ones untouched for longest go first, and those untouched for
+    too long with the next call about any fight."""
 
     most_bytes: int = MOST_BYTES
+    most_idle_s: float = MOST_IDLE_S
     _fights: OrderedDict[bytes, Kept] = field(default_factory=OrderedDict)
     _size: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -53,23 +61,26 @@ class Shelf:
         start = _start(fight)
         with self._lock:
             kept = self._fights.get(start)
-            if kept is None:
-                return None
-            self._fights.move_to_end(start)
+            if kept is not None:
+                self._fights.move_to_end(start)
+                kept.used_at = monotonic()
+            self._make_room()
+        if kept is None:
+            return None
         return kept if _past(fight, kept.steps, kept.answers) == kept.past else None
 
     def keep(self, fight: Fight, steps: int, answers: int, battle: bytes) -> None:
         start = _start(fight)
-        kept = Kept(steps, answers, _past(fight, steps, answers), compress(battle, 1))
+        past = _past(fight, steps, answers)
+        kept = Kept(steps, answers, past, compress(battle, 1), monotonic())
         with self._lock:
             self._drop(start)
             self._fights[start] = kept
             self._size += len(kept.packed)
-            while self._size > self.most_bytes:
-                self._drop(next(iter(self._fights)))
+            self._make_room()
 
     def forget(self, fight: Fight) -> None:
-        """Make room at once: this fight is over."""
+        """This fight is over, or its campaign is gone."""
         with self._lock:
             self._drop(_start(fight))
 
@@ -77,6 +88,15 @@ class Shelf:
         with self._lock:
             self._fights.clear()
             self._size = 0
+
+    def _make_room(self) -> None:
+        while self._size > self.most_bytes or self._is_idle():
+            self._drop(next(iter(self._fights)))
+
+    def _is_idle(self) -> bool:
+        """Whether nobody has come back to the oldest for too long."""
+        oldest = next(iter(self._fights.values()), None)
+        return oldest is not None and monotonic() - oldest.used_at > self.most_idle_s
 
     def _drop(self, start: bytes) -> None:
         if gone := self._fights.pop(start, None):
@@ -89,14 +109,16 @@ def _start(fight: Fight) -> bytes:
 
 def _opening(fight: Fight) -> str:
     """How the fight began, its dice seed and the rules version included."""
-    return fight.model_dump_json(exclude={"commands", "reactions"})
+    return fight.model_dump_json(exclude={"commands", "reactions", "chosen", "holding"})
 
 
 def _past(fight: Fight, steps: int, answers: int) -> bytes:
     """The first steps and answers of the fight, and the homebrew it names up to there: what the
     engine reads that the record doesn't have. An account may have hundreds of others."""
     commands = [command.model_dump_json() for command in fight.commands[:steps]]
-    record = "\n".join([_opening(fight), *commands, repr(fight.reactions[:answers])])
+    # Who holds back after the last of these steps is set anew when the fight goes on.
+    held = {place: who for place, who in fight.holding.items() if place < steps}
+    record = "\n".join([_opening(fight), *commands, repr(fight.answers[:answers]), repr(held)])
     own = (*srd.own_items().items(), *srd.own_monsters().items())
     return _hash("\n".join([record, *(e.model_dump_json() for slug, e in own if slug in record)]))
 

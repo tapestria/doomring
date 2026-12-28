@@ -27,10 +27,8 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.schema.common import CheckActivity
 
-from dnd5e_engine.activities.actor_stats import _SCORE_ATTR
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.check import (
-    _SKILL_TO_ABILITY,
     FORCE_CHECK_D20,
     resolve_check,
 )
@@ -38,7 +36,7 @@ from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import CheckRolled
 from dnd5e_engine.orchestrator import _build_hydration_payload, _get_live, start_combat
-from dnd5e_engine.rules.skills import SKILL_ABILITIES, SKILL_CODE_TO_SLUG
+from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.conditions import ActiveCondition
@@ -430,7 +428,7 @@ def _f1d_payload(*, party: list[PartyMemberSpec], effects: tuple[Any, ...] = ())
             active_effects=effects,
         )
     )
-    return _build_hydration_payload(_get_live(start.handle), caster=None)
+    return _build_hydration_payload(_get_live(start.handle))
 
 
 def _f1d_ctx(payload: dict[str, Any], events: list[Any]) -> ActivityResolutionContext:
@@ -557,7 +555,7 @@ def test_condition_disadvantage_merges_with_the_projected_modifiers(
         ActiveCondition(condition=condition, source_entity_id="npc:abc123def456", scope="combat")
     )
 
-    entry = _build_hydration_payload(live, caster=None)["check_modifiers"]["char:a"]
+    entry = _build_hydration_payload(live)["check_modifiers"]["char:a"]
     # SRD 5.2 §Exhaustion is a numeric -2 x level penalty on every D20 Test (C12,
     # rules/conditions.py::d20_test_penalty); it no longer projects disadvantage.
     assert entry["disadvantage"] is expected
@@ -633,11 +631,21 @@ def test_a_sidecar_keyed_by_the_legacy_3_letter_code_still_resolves() -> None:
     assert _only_check(events).roll_total == 10 + 7
 
 
-def test_every_foundry_skill_code_maps_to_a_known_srd_slug() -> None:
-    """The two skill tables must not drift apart."""
-    assert set(SKILL_CODE_TO_SLUG) == set(_SKILL_TO_ABILITY)
-    for code, slug in SKILL_CODE_TO_SLUG.items():
-        assert SKILL_ABILITIES[slug] == _SCORE_ATTR[_SKILL_TO_ABILITY[code]]
+def test_every_foundry_skill_code_rolls_its_srd_ability() -> None:
+    # Foundry's CONFIG.DND5E.skills, by ability.
+    codes = {
+        "str": ["ath"],
+        "dex": ["acr", "slt", "ste"],
+        "int": ["arc", "his", "inv", "nat", "rel"],
+        "wis": ["ani", "ins", "med", "prc", "sur"],
+        "cha": ["dec", "itm", "per", "prf"],
+    }
+    assert {code for group in codes.values() for code in group} == set(SKILL_CODE_TO_SLUG)
+    for ability, group in codes.items():
+        for code in group:
+            ctx, events = _ctx()
+            resolve_check(_activity(associated=[code]), ctx)
+            assert (_only_check(events).skill, _only_check(events).ability) == (code, ability)
 
 
 # ---------------------------------------------------------------------------
@@ -740,7 +748,7 @@ def test_a_poisoned_pc_draws_two_dice_through_the_live_orchestrator() -> None:
     actor.conditions.append(
         ActiveCondition(condition="poisoned", source_entity_id="npc:abc123def456", scope="combat")
     )
-    payload = _build_hydration_payload(live, caster=None)
+    payload = _build_hydration_payload(live)
 
     events: list[Any] = []
     ctx = build_activity_context(

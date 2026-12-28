@@ -62,7 +62,7 @@ def resolve_cast(activity: CastActivity, ctx: ActivityResolutionContext) -> None
     if delegated is None:
         return
     spell, child_ctx = delegated
-    for child_activity in cast_activities(spell):
+    for child_activity in cast_activities(spell, ctx.spell_option_id):
         resolve_activity(child_activity, child_ctx)
 
 
@@ -122,7 +122,8 @@ def delegate_cast(
         spellcasting_ability=activity.spell.ability or ctx.spellcasting_ability,
         slot_level=cast_level,
         base_spell_level=spell.level,
-        concentration=spell.concentration,
+        # What the item spares its user: "no Concentration required".
+        concentration=spell.concentration and "concentration" not in activity.spell.properties,
         source_passive_effects=spell.passive_effects,
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
         save_dc_override=challenge.save if challenge.override else save_dc,
@@ -132,6 +133,7 @@ def delegate_cast(
         # ``CastActivity`` consumes it; the referenced spell's own activities
         # cast at ``cast_level`` computed above, not the raw override again.
         cast_level_override=None,
+        spell_option_id=None,
         parent_chain=(*ctx.parent_chain, uuid),
     )
     return spell, child_ctx

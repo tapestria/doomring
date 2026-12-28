@@ -11,9 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.events import ConditionType, DamageType
 from dnd5e_engine.types.combat import FightingStyle, SpellcastingAbility
+from dnd5e_engine.types.senses import CombatantMovementModes, CombatantSenses
 
 
 class PartyMemberSpec(BaseModel):
@@ -42,6 +42,10 @@ class PartyMemberSpec(BaseModel):
     hp_current: int
     hp_max: int
     ac: int = 10
+    # How much of ``ac`` lies on top of the base Armor Class, which SRD 5.2 Mage Armor
+    # sets anew: a Shield the character is trained with, a Cloak of Protection's +1.
+    # ``None`` has the engine count 2 for a Shield in ``equipment`` and nothing else.
+    ac_on_top: int | None = None
     # A fixed weapon-attack to-hit bonus, honored verbatim (bypasses the
     # engine's governing-ability-mod + proficiency-bonus computation) —
     # for a host that precomputes its own totals. Leaving this unset (the
@@ -202,7 +206,8 @@ class PartyMemberSpec(BaseModel):
     chosen_features: tuple[str, ...] = ()
     # SRD 5.2 Dragonborn: the Draconic Ancestry as the Foundry trait key of its
     # damage resistance (``dr:fire``; ``build_party_member`` fills it from the
-    # ``dr:<type>`` choice). Breath Weapon deals that type. Empty by default.
+    # ``dr:<type>`` choice). Breath Weapon deals that type. And ``affinity:fire``, the
+    # damage type of Elemental Affinity, which a host adds. Empty by default.
     chosen_traits: tuple[str, ...] = ()
     # One Fighting Style feat for a hand-built spec; merged with any in ``feats``.
     fighting_style: FightingStyle | None = None
@@ -235,7 +240,7 @@ class PartyMemberSpec(BaseModel):
     # projects to ``None`` and assumes proficient with every weapon (the
     # legacy behaviour); an explicitly-set field, even an empty tuple/list,
     # projects to a real list and every attack is enforced against it by
-    # category or slug. See ``orchestrator.py::_is_proficient_with_weapon``.
+    # category or slug. See ``combat/roster.py::_is_proficient_with_weapon``.
     save_proficiencies: tuple[str, ...] = ()
     skill_proficiencies: tuple[str, ...] = ()
     skill_expertise: tuple[str, ...] = ()
@@ -359,6 +364,16 @@ class EncounterMemberSpec(BaseModel):
     # monster AI read it as one of theirs, and it dies at 0 Hit Points as any
     # monster does.
     side: Side = "encounter"
+    # SRD 5.2 Monster Death: "a Game Master can ignore this rule for an individual
+    # monster and treat it like a character." At 0 Hit Points it falls Unconscious
+    # and makes Death Saving Throws, and no blow kills it outright. A hostile one
+    # counts as out of the fight there. What the engine swings on the party's side
+    # by itself, an ally's melee attack or anybody's opportunity attack, knocks a
+    # hostile one out; one that a character's own action reduces to 0 dies.
+    like_a_character: bool = False
+    # What this creature has used up already of the N/Day uses of its stat block, by the
+    # keys of ``MonsterActionUsesView.uses_remaining``: ``{"divine-aid": 1}``.
+    uses_spent: dict[str, int] = Field(default_factory=dict)
 
 
 class WallSegment(BaseModel):

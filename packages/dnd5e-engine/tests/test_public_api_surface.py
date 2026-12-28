@@ -1,9 +1,12 @@
+import ast
 import importlib
 import warnings
+from pathlib import Path
 
 import dnd5e_engine
 
 TOP_LEVEL = {
+    "REACTION_FEATURES",
     "AbilityScores",
     "ActiveEffect",
     "ActiveEffectChange",
@@ -44,6 +47,7 @@ TOP_LEVEL = {
     "WallSegment",
     "advance_monster_turn",
     "adjudicate",
+    "brutal_strike_choice",
     "build_party_member",
     "can_use_mastery",
     "cast_options",
@@ -60,9 +64,11 @@ TOP_LEVEL = {
     "get_live",
     "later_activities",
     "make_build_spec",
+    "movement_by_cell",
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",
+    "hold_opportunity_attacks",
     "preview_area",
     "recover_feature_uses",
     "recover_item_uses",
@@ -82,8 +88,24 @@ TOP_LEVEL = {
 }
 
 PUBLIC_MODULES = [
+    # Of the modules in ``activities``, only the names in ``__all__`` are for hosts.
+    "dnd5e_engine.activities.actor_stats",
+    "dnd5e_engine.activities.attack",
+    "dnd5e_engine.activities.conjuration",
+    "dnd5e_engine.activities.effects",
+    "dnd5e_engine.activities.passive_stats",
+    "dnd5e_engine.activities.scale",
+    "dnd5e_engine.activities.teleport",
+    "dnd5e_engine.areas",
+    "dnd5e_engine.spell_clauses",
+    "dnd5e_engine.spellcasting",
+    "dnd5e_engine.types.senses",
+    "dnd5e_engine.views",
+    "dnd5e_engine.rules.character",
+    "dnd5e_engine.rules.uses",
     "dnd5e_engine.rules.conditions",
     "dnd5e_engine.rules.dice",
+    "dnd5e_engine.rules.effects",
     "dnd5e_engine.rules.skills",
     "dnd5e_engine.events",
     "dnd5e_engine.death_saves",
@@ -99,6 +121,7 @@ PUBLIC_MODULES = [
     "dnd5e_engine.types.combat",
     "dnd5e_engine.types.conditions",
     "dnd5e_engine.types.effects",
+    "dnd5e_engine.types.senses",
     "dnd5e_engine.testing",
 ]
 
@@ -175,3 +198,31 @@ def test_every_combat_event_is_registered_and_exported() -> None:
     members = set(typing.get_args(union))
     assert members == set(events.ALL_COMBAT_EVENT_TYPES)
     assert {cls.__name__ for cls in members} <= set(events.__all__)
+
+
+def test_the_shared_types_import_nothing_that_is_built_on_them():
+    """``types``, ``events``, ``specs`` and ``spatial`` are what the resolvers and the
+    orchestrator stand on, so none of them imports from there."""
+    package = Path(dnd5e_engine.__file__).parent
+    base = ("dnd5e_engine.types", "dnd5e_engine.events", "dnd5e_engine.specs")
+    files = [
+        *(package / "types").glob("*.py"),
+        *(package / f"{m}.py" for m in ("events", "specs", "spatial")),
+    ]
+    upward = {
+        f"{file.name}: {node.module}"
+        for file in files
+        for node in ast.walk(ast.parse(file.read_text()))
+        if isinstance(node, ast.ImportFrom)
+        and (node.level or (node.module or "").startswith("dnd5e_engine"))
+        and not (node.module or "").startswith(base)
+    }
+    assert upward == set()
+
+
+def test_the_senses_are_one_class_at_both_import_paths():
+    from dnd5e_engine.activities import passive_stats
+    from dnd5e_engine.types import senses
+
+    assert passive_stats.CombatantSenses is senses.CombatantSenses
+    assert passive_stats.CombatantMovementModes is senses.CombatantMovementModes

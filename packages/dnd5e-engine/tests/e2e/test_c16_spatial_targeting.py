@@ -746,7 +746,7 @@ def test_c16_s08_target_in_darkness_without_darkvision_grants_attack_disadvantag
     ``GridScene`` (specs.py) carries ``lighting`` / ``default_lighting``
     / ``obscurement_cells``, and ``GridTopology.can_see`` reads them
     together with the viewer's senses; ``_target_visibility_maps``
-    (orchestrator.py) threads the result into the attack resolver as the
+    (combat/targeting.py) threads the result into the attack resolver as the
     ``unseen`` advantage source. The lit run therefore resolves on a
     single d20 and the dark run at Disadvantage. Before C16b the scene
     had geometry fields only and both runs resolved identically.

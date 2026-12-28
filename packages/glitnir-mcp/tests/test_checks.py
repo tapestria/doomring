@@ -515,7 +515,9 @@ async def condition(player: Player, target: str, name: str) -> None:
 async def test_a_fights_conditions_count(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM, MIRA)
-    await player.play("start_fight", monsters=["ogre", "cat"], characters=["Mira"])
+    await player.play(
+        "start_fight", monsters=["ogre", "cat"], characters=["Mira"], map="open-field"
+    )
     await condition(player, "Mira", "poisoned")
     await condition(player, "Ogre 1", "poisoned")
     text = await check(player, "Mira", "arcana", dc=12)
@@ -538,7 +540,7 @@ async def test_a_fights_conditions_count(player: Player, dice: Dice) -> None:
 async def test_fear_and_bonds_count(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"])
+    await player.play("start_fight", monsters=["ogre"], map="open-field")
     await condition(player, "Brom", "frightened")
     assert "from Frightened" in await check(player, "Brom", "insight", dc=10)
     await condition(player, "Brom", "restrained")
@@ -549,7 +551,7 @@ async def test_fear_and_bonds_count(player: Player, dice: Dice) -> None:
 async def test_the_spells_of_a_fight_count(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(OSK)
-    await player.play("start_fight", monsters=["rat"], distance_ft=60)
+    await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
     await player.play("fight_action", action="cast_spell", spell="bless", targets=["Osk"])
     text = await save(player, "Osk", "wisdom", dc=10)
     found = re.search(r": (\d+) \(d20 (\d+) \+5 \+([1-4]) from Bless", text)
@@ -561,7 +563,7 @@ async def test_the_spells_of_a_fight_count(player: Player, dice: Dice) -> None:
 async def test_guidance_helps_its_skill_alone(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(OSK)
-    await player.play("start_fight", monsters=["rat"], distance_ft=60)
+    await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
     await player.play(
         "fight_action", action="cast_spell", spell="guidance", targets=["Osk"], option="Perception"
     )
@@ -575,7 +577,7 @@ async def test_a_hex_hinders_its_ability_alone(player: Player, dice: Dice) -> No
     await player.begin(
         {**MIRA, "class_levels": {"warlock": 5}, "subclass": None, "spells": ["hex"]}
     )
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     await player.play(
         "fight_action", action="cast_spell", spell="hex", targets=["Ogre"], option="Wisdom"
     )
@@ -587,7 +589,7 @@ async def test_a_charmed_creature_is_easier_to_talk_to(player: Player, dice: Dic
     await player.begin({**MIRA, "spells": ["charm-person"]}, BROM)
     for seed in SEEDS:
         dice(seed)
-        await player.play("start_fight", monsters=["spy"], distance_ft=60)
+        await player.play("start_fight", monsters=["spy"], distance_ft=60, map="open-field")
         cast = await player.client.call_tool(
             "fight_action",
             {
@@ -624,7 +626,7 @@ async def test_a_rage_counts(player: Player, dice: Dice) -> None:
     )
     text = await check(player, "Brom", "strength", kind="ability", dc=10)
     assert "Not counted, as it depends: Brom's Rage" in text
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     await player.play("fight_action", action="use_feature", feature="rage")
     text = await check(player, "Brom", "strength", kind="ability", dc=10)
     assert "with Advantage" in text
@@ -646,7 +648,7 @@ async def test_a_wild_shape_rolls_with_the_better_number(player: Player, dice: D
         "choices": ["background:wisdom+2,constitution+1", "form:wolf"],
     }
     await player.begin(druid)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     assert rolled(await check(player, "Oak", "athletics"), "Oak")[2] == -1
     await player.play("fight_action", action="use_feature", feature="wild-shape", form="wolf")
     # The wolf's Strength of 14 and its Stealth stand in for the druid's.
@@ -660,7 +662,9 @@ async def test_a_wild_shape_rolls_with_the_better_number(player: Player, dice: D
 async def test_what_a_fight_rolls_itself_is_sent_there(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM, MIRA)
-    await player.play("start_fight", monsters=["ogre", "ogre"], characters=["Mira"])
+    await player.play(
+        "start_fight", monsters=["ogre", "ogre"], characters=["Mira"], map="open-field"
+    )
     assert "fight_action hide" in await refused(player, "Mira", "stealth", against="ogre 1")
     assert "give that as `dc`" in await refused(player, "Brom", "perception", against="Mira")
     assert "escape_grapple" in await refused(
@@ -672,7 +676,7 @@ async def test_what_a_fight_rolls_itself_is_sent_there(player: Player, dice: Dic
 async def test_an_action_of_the_turn_is_named_and_not_spent(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(MIRA, BROM)
-    text = await player.play("start_fight", monsters=["ogre"])
+    text = await player.play("start_fight", monsters=["ogre"], map="open-field")
     now, waits = ("Mira", "Brom") if "Mira's turn" in text else ("Brom", "Mira")
     before = await player.play("get_campaign")
     text = await check(player, now, "perception", dc=10)
@@ -692,7 +696,9 @@ async def test_an_action_of_the_turn_is_named_and_not_spent(player: Player, dice
 async def test_a_name_means_the_same_creature_in_a_fight(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM | {"class_levels": {"fighter": 17}})
-    await player.play("start_fight", monsters=["dire wolf", "archmage", "hobgoblin warrior"])
+    await player.play(
+        "start_fight", monsters=["dire wolf", "archmage", "hobgoblin warrior"], map="open-field"
+    )
     # The SRD's own Wolf and Goblin Warrior, neither a part of a word nor of a name.
     for name in ("Wolf", "Mage", "Goblin Warrior"):
         text = await check(player, name, "perception", dc=10)
@@ -705,7 +711,9 @@ async def test_a_name_means_the_same_creature_in_a_fight(player: Player, dice: D
 async def test_the_dead_make_room_for_another_of_their_kind(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner", "ogre"], distance_ft=60)
+    await player.play(
+        "start_fight", monsters=["commoner", "ogre"], distance_ft=60, map="open-field"
+    )
     await player.play(
         "make_ruling",
         target="Commoner 1",
@@ -722,7 +730,7 @@ async def test_a_summon_that_left_is_gone(player: Player, dice: Dice) -> None:
     dice(5)
     wizard = {**MIRA, "class_levels": {"wizard": 17}, "spells": ["summon-dragon"]}
     await player.begin(wizard)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     text = await player.play("fight_action", action="cast_spell", spell="summon-dragon")
     assert "Draconic Spirit" in text
     here = await check(player, "draconic spirit", "perception")
@@ -741,7 +749,7 @@ async def test_a_summon_that_left_is_gone(player: Player, dice: Dice) -> None:
 async def test_a_monster_hides_by_a_check(player: Player, dice: Dice) -> None:
     await player.begin(BROM)
     dice(3)
-    await player.play("start_fight", monsters=["spy"])
+    await player.play("start_fight", monsters=["spy"], map="open-field")
     text = await check(player, "spy", "stealth", against="Brom")
     assert "Brom, Passive Perception: 11" in text
     assert "make_ruling gives it the invisible condition" in text
@@ -752,7 +760,7 @@ async def test_a_broken_record_stops_only_those_in_the_fight(
     player: Player, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await player.begin(BROM, MIRA)
-    await player.play("start_fight", monsters=["ogre"], characters=["Mira"])
+    await player.play("start_fight", monsters=["ogre"], characters=["Mira"], map="open-field")
     monkeypatch.setattr(fights, "rules_version", lambda: "newer")
     assert rolled(await check(player, "Brom", "athletics", dc=10), "Brom")
     assert "Close it with end_fight" in await refused(player, "Mira", "arcana", dc=10)
@@ -762,7 +770,7 @@ async def test_an_aura_of_protection_reaches_10_feet(player: Player, dice: Dice)
     ring = {"equipment": ["ring of protection"], "attuned_items": ["ring of protection"]}
     await player.begin({**BROM, **ring}, YSOLDE)
     dice(3)
-    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
     # Wisdom 12, a Ring of Protection counted once, and Charisma 16 from the paladin.
     text = await save(player, ["Brom", "Ysolde", "ogre"], "wisdom", dc=12)
     assert rolled(text, "Brom")[2] == 1 + 1 + 3
@@ -778,7 +786,7 @@ async def test_an_aura_of_protection_reaches_10_feet(player: Player, dice: Dice)
 async def test_a_dodge_helps_dexterity_saves(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin(BROM, MIRA)
-    text = await player.play("start_fight", monsters=["rat"], distance_ft=60)
+    text = await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
     dodger = "Mira" if "Mira's turn" in text else "Brom"
     await player.play("fight_action", action="dodge")
     assert "from Dodge" in await save(player, dodger, "dexterity", dc=10)
@@ -793,16 +801,12 @@ async def test_polymorph_leaves_only_the_beasts_numbers(player: Player, dice: Di
     }
     await player.begin(wizard)
     assert rolled(await check(player, "Mira", "arcana"), "Mira")[2] == 3 + 3
-    for seed in SEEDS:
-        dice(seed)
-        await player.play("start_fight", monsters=["rat"], distance_ft=60)
-        text = await player.play(
-            "fight_action", action="cast_spell", spell="polymorph", targets=["Mira"], form="wolf"
-        )
-        if "DC 14 (Polymorph), fails" in text:
-            break
-        await player.play("end_fight")
-        await player.play("take_rest", kind="long")
+    dice(3)
+    await player.play("start_fight", monsters=["rat"], distance_ft=60, map="open-field")
+    text = await player.play(
+        "fight_action", action="cast_spell", spell="polymorph", targets=["Mira"], form="wolf"
+    )
+    assert "Mira fails the wis save without rolling (Polymorph)." in text
     # A Wolf has Intelligence 3 and no Arcana, and Perception +5.
     assert rolled(await check(player, "Mira", "arcana"), "Mira")[2] == -4
     assert rolled(await check(player, "Mira", "perception"), "Mira")[2] == 5

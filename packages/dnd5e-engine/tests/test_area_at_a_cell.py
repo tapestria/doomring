@@ -22,6 +22,7 @@ from dnd5e_engine.events import (
 from dnd5e_engine.orchestrator import _get_live, _LiveCombat, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, WallSegment
 from tests.c20_support import act, combatant, events, foe, pc, wizard
+from tests.c21_support import monster_turn
 
 WIZ = "char:wiz"
 
@@ -74,7 +75,8 @@ def _cast(handle: CombatHandle, live: _LiveCombat, spell_id: str, **intent: Any)
         area.direction,
         area.affected_ids,
     )
-    assert [e.target_id for e in events(live, SaveRolled)] == area.affected_ids
+    if spell_id != "web":  # its first save is the first foe's, whose turn starts there
+        assert [e.target_id for e in events(live, SaveRolled)] == area.affected_ids
     return area
 
 
@@ -158,10 +160,18 @@ def test_web_restrains_and_burns_nobody() -> None:
     condition". Only webs "exposed to fire" deal damage."""
     handle, live = _start("12,5", "13,6", "10,3", "14,5")
     _cast(handle, live, "web", target_zone_id="12,5")
+    for _ in range(4):
+        monster_turn(handle)
     failed = [e.target_id for e in events(live, SaveRolled) if not e.succeeded]
     assert failed
-    caught = events(live, ConditionApplied)
-    assert [(e.target_id, e.condition) for e in caught] == [(i, "restrained") for i in failed]
+    caught = [e for e in events(live, ConditionApplied) if e.condition == "restrained"]
+    assert [e.target_id for e in caught] == failed
+    # Whom the webs stop in the space of an ally ends the turn there: SRD 5.2 "you have the
+    # Prone condition".
+    [fallen] = [e for e in events(live, ConditionApplied) if e.condition == "prone"]
+    assert fallen.target_id in failed
+    assert fallen.in_the_space_of is not None
+    assert live.actor_zone[fallen.target_id] == live.actor_zone[fallen.in_the_space_of]
     assert events(live, DamageApplied) == []
 
 

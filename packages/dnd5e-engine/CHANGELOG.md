@@ -5,6 +5,382 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0]
+
+Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors
+between the three rise to `>=0.15.0`: upgrade them together.
+`docs/migration/v0.14-to-v0.15.md` has a checklist.
+
+A walk through every spell, item, class feature and stat block of the data found rules that fights left out
+or got wrong. What "Fixed" lists plays by the text of SRD 5.2 now, so a fight that meets one of those
+rules can roll other dice than before with the same seed.
+
+### Added
+
+- Modules that hosts already import from are public, each with its names in `__all__`: `areas`,
+  `spellcasting`, `views`, `rules.character`, `rules.effects`, `rules.uses`, and from `activities` the
+  parts that `docs/api.md` lists.
+- `dnd5e_engine.types.senses` holds `CombatantSenses` and `CombatantMovementModes`. Importing them from
+  `dnd5e_engine.activities.passive_stats` gives the same classes.
+- `scripts/fight_check.py` plays 60 more fights, with the class features, the spells that stay and
+  Reactions.
+- `PlayerIntent.spell_option_id`: which of `spellcasting.cast_options` the spell of a used item does.
+  `spellcasting.damage_choices`: the damage types that the caster of a spell chooses between.
+  `spellcasting.resistance_choices`: those of a Potion of Resistance.
+- `spell_clauses`: whom a spell or item can affect (`ONLY_ON`, `can_affect`) and whose save against it goes
+  another way (`save_clause`).
+- `start_combat(plays_legendary_actions=True)`: each legendary creature takes its action by itself as
+  another creature's turn ends, before the next turn begins.
+- `AttackRolled.cleave` marks the extra attack of the Cleave mastery, `DamageApplied.potent_cantrip` the half
+  damage of a cantrip that missed or was saved against, and `SaveRolled.target_cover` the cover whose bonus is
+  in a Dexterity save. `DamageApplied.adjustments` can name `evasion`. `DeathSaveRolled` has `advantage` and
+  `causes`.
+- Burning, as an Alchemist's Fire sets it: 1d4 Fire damage as each turn of the creature starts
+  (`DamageApplied.source_id` is `burning`), and the way out `BURNING` for the `escape_grapple` intent, which
+  leaves whoever takes it Prone, and for the `help` intent of somebody within 5 feet.
+- `PlayerIntent.spell_id` on an `escape_grapple` or a `help` names which hold to end, where a creature has
+  several: a grapple and flames, say. Left out, the first is tried, and `help` on somebody dying stabilizes.
+- Uncanny Dodge (Rogue 5) and Superior Hunter's Defense (Hunter 15) are asked about through
+  `choose_reaction`, and are in `REACTION_FEATURES`. Uncanny Dodge comes with the trigger
+  `"damaged_by_attack"` and halves the whole attack, rounded down and before Resistance. Superior Hunter's
+  Defense comes with `"damaged"` and gives Resistance to one type until the current turn ends.
+- `GridTopology.way_toward`: the cells on the straight line between two others.
+- An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
+- Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
+  straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
+- `start_combat(hide_takes_action=True)`: the Hide action spends the Action, as the SRD has it. Without it
+  Hide stays free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
+- `PlayerIntent.brutal_strike` makes an `attack` a Brutal Strike (Barbarian 9), with Reckless Attack in the
+  same intent or in force already: no Advantage, 1d10 more damage on a hit (2d10 at level 17,
+  `DamageApplied.brutal_strike`), and the effects it names: `forceful-blow`, with `target_zone_id` for the
+  way after it, a cell on the straight line to the target, `hamstring-blow`, and from level 13
+  `staggering-blow`, which leaves the effects Staggered and Off Balance, and `sundering-blow`. `AttackFailed`
+  has the new reasons `not_reckless`, `no_strength_attack`, `used_this_turn` and `one_effect`.
+
+### Changed
+
+- The save, check, damage and attack resolvers share one helper each for a stated DC, the damage type of
+  a part and a rolled formula. Their log messages about damage types now come from the logger
+  `dnd5e_engine.activities.formula`.
+- A bonus to saves that a host's effect gives can hold a product, such as `1d4*2`, as a bonus to attacks
+  already could. Before, the save raised a `ValueError`. Where the engine can't roll a bonus to saves, the
+  `ValueError` now names the bonus and why.
+- `testing.build_hydration_payload` ignores its `caster` argument, and what it returns no longer has the
+  six fields that no resolver read: `existing_temp_hp`, `counter_state`, `spell_book`, `available_slots`,
+  `existing_concentration` and `ieffect_graph`.
+- `orchestrator` does in one place what it did in several for the same thing, and nine parts of it are
+  modules of the new private package `dnd5e_engine.combat`: 12,300 lines are left of 20,200. The split
+  itself changes no event or roll. The parts keep logging as `dnd5e_engine.orchestrator`.
+- What `dnd5e_engine.orchestrator.__all__` lists is still imported from there. About 280 names that it never
+  listed are gone from `orchestrator`: what moved to `dnd5e_engine.combat` or was merged away, and what
+  `orchestrator` had only imported for itself, such as `WayOut`, which is in `dnd5e_engine.views`.
+- The classes `PlayerIntent`, `CombatHandle`, `ReactionOffer` and `IntentRejectedError` are defined in
+  `dnd5e_engine.combat.intents`, and `WayOut` in `dnd5e_engine.combat.roster`, so their `__module__` says
+  that. Import them from where you did.
+- `dnd5e_engine.orchestrator.__all__` lists `ReactionOffer`.
+- For content of a host's own: `ReactionTriggered.reaction_name` of a readied spell is the spell's slug, as
+  in `SpellCast`, also where the intent named the spell by another id that the loader knows. The range of a
+  Counterspell given in miles counts as miles, no longer as feet. One of 0 feet, or in any other unit,
+  such as `touch` with a number, has no limit: before, the bare number counted as feet.
+- A Hex or a Hunter's Mark whose creature has dropped to 0 Hit Points can be cast on a new one without a
+  spell slot, at the spell's own level: Hunter's Mark at once, Hex from the next turn on.
+  `LiveCombatView.marks_to_move` names those spells by caster, and `marks_to_move_later` the Hex that waits.
+  The new cast still starts the duration over.
+- The refusal of a trait choice that the species doesn't offer names those it does: `dr:acid`, `dr:cold`.
+- `DamageReduced.roll` is `None` for Uncanny Dodge, which rolls nothing.
+
+### Removed
+
+- Internal helpers that nothing called: `activities.scale.resolve_scale_value` (use `build_scale_values`),
+  `activities.dice.damage_part_to_expr`, `rules.effects.dedupe_by_identity` (use `once_per_spell`),
+  and the `in_crit` variable that a critical hit set while the attack rolled its own damage, where nothing read it. A damage
+  activity still reads `in_crit`.
+
+### Fixed
+
+- Death Saving Throws count what every other save does: Bless and Bane, magic items such as a Cloak of
+  Protection, and a Paladin's Aura of Protection. `DeathSaveRolled.modifier` holds it.
+- Saving throws in a fight count Danger Sense, Gnomish Cunning and a Paladin's Aura of Protection, the
+  Paladin's own saves and those of allies within 10 feet (30 feet from level 18).
+- The Constitution save that keeps Concentration, a repeated save and the save against a Grapple or a Shove
+  count what every other save does: Bless and Bane, magic items, Dodge and features. Before, only the
+  numbers of the sheet counted. Eldritch Mind gives its Advantage on the first.
+- Class and species features that change a roll count in a fight. Halfling Luck rolls a 1 again on every D20
+  Test. Improved and Superior Critical score on 19 and 18. Evasion takes half or nothing. Elusive takes away
+  Advantage. Studied Attacks and Precise Hunter give it, Feral Instinct and Remarkable Athlete give it on
+  Initiative, and Survivor on death saves, where 18 and 19 count as a 20.
+- Relentless Hunter keeps Hunter's Mark through damage and Foe Slayer rolls its d10. Supreme Healing, with a
+  spell or Divine Spark, and the False Life of Fiendish Vigor take the highest number of every die.
+- Rage Damage is added to attacks using Strength only, and Push moves no creature bigger than Large.
+- A swing with a magic weapon makes one attack. The Dwarven Thrower, the Mace of Smiting and the Rod of
+  Lordly Might rolled every attack in their data, and powers that cost a charge or a daily use (Staff of
+  Withering, Staff of Thunder and Lightning, Rod of Lordly Might), or that belong to an action of their own
+  (the Earthquake of the Thunderous Greatclub), went with each hit for free. The Mace of Disruption forces
+  its save only on a Fiend or an Undead.
+- A `use_item` reaches as far as the item does and needs sight, and an area in it is aimed within range:
+  Acid, Alchemist's Fire, Holy Water, a Net and the spells of wands reached any distance, through walls. A
+  potion is given to a creature within 5 feet.
+- What an item does to its user alone lands on the user, whoever is named and also when nobody is: a Periapt
+  of Health and a Ring of Regeneration healed nobody and were used up. False Life and other healing with
+  range Self needs no target either.
+- A Potion of Growth or of Diminution asks its drinker for no save. The first only enlarges, the second
+  only reduces.
+- Whoever casts a harmless spell on itself alone makes no save against it.
+- A power of an item that has uses of its own, such as "once until the next dawn", keeps count of them,
+  under `item_use:<item>:<activity id>`.
+- Manacles and a Chain: whoever uses them makes the check, not the creature to be bound, and only a creature
+  that is Grappled, Incapacitated or Restrained can be bound.
+- Chromatic Orb and Dragon's Breath deal the `damage_type` asked for. It was ignored, and the first type of
+  the data dealt.
+- A spell for creatures of one type (Hold Person, Dominate Beast, Animal Friendship and others), Holy
+  Water, Dust of Dryness and the Elemental Compulsion of the Ring of Elemental Command are refused on any
+  other creature, before anything is spent, and monsters no longer cast such a spell at one. An area
+  leaves such creatures out (Calm Emotions). Animal Shapes, Gaseous Form and Sequester are refused on an
+  enemy, who is not willing.
+- Saves that the text of a spell settles or changes: Sleep never works on an elf or a creature immune to
+  Exhaustion, nor Flesh to Stone on a Construct or Enthrall on whoever is fought; a Plant fails against
+  Blight; a Construct has Disadvantage against Shatter; whoever is fought has Advantage against the charms
+  and dominations.
+- Power Word Kill kills a creature of 100 Hit Points or fewer, and deals its damage only above that. Power
+  Word Stun and Divine Word give what the Hit Points of the target call for, and no longer everything at
+  once. Death Ward negates such a death.
+- Invisibility, the Potion of Invisibility and Dust of Disappearance end once the invisible
+  creature attacks, deals damage or casts a spell, and the Concentration on it ends with it. The trait of an
+  Invisible Stalker has no end.
+- Attack rolls against a creature under Shining Smite or Faerie Fire have Advantage. Such a creature, or one
+  under Starry Wisp, gains nothing from the Invisible condition: neither Advantage on its attacks nor
+  Disadvantage on those against it, and it can be seen.
+- Heroism gives its Temporary Hit Points at the start of each turn of the creature, and none with the cast.
+- An attack whose stat block deals other damage in some case deals it: a Goblin's extra 1d4 and a Chimera's
+  bite with Advantage, the smaller bite of a Bloodied swarm, a Blood Hawk's beak on a Bloodied target, a
+  Mimic's bite on whom it holds, and a Goat's or Giant Seahorse's charge.
+- An attack that has Advantage by its own text has it: a Shark on a creature that is hurt, a Bugbear on a
+  creature it has Grappled, and a Doppelganger in the first round.
+- A monster no longer counts damage that its target is immune to when it chooses what to do.
+- A Potion of Resistance gives the one damage type that is named (`damage_type`), and nothing is drunk
+  without it. It gave Resistance to all ten types.
+- The potions and crystal balls whose text says so need no Concentration for their spell.
+- An item that is used up and has no rule data of its own, such as a Spell Scroll, goes when it is used.
+- The damage that a class feature adds by itself is in the hit: `agonizing-blast` with Eldritch Blast,
+  Potent Spellcasting, Empowered Evocation, Elemental Affinity, Divine Strike and Primal Strike.
+  `PlayerIntent.damage_type` on an attack chooses the type of a strike. A host names the type of Elemental
+  Affinity in `PartyMemberSpec.chosen_traits`, as `affinity:fire`.
+- Relentless Endurance and Relentless Rage keep their bearer up when damage would bring it to 0 Hit Points,
+  and spend their use. The new event `HeldOn` tells it.
+- A monster prefers whom its whole Multiattack reaches to a weaker creature that only a part of it does. A
+  Mummy beside a hero used its Dreadful Glare on somebody far away and made no Rotting Fist attack.
+- A monster counts a condition that only the text of its act gives by whom it is new to: a Giant Spider or an
+  Ettercap no longer webs a creature that is Restrained already. An act that does nothing new comes last, after
+  a walk to the enemy.
+- The next attack of a Multiattack finds its attacker as the last one left it. One that broke the Concentration
+  on a Web went on with Disadvantage.
+- No Legendary Action follows the place of a dead creature in the Initiative order.
+- A later save against an area on the ground, such as Web's, measures cover from the area as the cast does. It
+  counted what stood between the creature and the caster.
+- Beacon of Hope gives its Advantage on Death Saving Throws.
+- Throwing Acid, Alchemist's Fire, Holy Water, a Net or Oil replaces one attack of the Attack action, once per
+  Attack action each. It took the whole action, and was refused after a first attack.
+- A Frightened creature that the engine plays takes no step nearer to what it fears: not to attack, not
+  with a Dash and not in flight. It attacks from where it stands, or somebody it reaches another way.
+  A `move` intent kept to that already.
+- Great Weapon Fighting counts for the dice of Divine Smite, Searing Smite and Shining Smite as they hit,
+  which their text calls damage "from the attack".
+- Who ends a turn in the space of another living creature falls Prone, unless it is Tiny or the larger of
+  the two, or one of them is a swarm. `ConditionApplied.in_the_space_of` names the other. This happens when
+  something stops a creature on its way through an ally's space, as webs do.
+- A push goes along the straight line from the pusher through the creature. It went at 45 degrees for
+  anybody who stood off the row, the column and the diagonal, which Repelling Blast does at range.
+  Cloudkill drifts the same way.
+- A spell with a Verbal component that is cast as a Reaction, such as Shield, ends being hidden.
+
+## [0.14.0]
+
+Lockstep release with `dnd5e-srd-data` 0.14.0 and `nat20-bridge` 0.14.0. The floors
+between the three rise to `>=0.14.0`: upgrade them together.
+`docs/migration/v0.13-to-v0.14.md` has a checklist.
+
+Areas of spells stay: Spirit Guardians around its caster, and Web, Moonbeam, Spike Growth and seven
+more on the ground. Turn Undead, Open Hand Technique, Aid, Death Ward and Guiding Bolt work, a Monk
+and a Goliath are asked about Reactions to damage, and allies look after the dying. A turn has room for
+one spell slot. `PlayerIntent` has no new field.
+
+### Added
+
+- `use_feature` resolves Turn Undead: every Undead foe within 30 feet (or those left by
+  `excluded_target_ids`) makes one Wisdom save. A turned creature runs from the cleric on its turns
+  and does nothing else, until a minute is over, it takes damage, or the cleric is Incapacitated or
+  dies. Sear Undead's Radiant damage counts by itself and doesn't end it.
+- What the engine plays on the cleric's side leaves a turned creature alone: no attack, no harmful
+  area over it, no Cleave and no Opportunity Attack, unless the host names it as the target. Its cast
+  of Spirit Guardians spares who is turned then. A fight whose last foes are turned ends as `flee`.
+- `LiveCombatView.turned_by_entity`.
+- `use_feature` resolves Open Hand Technique: Addle, Push or Topple on the creature that a strike of
+  Flurry of Blows has just hit (`Combatant.open_hand_on`), one effect for each hit.
+- `advance_monster_turn` helps the dying on the party's side: an ally that can walk near enough casts
+  a healing spell of its stat block's Bonus Action (a Priest's Divine Aid) and then acts as usual.
+  Else a Humanoid takes the Help action's first aid instead of attacking. A host that names a
+  `target_id` gets the attack. The encounter side is unchanged.
+- With nobody dying that it can help, such an ally casts the healing spell on itself when it has a
+  quarter of its Hit Points or less, else on the worst hurt of its side in range who has, and then
+  acts as usual. Before, it fled with its healing unspent.
+- Spirit Guardians lasts. The 15-foot Emanation moves with its caster while they concentrate, spares
+  the creatures the cast spared, halves the Speed of the others inside, and forces its save once per
+  turn on a creature that enters it, that it reaches or that ends its turn there. Monsters cast it
+  the same way, and so does an item, against its own DC. `LiveCombatView.emanations`
+  (`EmanationView`) shows it.
+- Areas that stay on the ground: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth,
+  Moonbeam, Insect Plague, Black Tentacles and Cloudkill, for as long as the caster concentrates (a
+  minute for Grease, until the end of the caster's next turn for Ice Storm). Where the text says so
+  they are Difficult Terrain for everybody, and a creature saves or takes the damage as it enters,
+  for every 5 feet, or as its turn starts or ends there. Grease and Sleet Storm knock Prone, Sleet
+  Storm breaks concentration, and Cloudkill drifts 10 feet at the start of its caster's turns.
+  Monsters and items cast them the same way. `LiveCombatView.grounds` (`GroundView`) shows them, and
+  `spellcasting.lasting_ground` says what each does.
+- Of several castings of one such spell that overlap, one acts on a creature at each moment: the
+  highest slot, then the newest. Castings that lie apart each have their save. Whom Sculpt Spells
+  left out of the cast is left out until the spell ends. Creatures with Web Walker are neither held
+  nor slowed by Web, and Ice Walk crosses Ice Storm and Sleet Storm at no extra cost.
+- `PartyMemberSpec.ac_on_top`: how much of `ac` lies on top of the base Armor Class that Mage Armor
+  sets, such as a Cloak of Protection's 1. Without it, a Shield in `equipment` counts 2, as before.
+- Conjure Woodland Beings lasts as an Emanation, like Spirit Guardians.
+- Guiding Bolt: the next attack roll against its target before the end of the caster's next turn has
+  Advantage, whoever makes it, and ends the effect (`Combatant.lit_by_guiding_bolt`).
+- `hold_opportunity_attacks`: a creature makes none from now on, or makes them again. It costs
+  nothing, at any moment, and `Combatant.holds_opportunity_attacks` shows it.
+- Aid raises the Hit Point maximum for as long as it lasts, also when it is among the
+  `active_effects` a combat starts with: give `hp_max` without it, and `hp_current` with it. Two
+  casts of it don't add up.
+- Death Ward: the first damage that would drop its creature to 0 Hit Points leaves 1, and the spell
+  ends (`EffectExpired`, reason `"expended"`). An attacker who knocks somebody out doesn't use it up.
+  `DamageApplied.is_overkill` is false for a blow that it stops.
+- `EncounterMemberSpec.uses_spent`: what a creature has used up already of the N/Day of its stat
+  block, by the keys of `MonsterActionUsesView.uses_remaining`.
+- `movement_by_cell`: how far a creature can still walk, by the cell it stands on.
+  `GridTopology.shortest_path` and `reachable_cells` take it as `budget_at`.
+- `GridTopology.reachable_cells` takes `away_from`: cells that no step leads nearer to.
+- Reactions to damage: Deflect Attacks (Deflect Energy from Monk level 13) and the Goliath's Stone's
+  Endurance. `choose_reaction` is asked before the damage lands, with `ReactionOffer.feature_id`,
+  `damage` and `uses_left`, on the triggers `"damaged_by_attack"` and `"damaged"`. When nothing is
+  left of a deflected attack it is asked again, `"attack_deflected"`, whether to throw it back for a
+  Focus Point at one of `target_ids`: the attacker first, then the reactor's enemies, nearest first,
+  the turned last.
+- `DamageReduced`: what a Reaction took off, before Resistance, and its roll.
+- `REACTION_FEATURES`: the features `choose_reaction` is asked about.
+
+### Changed
+
+- A turn has room for one spell slot, as SRD 5.2 says: a second cast that needs one, a Reaction's too,
+  is refused with the new `CastFailed` reason `"slot_spent_this_turn"`, and costs nothing.
+  `Combatant.spent_slot_this_turn` tells. A spell cast without a slot is free of it.
+- An Opportunity Attack is made with the weapon that hurts this creature most: its Resistance,
+  Vulnerability and Immunity count.
+- Nobody saves against Web at the cast, but when its turn starts there or it walks in, as the text
+  has it. The cast lists who stands there in `AreaTargeted.affected_ids`. Spike Growth places its
+  area and deals no damage at the cast. A fight recorded with a spell that leaves a ground plays
+  differently.
+- A walk ends where its creature falls Prone.
+- The `turn_start` hooks end with `engine:ground`.
+- A saving throw that a condition fails without a roll names it in `SaveRolled.causes`: "Stunned".
+- A push through an Emanation that lasts emits one `CombatantMoved` for each part of the way: up to
+  where it enters or leaves the area, and on from there.
+- `ReactionOffer.spell_id` is `None` when the offer is a feature's, and a `choose_reaction` may
+  answer with the id of one of `target_ids`. A host that reads `spell_id` as a name has to look at
+  `feature_id` first, or answer no to an offer it doesn't know.
+- A monster that falls in the middle of its own attacks, by a blow thrown back at it, makes no more
+  of them.
+- A cast of Spirit Guardians affects everyone in its area, not one named creature. It needs no
+  target, `excluded_target_ids` names who is unaffected, and the cast is no longer refused with
+  `out_of_range` when nobody is near. A fight recorded with this spell plays differently.
+
+### Fixed
+
+- Under Divine Favor a hit with a weapon no longer raises `ValueError: Unsupported node in dice
+  expression: AnnotatedNumber`. Extra damage that an effect writes with its type in brackets
+  (`1d4[radiant]`) is a damage part of that type beside the weapon's: a `DamageApplied` of its own, to
+  which Resistance, Immunity and Vulnerability to that type apply, and a Critical Hit doubles its
+  dice. An Unarmed Strike is no weapon and doesn't deal it.
+- The same spell cast twice on a creature no longer adds up, as SRD 5.2 says: two clerics' Bless is one
+  1d4, two casts of Haste double the Speed once, and a second Divine Favor only makes it last longer. Each
+  cast still ends by itself. The effects are told by their `source`: one that a host seeds without it adds
+  as before. `resolve_check` counts them the same way. A fight recorded with a spell twice on somebody
+  plays differently.
+- Great Weapon Fighting treats a 1 or 2 as a 3 on the extra damage dice of the attack too: Hunter's Mark,
+  Hex, Frenzy, Divine Favor and Radiant Strikes. Before, only the weapon's own dice counted. Divine Smite's
+  don't yet.
+- A Paladin's Radiant Strikes (level 11) adds its 1d8 Radiant damage to each hit with a Melee weapon or
+  an Unarmed Strike. Before, nothing applied it: a host that adds it itself stops doing so. A fight
+  recorded with such a paladin plays differently.
+- An `attack`, or a cast with an attack roll, to which an active effect gives a bonus that the engine
+  can't read is refused before anything is spent, as a creature's own attack already is: `AttackFailed`
+  with `"no_attack"`, `CastFailed` with `"unsupported_activity"`. Before, it raised a `ValueError` after
+  the Action or the slot was spent.
+- Magic Missile loses no dart. The darts go round the named creatures in turn until all are thrown; before,
+  two names at level 1 got one dart each and the third was lost.
+- Eldritch Blast deals 1d10 for each beam at every level. Before, each beam also grew like the other
+  cantrips: two beams of 2d10 at level 5, four of 4d10 at level 17.
+- Sap, Vex and Help count for one attack of a monster's Multiattack, not for all of them.
+- `EmanationView.affected_ids` leaves out the dead.
+- A stat block's skills count the Proficiency Bonus twice where the printed bonus does: a Priest's
+  Medicine is +7, and was +5. Its checks in a fight, such as Hide and escaping a grapple, change
+  accordingly, and so does a creature's under Polymorph.
+- A creature that an effect did no more than knock Prone can stand up again: Ball Bearings, the
+  Shield of the Cavalier and the Thunderous Greatclub gave a Prone that stayed. Such an effect emits
+  `ConditionApplied` and no `EffectApplied`.
+- The Helm of Brilliance's Diamond Light affects Undead alone, as its text says.
+- Phantasmal Killer and Ensnaring Strike end when the target succeeds on the first save: the caster
+  no longer concentrates on a spell that is over.
+- A summoned creature that drops to 0 Hit Points as its own turn ends no longer costs the next
+  creature its turn.
+
+## [0.13.0]
+
+Lockstep release with `dnd5e-srd-data` 0.13.0 and `nat20-bridge` 0.13.0. The floors
+between the three rise to `>=0.13.0`: upgrade them together.
+`docs/migration/v0.12-to-v0.13.md` has a checklist.
+
+Eight class features work in fights: Patient Defense, Step of the Wind, Steady Aim, Reckless Attack,
+Frenzy, Sacred Weapon, Quickened Spell and Stunning Strike. Brutal Strike is still refused.
+`PlayerIntent` has no new field. Recorded fights that use none of these features replay with the same
+dice, unless Spirit Guardians struck a creature that resists Radiant or Necrotic damage.
+
+### Added
+
+- `use_feature` resolves Patient Defense and Step of the Wind with a Focus Point, Steady Aim, Sacred
+  Weapon and Stunning Strike.
+- `dash` and `disengage` with `use_bonus_action` work for a Monk too: Step of the Wind and Patient
+  Defense without a Focus Point. The free Patient Defense can also be a `use_feature`.
+- `attack` with `feature_id="reckless-attack"`. While attacking recklessly, a Finesse weapon and
+  Martial Arts use Strength. Frenzy adds its dice by itself (`DamageApplied.frenzy`).
+- `cast_spell` with `feature_id="quickened-spell"`.
+- `attack` with `damage_type="radiant"` for a Sacred Weapon. It changes the weapon's own damage, and
+  what its magic adds keeps its type.
+- A Stunning Strike on a creature immune to Stunned rolls the save and emits no `EffectApplied`.
+- A feature can spend another feature's uses (Channel Divinity, Sorcery Points, Focus Points).
+- `Combatant`: `steady_aim`, `speed_held`, `reckless`, `frenzy_ready`,
+  `cast_leveled_spell_this_turn`, `quickened_this_turn`, `stunning_strike_used_this_turn`,
+  `speed_halved_by`, `open_to_attack_by`, `like_a_character`.
+- `CastFailed` reasons `already_moved`, `invalid_weapon`, `no_attack_action`,
+  `not_an_action_spell`, `leveled_spell_cast`, `quickened_this_turn`, `no_qualifying_hit`;
+  `AttackFailed` reasons `not_first_attack`, `feature_not_granted`.
+- `LiveCombatView.sacred_weapons`: who has imbued which weapon. `LiveCombatView.raging_ids`: who is
+  raging.
+- `nat20-bridge` narrates Frenzy's dice on the damage line.
+- `EncounterMemberSpec.like_a_character`: a monster or NPC that falls Unconscious and makes death
+  saves at 0 Hit Points instead of dying (SRD 5.2 Monster Death). `docs/concepts/combat.md` has the
+  rest.
+- `knock_out` works with a stat block's "Melee or Ranged" attack on a target within its reach. It was
+  refused with `knock_out_not_melee`.
+- `DamageApplied.bloodied` and `AttackRolled.thrown`. `nat20-bridge` narrates the first.
+
+### Fixed
+
+- Undead Fortitude never raises a creature that lies at 0 Hit Points already. The trait is for damage
+  that reduces it to 0.
+- Spirit Guardians deals Radiant damage, or Necrotic when an evil creature casts it, by the alignment
+  in its stat block. It was Necrotic for everybody. A character's is Radiant, and Necrotic with
+  `PlayerIntent.damage_type="necrotic"`. The dice are the same; the damage can differ where a creature
+  resists or is immune to one of the two.
+
 ## [0.12.0]
 
 Lockstep release with `dnd5e-srd-data` 0.12.0 and `nat20-bridge` 0.12.0. The floors

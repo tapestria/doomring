@@ -110,7 +110,9 @@ Movement a creature does not choose — Thunderwave's push today — goes throug
 `push_combatant(live, target_id, origin_cell, distance_ft)` and emits
 `CombatantMoved(..., forced=True)` rather than `ActorMoved`, so a renderer can
 distinguish "is pushed 10 feet" from "moves". Forced movement provokes no
-opportunity attack and spends none of the target's budget.
+opportunity attack and spends none of the target's budget. "Straight away" is the line
+from `origin_cell` through the target, cell by cell: whoever stands eleven columns over and
+one row up is pushed along that row.
 
 ### Teleporting
 
@@ -255,6 +257,29 @@ whose size is a formula) affects its named target only, and so does a counted
 area whose creatures the intent names; neither emits `AreaTargeted`.
 `BACKLOG.md` tracks both.
 
+### An area that moves with its caster
+
+Spirit Guardians stays: "the spirits accompany you for the duration". The cast is an
+area of your choice like the others, and may catch nobody. As long as its caster
+concentrates, the engine keeps the 15-foot Emanation around them:
+
+- it moves with its caster, and the creatures the cast spared stay spared. A caster the
+  engine plays spares its own side and the Undead that side has turned;
+- any other creature's Speed is halved inside. Crossing the edge subtracts "the
+  distance already moved from the new speed", both ways, and Dash adds the Speed
+  the creature has where it stands;
+- a creature that walks in or is pushed in, one that the Emanation reaches, and one that
+  ends its turn there makes the Wisdom save against the spell's damage, once per turn. The
+  `ActorMoved` of a walk ends at the cell where that happens, so the save comes in its
+  place among the events.
+
+`LiveCombatView.emanations` has it by caster: its `cells` now, the `affected_ids` that
+stand in it and the `spared_ids`. A host that plans a walk asks
+`movement_by_cell(handle, entity_id)` how far the creature can go by the cell it stands on,
+and gives that to `GridTopology.shortest_path` or `reachable_cells` as `budget_at`. A walk
+goes round an Emanation when that is no longer, or when the way through costs more than the
+movement left.
+
 ### Showing an area before it is placed
 
 `preview_area(handle, actor_id, intent)` answers, for an intent nobody has
@@ -337,10 +362,11 @@ The model is entirely opt-in — a scene with no lighting data resolves exactly 
 a scene did before the fields existed. No light sources, and darkness does not
 apply the Blinded condition.
 
-A composite predicate (`orchestrator.py::_combatant_can_see`) layers Blinded
+A composite predicate (`combat/targeting.py::_combatant_can_see`) layers Blinded
 (viewer) and Invisible (target) on top of `can_see`: only Blindsight in range
 sees through Blinded, and Blindsight or Truesight in range, with line of
-sight, sees an Invisible target — never darkvision. Every SRD
+sight, sees an Invisible target — never darkvision. A target under Faerie Fire,
+Shining Smite or Starry Wisp has nothing from being Invisible. Every SRD
 5.2 rule phrased as "if you can see" other than the raw attack-roll `unseen`
 row reads this composite: the Dodge action's attack-disadvantage half, Ranged
 Attacks in Close Combat, the Opportunity Attack trigger in both directions,

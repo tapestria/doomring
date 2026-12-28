@@ -17,14 +17,17 @@ from __future__ import annotations
 import random
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from dnd5e_engine import orchestrator
+from dnd5e_engine.combat.effect_projection import _build_hydration_payload
+from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.orchestrator import (
     _REGISTRY,
-    _build_hydration_payload,
-    _emit,
     _reset_registry_for_tests,
 )
+from dnd5e_engine.types.combat import Combatant
 
 __all__ = [
     "build_hydration_payload",
@@ -41,7 +44,12 @@ reset_registry = _reset_registry_for_tests
 # Test-support: event-emission and sidecar-hydration helpers used by boundary
 # and end-to-end tests to drive the same code paths the per-effect handlers take.
 emit = _emit
-build_hydration_payload = _build_hydration_payload
+
+
+def build_hydration_payload(live: _LiveCombat, caster: Combatant | None = None) -> dict[str, Any]:
+    """What the resolvers are told about every creature. ``caster`` changes nothing any more
+    and goes with the next breaking release."""
+    return _build_hydration_payload(live)
 
 
 @contextmanager

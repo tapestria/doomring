@@ -813,10 +813,11 @@ def _against_what(said: str | None, asked: Asked) -> str | Asked:
         return _asked("skill", key)
     if full_ability(key) in ABILITY_ALIASES.values():
         return _asked("ability", key)
+    usual = "deception" if asked.skill == "insight" else "athletics"
     raise GameError(
         f"Say in `against_with` what of theirs counts against the {asked}: 'grapple' (also to "
         "escape one or against a shove), 'spell' (their spell save DC), 'influence', 'passive "
-        "perception', or the skill or ability they roll, such as 'athletics'."
+        f"perception', or the skill or ability they roll, such as '{usual}'."
     )
 
 
@@ -1083,7 +1084,8 @@ def _leave_to_the_fight(
     ):
         raise GameError(
             "In a fight call fight_action: grapple, shove, escape_grapple or cast_spell. It rolls "
-            "this and applies what follows."
+            "this and applies what follows. For something the fight doesn't play, such as a class "
+            "feature it refuses, give the DC as `dc`."
         )
 
 
@@ -1234,6 +1236,8 @@ def _is_about(sentence: str, asked: Asked) -> bool:
     skills = {slug for slug, title in SKILL_DISPLAY_NAMES.items() if title in sentence}
     if skills:
         return asked.skill in skills
+    if "end the Grappled condition" in sentence and asked.skill not in ("athletics", "acrobatics"):
+        return False  # SRD 5.2 Escaping a Grapple names these two
     abilities = {code for code, name in ABILITY_ALIASES.items() if name.title() in sentence}
     return not abilities or asked.ability in abilities
 

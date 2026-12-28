@@ -112,7 +112,7 @@ async def test_armor_without_training_is_pointed_out(player: Player) -> None:
 
 async def test_nothing_changes_hands_in_a_fight(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["goblin warrior"])
+    await player.play("start_fight", monsters=["goblin warrior"], map="open-field")
     denied = await player.denied("change_inventory", character="Brom", gain={"torch": 1})
     assert "when it is over" in denied
 
@@ -224,7 +224,7 @@ async def test_every_srd_item_can_be_read_and_carried(player: Player) -> None:
         await player.begin(BROM | {"equipment": []})
         text = await player.play("change_inventory", character="Brom", gain=some)
         assert not [slug for slug in some if srd.shown(slug) not in text]
-        await player.play("start_fight", monsters=["goblin warrior"])
+        await player.play("start_fight", monsters=["goblin warrior"], map="open-field")
         await player.play("end_fight")
     for slug in slugs:
         assert f"({srd.shown(slug)})" in await player.play("find_items", query=slug)
@@ -244,7 +244,7 @@ async def test_a_made_weapon_rolls_its_own_dice_and_survives_a_restart(
     await player.play("change_inventory", character="Brom", gain={"emberfang": 1})
 
     dice(4)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     story = ""
     async with Client(create_server(Store(database))) as client:
         later = Player(client)
@@ -311,7 +311,7 @@ async def test_a_made_potion_heals_and_is_gone(player: Player) -> None:
     await player.play("change_inventory", character="Brom", gain={"red tonic": 2})
     await player.play("change_hp", character="Brom", kind="damage", amount="40")
 
-    await player.play("start_fight", monsters=["zombie"], distance_ft=60)
+    await player.play("start_fight", monsters=["zombie"], distance_ft=60, map="open-field")
     drunk = await player.play("fight_action", action="use_item", character="Brom", item="red tonic")
     assert re.search(r"Brom regains \d+ HP|heals", drunk), drunk
     ended = await player.play("end_fight")
@@ -337,7 +337,9 @@ async def test_a_made_rod_casts_and_recharges_at_dawn(
         charges=1,
     )
     await player.play("change_inventory", character="Brom", gain={"storm rod": 1})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     text = await player.play(
         "fight_action",
         action="use_item",
@@ -364,7 +366,9 @@ async def test_a_spell_bonus_reaches_the_save_dc(player: Player) -> None:
         spell_bonus=2,
     )
     await player.play("change_inventory", character="Mira", gain={"glass eye": 1})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, surprised="foes")
+    await player.play(
+        "start_fight", monsters=["ogre"], distance_ft=60, surprised="foes", map="open-field"
+    )
     text = await player.play(
         "fight_action",
         action="cast_spell",
@@ -421,7 +425,7 @@ async def test_the_same_name_corrects_an_item(player: Player) -> None:
     assert changed.startswith("Changed")
     assert armor_class(await player.play("get_campaign")) == 22
 
-    await player.play("start_fight", monsters=["goblin warrior"])
+    await player.play("start_fight", monsters=["goblin warrior"], map="open-field")
     denied = await player.denied("create_item", **armor, base="chain mail")
     assert "during a fight" in denied
 

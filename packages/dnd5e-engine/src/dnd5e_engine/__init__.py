@@ -43,6 +43,7 @@ from dnd5e_engine.check import CheckKind, CheckResult, CheckSpec, resolve_check
 from dnd5e_engine.events import AdvantageSource, CombatEvent, IntentType
 from dnd5e_engine.lib_loader import configure_lib_loader
 from dnd5e_engine.orchestrator import (
+    REACTION_FEATURES,
     CombatHandle,
     IntentRejectedError,
     LiveCombatView,
@@ -50,12 +51,15 @@ from dnd5e_engine.orchestrator import (
     ReactionOffer,
     adjudicate,
     advance_monster_turn,
+    brutal_strike_choice,
     can_use_mastery,
     drain_pending_events,
     end_combat,
     freeze_combat,
     get_actor_active_effects,
     get_live,
+    hold_opportunity_attacks,
+    movement_by_cell,
     narration_events,
     open_bonus_attacks,
     preview_area,
@@ -110,6 +114,7 @@ from dnd5e_engine.types.effects import (
 from dnd5e_engine.views import AreaPreview, BonusAttack
 
 __all__ = [
+    "REACTION_FEATURES",
     "AbilityScores",
     "ActiveEffect",
     "ActiveEffectChange",
@@ -150,6 +155,7 @@ __all__ = [
     "WallSegment",
     "adjudicate",
     "advance_monster_turn",
+    "brutal_strike_choice",
     "build_party_member",
     "can_use_mastery",
     "cast_options",
@@ -164,8 +170,10 @@ __all__ = [
     "freeze_combat",
     "get_actor_active_effects",
     "get_live",
+    "hold_opportunity_attacks",
     "later_activities",
     "make_build_spec",
+    "movement_by_cell",
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",

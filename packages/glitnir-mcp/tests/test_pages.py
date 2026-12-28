@@ -19,7 +19,7 @@ import pytest
 from glitnir_mcp import fights, pages
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.limits import Viewers
-from glitnir_mcp.maps import MapName
+from glitnir_mcp.maps import MapName, battle_map
 from glitnir_mcp.pages import PATH
 from tests.conftest import BROM, MIRA, Player
 from tests.map_service import map_file
@@ -51,7 +51,10 @@ def drawing(page: str) -> ElementTree.Element:
 
 def look_of(page: str, spell: str) -> tuple[str | None, str | None]:
     """The color and the dashes of a spell's line, from the legend."""
-    mark = re.search(rf'(<svg class="mark"(?:(?!</svg>).)*</svg>){re.escape(spell)}</li>', page)
+    where = r"(?:, column[^<]*)?"
+    mark = re.search(
+        rf'(<svg class="mark"(?:(?!</svg>).)*</svg>){re.escape(spell)}{where}</li>', page
+    )
     assert mark, page
     line = ElementTree.fromstring(mark[1]).findall("path")[-1]
     return line.get("stroke"), line.get("stroke-dasharray")
@@ -102,7 +105,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
     player = watched.player
     await player.begin(BROM)
     assert "live:" not in await player.play("get_campaign")
-    text = await player.play("start_fight", monsters=["zombie"])
+    text = await player.play("start_fight", monsters=["zombie"], map="open-field")
     link = link_in(text)
     code = link.rsplit("/", 1)[-1]
     assert re.fullmatch(r"[a-z0-9]{20}", code)
@@ -112,7 +115,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
     await player.play("end_fight")
     # Between two fights too, and the next one has the same.
     assert link_in(await player.play("get_campaign")) == link
-    assert link_in(await player.play("start_fight", monsters=["zombie"])) == link
+    assert link_in(await player.play("start_fight", monsters=["zombie"], map="open-field")) == link
     # It opens nothing else.
     assert "No campaign on this account has this code." in await player.refused(
         "get_campaign", campaign=code
@@ -121,7 +124,7 @@ async def test_the_link_comes_with_the_fight_and_stays(watched: Watched) -> None
 
 async def test_without_a_public_address_there_is_no_link(player: Player) -> None:
     await player.begin(BROM)
-    assert "live:" not in await player.play("start_fight", monsters=["zombie"])
+    assert "live:" not in await player.play("start_fight", monsters=["zombie"], map="open-field")
     assert "live:" not in await player.play("get_campaign")
 
 
@@ -137,7 +140,7 @@ async def test_each_campaign_has_a_page_of_its_own(watched: Watched) -> None:
 
 
 async def test_the_page_shows_the_fight_as_the_chat_tells_it(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     text = await watched.start(
         BROM, MIRA, monsters=["zombie"], allies=["guard"], distance_ft=30, surprised="foes"
     )
@@ -230,6 +233,12 @@ async def test_every_map_is_drawn(watched: Watched, dice: Dice, name: str) -> No
         ("gorge-bridge", "Chasm, nobody can enter"),
         ("ship-deck", "Water, nobody can enter"),
         ("river-crossing", "Water, double movement"),
+        ("buried-temple", "Loose sand, double movement"),
+        ("spider-temple", "Water or webs, double movement"),
+        ("oasis-camp", "Water, double movement"),
+        ("oasis-camp", "Sand, brush or fire, double movement"),
+        ("bazaar-street", "Rubble, double movement"),
+        ("mushroom-market", "Water, double movement"),
     ],
 )
 async def test_the_legend_tells_the_ground_that_has_no_way_in(
@@ -238,6 +247,72 @@ async def test_the_legend_tells_the_ground_that_has_no_way_in(
     dice(3)
     await watched.start(monsters=["zombie"], map=name)
     assert words in await watched.page()
+
+
+async def test_only_the_pool_of_the_oasis_is_drawn_as_water(watched: Watched, dice: Dice) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map="oasis-camp")
+    drawn: dict[str, set[str]] = {"url(#slow)": set(), "url(#dry)": set()}
+    for path in drawing(await watched.page()).iter("path"):
+        for block in re.findall(r"M(\d+) (\d+)h(\d+)v(\d+)h", path.get("d") or ""):
+            x, y, wide, high = (int(each) // 40 for each in block)
+            drawn.get(path.get("fill") or "", set()).update(
+                f"{x + i},{y + j}" for i in range(wide) for j in range(high)
+            )
+    water, dry = drawn.values()
+    assert {"10,4", "8,7", "15,7", "13,9"} <= water
+    # Brush, the campfire and the sand round the statue.
+    assert {"5,0", "19,7", "1,9", "0,10", "3,12"} <= dry
+    assert not water & dry
+    assert water | dry == set(
+        battle_map("oasis-camp", distance_ft=30).scene.difficult_terrain_cells
+    )
+
+
+def low_things(page: str) -> list[list[str]]:
+    """The squares under each box of low cover."""
+    found = []
+    for box in drawing(page).iter("rect"):
+        if box.get("rx") != "5":
+            continue
+        x, y, wide, high = (float(box.get(key) or 0) for key in ("x", "y", "width", "height"))
+        found.append(
+            [
+                f"{column},{row}"
+                for column in range(int(x) // 40, int(x + wide) // 40 + 1)
+                for row in range(int(y) // 40, int(y + high) // 40 + 1)
+            ]
+        )
+    return found
+
+
+@pytest.mark.parametrize("name", ["rooftops", "bazaar-street"])
+async def test_no_low_thing_is_drawn_across_a_drop(
+    watched: Watched, dice: Dice, name: MapName
+) -> None:
+    dice(3)
+    await watched.start(monsters=["zombie"], map=name)
+    scene = battle_map(name, distance_ft=30).scene
+    boxes = low_things(await watched.page())
+    for cells in boxes:
+        assert len({scene.elevation_ft.get(cell, 0) for cell in cells}) == 1, cells
+    assert sorted(cell for cells in boxes for cell in cells) == sorted(scene.cover_cells)
+
+
+async def test_no_low_thing_of_a_map_file_is_drawn_across_a_drop(
+    watched: Watched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = map_file("map_file_heights")
+    # One on a ledge 10 ft up, and one at its foot.
+    file["fight_map"]["half_cover"] = [[10, 3], [10, 4]]
+
+    async def start(campaign: Any, **chosen: Any) -> str:
+        return await played(campaign, **chosen | {"map_file": file})
+
+    played = fights.start
+    monkeypatch.setattr(fights, "start", start)
+    await watched.start(monsters=["zombie"])
+    assert sorted(low_things(await watched.page())) == [["10,3"], ["10,4"]]
 
 
 @pytest.mark.parametrize(("column", "named"), [(4, True), (44, False)])
@@ -295,7 +370,7 @@ async def test_a_big_map_from_a_file_shows_the_part_around_the_fight(
 
 
 async def test_a_foe_that_nobody_sees_is_not_there(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(monsters=["zombie"], map="dungeon-rooms", surprised="foes")
     page = await watched.page()
@@ -354,7 +429,7 @@ async def test_a_creature_that_is_always_invisible_is_not_there(
         "fight_action", action="attack", targets=["Invisible Stalker 1"], weapon="javelin"
     )
     assert "(Disadvantage: target Invisible" in text
-    # A ruling shows it, for what the rules don't play, such as Faerie Fire.
+    # A ruling shows it, for what no rule covers.
     await player.play(
         "make_ruling",
         target="Invisible Stalker 1",
@@ -365,8 +440,34 @@ async def test_a_creature_that_is_always_invisible_is_not_there(
     assert "Invisible Stalker 1" in await watched.page()
 
 
+async def test_an_invisible_stalker_is_unseen_until_a_spell_lights_it_up(
+    watched: Watched, dice: Dice
+) -> None:
+    """Its attacks don't end its trait. Starry Wisp doesn't either, but it gives nothing then."""
+    dice(4)
+    player, stalker = watched.player, "Invisible Stalker 1"
+    wren = WREN | {"class_levels": {"druid": 17}, "spells": ["starry wisp"]}
+    text = await watched.start(wren, monsters=["invisible stalker"], distance_ft=20)
+    unseen: list[str] = []
+    while len(unseen) < 3:
+        text = await player.play("fight_action", action="end_turn")
+        unseen += re.findall(rf"^{stalker} attacks Wren: .*$", text, re.M)
+    assert all("(Advantage: attacker Invisible)" in line for line in unseen)
+    assert "talker" not in await watched.page()
+    text = await player.play(
+        "fight_action", action="cast_spell", spell="starry wisp", targets=[stalker]
+    )
+    assert "Illuminated takes effect on Invisible Stalker 1" in text
+    assert "The rules engine doesn't work out" not in text
+    assert "invisible, a spell's light shows it (Invisible gives it nothing)" in text
+    lit = re.findall(rf"^{stalker} attacks Wren: .*$", text, re.M)
+    assert lit
+    assert not any("Advantage" in line for line in lit)
+    assert stalker in await watched.page()
+
+
 async def test_an_ally_that_sees_a_foe_shows_it_to_nobody(watched: Watched, dice: Dice) -> None:
-    dice(3)
+    dice(18)
     player = watched.player
     await watched.start(
         monsters=["zombie"], allies=["guard"], map="dungeon-rooms", surprised="foes"
@@ -377,7 +478,7 @@ async def test_an_ally_that_sees_a_foe_shows_it_to_nobody(watched: Watched, dice
     assert re.search(r"- Zombie 1.*out of sight", text), text
     page = await watched.page()
     assert "ombie" not in page
-    assert "Guard 2" in page
+    assert "Guard 1" in page
     assert "Foes that no hero can see are never shown here." in page
 
 
@@ -414,6 +515,23 @@ async def test_a_spell_does_not_tell_whether_it_holds_an_unseen_foe(
     assert held == {True, False}
 
 
+async def test_what_a_spell_keeps_around_its_caster_moves_along(
+    watched: Watched, dice: Dice
+) -> None:
+    dice(2)
+    guarded = MIRA | {"spells": ["spirit guardians"], "house_rule": "Mira learns from any list."}
+    await watched.start(guarded, monsters=["shrieker fungus"], distance_ft=60)
+    await watched.player.play("fight_action", action="cast_spell", spell="spirit guardians")
+    before = lines_of(await watched.page(), "Spirit Guardians of Mira")
+    await watched.player.play("fight_action", action="move", cell="9,7")
+    after = lines_of(await watched.page(), "Spirit Guardians of Mira")
+    assert before
+    assert after
+    assert before != after
+    await watched.player.play("fight_action", action="drop_concentration")
+    assert "Spirit Guardians of Mira" not in await watched.page()
+
+
 async def test_a_reaction_that_waits_is_told(watched: Watched, dice: Dice) -> None:
     player = watched.player
     text = await ask(player, dice, WARDED)
@@ -422,6 +540,9 @@ async def test_a_reaction_that_waits_is_told(watched: Watched, dice: Dice) -> No
     assert "Wolf 1's attack roll" in text
     page = await watched.page()
     assert "Wolf 1&#x27;s turn. The fight waits for Mira, who can use a Reaction." in page
+    # Whoever is asked is marked, in the list and on the map.
+    assert re.search(r"<strong>Mira</strong> <em>can use a Reaction</em>", page)
+    assert [t.text for t in drawing(page).iter("text") if t.get("class") == "asked"] == ["?"]
     await player.play("fight_action", action="react")
     assert "The fight waits" not in await watched.page()
 
@@ -487,7 +608,7 @@ async def test_the_end_of_a_fight_and_the_next_one_show(watched: Watched) -> Non
     page = await watched.page()
     assert _OVER in page
     assert "<svg" not in page
-    await watched.player.play("start_fight", monsters=["wolf"], distance_ft=30)
+    await watched.player.play("start_fight", monsters=["wolf"], distance_ft=30, map="open-field")
     assert "Wolf 1" in await watched.page()
 
 
@@ -535,6 +656,33 @@ async def test_a_spell_on_the_ground_shows_while_it_goes_on(watched: Watched, di
     assert "Entangle" not in await watched.page()
 
 
+async def test_a_ground_that_needs_no_concentration_or_moves_is_marked(
+    watched: Watched, dice: Dice
+) -> None:
+    """Grease lasts by itself, and Cloudkill's marks go along with it."""
+    dice(4)
+    player = watched.player
+    spells = {
+        "spells": ["grease", "cloudkill"],
+        "class_levels": {"wizard": 9},
+        "house_rule": "Mira learns spells from every class's list.",
+    }
+    post = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
+    await player.begin(MIRA | spells)
+    await player.play("create_monster", based_on="shrieker fungus", **post)
+    text = await watched.fight(monsters=["Post"], distance_ft=60)
+    while "Mira's turn: has" not in text:
+        text = await player.play("fight_action", action="end_turn")
+    await player.play("fight_action", action="cast_spell", spell="grease", cell="10,7")
+    assert "Grease of Mira" in await watched.page()
+    await player.play("fight_action", action="cast_spell", spell="cloudkill", cell="10,7")
+    before = lines_of(await watched.page(), "Cloudkill of Mira")
+    await player.play("fight_action", action="end_turn")
+    page = await watched.page()
+    assert "Grease of Mira" in page
+    assert lines_of(page, "Cloudkill of Mira") != before
+
+
 async def test_two_spells_on_the_same_ground_can_be_told_apart(
     watched: Watched, dice: Dice
 ) -> None:
@@ -575,6 +723,60 @@ async def test_two_spells_on_the_same_ground_can_be_told_apart(
     page = await watched.page()
     assert first[0] not in page
     assert look_of(page, last[0]) == before
+
+
+async def test_a_spell_from_an_item_keeps_its_look(watched: Watched, dice: Dice) -> None:
+    dice(4)
+    player = watched.player
+    spells = {"spells": ["fireball", "grease"], "house_rule": "Mira learns every class's spells."}
+    post = {"name": "Post", "description": "It stands.", "speeds": {"walk": 0}, "hit_points": 300}
+    ring = {"name": "Odd Ring", "description": "It hums.", "kind": "ring", "rarity": "rare"}
+    await player.begin(MIRA | spells)
+    await player.play("create_monster", based_on="shrieker fungus", **post)
+    await player.play("create_item", **ring, casts="web", charges=3)
+    await player.play("change_inventory", character="Mira", gain={"Odd Ring": 1})
+    text = await watched.fight(monsters=["Post"], distance_ft=60)
+    looks = []
+    for deed in (
+        {"action": "use_item", "item": "Odd Ring"},
+        {"action": "cast_spell", "spell": "fireball"},
+        {"action": "cast_spell", "spell": "grease"},
+    ):
+        while "Mira's turn: has" not in text:
+            text = await player.play("fight_action", action="end_turn")
+        await player.play("fight_action", **deed, cell="12,7")
+        text = await player.play("fight_action", action="end_turn")
+        page = await watched.page()
+        looks.append(look_of(page, "Web of Mira"))
+    assert len(set(looks)) == 1
+    assert look_of(page, "Grease of Mira") not in looks
+
+
+async def test_a_foes_spell_leaves_the_look_of_the_partys_alone(
+    watched: Watched, dice: Dice
+) -> None:
+    """Or a look that nobody has yet would tell of a spell cast out of sight."""
+    player = watched.player
+    greases = MIRA | {"spells": ["grease"]}
+    looks = {}
+    for seed in range(1, 60):
+        dice(seed)
+        text = await watched.start(greases, monsters=["druid"], distance_ft=60)
+        for _ in range(3):
+            if "Mira's turn: has" in text:
+                break
+            text = await player.play("fight_action", action="end_turn")
+        else:
+            continue
+        theirs = re.search(r"(Entangle|Moonbeam) of Druid 1", await watched.page())
+        await player.play("fight_action", action="cast_spell", spell="grease", cell="10,7")
+        page = await watched.page()
+        looks[bool(theirs)] = look_of(page, "Grease of Mira")
+        if theirs:
+            assert look_of(page, theirs[0]) != looks[True]
+        if len(looks) == 2:
+            break
+    assert looks[True] == looks[False]
 
 
 async def test_a_weapon_made_by_a_spell_stands_on_the_map(watched: Watched, dice: Dice) -> None:

@@ -19,9 +19,10 @@ from dnd5e_srd_data import CreatureType
 from dnd5e_srd_data.schema.monster import Monster, MonsterAction
 from pydantic import BaseModel, Field
 
-from glitnir_mcp import srd
+from glitnir_mcp import srd, tokens
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.items import abilities, damage_type
+from glitnir_mcp.likeness import Likeness, choose
 from glitnir_mcp.prose import signed
 
 Ability = Literal["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
@@ -66,7 +67,7 @@ _BEARERS: dict[str, str] = {
 }
 _DAMAGE_LISTS = ("damage_vulnerabilities", "damage_resistances", "damage_immunities")
 _TEMPLATES = {"one creature": "", "emanation": "radius"}
-_LOOKS = {"slug", "name", "description", "based_on", "creature_type"}
+_LOOKS = {"slug", "name", "description", "based_on", "creature_type", "token"}
 
 
 class Attack(BaseModel, frozen=True):
@@ -154,6 +155,9 @@ class CustomMonster(BaseModel, frozen=True):
     save_effects: tuple[SaveEffect, ...] | None = None
     # Slugs of the base's traits and actions it doesn't have.
     without: tuple[str, ...] = ()
+    # Its picture on the map, chosen when it was made, so that a better table of pictures
+    # doesn't change the face of a creature that is known. None on one saved before that.
+    token: Likeness | None = None
 
 
 # ── making one ───────────────────────────────────────────────────────────────
@@ -191,8 +195,36 @@ def design(**choices: Any) -> CustomMonster:
         }
     )
     _check(monster, block)
-    build(monster)
-    return monster
+    return monster.model_copy(update={"token": _chosen(monster)})
+
+
+def looks(monster: CustomMonster) -> Likeness:
+    """Its picture on the map."""
+    kept = monster.token
+    if kept is not None and (kept.recipe is None or tokens.has_tiles(kept.recipe)):
+        return kept
+    return _chosen(monster)
+
+
+def looks_by_name(monster: CustomMonster) -> Likeness:
+    """The picture that its name, type and size lead to, whatever it is based on."""
+    return _chosen(monster, based_on=False)
+
+
+def _chosen(monster: CustomMonster, *, based_on: bool = True) -> Likeness:
+    block = build(monster)
+    own: tuple[Attack | SaveEffect, ...] = (
+        *(monster.attacks or ()),
+        *(monster.save_effects or ()),
+    )
+    words = [act.name for act in block.actions] + [dice for act in own for dice in act.damage]
+    return choose(
+        monster.name,
+        str(block.creature_type),
+        str(block.creature_size),
+        words,
+        monster.based_on if based_on else None,
+    )
 
 
 def _unique(values: Iterable[str]) -> tuple[str, ...]:
@@ -634,13 +666,72 @@ def sheet(monster: CustomMonster) -> str:
 
 # The traits the engine applies. It knows more by name, but applies nothing of
 # them, or nothing on these maps.
-_PLAYED_TRAITS = frozenset(
+PLAYED_TRAITS = frozenset(
     {
         "legendary_resistance",
         "magic_resistance",
         "pack_tactics",
         "regeneration",
         "undead_fortitude",
+    }
+)
+
+
+# What neither the engine nor a table needs while a fight lasts. Any other trait is told.
+_NOT_FOR_A_FIGHT = frozenset(
+    {
+        "abduct",
+        "air-form",
+        "amorphous",
+        "amphibious",
+        "beast-of-burden",
+        "bound",
+        "celestial-restoration",
+        "compression",
+        "confer-fire-resistance",
+        "demonic-restoration",
+        "diabolical-restoration",
+        "divine-awareness",
+        "draconic-origin",
+        "earth-glide",
+        "elemental-restoration",
+        "ephemeral",
+        "ethereal-sight",
+        "exalted-restoration",
+        "fiendish-restoration",
+        "hellish-restoration",
+        "hold-breath",
+        "illumination",
+        "inscrutable",
+        "iron-scent",
+        "jumper",
+        "limited-amphibiousness",
+        "magic-rope",
+        "probing-telepathy",
+        "running-leap",
+        "sense-magic",
+        "shared-resistances",
+        "shark-telepathy",
+        "shielded-mind",
+        "siege-monster",
+        "soul-bag",
+        "speak-with-beasts-and-plants",
+        "spell-storing",
+        "spider-climb",
+        "spirit-jar",
+        "standing-leap",
+        "succubus-form",
+        "swarm",
+        "telepathic-bond",
+        "training",
+        "treasure-sense",
+        "troll-spawn",
+        "tunneler",
+        "undead-restoration",
+        "vampiric-connection",
+        "water-breathing",
+        "water-form",
+        "web-walker",
     }
 )
 
@@ -670,10 +761,27 @@ def lasting(creature_id: str, block: Monster) -> list[ActiveEffect]:
 def _by_hand(act: Any) -> bool:
     """Whether the rules play nothing of this trait or action."""
     if act.kind == "special":
-        return act.slug != _INVISIBILITY and act.mechanic not in _PLAYED_TRAITS
+        return act.slug != _INVISIBILITY and act.mechanic not in PLAYED_TRAITS
     if act.slug == _MULTIATTACK:
         return False
     return not any(_offensive(activity, act.kind) for activity in act.activities)
+
+
+def traits_to_play(block: Monster) -> list[str]:
+    """The traits that count in a fight and that the rules leave to the storyteller."""
+    return [
+        f"{trait.name}: {' '.join(srd.act_text(block, trait, trait.description).split())}"
+        for trait in block.special_abilities
+        if _by_hand(trait) and trait.slug not in _NOT_FOR_A_FIGHT
+    ]
+
+
+def spells_of(block: Monster) -> set[str]:
+    """The spells that the creature's acts cast."""
+    acts = [*block.actions, *block.special_abilities, *block.legendary_actions]
+    casts = [a.spell.uuid for act in acts for a in act.activities if a.kind == "cast"]
+    found = map(srd.library().get_spell_by_uuid, casts)
+    return {spell.slug for spell in found if spell is not None}
 
 
 def _offensive(activity: Any, kind: str) -> bool:
@@ -697,5 +805,8 @@ __all__ = [
     "challenge_rating",
     "design",
     "lasting",
+    "looks",
     "sheet",
+    "spells_of",
+    "traits_to_play",
 ]

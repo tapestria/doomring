@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
+from dnd5e_engine import REACTION_FEATURES
 from dnd5e_engine.activities.conjuration import CONJURATION_ALLOWLIST
 
 CAPABILITIES_MD = Path(__file__).resolve().parents[3] / "docs" / "capabilities.md"
@@ -173,10 +174,8 @@ def test_legendary_actions_and_traits_are_consumed() -> None:
     design so an implementation forces a docs update, just in the other
     direction now that C18 has consumed them)."""
     import dnd5e_engine.activities.monster_choice as monster_choice_module
-    import dnd5e_engine.orchestrator as orchestrator_module
 
-    orchestrator_source = Path(orchestrator_module.__file__).read_text()
-    assert "legendary_actions_remaining" in orchestrator_source, (
+    assert "legendary_actions_remaining" in _combat_src(), (
         "legendary actions are no longer tracked by the engine — "
         "update docs/capabilities.md and BACKLOG.md, then update this test"
     )
@@ -204,6 +203,15 @@ def _src(rel: str) -> str:
     return (Path(dnd5e_engine.__file__).parent / rel).read_text()
 
 
+def _combat_src() -> str:
+    """Source text of the combat loop: ``orchestrator.py`` and its parts in ``combat/``."""
+    import dnd5e_engine
+
+    package = Path(dnd5e_engine.__file__).parent
+    files = [package / "orchestrator.py", *sorted((package / "combat").glob("*.py"))]
+    return "\n".join(file.read_text() for file in files)
+
+
 def _event_class_body(name: str) -> str:
     """The body of one ``events.py`` event class, up to the next ``class``."""
     source = _src("events.py")
@@ -225,7 +233,7 @@ def _canonical_spell(slug: str) -> dict[str, Any]:
 _PROBES: dict[str, tuple[Any, str]] = {
     # F1c/F1d: every save path adds a real ability + proficiency modifier.
     "Saving throws, half-on-save": (
-        lambda: "save_modifier(" in _src("orchestrator.py"),
+        lambda: "save_modifier(" in _combat_src(),
         "✅",
     ),
     # F2b: activity attacks build typed AdvantageSources instead of the old
@@ -236,39 +244,43 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C14 Task 3: Dodge sets a live ``dodging`` flag consumed by the attack
     # and save resolvers; the intent branch owns this exact literal.
-    "Dodge": (
-        lambda: 'if intent.intent_type == "dodge":' in _src("orchestrator.py"),
+    "| Dodge |": (
+        lambda: 'if intent.intent_type == "dodge":' in _combat_src(),
         "✅",
     ),
     # C16b: Dodge's "if you can see the attacker" conjunct is applied at every
     # attack context build site (``_combatant_can_see(live, t, current)``);
     # since C24 an opportunity attack resolves through those sites too.
     'if you can see the attacker" is now enforced (C16b': (
-        lambda: "_combatant_can_see(live, t, current)" in _src("orchestrator.py"),
+        lambda: "_combatant_can_see(live, t, current)" in _combat_src(),
         'if you can see the attacker" is now enforced (C16b',
     ),
     # C14 Task 4: Help (assist-an-attack-roll flavor) has a live handler —
     # the intent branch owns this exact literal.
     "| Help |": (
-        lambda: 'if intent.intent_type == "help":' in _src("orchestrator.py"),
+        lambda: 'if intent.intent_type == "help":' in _combat_src(),
         "✅",
     ),
     # Closed (C14 Task 5): Hide has a dispatch handler.
     "| Hide |": (
-        lambda: 'if intent.intent_type == "hide"' in _src("orchestrator.py"),
+        lambda: 'if intent.intent_type == "hide"' in _combat_src(),
         "✅",
     ),
     # C16b: Hide's "out of any enemy's line of sight"
     # conjunct scans hostiles via the composite predicate, skipped only when
     # the hider's own cell already carries Three-Quarters/Total cover.
     "out of every living, non-Incapacitated hostile's line of sight (C16b": (
-        lambda: "_combatant_can_see(live, hostile, current)" in _src("orchestrator.py"),
+        lambda: "_combatant_can_see(live, hostile, current)" in _combat_src(),
         "out of every living, non-Incapacitated hostile's line of sight (C16b",
     ),
-    # C27: Poisoned / Frightened reach the two checks the engine rolls outside
-    # an activity — Hide's Stealth and escaping a grapple.
+    # C27: Poisoned / Frightened reach the checks the engine rolls outside an
+    # activity (Hide's Stealth, escaping a grapple): both go through one helper.
     "rolls the check at Disadvantage (C27)": (
-        lambda: _src("orchestrator.py").count("_condition_check_sources(live, current)") == 2,
+        lambda: (
+            _combat_src().count("_condition_check_sources(live, current)") == 1
+            and '_roll_skill_check(live, current, "dex", "stealth"' in _combat_src()
+            and "_roll_skill_check(live, actor, way.ability" in _combat_src()
+        ),
         "rolls the check at Disadvantage (C27)",
     ),
     # C16b (Hide Task 4): a dark cell satisfies "Heavily Obscured" via the
@@ -281,7 +293,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # event; row text no longer quotes the event name, so this probe now
     # pins the row's status instead.
     "Concentration, incl. damage-triggered saves": (
-        lambda: "ConcentrationCheck(" in _src("orchestrator.py"),
+        lambda: "ConcentrationCheck(" in _combat_src(),
         "✅",
     ),
     # C12 landed the enforced rows (the Incapacitated action gate is the
@@ -293,9 +305,9 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # be revisited.
     "Conditions (the 15 SRD conditions)": (
         lambda: (
-            '"actor_incapacitated"' in _src("orchestrator.py")
+            '"actor_incapacitated"' in _combat_src()
             and "disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated"
-            in _src("orchestrator.py")
+            in _combat_src()
         ),
         "⚠️ Partial",
     ),
@@ -304,7 +316,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # unenforced half is the ability-check gate the probe above still pins).
     "now gated on line of sight to a known, tracked fear source, its body once dead (C16b": (
         lambda: (
-            "_fear_source_in_sight(" in _src("orchestrator.py")
+            "_fear_source_in_sight(" in _combat_src()
             and '"frightened",' in _event_class_body("MoveFailed")
         ),
         "now gated on line of sight to a known, tracked fear source, its body once dead (C16b",
@@ -325,7 +337,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C12: massive damage kills outright rather than only decorating the event.
     "Instant death (massive damage)": (
-        lambda: '"instant_kill"' in _src("orchestrator.py"),
+        lambda: '"instant_kill"' in _combat_src(),
         "✅",
     ),
     # F2c: the d20 breakdown is carried on the roll events.
@@ -335,10 +347,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C16: the PC move handler paths through shortest_path and reports unreachable.
     "Multi-cell movement in one intent": (
-        lambda: (
-            '"unreachable"' in _src("orchestrator.py")
-            and "shortest_path(" in _src("orchestrator.py")
-        ),
+        lambda: '"unreachable"' in _combat_src() and "shortest_path(" in _combat_src(),
         "✅",
     ),
     # C16: areas enumerate template cells; C26a: for every intent kind, with
@@ -347,39 +356,37 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "AoE templates (sphere / cone / line / cube / cylinder)": (
         lambda: (
             "cells_in_template(" in _src("areas.py")
-            and "AreaTargeted(" in _src("orchestrator.py")
-            and "excluded_target_ids" in _src("orchestrator.py")
-            and "best_aim(" in _src("orchestrator.py")
-            and "def _delegated_cast(" in _src("orchestrator.py")
+            and "AreaTargeted(" in _combat_src()
+            and "excluded_target_ids" in _combat_src()
+            and "best_aim(" in _combat_src()
+            and "def _delegated_cast(" in _combat_src()
         ),
         "✅",
     ),
     # C16: the forced-movement primitive emits CombatantMoved.
     "Forced movement (push)": (
-        lambda: "CombatantMoved(" in _src("orchestrator.py"),
+        lambda: "CombatantMoved(" in _combat_src(),
         "✅",
     ),
     "Teleporting": (
-        lambda: "_apply_teleport(live, current, intent, activities)" in _src("orchestrator.py"),
+        lambda: "_apply_teleport(live, current, intent, activities)" in _combat_src(),
         "⚠️ Partial",
     ),
     # C16b: the visibility predicate feeds the attack resolver.
     "Vision and light (darkness": (
-        lambda: (
-            "can_see(" in _src("orchestrator.py") and '"unseen"' in _src("activities/attack.py")
-        ),
+        lambda: "can_see(" in _combat_src() and '"unseen"' in _src("activities/attack.py"),
         "⚠️ Partial",
     ),
     # C16b: the composite predicate folding Blinded/
     # Invisible/blindsight/truesight on top of the scene vision model.
     "composite `_combatant_can_see` predicate": (
-        lambda: "def _combatant_can_see(" in _src("orchestrator.py"),
+        lambda: "def _combatant_can_see(" in _combat_src(),
         "composite `_combatant_can_see` predicate",
     ),
     # C27: a templated foe takes its stat block's senses.
     "a templated monster sees with its stat block's senses": (
         lambda: (
-            "senses = _monster_senses(monster)" in _src("orchestrator.py")
+            "senses = _monster_senses(monster)" in _combat_src()
             and "senses: CombatantSenses | None = None" in _src("specs.py")
         ),
         "a templated monster sees with its stat block's senses",
@@ -387,7 +394,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C22: Magic Resistance is read from the hydrated trait list.
     "`special_abilities`": (
         lambda: (
-            "trait_mechanics" in _src("orchestrator.py")
+            "trait_mechanics" in _combat_src()
             and "MAGIC_RESISTANCE" in _src("activities/save_primitive.py")
         ),
         "Magic Resistance",
@@ -408,50 +415,47 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "and cascade drop": (
         lambda: (
             '"drop_concentration",' in _src("events.py")
-            and "_drop_concentration(live, event.target_id)" in _src("orchestrator.py")
+            and "_drop_concentration(live, event.target_id)" in _combat_src()
         ),
         "✅",
     ),
     # C14 Task 1/2: Extra Attack's per-Action counter and the Light-property
     # off-hand Bonus Action window are both live.
     "Action economy": (
-        lambda: (
-            "_attacks_per_action(" in _src("orchestrator.py")
-            and "_twf_window_open(" in _src("orchestrator.py")
-        ),
+        lambda: "_attacks_per_action(" in _combat_src() and "_twf_window_open(" in _combat_src(),
         "modelled (C14)",
     ),
     # A spell's action against it, read from ``Spell.ending``.
     "Getting free of a spell": (
-        lambda: "def _ways_out(" in _src("orchestrator.py"),
+        lambda: "def _ways_out(" in _combat_src(),
         "⚠️ Partial",
     ),
     # C14 Task 6/7: Grapple/Shove resolve via the shared Unarmed Strike save.
     "Grapple / Shove": (
-        lambda: "_roll_unarmed_option_save(" in _src("orchestrator.py"),
+        lambda: "_roll_unarmed_option_save(" in _combat_src(),
         "⚠️ Partial",
     ),
     # C27: the shared immunity predicate gates Grapple and Shove's Prone.
     "but the condition never lands (C27)": (
         lambda: (
-            'is_condition_immune(target, "grappled")' in _src("orchestrator.py")
-            and '_emit_condition_applied(live, target, "prone")' in _src("orchestrator.py")
+            'is_condition_immune(target, "grappled")' in _combat_src()
+            and '_emit_condition_applied(live, target, "prone")' in _combat_src()
         ),
         "but the condition never lands (C27)",
     ),
     # C14 Task 2: the Light-property off-hand Bonus Action window.
     "Two-weapon fighting": (
-        lambda: "_twf_window_open(" in _src("orchestrator.py"),
+        lambda: "_twf_window_open(" in _combat_src(),
         "✅",
     ),
     # C14 Task 8: Surprise imposes Disadvantage on the engine-rolled Initiative.
     "| Surprise |": (
-        lambda: "spec.is_surprised" in _src("orchestrator.py"),
+        lambda: "spec.is_surprised" in _combat_src(),
         "✅",
     ),
     # C14 Task 8: initiative=None draws an engine d20 + DEX modifier roll.
     "Initiative order, rounds, turns": (
-        lambda: "def _resolve_initiative(" in _src("orchestrator.py"),
+        lambda: "def _resolve_initiative(" in _combat_src(),
         "✅",
     ),
     # C29: a CombatInstance passes initiative=None through build_party_member.
@@ -462,13 +466,13 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C14 Task 8: a seeded incapacitated-implying status also imposes
     # Disadvantage on the engine-rolled Initiative roll.
     "Incapacitated's initiative disadvantage": (
-        lambda: "seeded_incapacitated" in _src("orchestrator.py"),
+        lambda: "seeded_incapacitated" in _combat_src(),
         "closed in C14",
     ),
     # C24: an opportunity attack resolves through the activity context,
     # flagged on its context.
     "| Opportunity attacks |": (
-        lambda: "def _opportunity_attack_of(" in _src("orchestrator.py"),
+        lambda: "def _opportunity_attack_of(" in _combat_src(),
         "✅",
     ),
     # C15 Tasks 2/3: the long-range disadvantage tier and the Ranged
@@ -497,7 +501,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C15 Task 7: Push weapon mastery wired into the same forced-movement
     # primitive as Thunderwave / Shove.
     "Push weapon mastery (C15": (
-        lambda: 'elif mastery_slug == "push":' in _src("orchestrator.py"),
+        lambda: 'elif mastery_slug == "push":' in _combat_src(),
         "Push weapon mastery (C15",
     ),
     # C15 Task 6: Topple's prone rider is gated by the shared
@@ -516,14 +520,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # threaded through ``_pop_pending_reaction``'s ``eligible=`` predicate —
     # an ineligible reactor's armed reaction is skipped, not popped.
     "slot-gated at the readied level and 60 ft range/LoS-gated at drain time": (
-        lambda: "eligible=" in _src("orchestrator.py"),
+        lambda: "eligible=" in _combat_src(),
         "slot-gated at the readied level and 60 ft range/LoS-gated at drain time",
     ),
     # A readied leveled spell (Shield) is gated on slot
     # availability at drain time via its own ``_readied_cast_eligible``
     # predicate (distinct from Counterspell's inline ``_eligible`` above).
     "an unexpended slot at its readied level": (
-        lambda: "def _readied_cast_eligible(" in _src("orchestrator.py"),
+        lambda: "def _readied_cast_eligible(" in _combat_src(),
         "an unexpended slot at its readied level",
     ),
     # Per-class/multiclass/Pact slot tables are derived
@@ -571,7 +575,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
             and "ctx.mastery_procs.append((_SLOW" in _src("activities/mastery.py")
             and "ctx.mastery_procs.append((_PUSH" in _src("activities/mastery.py")
             and "_resolve_cleave_chain(" in _src("activities/attack.py")
-            and 'weapon.mastery == "nick"' in _src("orchestrator.py")
+            and 'weapon.mastery == "nick"' in _combat_src()
         ),
         "All eight (C15)",
     ),
@@ -599,7 +603,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C20: Rage's extension check is a registered ``turn_end`` hook.
     "Rage's end-of-turn extension check (C20)": (
-        lambda: "engine:rage-extension" in _src("orchestrator.py"),
+        lambda: "engine:rage-extension" in _combat_src(),
         "Rage's end-of-turn extension check (C20)",
     ),
     # C20: Action Surge's extra action is counted on the live turn view.
@@ -607,12 +611,12 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: "extra_actions_remaining" in _src("views.py"),
         "Action Surge's extra action (C20",
     ),
-    # C20: the Bonus-Action Dash/Disengage read the Cunning Action feature,
-    # not the class slug.
+    # C20: the Bonus-Action Dash/Disengage read the granted features (Cunning
+    # Action, Monk's Focus), not the class slug.
     "| Dash, Disengage |": (
         lambda: (
-            "_CUNNING_ACTION not in _granted_feature_slugs(current)" in _src("orchestrator.py")
-            and 'class_slug != "rogue"' not in _src("orchestrator.py")
+            "_CUNNING_ACTION not in granted" in _combat_src()
+            and 'class_slug != "rogue"' not in _combat_src()
         ),
         "Cunning Action",
     ),
@@ -631,24 +635,21 @@ _PROBES: dict[str, tuple[Any, str]] = {
             "def defense_ac_bonus(" in _src("rules/character.py")
             and "_fighting_style_attack_bonus(" in _src("activities/attack.py")
             and "_great_weapon_fighting_floor(" in _src("activities/attack.py")
-            and '"two-weapon-fighting"' in _src("orchestrator.py")
+            and '"two-weapon-fighting"' in _combat_src()
         ),
         "✅ Resolved",
     ),
     # C20: Martial Arts and the Flurry of Blows strikes.
     "| Martial Arts and Monk's Focus |": (
         lambda: (
-            "def _martial_arts_active(" in _src("orchestrator.py")
+            "def _martial_arts_active(" in _combat_src()
             and "flurry_strikes_remaining" in _src("types/combat.py")
         ),
         "(C20)",
     ),
     # C20: Rage ends unless extended (and on Incapacitated).
     "| Rage |": (
-        lambda: (
-            '"not_extended"' in _src("events.py")
-            and "engine:rage-extension" in _src("orchestrator.py")
-        ),
+        lambda: '"not_extended"' in _src("events.py") and "engine:rage-extension" in _combat_src(),
         "(C20)",
     ),
     # C20: a Bardic Inspiration die is redeemed on a failed attack roll.
@@ -679,26 +680,26 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "takes a feat once unless it is repeatable",
     ),
     "Alert adds the Proficiency Bonus to an engine-rolled Initiative": (
-        lambda: "def _initiative_modifier(" in _src("orchestrator.py"),
+        lambda: "def _initiative_modifier(" in _combat_src(),
         "Alert adds the Proficiency Bonus to an engine-rolled Initiative",
     ),
     "Savage Attacker rolls a weapon's damage dice twice": (
         lambda: (
             "def _savage_attacker_applies(" in _src("activities/attack.py")
-            and "def _record_savage_attacker_spent(" in _src("orchestrator.py")
+            and "def _record_savage_attacker_spent(" in _combat_src()
         ),
         "Savage Attacker rolls a weapon's damage dice twice",
     ),
     "a Grappler has Advantage on attack rolls against a creature it grapples": (
-        lambda: "def _grappled_by_map(" in _src("orchestrator.py"),
+        lambda: "def _grappled_by_map(" in _combat_src(),
         "a Grappler has Advantage on attack rolls against a creature it grapples",
     ),
     "gives its level 1 spell one cast per Long Rest without a slot": (
-        lambda: "def _pay_for_cast(" in _src("orchestrator.py"),
+        lambda: "def _pay_for_cast(" in _combat_src(),
         "gives its level 1 spell one cast per Long Rest without a slot",
     ),
     "unless `PartyMemberSpec.spell_abilities` names one for the spell (C28)": (
-        lambda: "def _spellcasting_ability_for(" in _src("orchestrator.py"),
+        lambda: "def _spellcasting_ability_for(" in _combat_src(),
         "unless `PartyMemberSpec.spell_abilities` names one for the spell (C28)",
     ),
     "`recover_slotless_casts` restores": (
@@ -708,11 +709,11 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C21: every concentration spell concentrates — a caster-held anchor for
     # one that applies no concentration effect of its own.
     "concentration spell concentrates (C21)": (
-        lambda: "def _apply_concentration_anchor(" in _src("orchestrator.py"),
+        lambda: "def _apply_concentration_anchor(" in _combat_src(),
         "concentration spell concentrates (C21)",
     ),
     "| Concentration |": (
-        lambda: "def _apply_concentration_anchor(" in _src("orchestrator.py"),
+        lambda: "def _apply_concentration_anchor(" in _combat_src(),
         "(C13, C21",
     ),
     # C21: the conjuration allowlist resolves five SRD 5.2 sources, Summon
@@ -728,14 +729,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C21: Wild Shape's form gate reads the Beast Shapes table.
     "| Wild Shape |": (
         lambda: (
-            "def _wild_shape_failure(" in _src("orchestrator.py")
+            "def _wild_shape_failure(" in _combat_src()
             and "WILD_SHAPE_TIERS" in _src("activities/conjuration.py")
         ),
         "(C21)",
     ),
     # C21: one swing of an attack action on the actor's current stat block.
     "| Stat-block attack commands |": (
-        lambda: "def _stat_block_attack_failure(" in _src("orchestrator.py"),
+        lambda: "def _stat_block_attack_failure(" in _combat_src(),
         "(C21)",
     ),
     # C23: every status row carries a probe (``test_every_status_row_has_a_probe``).
@@ -743,8 +744,8 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # probe is True while the mechanic is still absent.
     "Effect durations (`rounds`, `turns`, `seconds`": (
         lambda: (
-            'key="engine:timed-effect-expiry"' in _src("orchestrator.py")
-            and "until_end_of_next_turn_of" in _src("orchestrator.py")
+            'key="engine:timed-effect-expiry"' in _combat_src()
+            and "until_end_of_next_turn_of" in _combat_src()
         ),
         "✅",
     ),
@@ -766,17 +767,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "Sides (party-side allies)": (
         lambda: (
             'side: Side = "encounter"' in _src("specs.py")
-            and 'if e.side == "party"' in _src("orchestrator.py")
+            and 'if e.side == "party"' in _combat_src()
         ),
         "✅",
     ),
     # The knock-out fold exists; first aid has no intent, so the row stays
     # Partial until one lands.
     "Knocking out a creature": (
-        lambda: (
-            "def _knock_out(" in _src("orchestrator.py")
-            and "first_aid" not in _src("orchestrator.py")
-        ),
+        lambda: "def _knock_out(" in _combat_src() and "first_aid" not in _combat_src(),
         "⚠️ Partial",
     ),
     "| Cover, line of sight |": (
@@ -788,7 +786,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # Flanking is an optional variant, not an SRD 5.2 rule: nothing names it.
     "| Flanking |": (
-        lambda: "flank" not in _src("orchestrator.py").lower(),
+        lambda: "flank" not in _combat_src().lower(),
         "❌",
     ),
     "2-D grid, Chebyshev distance": (
@@ -831,7 +829,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # Partial because the interactions are named special cases, not data.
     "Counterspell, Shield, Hellish Rebuke, Magic Missile interactions": (
-        lambda: "def _apply_magic_missile_shield_carveout(" in _src("orchestrator.py"),
+        lambda: "def _apply_magic_missile_shield_carveout(" in _combat_src(),
         "⚠️ Partial",
     ),
     "| Dispel Magic |": (
@@ -843,9 +841,9 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: (
             "def best_act(" in _src("activities/monster_choice.py")
             and "def best_aim(" in _src("areas.py")
-            and "_monster_aim(" in _src("orchestrator.py")
-            and "def _validated_monster_target(" in _src("orchestrator.py")
-            and "def _plan_closing_route(" in _src("orchestrator.py")
+            and "_monster_aim(" in _combat_src()
+            and "def _validated_monster_target(" in _combat_src()
+            and "def _plan_closing_route(" in _combat_src()
         ),
         "✅",
     ),
@@ -857,32 +855,32 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "✅",
     ),
     "| Monster spellcasting |": (
-        lambda: "def _resolve_monster_cast(" in _src("orchestrator.py"),
+        lambda: "def _resolve_monster_cast(" in _combat_src(),
         "✅",
     ),
     # C24: the grid flee planner ranks the cells ``reachable_cells`` finds.
     "Flee / retreat behaviour": (
         lambda: (
-            "def _plan_flee_route(" in _src("orchestrator.py")
+            "def _plan_flee_route(" in _combat_src()
             and "def reachable_cells(" in _src("spatial.py")
             and "has_fled" in _src("types/combat.py")
         ),
         "✅",
     ),
     "**Legendary actions**": (
-        lambda: "LegendaryActionUsed(" in _src("orchestrator.py"),
+        lambda: "LegendaryActionUsed(" in _combat_src(),
         "✅",
     ),
     "**Lair actions**": (
-        lambda: "lair" not in _src("orchestrator.py").lower(),
+        lambda: "lair" not in _combat_src().lower(),
         "❌",
     ),
     "Recharge (5–6) abilities": (
-        lambda: "RechargeRolled(" in _src("orchestrator.py"),
+        lambda: "RechargeRolled(" in _combat_src(),
         "✅",
     ),
     "| Regeneration |": (
-        lambda: "MonsterTraitMechanic.REGENERATION" in _src("orchestrator.py"),
+        lambda: "MonsterTraitMechanic.REGENERATION" in _combat_src(),
         "⚠️ Partial",
     ),
     "Dataset categories `conditions/` + `traits/`": (
@@ -918,21 +916,41 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C24: one step trigger serves every walk, whoever drives the mover.
     "| Opportunity attack |": (
         lambda: (
-            "def _fire_opportunity_attacks_on_step(" in _src("orchestrator.py")
-            and "def _opportunity_attackers(" in _src("orchestrator.py")
+            "def _fire_opportunity_attacks_on_step(" in _combat_src()
+            and "def _opportunity_attackers(" in _combat_src()
         ),
         "✅",
     ),
     "What an attack or save does besides damage": (
-        lambda: "_apply_action_outcome(" in _src("orchestrator.py"),
+        lambda: "_apply_action_outcome(" in _combat_src(),
         "`ActionOutcomeText`",
+    ),
+    "| Using an item |": (
+        lambda: (
+            "def _wrong_creature_failure(" in _combat_src()
+            and "def _item_use_counter_key(" in _combat_src()
+        ),
+        "⚠️ Partial",
+    ),
+    "Deflect Attacks, Deflect Energy": (
+        lambda: {"deflect-attacks", "deflect-energy"} <= REACTION_FEATURES,
+        "✅",
+    ),
+    "Stone's Endurance |": (
+        lambda: "stones-endurance" in REACTION_FEATURES,
+        "✅",
+    ),
+    "Uncanny Dodge |": (lambda: "uncanny-dodge" in REACTION_FEATURES, "✅"),
+    "Superior Hunter's Defense |": (
+        lambda: "superior-hunters-defense" in REACTION_FEATURES,
+        "✅",
     ),
     # C26b: a monster's save action leaves a readied Shield readied.
     "Shield (incl. vs. Magic Missile)": (
         lambda: (
-            "def _apply_magic_missile_shield_carveout(" in _src("orchestrator.py")
+            "def _apply_magic_missile_shield_carveout(" in _combat_src()
             and "if any(isinstance(activity, AttackActivity) for _, activity in parts):"
-            in _src("orchestrator.py")
+            in _combat_src()
         ),
         "✅",
     ),
@@ -940,7 +958,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "Ready an action with a custom trigger": (
         lambda: (
             'ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]'
-            in _src("orchestrator.py")
+            in _combat_src()
         ),
         "❌",
     ),

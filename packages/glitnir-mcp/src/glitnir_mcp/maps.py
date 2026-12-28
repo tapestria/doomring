@@ -7,7 +7,7 @@ draws the same way can supply one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -49,7 +49,47 @@ MapName = Literal[
     "throne-room",
     "tower-stairs",
     "hilltop-ruin",
+    "buried-temple",
+    "red-canyon",
+    "deep-gate",
+    "spider-temple",
+    "oasis-camp",
+    "bazaar-street",
+    "mushroom-market",
 ]
+# How a place can look other than usual, on the page of a fight. No rule knows of it.
+Look = Literal["snow"]
+# What each place is and what matters in a fight there, for whoever chooses one.
+_ABOUT: dict[MapName, str] = {
+    "open-field": "Flat and empty, no cover. distance_ft sets how far apart.",
+    "forest-road": "A road between trees and brush, foes waiting on both sides.",
+    "river-crossing": "A slow river to wade, or a 10 ft bridge to hold.",
+    "cave": "Two cave chambers, a narrow way between, a slow way round.",
+    "dungeon-rooms": "Two stone rooms, a narrow corridor and two doorways to hold.",
+    "temple-hall": "A wide hall with pillars, a low altar and some rubble.",
+    "tavern": "Tables and a counter for cover, a kitchen with two doorways.",
+    "town-street": "A street between houses, 10 ft alleys, a cart and a stall.",
+    "camp": "A palisaded camp: a narrow gate, then tents that block sight.",
+    "crypt": "A long nave with low tombs; foes come from narrow side cells.",
+    "castle-courtyard": "A gate to force, two stairs up to a 10 ft wall.",
+    "ship-deck": "At sea, the party holds a 10 ft deck with two ladders.",
+    "gorge-bridge": "Uncrossable gorge, bridges 5 and 10 ft wide, clear lines of fire.",
+    "mine": "Tight tunnels round a 10 ft pit with a ramp each end.",
+    "swamp": "Mostly slow mud, dry islands, low cover, one winding path.",
+    "rooftops": "Four roofs joined by planks, streets 15 ft below, one stair.",
+    "sewer": "Two 5 ft wide ledges, a slow sunken channel, side tunnels.",
+    "arena": "Large open sand ringed by foes, only pillars and low barriers.",
+    "throne-room": "Pillared hall, throne 10 ft up for the first monster named.",
+    "tower-stairs": "Stairs round a tower's walls, up to a gallery 20 ft high.",
+    "hilltop-ruin": "The party holds broken walls 10 ft up, three ways in.",
+    "buried-temple": "Under desert sand: an antechamber, then a hall of pillars and tombs.",
+    "red-canyon": "One 10 ft bridge over a deep desert gorge, rocks for cover.",
+    "deep-gate": "An underground city's gate: foes hold it behind one 10 ft bridge.",
+    "spider-temple": "Webbed temple on a causeway, with slow black water on both sides.",
+    "oasis-camp": "A desert camp behind a slow pool, palms and tents for hiding.",
+    "bazaar-street": "Long market street full of stalls, two stairs to 10 ft roofs.",
+    "mushroom-market": "An underground market: giant mushrooms block sight, stalls give cover.",
+}
 
 # Beside a map with heights stands a second drawing: a digit counts steps of 5 ft up from
 # the map's ground, and a letter steps down. The edge between two heights is crossed by
@@ -364,6 +404,124 @@ _DRAWN: dict[MapName, str] = {
         ....F..........F.....#..  ........................
         ..........F.......F.....  ........................
     """,
+    # An antechamber, and a hall of pillars where statues and two tombs guard a heap of gold.
+    # Everybody goes through the same gap, 20 ft wide.
+    "buried-temple": """
+        ######################
+        #.....####.........F.#
+        #.PP..###.F.....##.=.#
+        #.P...##..#..#..##..F#
+        #.PP.........F.....F.#
+        #.PP....==..F...==F~~#
+        #.PP.......F....==.~~#
+        #.PP.........F.....F.#
+        #.P..~##..#..#..##...#
+        #.PP~~###.F.....##.=.#
+        #~~~~~####==....F....#
+        ######################
+    """,
+    # A gorge with a single bridge, two cells wide. The foes wait among the rocks beyond it.
+    "red-canyon": """
+        ###....####..~~~~F.#####  .............dddd.......
+        ##..=...##..~~~~..FFF###  ............dddd........
+        #........#..~~~~......##  ............dddd........
+        #..PP.......~~~~~.=.F..#  ............ddddd.......
+        ...PP..=....~~~~~.=.....  ............ddddd.......
+        ...PP.................F.  ........................
+        ...PP.................F.  ........................
+        ...PP..=...~~~~~..=.....  ...........ddddd........
+        #..PP......~~~~~..=.F..#  ...........ddddd........
+        #.........#.~~~~~..#..##  ............ddddd.......
+        ##..=....##.~~~~..FFF###  ............dddd........
+        ###....#####~~~~.F.#####  ............dddd........
+    """,
+    # A chasm, the one bridge over it, and a gate with barriers to shoot over behind it.
+    "deep-gate": """
+        #########~~~~~##########  .........ddddd..........
+        #...=###~~~~~~###..=...#  ........dddddd..........
+        #.....#.~~~~~~.##.....F#  ........dddddd..........
+        #..PP...~~~~~~..=.=.F..#  ........dddddd..........
+        #..PP...~~~~~~..=F.F...#  ........dddddd..........
+        ...PP...............FF.#  ........................
+        ...PP...............FF.#  ........................
+        #..PP...~~~~~~..=F.F...#  ........dddddd..........
+        #..PP...~~~~~~..=.=.F..#  ........dddddd..........
+        #.....#.~~~~~~.##.....F#  ........dddddd..........
+        #...=###~~~~~~###..=...#  ........dddddd..........
+        #########~~~~~##########  .........ddddd..........
+    """,
+    # A floor of tiles between two halves of a lake. Whoever wades goes slowly round the pillars,
+    # and webs hang beside the altar.
+    "spider-temple": """
+        ########################
+        #######.F.F..F.F.#######
+        ####....#~~..~~#....####
+        ###.~~~.F~~..~~F.~~~.###
+        ##.~~~~~#FF==FF#.~~~~.##
+        #.~~~~~~~.F..F..~~~~~~.#
+        #.~~~~~~........~~~~~~.#
+        ##.~~~~~#.=..=.#~~~~~.##
+        ###.~~~~.=....=.~~~~.###
+        ####.=~~#=....=#~~=.####
+        ######...PPPP....#######
+        ########.PPPP.##########
+        ########################
+    """,
+    # A pool that slows whoever wades, with dry ways round it on both sides, and the camp behind
+    # it. The foes have the tents and the palms to step out from.
+    "oasis-camp": """
+        ##...~.....=............
+        #...=...##..~....##.....
+        ..~.....##.=..##.##F.F..
+        .......##.....##..F.F##.
+        .....####=~~~~...F...##.
+        PP...##..~~~~~~=.==.....
+        PP.......~~~~~~~....F...
+        PP..=...~~~~~~~~...~....
+        PP......=~~~~~~...F.==..
+        .~##==....~~~~##....==F.
+        ~~##..........##..==..F.
+        ~~##~.=...=....##.F.##..
+        .=~~..~.~......##.F.##..
+        ...........=......~...F#
+    """,
+    # A street between two rows of flat roofs, with planks from roof to roof. The stair in the
+    # north leads up at the party's end, the one in the south at the foes'.
+    "bazaar-street": """
+        ........=.==..=........F..  22222222222222222222222222
+        ......^^..==F...~..==....=  222222112222222..222222222
+        .==...^^.....==...===.==..  222222..2222222...........
+        =.===...=======...===.....  ..........................
+        ..===.......===........FFF  ..........................
+        PPP.....##......##.....FFF  ..........................
+        PPP.....##..##..##......FF  ..........................
+        PPP.....##..##..##..##..FF  ..........................
+        ...##...............##....  ..........................
+        ...##...===.==........===.  ..........................
+        ........======...===..===.  ..........................
+        .........==....vv.==......  22222..22222222..222222222
+        =....~.........vv...F.==..  22222..2222222211222222222
+        .......=..............==..  22222222222222222222222222
+    """,
+    # A cavern with a mushroom three squares wide in its middle, which hides the two sides from
+    # each other, and water in two corners.
+    "mushroom-market": """
+        ##########################
+        #####......#####..##~~~###
+        ###....##....###..##.~~.##
+        ##.....##===............##
+        ##.=.....====..===.......#
+        #...##.........===..==FF.#
+        #PP.##......###.FF....FF.#
+        #PP.........###...==..FF.#
+        #PP.....=...###...==F.FF.#
+        #PP.............===.F....#
+        ##....##.=====..===##..=.#
+        ##.~~~##.===.......##...##
+        ###.~~~~~..=##.........###
+        #####.~~~~.#####.....#####
+        ##########################
+    """,
 }
 
 
@@ -435,9 +593,20 @@ def battle_map(name: MapName, *, distance_ft: int) -> BattleMap:
     )
 
 
+def list_maps() -> str:
+    """The maps to choose from, a line on each."""
+    return "\n".join(f"- {name}: {about}" for name, about in _ABOUT.items())
+
+
 def places(cells: tuple[str, ...], count: int) -> list[str]:
     """The best ``count`` start cells, from the top of the map down."""
     return sorted(cells[:count], key=lambda cell: parse_cell(cell)[::-1])
+
+
+def span(of: str, numbers: Collection[int]) -> str:
+    """ "columns 2 to 5"."""
+    low, high = min(numbers), max(numbers)
+    return f"{of} {low}" if low == high else f"{of}s {low} to {high}"
 
 
 def draw(scene: GridScene, creatures: Mapping[str, str], *, whole: bool = True) -> list[str]:
@@ -493,9 +662,11 @@ def draw(scene: GridScene, creatures: Mapping[str, str], *, whole: bool = True) 
 
 # Wider maps, and parts of one, number their columns by tens too.
 _COUNTED_BY_ONES = 40
-# A map of more cells is shown whole only when it is asked for: every reply in a fight has one.
-_BIG = 1600
-_MARGIN = 10  # cells shown on each side of the creatures of a big map
+# A map of more cells is shown whole only when it is asked for: a reply has one whenever somebody
+# moved. No built-in map has as many.
+_BIG = 600
+# Cells shown on each side of the creatures of a big map: as far as most walk in a turn.
+_MARGIN = 6
 
 
 def _part_shown(scene: GridScene, creatures: Iterable[str]) -> tuple[range, range]:
@@ -583,4 +754,15 @@ def _thin(walls: list[WallSegment]) -> tuple[set[tuple[int, int]], set[tuple[int
     return left, above
 
 
-__all__ = ["BattleMap", "MapName", "battle_map", "draw", "level", "places", "read_map"]
+__all__ = [
+    "BattleMap",
+    "Look",
+    "MapName",
+    "battle_map",
+    "draw",
+    "level",
+    "list_maps",
+    "places",
+    "read_map",
+    "span",
+]

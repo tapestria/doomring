@@ -142,10 +142,16 @@ All exported names live in `__all__` in `src/dnd5e_engine/__init__.py`. The key 
   doesn't resolve. The event log says so.
 - `preview_area(handle, actor_id, intent)` — where a not-yet-submitted intent would place its
   area of effect and whom it would affect (`AreaPreview`), or `None`. Changes nothing.
+- `hold_opportunity_attacks(handle, entity_id, hold=...)`: whether a creature makes no Opportunity
+  Attacks from now on, which keeps its Reaction. Costs nothing.
 - `open_bonus_attacks(handle, actor_id)` — the bonus attacks a creature could make now and what
   pays for each (`BonusAttack`): Light, Bonus Unarmed Strike, owed Flurry strikes. Changes nothing.
 - `resolved_feature_activities()` — the `(feature_id, activity_id)` pairs `use_feature`
   resolves; it refuses every other one.
+- `brutal_strike_choice(features)`: the Brutal Strike effects a character with these features can
+  name in `PlayerIntent.brutal_strike`, and how many at once.
+- `REACTION_FEATURES` — the features whose Reaction `start_combat(choose_reaction=...)` is asked
+  about.
 - `resolve_check(spec)` — resolve an out-of-combat ability check / saving throw
   (`CheckSpec` → `CheckResult`).
 - `build_party_member(spec, ...)` — project a `CharacterBuildSpec` into a combat-ready
@@ -172,7 +178,8 @@ packages/dnd5e-engine/
 │   └── smoke_clean_install.sh    builds wheels + installs them + runs the smoke
 ├── src/dnd5e_engine/
 │   ├── __init__.py         public API (__all__)
-│   ├── orchestrator.py     start/submit/advance/end combat seam + live state
+│   ├── orchestrator.py     start/submit/advance/end combat seam, the turn loop
+│   ├── combat/             what the seam stands on: live state, targeting, event folding, ...
 │   ├── spatial.py          grid topology, cell_id / parse_cell
 │   ├── specs.py            GridScene, party/encounter specs
 │   ├── check.py            out-of-combat ability check / saving throw resolver

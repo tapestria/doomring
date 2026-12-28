@@ -26,7 +26,7 @@ SHRIEKER = "shrieker fungus"  # It hurts nobody.
 async def begin(player: Player, *spells: str, level: int = 17, foes: Any = (SHRIEKER,)) -> None:
     """Mira's turn, beside Brom, in a fight with ``foes`` 60 ft away."""
     await player.begin(BROM, caster(*spells, class_levels={"wizard": level}))
-    await player.play("start_fight", monsters=list(foes), distance_ft=60)
+    await player.play("start_fight", monsters=list(foes), distance_ft=60, map="open-field")
     await turn_of(player, "Mira")
 
 
@@ -40,13 +40,15 @@ async def test_a_magic_weapon_does_not_get_past_a_resistance(player: Player, dic
     await player.play("change_inventory", character="Brom", gain={"emberfang": 1})
     for seed in range(1, 20):
         dice(seed)
-        await player.play("start_fight", monsters=["swarm of bats"], distance_ft=5)
+        await player.play(
+            "start_fight", monsters=["swarm of bats"], distance_ft=5, map="open-field"
+        )
         await turn_of(player, "Brom")
         text = await player.play(
             "fight_action", action="attack", weapon="emberfang", targets=["bats"]
         )
         if hit := re.search(r"takes \d+ slashing damage(.*)", text):
-            assert hit[1].startswith(" (Resistance)")
+            assert re.match(r" \(Resistance[;)]", hit[1])
             return
         await player.play("end_fight")
         await player.play("take_rest", kind="long")
@@ -102,7 +104,7 @@ async def test_a_smite_goes_with_a_hit(player: Player, dice: Dice) -> None:
     await player.begin(PALADIN)
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         text = await no_cast(player, "divine-smite", "ogre")
         assert "attack with a Melee weapon or an Unarmed Strike first" in text
@@ -132,12 +134,12 @@ async def test_a_smite_goes_with_the_hit_before_a_cleave(
     for seed in range(1, 60):
         dice(seed)
         await player.begin(ana)
-        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5, map="open-field")
         await turn_of(player, "Ana")
         text = await player.play(
             "fight_action", action="attack", weapon="greataxe", targets=["Ogre 1"]
         )
-        if re.findall(r"Ana attacks (Ogre \d): .*?(hits|misses)", text) == wanted:
+        if re.findall(r"Ana attacks (Ogre \d)(?: with Cleave)?: .*?(hits|misses)", text) == wanted:
             text = await cast(player, "divine-smite", "Ogre 1")
             assert re.search(r"Ogre 1 takes \d+ radiant damage", text)
             return
@@ -155,8 +157,10 @@ async def test_a_spell_on_oneself_takes_nobody_else(player: Player, spell: str) 
 
 async def test_spirit_guardians_reach_15_feet(player: Player) -> None:
     await begin(player, "spirit-guardians")
+    before = await slots(player)
     text = await no_cast(player, "spirit-guardians", "shrieker")
-    assert "out of range" in text and "is 60 ft away" in text
+    assert "The 15-ft emanation" in text and "wouldn't reach Shrieker Fungus 1" in text
+    assert await slots(player) == before
 
 
 async def test_a_wall_is_no_distance(player: Player) -> None:
@@ -172,8 +176,8 @@ async def test_a_wall_is_no_distance(player: Player) -> None:
 @pytest.mark.parametrize(
     ("spell", "still"),
     [
-        ("moonbeam", "its area on later turns"),
-        ("cloudkill", "its area on later turns"),
+        ("moonbeam", "moving the beam on a later turn (it stays where it is)"),
+        ("cloudkill", "that its area is Heavily Obscured"),
         ("flaming-sphere", "what stays there"),
         ("guardian-of-faith", "what stays there"),
         ("flame-blade", "using it again"),
@@ -184,7 +188,7 @@ async def test_a_lasting_spell_says_what_is_left_to_tell(
     player: Player, spell: str, still: str
 ) -> None:
     await player.begin(BROM, caster(spell, class_levels={"wizard": 17}))
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, spell, "shrieker")
     assert text.count(still) == 1, text
@@ -199,7 +203,7 @@ async def dying(player: Player, dice: Dice) -> None:
     await player.begin(BROM | {"class_levels": {"fighter": 1}, "subclass": None}, mira)
     for seed in range(1, 80):
         dice(seed)
-        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         while "The fight is over" not in text:
             if re.search(r"Brom: 0/\d+ HP, dying", text) and "Mira's turn: has action" in text:
                 return
@@ -233,7 +237,9 @@ async def test_the_dying_can_be_stabilized(player: Player, dice: Dice, act: dict
 async def test_help_can_stabilize(player: Player, dice: Dice) -> None:
     await dying(player, dice)
     text = await player.play("fight_action", action="help", targets=["Brom"])
-    [(rolled, done)] = re.findall(r"\(medicine\) check: rolls (\d+), (succeeds|fails)", text)
+    [(rolled, done)] = re.findall(
+        r"\(medicine\) check: rolls (\d+) vs DC 10, (succeeds|fails)", text
+    )
     assert (done == "succeeds") == (int(rolled) >= 10) == ("Brom is stable." in text)
 
 
@@ -243,9 +249,9 @@ async def test_help_can_stabilize(player: Player, dice: Dice) -> None:
 async def test_the_reply_says_when_every_foe_is_fleeing(player: Player, dice: Dice) -> None:
     await player.begin(BROM | {"class_levels": {"fighter": 11}}, MIRA)
     strike = {"action": "attack", "weapon": "longsword", "targets": ["Ogre 1"]}
-    for seed in range(1, 40):
+    for seed in range(1, 60):
         dice(seed)
-        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+        text = await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
         while "The fight is over" not in text:
             if "fleeing" in text:
                 assert re.search(r"- Ogre 1: .*fleeing", text)
@@ -274,7 +280,7 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     flurry = {"action": "use_feature", "feature": "flurry of blows"}
     for seed in range(1, 40):
         dice(seed)
-        await player.play("start_fight", monsters=["ogre", "rat"], distance_ft=5)
+        await player.play("start_fight", monsters=["ogre", "rat"], distance_ft=5, map="open-field")
         await turn_of(player, "Moe")
         fist = {"action": "attack", "weapon": "unarmed-strike", "targets": ["rat"]}
         if "Rat 2 dies." in await player.play("fight_action", **fist):
@@ -287,33 +293,30 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     pytest.fail("Moe never hit the rat")
 
 
-@pytest.mark.parametrize(
-    ("levels", "subclass", "feature"),
-    [
-        ({"rogue": 3}, "thief", "steady aim"),
-        ({"barbarian": 3}, "berserker", "reckless attack"),
-        ({"barbarian": 3}, "berserker", "frenzy"),
-        ({"monk": 5}, "warrior-of-the-open-hand", "stunning strike"),
-        ({"monk": 5}, "warrior-of-the-open-hand", "step of the wind"),
-        ({"paladin": 3}, "devotion", "sacred weapon"),
-    ],
-)
-async def test_a_feature_without_a_place_here_says_so(
-    player: Player, levels: dict[str, int], subclass: str, feature: str
-) -> None:
-    """No make_ruling gives Advantage or another action, so none is recommended."""
-    await player.begin(
-        PALADIN | {"class_levels": levels, "subclass": subclass, "equipment": [], "choices": []}
-    )
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
-    await turn_of(player, "Ana")
-    text = await player.denied("fight_action", action="use_feature", feature=feature)
-    assert "These fights don't play" in text and "make_ruling" not in text
+async def test_great_weapon_fighting_lifts_the_dice_of_a_smite(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Divine Smite is "damage from the attack", on whose dice Great Weapon Fighting
+    counts a 1 or 2 as a 3: 2d8 are 6 or more."""
+    style = {"choices": ["great-weapon-fighting"], "equipment": ["greatsword", "chain mail"]}
+    smites = []
+    for seed in range(1, 26):
+        dice(seed)
+        await player.begin(PALADIN | style | {"spells": ["divine smite"]})
+        await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
+        await turn_of(player, "Ana")
+        on = {"targets": ["shrieker"]}
+        text = await player.play("fight_action", action="attack", weapon="greatsword", **on)
+        if ", hits" in text and "dies" not in text:
+            text = await player.play(
+                "fight_action", action="cast_spell", spell="divine smite", **on
+            )
+            smites += map(int, re.findall(r"takes (\d+) radiant damage", text))
+    assert len(smites) > 15
+    assert min(smites) >= 6
 
 
 async def test_a_paladin_has_their_own_channel_divinity(player: Player) -> None:
     await player.begin(PALADIN)
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Ana")
     text = await player.denied("fight_action", action="use_feature", feature="channel divinity")
     assert "Divine Spark" not in text and "feature not granted" not in text
@@ -344,7 +347,7 @@ async def test_an_area_played_for_one_says_so(player: Player, spell: str) -> Non
 async def test_a_ranged_spell_beside_a_foe_has_disadvantage(player: Player, dice: Dice) -> None:
     dice(1)
     await player.begin(BROM, caster("fire-bolt"))
-    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5)
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
     await turn_of(player, "Mira")
     text = await cast(player, "fire-bolt", "shrieker")
     assert "ranged attack next to an enemy" in text

@@ -703,7 +703,7 @@ async def test_picks_that_need_each_other_stay_in_any_order(player: Player) -> N
 
 async def test_a_spent_feature_stays_spent(player: Player) -> None:
     await player.begin(BROM)
-    await player.play("start_fight", monsters=["commoner"], distance_ft=60)
+    await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     await player.play("fight_action", action="use_feature", feature="second wind")
     await player.play("end_fight")
     await player.play("add_character", replaces="Brom", choices=["skill:insight"])

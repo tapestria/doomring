@@ -4,6 +4,8 @@ text."""
 
 from __future__ import annotations
 
+import pytest
+
 from dnd5e_engine.activities.passive_stats import CombatantSenses
 from dnd5e_engine.spatial import GridTopology, cell_id
 from dnd5e_engine.specs import GridScene
@@ -167,6 +169,23 @@ def test_push_path_moves_straight_away_from_origin():
     assert g.push_path("0,0", "1,0", 10) == ["2,0", "3,0"]
     assert g.push_path("2,2", "1,1", 10) == ["0,0"]  # diagonal, clipped by the edge
     assert g.push_path("0,0", "0,0", 10) == []
+
+
+@pytest.mark.parametrize(
+    ("origin", "target", "path"),
+    [
+        ("4,6", "15,5", ["16,5", "17,5", "18,5"]),  # eleven columns over and one row up
+        ("9,11", "8,3", ["8,2", "8,1", "8,0"]),
+        ("0,0", "8,4", ["9,5", "10,5", "11,6"]),  # two over for each down
+        ("0,0", "4,3", ["5,4", "6,5", "7,5"]),
+        ("10,10", "7,9", ["6,9", "5,8", "4,8"]),
+    ],
+)
+def test_push_path_follows_the_line_from_the_pusher(
+    origin: str, target: str, path: list[str]
+) -> None:
+    g = GridTopology(GridScene(width=20, height=12))
+    assert g.push_path(origin, target, 15) == path
 
 
 def test_push_path_stops_at_obstacles_and_creatures():

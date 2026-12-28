@@ -6,7 +6,7 @@ and you make Dexterity saving throws with Advantage. You lose these benefits
 if you have the Incapacitated condition or if your Speed is 0."
 
 The "if you can see the attacker" conjunct on the attack-disadvantage half is
-now gated (C16b: ``orchestrator.py::_combatant_can_see``, folded into
+now gated (C16b: ``combat/targeting.py::_combatant_can_see``, folded into
 ``ActivityResolutionContext.target_dodging`` before ``activities/attack.py``
 sees it) — see ``tests/test_c16b_vision.py`` for the vision-gated coverage.
 
@@ -511,10 +511,8 @@ class TestHelpExpiry:
 # host/Search concern, out of engine scope; the found-DC (check total) is
 # NOT stored.
 #
-# Hide is zero-Action-cost (turn-keeping), NOT the SRD's Action-consuming
-# version — see ``_handle_hide``'s docstring in ``orchestrator.py`` for the
-# rationale (an Action-consuming Hide would make a hide-then-attack turn
-# impossible against the hard Action gate the first attack swing enforces).
+# Hide keeps the turn, and costs no Action unless the host asks for it
+# (``start_combat(hide_takes_action=True)``).
 
 
 def _hide_party(**overrides: object) -> list[PartyMemberSpec]:
@@ -540,6 +538,7 @@ async def _start_hide_combat(
     # cell never touches the foe's cell, so proximity here is harmless to
     # the gate tests.
     foe_zone: str = cell(2, 1),
+    hide_takes_action: bool = False,
     **party_overrides: object,
 ):
     return await start_combat(
@@ -560,6 +559,7 @@ async def _start_hide_combat(
         ],
         grid_scene=grid_scene(**(grid_kw or {})),
         rng_seed=7,
+        hide_takes_action=hide_takes_action,
     )
 
 
@@ -687,6 +687,53 @@ class TestHideGrantsInvisibleAndBreaksOnAttack:
         assert attacks[0].advantage == "advantage"
         assert attacks[1].advantage == "normal"
         assert "char:hider" not in live.hidden_entities
+
+
+class TestHideTakesTheAction:
+    """SRD 5.2 Hide: "With the Hide action, you try to hide yourself." It costs the Action where
+    the host asks ``start_combat`` for it."""
+
+    HIDE = PlayerIntent(intent_type="hide")
+
+    def _hide(self, *intents: PlayerIntent, hider_kw: dict | None = None):
+        """The hider's turn, one that keeps failing its check, with the refusals."""
+
+        async def _run():
+            start = await _start_hide_combat(
+                "hide-takes-the-action",
+                grid_kw={"cover_cells": {cell(1, 1): "three_quarters"}},
+                dexterity=-10,
+                hide_takes_action=True,
+                **(hider_kw or {}),
+            )
+            refused = []
+            for intent in intents:
+                try:
+                    await submit_player_intent(start.handle, actor_id="char:hider", intent=intent)
+                except IntentRejectedError as error:
+                    refused.append(error.reason)
+            return _get_live(start.handle), refused
+
+        live, refused = run_async(_run())
+        hider = next(c for c in live.initiative if c.entity_id == "char:hider")
+        return hider, len([e for e in events_of(live, CheckRolled)]), refused
+
+    def test_it_spends_the_action_and_the_turn_goes_on(self):
+        attack = PlayerIntent(intent_type="attack", weapon_id="longsword", target_id="mon:foe")
+        hider, checks, refused = self._hide(self.HIDE, self.HIDE, attack)
+        assert not hider.action_available
+        assert hider.bonus_action_available
+        assert checks == 1
+        assert refused == ["no_action_economy"] * 2
+
+    def test_a_rogue_may_try_again_with_the_bonus_action(self):
+        rogue = {"class_slug": "rogue", "character_level": 2}
+        again = PlayerIntent(intent_type="hide", use_bonus_action=True)
+        hider, checks, refused = self._hide(self.HIDE, again, again, hider_kw=rogue)
+        assert not hider.action_available
+        assert not hider.bonus_action_available
+        assert checks == 2
+        assert refused == ["no_action_economy"]
 
 
 class TestHideFailedCheck:

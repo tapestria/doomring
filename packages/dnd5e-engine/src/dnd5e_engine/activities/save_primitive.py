@@ -32,15 +32,21 @@ what event to emit.
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
-import d20
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
-from dnd5e_engine.activities.d20 import AdvantageSources, D20Result, roll_d20_test
+from dnd5e_engine.activities.d20 import (
+    HALFLING_LUCK,
+    AdvantageSources,
+    D20Result,
+    roll_d20_test,
+)
+from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
-from dnd5e_engine.spatial import cover_bonus
+from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
+from dnd5e_engine.spatial import CoverDegree, cover_bonus
 
 if TYPE_CHECKING:
     from dnd5e_engine.types.combat import Combatant
@@ -92,6 +98,8 @@ class SaveRoll:
     dice: tuple[int, ...] = ()
     # What gave the Advantage or Disadvantage, by name (``D20Result.causes``).
     causes: tuple[str, ...] = ()
+    # The cover whose bonus ``modifier`` holds.
+    cover: CoverDegree = "none"
 
 
 def roll_save(
@@ -113,6 +121,7 @@ def roll_save(
       save short-circuits to a failed ``SaveRoll`` with NO d20 draw, so the
       deterministic rng stream is not perturbed (matches ``conditions.py``).
     * ``ctx.willing_ids`` — a creature that chose to fail does so with no draw.
+    * ``ctx.settled_saves`` — the text of the spell settles it with no draw.
     * ``ctx.passive_save_adv[id]`` / ``ctx.passive_save_dis[id]`` — advantage /
       disadvantage on the d20, fed to the shared ``roll_d20_test`` primitive
       (F2c); an ability present in both cancels to normal (SRD 5.2 §Advantage
@@ -144,13 +153,21 @@ def roll_save(
     )
     if target.entity_id in ctx.willing_ids:
         return unrolled
+    if target.entity_id in ctx.settled_saves:
+        succeeds, cause = ctx.settled_saves[target.entity_id]
+        settled = replace(unrolled, succeeded=succeeds, causes=(cause,))
+        return _convert_if_legendary_resistance_armed(ctx, target, settled)
     if _is_auto_fail(ctx, target, ability):
-        return _convert_if_legendary_resistance_armed(ctx, target, unrolled)
+        held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
+        why = tuple(sorted(condition.capitalize() for condition in held))
+        return _convert_if_legendary_resistance_armed(ctx, target, replace(unrolled, causes=why))
     modifier = _target_save_modifier(ctx, target, ability)
     # SRD 5.2 Exhaustion — flat ``-2 x level`` on every D20 Test.
     modifier += ctx.d20_test_penalty.get(target.entity_id, 0)
+    cover: CoverDegree = "none"
     if ability == "dex" and not ignore_cover:
-        modifier += cover_bonus(ctx.target_cover.get(target.entity_id, "none"))
+        cover = ctx.target_cover.get(target.entity_id, "none")
+        modifier += cover_bonus(cover)
     # Draw ORDER matters for determinism: the d20 first, the Bless/Bane bonus
     # dice after (folding those dice into the primitive's flat modifier would
     # mean rolling them BEFORE the d20 and would shift the seeded stream).
@@ -168,6 +185,7 @@ def roll_save(
             sources=roll.sources,
             dice=roll.dice,
             causes=roll.causes,
+            cover=cover,
         ),
     )
 
@@ -199,17 +217,7 @@ def _convert_if_legendary_resistance_armed(
     ctx.legendary_resistance_armed[entity_id] = armed - 1
     new_remaining = remaining - 1
     ctx.legendary_resistances_remaining_by_entity[entity_id] = new_remaining
-    return SaveRoll(
-        total=roll.total,
-        succeeded=True,
-        natural=roll.natural,
-        modifier=roll.modifier,
-        mode=roll.mode,
-        sources=roll.sources,
-        legendary_resistance_remaining=new_remaining,
-        dice=roll.dice,
-        causes=roll.causes,
-    )
+    return replace(roll, succeeded=True, legendary_resistance_remaining=new_remaining)
 
 
 def _is_auto_fail(ctx: ActivityResolutionContext, target: Combatant, ability: str) -> bool:
@@ -287,7 +295,8 @@ def _roll_save_d20(
         disadvantage=("condition:target",) if has_dis else (),
         causes=tuple(causes),
     )
-    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural)
+    lucky = ctx.has_feature(target, HALFLING_LUCK)
+    return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
 def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> int:
@@ -302,46 +311,9 @@ def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> in
     if not expr:
         return 0
     try:
-        ast = d20.parse(expr)
-    except d20.RollError as exc:
-        raise ValueError(
-            f"Unparseable passive_save_bonus dice expression {expr!r}; the "
-            "orchestrator hydration must emit a d20-parseable signed expression "
-            "(e.g. '-1d4' for Bane, '+1d4' for Bless)."
-        ) from exc
-    return _eval_node(ast.roll, ctx)
-
-
-def _eval_node(node: d20.ast.Node, ctx: ActivityResolutionContext) -> int:
-    """Evaluate a parsed ``d20`` AST against ``ctx.rng`` (deterministic seed).
-
-    ``d20.roll`` uses the global RNG;
-    walking the AST and drawing each die face via ``ctx.rng`` keeps the bonus in
-    the seeded stream. Supports the literal / dice / unary / binary / parenthetical
-    node set the signed bonus expressions exercise.
-    """
-    if isinstance(node, d20.ast.Literal):
-        return int(node.value)
-    if isinstance(node, d20.ast.Dice):
-        return sum(ctx.rng.randint(1, int(node.size)) for _ in range(int(node.num)))
-    if isinstance(node, d20.ast.UnOp):
-        inner = _eval_node(node.value, ctx)
-        if node.op == "+":
-            return inner
-        if node.op == "-":
-            return -inner
-        raise ValueError(f"Unsupported unary op in passive_save_bonus: {node.op!r}")
-    if isinstance(node, d20.ast.BinOp):
-        left = _eval_node(node.left, ctx)
-        right = _eval_node(node.right, ctx)
-        if node.op == "+":
-            return left + right
-        if node.op == "-":
-            return left - right
-        raise ValueError(f"Unsupported binary op in passive_save_bonus: {node.op!r}")
-    if isinstance(node, d20.ast.Parenthetical):
-        return _eval_node(node.value, ctx)
-    raise ValueError(f"Unsupported node in passive_save_bonus: {type(node).__name__}")
+        return roll_expr(expr, ctx.rng)
+    except ValueError as exc:
+        raise ValueError(f"Can't roll passive_save_bonus {expr!r}: {exc}") from exc
 
 
 def _target_save_modifier(ctx: ActivityResolutionContext, target: Combatant, ability: str) -> int:

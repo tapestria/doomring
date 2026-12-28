@@ -24,11 +24,17 @@ from dnd5e_engine.events import (
     CombatEvent,
     ConcentrationDropped,
     DamageApplied,
+    Death,
     EffectApplied,
     EffectExpired,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _drop_concentration, _emit
+from dnd5e_engine.orchestrator import (
+    _drop_concentration,
+    _emit,
+    _update_combatant,
+    get_live,
+)
 from dnd5e_engine.spellcasting import cast_activities
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -129,6 +135,55 @@ def test_a_moved_mark_leaves_nothing_on_the_old_target() -> None:
     act(handle, HERO, intent_type="move_mark", target_id="mon:next")
     held = {who: [e.name for e in effects] for who, effects in live.active_effects.items()}
     assert held == {FOE: [], "mon:next": ["Hunter's Mark"]}
+
+
+@pytest.mark.parametrize(("spell", "waits"), [("hex", True), ("hunters-mark", False)])
+def test_a_curse_or_a_mark_moves_on_without_a_slot_once_its_creature_fell(
+    spell: str, waits: bool
+) -> None:
+    """SRD 5.2 Hex: "If the target drops to 0 Hit Points before this spell ends, you can take a
+    Bonus Action on a later turn to curse a new creature." Hunter's Mark: "you can take a Bonus
+    Action to move the mark to a new creature"."""
+    others = [foe(entity_id=f"mon:{n}", initiative=2) for n in "ab"]
+    # So hardy that no blow ends the Concentration.
+    hero = pc(**_caster(spell, 1), constitution=30)
+    handle, live = start([hero], seed=1, encounter=[foe(), *others])
+
+    def cast(target: str) -> int:
+        _update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
+        act(handle, HERO, intent_type="cast_spell", spell_id=spell, target_id=target)
+        return live.spell_slots_by_entity[HERO][1]
+
+    live.spell_slots_by_entity[HERO] = {1: 3}
+    assert cast(FOE) == 2
+    assert get_live(handle).marks_to_move == {}
+    _emit(
+        live,
+        DamageApplied(target_id=FOE, amount=500, damage_type="force", is_overkill=False),
+        dealer_id=HERO,
+    )
+    view = get_live(handle)
+    assert view.marks_to_move == ({} if waits else {HERO: {spell}})
+    assert view.marks_to_move_later == ({HERO: {spell}} if waits else {})
+    if waits:
+        act(handle, HERO, intent_type="pass")
+        while live.current_actor_id != HERO:
+            monster_turn(handle)
+        assert get_live(handle).marks_to_move == {HERO: {spell}}
+        assert get_live(handle).marks_to_move_later == {}
+    assert cast("mon:a") == 2
+    assert cast("mon:b") == 1
+
+
+def test_a_curse_cast_in_the_turn_its_creature_fell_takes_a_slot() -> None:
+    others = foe(entity_id="mon:a", initiative=2)
+    handle, live = start([pc(**_caster("hex", 1))], seed=1, encounter=[foe(), others])
+    live.spell_slots_by_entity[HERO] = {1: 3}
+    act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id=FOE)
+    _emit(live, Death(target_id=FOE, reason="instant_kill"), dealer_id=HERO)
+    _update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
+    act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id="mon:a")
+    assert live.spell_slots_by_entity[HERO] == {1: 1}
 
 
 def test_hex_lands_each_effect_once() -> None:

@@ -22,6 +22,7 @@ _EVERY_FIELD: dict[str, Any] = {
     "weapon_id": "longsword",
     "feature_id": "second-wind",
     "activity_id": "UdbUwbvrWwgDuNy9",
+    "spell_option_id": "UdbUwbvrWwgDuNy9",
     "slot_level": 3,
     "charges_to_spend": 2,
     "pool_points": 5,
@@ -39,6 +40,7 @@ _EVERY_FIELD: dict[str, Any] = {
     "stat_block_action_id": "rend",
     "knock_out": True,
     "damage_type": "radiant",
+    "brutal_strike": ["forceful-blow"],
 }
 
 _BROM = {"name": "Brom", "build": {"species_slug": "human", "class_slug": "fighter", "level": 3}}

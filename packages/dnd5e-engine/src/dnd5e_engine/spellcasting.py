@@ -35,10 +35,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
-from dnd5e_srd_data.schema.common import UtilityActivity
+from dnd5e_srd_data.schema.common import SaveActivity, UtilityActivity
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import Activity, DamagePartBlock
+    from dnd5e_srd_data.schema.item import Item
     from dnd5e_srd_data.schema.spell import Spell
 
 SpellcastingProgression = Literal["full", "half", "third", "pact", "none", "artificer"]
@@ -258,9 +259,9 @@ def on_hit_extra_damage(spell: Spell) -> tuple[DamagePartBlock, ...]:
 
 #: The spells whose cast carries no harm of its own in the data, only a free
 #: activity for what the spell then does: that first use resolves with the cast.
-#: SRD 5.2 Spirit Guardians: "whenever the Emanation enters a creature's space
-#: ..., the creature must make a Wisdom saving throw". Delayed Blast Fireball is
-#: here so that its cast stays refused: its damage counts turns no one tracks.
+#: SRD 5.2 Flame Blade: "You can use a Magic action to make a melee spell attack with
+#: the fiery blade". Delayed Blast Fireball is here so that its cast stays refused: its
+#: damage counts turns no one tracks.
 _FIRST_USE_AT_CAST = frozenset(
     {
         "conjure-celestial",
@@ -268,10 +269,83 @@ _FIRST_USE_AT_CAST = frozenset(
         "dragons-breath",
         "flame-blade",
         "heat-metal",
-        "spirit-guardians",
         "stinking-cloud",
     }
 )
+#: The spells whose Emanation moves with the caster while the spell lasts, by the name
+#: of the save it forces. SRD 5.2 Spirit Guardians: "whenever the Emanation enters a
+#: creature's space and whenever a creature enters the Emanation or ends its turn there,
+#: the creature must make a Wisdom saving throw ... A creature makes this save only once
+#: per turn". Conjure Woodland Beings has the same words, and in the data its cast makes that
+#: save. Another such spell needs its line here and no more.
+_LASTING_EMANATIONS: Final = {
+    "conjure-woodland-beings": "Cast",
+    "spirit-guardians": "Emanation Save",
+}
+
+#: When a creature is caught by the area of a spell that stays where it was put: as it is
+#: cast, on coming in, for every 5 feet it goes there, at the start of its turn, at the end.
+CaughtWhen = Literal["cast", "enter", "step", "start", "end"]
+
+
+class LastingGround(NamedTuple):
+    """What an area does that stays on the ground for as long as its spell lasts."""
+
+    caught: frozenset[CaughtWhen]
+    #: "Difficult Terrain", for everybody.
+    difficult: bool = False
+    #: "A creature makes this save only once per turn", whichever way it is caught.
+    once_a_turn: bool = False
+    #: "The first time a creature enters the webs on a turn": coming in again is free.
+    once_entering: bool = False
+    #: What a failed save does that the data has as text alone: "have the Prone condition",
+    #: "and lose Concentration".
+    knocks_prone: bool = False
+    breaks_concentration: bool = False
+    #: How far it moves away from its caster "at the start of each of your turns".
+    drifts_ft: int = 0
+    #: The trait of a stat block that crosses its Difficult Terrain at no extra cost: Ice Walk
+    #: on "Difficult Terrain composed of ice or snow", Web Walker, which "ignores movement
+    #: restrictions caused by webs".
+    crossed_with: str | None = None
+    #: The trait it can't hold: the Restrained condition of webs is such a restriction.
+    no_hold_with: str | None = None
+    #: For a spell without concentration, how many more of its caster's turns it lasts.
+    turns: int | None = None
+
+
+_WHENEVER_THERE: Final = frozenset[CaughtWhen]({"cast", "enter", "end"})
+
+#: The spells whose area stays, each as its text in SRD 5.2 has it. BACKLOG.md names those
+#: that would need more than this.
+_LASTING_GROUNDS: Final = {
+    "black-tentacles": LastingGround(_WHENEVER_THERE, difficult=True, once_a_turn=True),
+    "cloudkill": LastingGround(_WHENEVER_THERE, once_a_turn=True, drifts_ft=10),
+    "entangle": LastingGround(frozenset({"cast"}), difficult=True),
+    "grease": LastingGround(_WHENEVER_THERE, difficult=True, knocks_prone=True, turns=10),
+    "ice-storm": LastingGround(
+        frozenset({"cast"}), difficult=True, crossed_with="ice-walk", turns=1
+    ),
+    "insect-plague": LastingGround(_WHENEVER_THERE, difficult=True, once_a_turn=True),
+    "moonbeam": LastingGround(_WHENEVER_THERE, once_a_turn=True),
+    "sleet-storm": LastingGround(
+        frozenset({"enter", "start"}),
+        difficult=True,
+        once_entering=True,
+        knocks_prone=True,
+        breaks_concentration=True,
+        crossed_with="ice-walk",
+    ),
+    "spike-growth": LastingGround(frozenset({"step"}), difficult=True),
+    "web": LastingGround(
+        frozenset({"enter", "start"}),
+        difficult=True,
+        once_entering=True,
+        crossed_with="web-walker",
+        no_hold_with="web-walker",
+    ),
+}
+_WALK: Final = "system.attributes.movement.walk"
 _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})
 
 #: Activities only a later turn or event calls for that nothing in the data
@@ -279,8 +353,7 @@ _HARMFUL_KINDS = frozenset({"attack", "damage", "save"})
 #: Incapacitated"; Heat Metal's Bonus Action "on each of your later turns";
 #: Call Lightning's fourth die "if you're outdoors in a storm"; Detect
 #: Thoughts' probe "on your next turn"; Meld into Stone's damage on expulsion;
-#: Shillelagh's and Freezing Sphere's other uses; Spike Growth's damage "when a
-#: creature moves into or within the area"; Aura of Life's Hit Point "when an
+#: Shillelagh's and Freezing Sphere's other uses; Aura of Life's Hit Point "when an
 #: ally with 0 Hit Points starts its turn in the aura"; Dimension Door's damage "if
 #: you, the other creature, or both would arrive in a space occupied by a creature".
 _LATER_ACTIVITIES: Final = {
@@ -293,7 +366,6 @@ _LATER_ACTIVITIES: Final = {
     "heat-metal": ("Reheat",),
     "meld-into-stone": ("damage",),
     "shillelagh": ("Spellcasting Attack",),
-    "spike-growth": ("damage",),
 }
 
 _SPARE_THE_DYING: Final = "spare-the-dying"
@@ -341,6 +413,38 @@ _EFFECT_CHOICES = frozenset(
 )
 
 
+#: The spells whose caster chooses the type of the damage. SRD 5.2 Chromatic Orb:
+#: "Choose Acid, Cold, Fire, Lightning, Poison, or Thunder"; Dragon's Breath, Sorcerous
+#: Burst.
+_DAMAGE_CHOSEN = frozenset({"chromatic-orb", "dragons-breath", "sorcerous-burst"})
+
+
+def damage_choices(spell: Spell) -> tuple[str, ...]:
+    """The damage types the caster of ``spell`` chooses between; empty where there is
+    nothing to choose."""
+    if spell.slug not in _DAMAGE_CHOSEN:
+        return ()
+    parts = [
+        part
+        for activity in spell.activities
+        if activity.kind in ("attack", "damage", "save")
+        for part in activity.damage.parts
+    ]
+    return tuple(str(kind) for kind in max((p.types for p in parts), key=len))
+
+
+def resistance_choices(item: Item) -> dict[str, str]:
+    """The effects of an item that gives Resistance to one damage type of several, by the
+    type; empty for any other. SRD 5.2 Potion of Resistance: "you have Resistance to one type
+    of damage for 1 hour. The GM chooses the type"."""
+    found: dict[str, str] = {}
+    applied = {ref.id for activity in item.activities for ref in getattr(activity, "effects", ())}
+    for effect in item.passive_effects:
+        if effect.id in applied and [c.key for c in effect.changes] == ["system.traits.dr.value"]:
+            found[effect.changes[0].value] = effect.id
+    return found if len(found) > 1 else {}
+
+
 class CastOption(NamedTuple):
     """One of the things a cast chooses between: ``id`` is what
     ``PlayerIntent.activity_id`` takes, the id of an activity or of an effect."""
@@ -360,6 +464,44 @@ def cast_options(spell: Spell) -> tuple[CastOption, ...]:
         offered = _offered_effects(spell, activity)
         options.extend(offered or [CastOption(activity.id, activity.name)])
     return tuple(options)
+
+
+def lasting_emanation(spell: Spell) -> SaveActivity | None:
+    """The save ``spell`` forces on whoever is caught in the Emanation that moves with
+    its caster, with the area and the choice of creatures of the cast; ``None`` for
+    every other spell. What the data makes an effect of the save, the halved Speed, is
+    the Emanation's own (``emanation_halves_speed``) and left out here."""
+    name = _LASTING_EMANATIONS.get(spell.slug)
+    if name is None:
+        return None
+    [save] = [a for a in spell.activities if isinstance(a, SaveActivity) and a.name == name]
+    [cast] = [a for a in spell.activities if a.consumption.spell_slot]
+    # "designate creatures to be unaffected by it", "you can force that creature".
+    affects = cast.target.affects.model_copy(update={"choice": True})
+    target = cast.target.model_copy(update={"affects": affects})
+    return save.model_copy(update={"target": target, "effects": [], "applied_effects": []})
+
+
+def lasting_ground(spell: Spell) -> LastingGround | None:
+    """What the area of ``spell`` goes on doing where it was put; ``None`` for a spell
+    that leaves none, or one that moves with its caster (``lasting_emanation``)."""
+    return _LASTING_GROUNDS.get(spell.slug)
+
+
+def ground_harm(spell: Spell) -> Activity:
+    """The save, or the damage, of whoever the area of ``lasting_ground`` catches."""
+    [harm] = [a for a in cast_activities(spell) if a.kind in ("damage", "save")]
+    return harm
+
+
+def emanation_halves_speed(spell: Spell) -> bool:
+    """SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
+    Emanation"."""
+    return any(
+        change.key == _WALK and str(change.value) == "0.5"
+        for effect in spell.passive_effects
+        for change in effect.changes
+    )
 
 
 def _alternatives(spell: Spell) -> tuple[Activity, ...]:
@@ -390,7 +532,7 @@ def later_activities(spell: Spell) -> tuple[Activity, ...]:
     (``on_hit_extra_damage``), Hunter's Mark's move (``move_mark``) and what a
     repeated save deals (``Spell.ending``: Weird) are not among them, being
     resolved."""
-    if spell.slug in _ON_HIT_DAMAGE_SPELLS:
+    if spell.slug in _ON_HIT_DAMAGE_SPELLS or spell.slug in _LASTING_EMANATIONS:
         return ()
     save = spell.ending.save if spell.ending is not None else None
     return tuple(
@@ -445,6 +587,9 @@ def _as_chosen(spell: Spell, activity: Activity, chosen: str | None) -> Activity
     if _offered_effects(spell, activity):
         kept = [e for e in getattr(activity, "effects", ()) if e.id == chosen]
         return activity.model_copy(update={"effects": kept})
+    emanation = lasting_emanation(spell)
+    if emanation is not None and activity.id == emanation.id:
+        return emanation
     if spell.slug == "ensnaring-strike" and activity.kind == "save":
         return activity.model_copy(
             update={"damage": activity.damage.model_copy(update={"parts": []})}
@@ -477,6 +622,7 @@ def _is_later(spell: Spell, activity: Activity) -> bool:
         activity.kind in _HARMFUL_KINDS
         and not activity.consumption.spell_slot
         and spell.slug not in _FIRST_USE_AT_CAST
+        and activity.name != _LASTING_EMANATIONS.get(spell.slug)
         and spell.slug not in _ON_HIT_DAMAGE_SPELLS
     )
 
@@ -672,6 +818,8 @@ __all__ = [
     "PACT_SLOT_TABLE",
     "SPELL_SLOT_TABLE",
     "CastOption",
+    "CaughtWhen",
+    "LastingGround",
     "RitualCast",
     "SpellcastingProgression",
     "attack_count",
@@ -680,14 +828,20 @@ __all__ = [
     "count_scales_with_cast_level",
     "counted_activity",
     "creatures_affected",
+    "damage_choices",
     "derive_pact_slots",
     "derive_spell_slots",
     "effective_caster_level",
+    "emanation_halves_speed",
     "follows_a_hit",
+    "ground_harm",
+    "lasting_emanation",
+    "lasting_ground",
     "later_activities",
     "multiclass_caster_level",
     "on_hit_extra_damage",
     "only_on_its_caster",
+    "resistance_choices",
     "resolve_ritual_cast",
     "resolve_target_count",
     "slots_for_caster_level",

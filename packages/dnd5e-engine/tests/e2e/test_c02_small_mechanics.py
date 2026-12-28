@@ -22,7 +22,7 @@ def test_c02_s01_weapon_tagged_damage_bonus_reaches_swing_damage():
 
     SRD 5.2 §Making an Attack / §Magic Items (a magic weapon's bonus applies
     to attack AND damage rolls made with it); engine:
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
+    packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py
     (`_fold_active_effect_changes` — folds a weapon-tagged `damage.bonus`
     change into the `passive_weapon_damage_bonus` sidecar key) and
     packages/dnd5e-engine/src/dnd5e_engine/activities/build_context.py

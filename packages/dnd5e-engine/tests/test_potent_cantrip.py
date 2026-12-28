@@ -72,6 +72,7 @@ def test_a_missed_cantrip_deals_half_and_nothing_more():
     assert not next(e for e in events if e.type == "attack_rolled").is_hit
     (hit,) = _damage(events)
     assert hit.amount == hit.roll.total // 2 > 0
+    assert hit.potent_cantrip
     assert len([f for group in hit.roll.dice for f in group.faces]) == 2
     assert not [e for e in events if e.type == "effect_applied"]
 

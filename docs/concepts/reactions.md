@@ -1,16 +1,17 @@
 # Reactions
 
 Opportunity attacks happen by themselves. For Shield and Counterspell the host has two
-ways: answer when the engine asks, or arm the spell in advance.
+ways: answer when the engine asks, or arm the spell in advance. Deflect Attacks, Uncanny
+Dodge, Stone's Endurance and Superior Hunter's Defense are only asked about.
 
 ## Asked at the moment
 
 `start_combat` takes a `choose_reaction` function. The engine calls it with a
-`ReactionOffer` in the middle of a resolution, when a creature could cast one of the
-two spells and it would matter, and goes by the answer:
+`ReactionOffer` in the middle of a resolution, when a creature could use one of them
+and it would matter, and goes by the answer:
 
 ```python
-def choose(offer: ReactionOffer) -> bool:
+def choose(offer: ReactionOffer) -> bool | str:
     return offer.spell_id == "shield" and offer.slot_level == 1
 
 
@@ -22,11 +23,17 @@ started = await start_combat(..., choose_reaction=choose)
 | `"hit_by_attack"` | An attack roll has hit and Shield's +5 to AC turns it into a miss. Never for a natural 20. `attack_total` and `armor_class` say by how much |
 | `"targeted_by_magic_missile"` | Magic Missile is cast at the creature |
 | `"cast_spell"` | An enemy within Counterspell's range, in sight, casts `triggering_spell_id`: a character's cast, or a monster's from its stat block unless that says "requiring no spell components" |
+| `"damaged_by_attack"` | The damage of an attack that hit is about to land on a Monk with Deflect Attacks: some of it Bludgeoning, Piercing or Slashing, or any type with Deflect Energy. `damage` has each type. Also about to land on a Rogue with Uncanny Dodge who sees the attacker: yes halves it |
+| `"attack_deflected"` | Nothing was left of that damage, and the Monk has a Focus Point to throw it back. `target_ids` are the creatures it can hit, the attacker first and an Undead turned by the Monk's side last |
+| `"damaged"` | Any damage is about to land on a Goliath with a use of Stone's Endurance left, or on a Hunter with Superior Hunter's Defense that doesn't resist it: `damage` is then the one type that the Resistance would be to, the one that deals the most |
 
-The creature must have the spell in `spells_known`, `slotless_casts` or
+The first three offer a spell (`spell_id`), the others a feature (`feature_id`). An
+answer to `"attack_deflected"` can be one of its `target_ids`; a plain yes means the first.
+
+For a spell, the creature must have it in `spells_known`, `slotless_casts` or
 `at_will_casts`, be able to pay for it (`slot_level` is the lowest slot that does, `None`
-for a cast without one), have its Reaction, not be Incapacitated, not rage and not be in another
-shape. The call is synchronous and the rest of the resolution waits for it. Without
+for a cast without one), not rage and not be in another shape. For every offer but
+`"attack_deflected"` it must have its Reaction and not be Incapacitated. The call is synchronous and the rest of the resolution waits for it. Without
 `choose_reaction` nobody is asked.
 
 ### When a player has to answer first
@@ -96,12 +103,13 @@ walk goes on (see
 
 Each creature has one reaction per round, refreshed at the start of its turn —
 the same budget an opportunity attack spends. Arming a reaction does not spend
-it; firing does.
+it; firing does. For a player who would rather keep it, `hold_opportunity_attacks(handle,
+entity_id, hold=True)` has the creature make none until it is called with `hold=False`.
 
 ## Known limits
 
 - A readied Shield doesn't answer a spell attack; one chosen at the moment does.
-- Only these two spells can be chosen. Hellish Rebuke is cast on its caster's next
+- Only these two spells and the five features of `REACTION_FEATURES` can be chosen. Hellish Rebuke is cast on its caster's next
   turn, against a creature that damaged it, and the Reactions in monsters' stat blocks
   (Parry, a Mage's Protective Magic) don't happen.
 

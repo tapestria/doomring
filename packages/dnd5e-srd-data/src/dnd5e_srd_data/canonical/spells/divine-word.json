@@ -198,7 +198,10 @@
       },
       "id": "8O8KymREuOZFi45g",
       "name": "Blinded, Deafened",
-      "statuses": [],
+      "statuses": [
+        "blinded",
+        "deafened"
+      ],
       "transfer": false
     },
     {
@@ -210,7 +213,9 @@
       },
       "id": "qZvAfjU2H6Fg6y6M",
       "name": "Deafened",
-      "statuses": [],
+      "statuses": [
+        "deafened"
+      ],
       "transfer": false
     }
   ],

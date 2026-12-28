@@ -344,7 +344,7 @@ def test_an_unparseable_bonus_expression_raises_a_clear_error() -> None:
     sheet."""
     ctx = _ctx(forced_d20=10, passive_save_bonus={"mon:foe": "not-a-roll"})
 
-    with pytest.raises(ValueError, match="Unparseable passive_save_bonus"):
+    with pytest.raises(ValueError, match="Can't roll passive_save_bonus 'not-a-roll'"):
         roll_save(ctx, _target(), "wis", dc=1)
 
 

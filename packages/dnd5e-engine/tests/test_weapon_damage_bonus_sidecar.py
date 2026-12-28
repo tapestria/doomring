@@ -1,7 +1,7 @@
 """C02-S01 — a weapon-tagged ``damage.bonus`` active effect reaches the
 swing's damage, not just its to-hit.
 
-``orchestrator._fold_active_effect_changes`` already folds a weapon-tagged
+``combat.effect_projection._fold_active_effect_changes`` already folds a weapon-tagged
 ``damage.bonus`` change into the ``passive_weapon_damage_bonus`` sidecar key
 (``per_target_dmg``), but nothing downstream ever read it:
 ``build_context.py::build_activity_context`` didn't lift it into a typed

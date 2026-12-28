@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from dnd5e_engine import DerivedSheet, resolved_feature_activities
+from dnd5e_engine import REACTION_FEATURES, DerivedSheet, resolved_feature_activities
 from dnd5e_engine.events import Ability
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX
 from dnd5e_engine.rules.character import ABILITY_NAME_BY_CODE
@@ -57,6 +57,7 @@ def full_sheet(character: Character) -> str:
         "Features": ", ".join(sheet.features),
         "Feats": ", ".join(sheet.feats),
         **_feature_uses(character, sheet),
+        _UNASKED: ", ".join(unasked_reactions(sheet)),
         "Spellcasting": "; ".join(_spellcasting(character, sheet)),
         "Spells": ", ".join(character.spells),
         "Always prepared": ", ".join(always_prepared(character)),
@@ -156,18 +157,59 @@ def _weapons(proficiencies: Iterable[str]) -> list[str]:
 def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
     """What is left of each feature with a number of uses. The engine counts the
     ones it resolves; the rest are the table's to count."""
-    played = {feature for feature, _ in resolved_feature_activities()}
+    played = _played()
+    # Another feature's uses that one of those spends.
+    if "sacred-weapon" in sheet.features:
+        played.add("channel-divinity-paladin")
     left, own = [], []
     for slug, most in grants.feature_uses(character.build, sheet).items():
         spent = character.counters.get(FEATURE_USE_COUNTER_PREFIX + slug, {}).get("spent", 0)
         if slug in played:
-            left.append(f"{slug} {most - spent}/{most}")
+            # Divine Sense spends the same uses, and no tool plays it.
+            also = (
+                " (Sacred Weapon spends it here; keep count of Divine Sense yourself)"
+                if slug == "channel-divinity-paladin"
+                else ""
+            )
+            left.append(f"{slug} {most - spent}/{most}{also}")
         else:
             own.append(f"{slug} {most}")
     return {
         "Feature uses left": ", ".join(left),
         "Uses the table counts itself, as no tool spends them": ", ".join(own),
     }
+
+
+def left_to_the_table(slug: str) -> bool:
+    """Whether it is a feature with a number of uses that no fight plays."""
+    feature = srd.lookup("features", slug) if srd.has("features", slug) else None
+    if feature is None or feature.uses is None or not feature.uses.max or not feature.activities:
+        return False
+    return slug not in _played()
+
+
+def _played() -> set[str]:
+    """The features that the fights play: as an action somebody chooses, as a Reaction they
+    ask about, or by themselves."""
+    chosen = {feature for feature, _ in resolved_feature_activities()}
+    return chosen | REACTION_FEATURES | {"relentless-endurance"}
+
+
+# Reactions a fight never stops for, so whoever runs it has to think of them.
+_UNASKED = (
+    "Reactions that no fight asks about (say when one fits, and record what it changes with "
+    "make_ruling)"
+)
+
+
+def unasked_reactions(sheet: DerivedSheet) -> list[str]:
+    played = _played()
+    return [
+        slug
+        for slug in sheet.features
+        if slug not in played
+        and any(a.activation.type == "reaction" for a in srd.lookup("features", slug).activities)
+    ]
 
 
 def _slotless(character: Character) -> str:
@@ -241,4 +283,11 @@ def belongings(character: Character) -> str:
     return f"{summary(character)}\n{_owned(character)}"
 
 
-__all__ = ["belongings", "full_sheet", "spell_save_dcs", "taken_off"]
+__all__ = [
+    "belongings",
+    "full_sheet",
+    "left_to_the_table",
+    "spell_save_dcs",
+    "taken_off",
+    "unasked_reactions",
+]

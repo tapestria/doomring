@@ -118,8 +118,9 @@ def test_a_restrained_hero_gets_free_with_an_action(spell: str) -> None:
     assert [e.condition for e in events(live, ConditionRemoved)] == ["restrained"]
     assert [e.reason for e in events(live, EffectExpired) if e.target_id == BROM] == ["freed"]
     assert BROM not in get_live(handle).ways_out_by_entity
-    # The plants, the webs and the tentacles are still there.
-    assert combatant(live, WIZ).concentration_effect_id == f"effect:{spell}"
+    # The plants, the webs and the tentacles are still there, and may hold somebody else.
+    assert combatant(live, WIZ).concentration_effect_id is not None
+    assert [ground.spell_id for ground in get_live(handle).grounds] == [spell]
 
 
 def test_an_escape_is_refused_when_nothing_holds_the_hero() -> None:

@@ -21,7 +21,7 @@ from dnd5e_engine.rules.character import (
 from nat20_bridge.encounter import sanitize_name
 from nat20_bridge.models import ABILITY_ALIASES, AbilityScoresModel, BuildRequest, slugify
 
-from glitnir_mcp import carrying, gear, picks, rulings, srd
+from glitnir_mcp import carrying, casting, gear, inventory, lasting, picks, rulings, srd, using
 from glitnir_mcp.abilities import placed_for, primary_abilities
 from glitnir_mcp.campaign import MAX_LIVING, Campaign, Character, Npc, ScoreMethod, free_id, meant
 from glitnir_mcp.errors import GameError
@@ -30,7 +30,7 @@ from glitnir_mcp.levels import MAX_LEVEL, carry_over, casting_clash, multiclass_
 from glitnir_mcp.owed import no_room
 from glitnir_mcp.prose import coins
 from glitnir_mcp.rooms import spelled_out
-from glitnir_mcp.roster import counted, derive, settled, sheet_of, why
+from glitnir_mcp.roster import cannot_attune, counted, derive, settled, sheet_of, why
 
 MAX_CHARACTERS = 20
 
@@ -245,6 +245,9 @@ def add(
     if written and "wizard" not in (build.classes or {}):
         raise GameError("Only a Wizard has a spellbook. Leave it out.")
     _check_scores(build.ability_scores)
+    for slug in build.equipment:
+        inventory.check_wearable(slug)
+    attuned = build.attuned_items
     build, owned = _with_belongings(build, place, gold)
     build = _with_hit_points(build, old, hit_points, rng)
     given = carrying.Held(build.selected_choices, tuple(own_picks), tuple(known), tuple(written))
@@ -275,6 +278,8 @@ def add(
             taken_off=[] if old is None or spells_given else old.taken_off,
         )
     )
+    if why_not := next(filter(None, (cannot_attune(character, slug) for slug in attuned)), ""):
+        raise GameError(why_not)
     if before is not None:
         # What was allowed before went with the old version.
         campaign.rulings = [note for note in campaign.rulings if note.allows != before.id]
@@ -286,7 +291,7 @@ def add(
             "player's choice, named in `drop`. Nothing was changed."
         )
     notes += _what_went(carried, given, character)
-    notes += _from_before(character, old, joining, sheet)
+    notes += _from_before(campaign, character, old, joining, sheet)
     notes += _warnings(build)
     if former is not None:
         notes = [
@@ -298,6 +303,8 @@ def add(
     campaign.characters = [character if c is before else c for c in campaign.characters]
     if before is None:
         campaign.characters.append(character)
+    if ended := casting.armor_put_on(campaign, character):
+        notes.append(f"{character.name} wears armor. {ended}")
     if joining is not None:
         campaign.npcs = [npc for npc in campaign.npcs if npc is not joining]
         gone = " The secrets kept of them are deleted." if joining.secrets else ""
@@ -314,7 +321,11 @@ def _derived(build: BuildRequest, house_rule: str | None) -> DerivedSheet:
 
 
 def _from_before(
-    character: Character, old: Character | None, joining: Npc | None, sheet: DerivedSheet
+    campaign: Campaign,
+    character: Character,
+    old: Character | None,
+    joining: Npc | None,
+    sheet: DerivedSheet,
 ) -> list[str]:
     """What stays as it was on the character who is corrected, or the NPC who joins."""
     notes = []
@@ -330,23 +341,25 @@ def _from_before(
             notes.append(moved)
         if less := _less_than_before(old, character, sheet):
             notes.append(less)
-        _keep_wounds(character, old, sheet)
+        character.lasting = old.lasting
+        lasting.called_anew(campaign, old.id, character.id)
+        _keep_wounds(character, old, sheet_of(character))
         if old.dead:
             character.dead, character.hp = True, 0
-    if joining is not None and joining.wounds:
+    if joining is not None:
+        character.lasting = joining.lasting
+        lasting.called_anew(campaign, joining.id, character.id)
         lost = min(joining.wounds, sheet.hp_max - 1)
         character.hp = sheet.hp_max - lost
-        notes.append(f"{character.name} keeps their wounds: {lost} Hit Points lost.")
+        if lost > 0:
+            notes.append(f"{character.name} keeps their wounds: {lost} Hit Points lost.")
     return notes
 
 
 def _charges(owner: Character, kept: Sequence[str]) -> dict[str, dict[str, int]]:
     """The charges spent of the items ``kept``: they are the item's own."""
     return {
-        key: dict(count)
-        for key, count in owner.counters.items()
-        if key.startswith(ITEM_USE_COUNTER_PREFIX)
-        and key.removeprefix(ITEM_USE_COUNTER_PREFIX) in kept
+        key: dict(count) for key, count in owner.counters.items() if using.item_counted(key) in kept
     }
 
 
@@ -474,6 +487,7 @@ def _keep_wounds(character: Character, old: Character, after: DerivedSheet) -> N
     character is at full strength. The charges of an item are the item's own and stay."""
     character.counters = _charges(old, [*character.build.equipment, *character.stowed])
     if old.build.classes != character.build.classes:
+        character.hp = after.hp_max
         return
     try:
         before = sheet_of(old)

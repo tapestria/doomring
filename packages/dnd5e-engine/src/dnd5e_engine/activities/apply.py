@@ -35,7 +35,7 @@ from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
 from dnd5e_engine.events import DamageAdjustment, DamageApplied, DamageType, SaveRolled
 
 if TYPE_CHECKING:
-    from dnd5e_engine.activities.context import ActivityResolutionContext
+    from dnd5e_engine.activities.context import ActivityResolutionContext, AttackKind
     from dnd5e_engine.activities.dice import RolledDice
     from dnd5e_engine.types.combat import Combatant
 
@@ -92,6 +92,11 @@ def apply_damage(
     knock_out: bool = False,
     rolls: Mapping[str, RolledDice] | None = None,
     sneak_attack_type: str | None = None,
+    frenzy_type: str | None = None,
+    brutal_type: str | None = None,
+    attack: AttackKind | None = None,
+    evaded: bool = False,
+    potent_cantrip: bool = False,
 ) -> int:
     """Apply a per-damage-type rolled amount to ``target`` and emit one
     ``DamageApplied`` per valid type.
@@ -125,7 +130,16 @@ def apply_damage(
     save's halving is in it and not in ``rolls``.
 
     ``sneak_attack_type`` — the damage type Sneak Attack's dice were added to,
-    ``None`` when none were (``DamageApplied.sneak_attack``).
+    ``None`` when none were (``DamageApplied.sneak_attack``). ``frenzy_type``
+    and ``brutal_type`` are the same for Frenzy's (``DamageApplied.frenzy``) and Brutal
+    Strike's (``DamageApplied.brutal_strike``).
+
+    ``attack`` is the kind of the attack roll that hit, ``None`` for any other damage:
+    a Reaction may answer it (``ctx.damage_reaction``) before anything of the target's
+    applies, as SRD 5.2 Order of Application has penalties first.
+
+    ``evaded`` and ``potent_cantrip`` say what is in ``rolled_by_type`` already: less for
+    the target's Evasion, and half for a cantrip that missed or was saved against.
 
     Returns the TOTAL final (post-modifier) amount actually dealt across every
     valid type — Vex: "hit a creature ... and deal damage to the
@@ -133,12 +147,9 @@ def apply_damage(
     final damage must not proc the rider), not the pre-modifier rolled sum.
     Existing callers that ignore the return are unaffected.
     """
-    sidecar = ctx.passive_damage_modifiers.get(target.entity_id, {})
-    resistances = _effective_resistances(target, sidecar, magical=magical)
-    immunities = set(target.damage_immunities) | set(sidecar.get("immunities", ()))
-    vulnerabilities = set(sidecar.get("vulnerabilities", ()))
+    resistances, immunities, vulnerabilities = _defenses(target, ctx, magical=magical)
 
-    dealt: list[tuple[DamageType, int]] = []
+    rolled: dict[str, int] = {}
     for damage_type_str, amount in rolled_by_type.items():
         if damage_type_str not in _SRD_DAMAGE_TYPES:
             _LOGGER.warning(
@@ -147,16 +158,33 @@ def apply_damage(
                 target.entity_id,
             )
             continue
-        srd_type = cast(DamageType, damage_type_str)
         # SRD 5.2 Damage Rolls: "If there's a penalty to the damage, it's possible to deal
         # 0 damage but not negative damage."
-        rolled = max(0, amount)
-        dealt.append(
-            (
-                srd_type,
-                _apply_modifiers(rolled, srd_type, resistances, immunities, vulnerabilities),
-            )
+        rolled[damage_type_str] = max(0, amount)
+
+    def modified() -> list[tuple[DamageType, int]]:
+        kinds = [(cast(DamageType, kind), amount) for kind, amount in rolled.items()]
+        return [
+            (kind, _apply_modifiers(amount, kind, resistances, immunities, vulnerabilities))
+            for kind, amount in kinds
+        ]
+
+    dealt = modified()
+    reduction = None
+    landing: dict[str, int] = {}
+    if ctx.damage_reaction is not None:
+        landing = {kind: rolled[kind] for kind, amount in dealt if amount}
+        resisted = frozenset(
+            kind
+            for kind, amount in dealt
+            if amount and "resistance" in _adjustments(kind, resistances, (), ())
         )
+        reduction = ctx.damage_reaction(target, landing, resisted, attack) if landing else None
+    if reduction is not None:
+        rolled |= reduction.left
+        if reduction.resists is not None:
+            resistances.add(reduction.resists)
+        dealt = modified()
     total_dealt = sum(amount for _, amount in dealt)
     held_on = _undead_fortitude_holds(target, dealt, ctx, is_crit=is_crit, knock_out=knock_out)
     for part, (srd_type, amount) in enumerate(dealt, start=1):
@@ -173,12 +201,48 @@ def apply_damage(
                 hit_continues=part < len(dealt),
                 roll=roll.as_damage_roll() if roll is not None else None,
                 sneak_attack=srd_type == sneak_attack_type,
-                adjustments=_adjustments(srd_type, resistances, immunities, vulnerabilities),
+                frenzy=srd_type == frenzy_type,
+                brutal_strike=srd_type == brutal_type,
+                adjustments=[
+                    *(("evasion",) if evaded else ()),
+                    *_adjustments(srd_type, resistances, immunities, vulnerabilities),
+                ],
+                potent_cantrip=potent_cantrip,
             )
         )
     if held_on:
         target.hp_current = 1
+    # The reduction itself has to leave none: Resistance rounds a last point down to 0.
+    if (
+        reduction is not None
+        and reduction.none_left is not None
+        and not any(reduction.left.values())
+    ):
+        reduction.none_left()
     return total_dealt
+
+
+def _defenses(
+    target: Combatant, ctx: ActivityResolutionContext, *, magical: bool
+) -> tuple[set[str], set[str], set[str]]:
+    """The damage types ``target`` has Resistance, Immunity and Vulnerability to."""
+    sidecar = ctx.passive_damage_modifiers.get(target.entity_id, {})
+    return (
+        set(_effective_resistances(target, sidecar, magical=magical)),
+        set(target.damage_immunities) | set(sidecar.get("immunities", ())),
+        set(sidecar.get("vulnerabilities", ())),
+    )
+
+
+def damage_share(
+    target: Combatant, ctx: ActivityResolutionContext, damage_type: str, *, magical: bool
+) -> float:
+    """What part of damage of this type ``target`` takes: 2 with Vulnerability, a half
+    with Resistance, 0 with Immunity."""
+    applied = _adjustments(cast(DamageType, damage_type), *_defenses(target, ctx, magical=magical))
+    if "immunity" in applied:
+        return 0
+    return (0.5 if "resistance" in applied else 1) * (2 if "vulnerability" in applied else 1)
 
 
 def _undead_fortitude_holds(
@@ -205,7 +269,8 @@ def _undead_fortitude_holds(
     if (
         MonsterTraitMechanic.UNDEAD_FORTITUDE not in target.trait_mechanics
         or not dealt
-        or total < target.hp_current
+        # Damage can't reduce what lies at 0 Hit Points already.
+        or not 0 < target.hp_current <= total
         or is_crit
         or any(damage_type == "radiant" and amount > 0 for damage_type, amount in dealt)
         # A pulled blow reduces the creature to 1 Hit Point "instead" of 0, so

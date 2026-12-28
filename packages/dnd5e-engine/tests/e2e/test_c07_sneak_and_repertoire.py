@@ -331,7 +331,7 @@ def test_c07_s04_sneak_attack_once_per_turn_cap_resets_next_turn():
     `attack.py::resolve_attack`); `attack.py::resolve_attack` /
     `_apply_on_hit_damage` (the existing sidecar-fold pattern, e.g.
     `ctx.passive_melee_damage_bonus`, a presumed `sneak_attack_spent`
-    sidecar mirrors); `orchestrator.py::_emit_apply_turn_started` (the
+    sidecar mirrors); `combat/event_folding.py::_emit_apply_turn_started` (the
     real per-turn reset seam this scenario's simulated "next turn" reset
     mirrors).
     """

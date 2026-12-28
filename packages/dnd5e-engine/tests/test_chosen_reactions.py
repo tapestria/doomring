@@ -11,6 +11,7 @@ import pytest
 from dnd5e_srd_data import BundledAssetLoader
 from dnd5e_srd_data.schema.common import CastActivity
 from dnd5e_srd_data.schema.monster import Monster
+from dnd5e_srd_data.schema.spell import Spell
 
 from dnd5e_engine import ActiveEffect, CombatHandle, ReactionOffer
 from dnd5e_engine.events import (
@@ -116,6 +117,59 @@ def test_shield_turns_the_hit_that_triggered_it() -> None:
     assert events(live, DamageApplied) == []
     assert [e.reaction_name for e in events(live, ReactionTriggered)] == ["shield"]
     assert live.spell_slots_by_entity[WIZARD][1] == 1
+
+
+@pytest.mark.parametrize(("spell", "seen"), [("shield", True), ("counterspell", False)])
+def test_a_verbal_reaction_ends_being_hidden(spell: str, seen: bool) -> None:
+    """SRD 5.2 Hide: "The condition ends on you immediately after ... you cast a spell with a
+    Verbal component", as Shield is and Counterspell isn't."""
+    corner = GridScene(width=10, height=10, cover_cells={cell_id(0, 0): "three_quarters"})
+    offers, choose = _asked(True)
+    foes = {"shield": "brown-bear", "counterspell": "mage"}
+    with rng_factory(_d20s(15)):
+        handle, live = start(
+            [_wizard(dexterity=20)],
+            seed=1,
+            encounter=[foe(monster_template_slug=foes[spell])],
+            grid_scene=corner,
+            choose_reaction=choose,
+        )
+    act(handle, WIZARD, intent_type="hide")
+    assert "invisible" in live.active_conditions[WIZARD]
+    act(handle, WIZARD, intent_type="pass")
+    monster_turn(handle)
+    assert [offer.spell_id for offer in offers] == [spell]
+    assert ("invisible" not in live.active_conditions[WIZARD]) is seen
+    attacks = [e.advantage for e in events(live, AttackRolled)]
+    assert attacks == (["disadvantage", "normal"] if seen else [])
+
+
+class _Paths(BundledAssetLoader):
+    """The bundled data, whose spells answer to ``host/<slug>`` too."""
+
+    def get_spell(self, slug: str) -> Spell | None:
+        return super().get_spell(slug.removeprefix("host/"))
+
+
+def test_a_readied_spell_is_reported_by_its_slug_whatever_id_named_it() -> None:
+    set_lib_loader_for_tests(_Paths())
+    with rng_factory(_d20s(11)):
+        handle, live = start(
+            [_wizard(spells_known=["host/shield"])],
+            seed=1,
+            encounter=[foe(monster_template_slug="wolf")],
+        )
+    act(
+        handle,
+        WIZARD,
+        intent_type="ready",
+        spell_id="host/shield",
+        slot_level=1,
+        reaction_trigger="hit_by_attack",
+    )
+    monster_turn(handle)
+    assert [e.reaction_name for e in events(live, ReactionTriggered)] == ["shield"]
+    assert [e.spell_id for e in events(live, SpellCast)] == ["shield"]
 
 
 def test_it_holds_until_the_start_of_the_casters_next_turn() -> None:

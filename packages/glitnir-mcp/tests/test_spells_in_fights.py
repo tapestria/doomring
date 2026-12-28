@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -20,7 +21,7 @@ ANY_LIST = "Mira learns spells from every class's list."
 async def mira_casts(player: Player, *spells: str, foe: str = "ogre", **changes: Any) -> None:
     """A fight with one foe next to a wizard who has these spells ready."""
     await player.begin({**MIRA, "spells": list(spells), "house_rule": ANY_LIST, **changes})
-    await player.play("start_fight", monsters=[foe], distance_ft=5)
+    await player.play("start_fight", monsters=[foe], distance_ft=5, map="open-field")
 
 
 async def cast(player: Player, spell: str, *targets: str, **rest: Any) -> str:
@@ -39,7 +40,6 @@ async def no_cast(player: Player, spell: str, *targets: str, **rest: Any) -> str
     ("spell", "targets", "option", "left_to_do"),
     [
         ("mirror-image", [], None, "Duplicate A, Duplicate B and Duplicate C do"),
-        ("aid", ["Mira"], None, "does to the Hit Point maximum"),
         ("darkvision", ["Mira"], None, "what Darkvision does to the senses"),
         ("hex", ["Ogre"], "Strength", "what Hexed Strength does to ability checks"),
         ("call-lightning", ["Ogre"], None, "what it does after this turn"),
@@ -129,7 +129,7 @@ async def test_beams_and_rays_go_where_the_player_says(player: Player, dice: Dic
     await player.begin(
         {**MIRA, "spells": ["eldritch-blast", "scorching-ray"], "house_rule": ANY_LIST}
     )
-    await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30, map="open-field")
     why = await no_cast(player, "eldritch-blast", "Ogre 1", "Ogre 2", "Ogre 2")
     assert "Name at most 2" in why
     text = await cast(player, "eldritch-blast", "Ogre 1", "Ogre 2")
@@ -164,7 +164,7 @@ async def test_a_mastery_that_works_later_is_told(
     gear = [*BROM["equipment"], "shortsword"]
     choices = [*BROM["choices"], *(f"mastery:{w}" for w in ("longsword", "javelin", "shortsword"))]
     await player.begin({**BROM, "equipment": gear, "choices": choices})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     told = []
     for _ in range(2):
         text = await player.play("fight_action", action="attack", weapon=weapon, targets=["ogre"])
@@ -178,7 +178,7 @@ async def test_a_mastery_not_chosen_is_not_told(player: Player, dice: Dice) -> N
     dice(3)
     choices = [*BROM["choices"], "mastery:javelin", "mastery:maul", "mastery:spear"]
     await player.begin({**BROM, "choices": choices})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     for _ in range(2):
         text = await player.play(
             "fight_action", action="attack", weapon="longsword", targets=["ogre"]
@@ -214,7 +214,7 @@ async def test_a_spell_that_only_marks_concentration_gives_its_text(
 async def test_a_rage_does_not_give_its_long_text_each_time(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin({**BROM, "class_levels": {"barbarian": 1}, "subclass": None, "choices": []})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=5)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=5, map="open-field")
     text = await player.play("fight_action", action="use_feature", feature="rage")
     assert "Rage takes effect on Brom" in text
     assert BY_HAND not in text
@@ -233,10 +233,29 @@ async def test_until_the_start_of_your_next_turn_is_over_when_that_turn_starts(
     """Ray of Frost: "its Speed is reduced by 10 feet until the start of your next turn"."""
     dice(3)
     await player.begin({**MIRA, "spells": ["ray-of-frost"]})
-    await player.play("start_fight", monsters=["ogre"], distance_ft=30)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=30, map="open-field")
     text = await cast(player, "ray-of-frost", "Ogre")
     before, foes_turn, rest = text.partition("Ogre 1's turn begins.")
     assert foes_turn
     assert "Reduced Movement takes effect on Ogre 1" in before
     after = rest.partition("Mira's turn begins.")[2]
     assert "Reduced Movement on Ogre 1 ends" in after
+
+
+async def test_phantasmal_killer_ends_with_a_first_success(player: Player, dice: Dice) -> None:
+    seen = set()
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(MIRA | {"class_levels": {"wizard": 7}, "spells": ["phantasmal killer"]})
+        await player.play(
+            "start_fight", monsters=["earth elemental"], distance_ft=60, map="open-field"
+        )
+        text = await cast(player, "phantasmal killer", "earth elemental")
+        first = re.search(r"rolls a wis save: [^,]*, (succeeds|fails)", text)
+        if first is not None:
+            seen.add((first[1], "oncentrat" in text))
+        if {("succeeds", False), ("fails", True)} <= seen:
+            break
+    else:
+        raise AssertionError(f"only {seen}")
+    assert ("succeeds", True) not in seen

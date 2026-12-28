@@ -85,13 +85,33 @@ main > p > .button { margin-block: 6px; }
 }
 
 svg.map { display: block; width: auto; max-width: 100%; height: auto; margin: 0 auto; }
+.fight > div { min-width: 0; }
+.map-box { overflow-x: auto; }
+/* A table is as wide as its box, and no narrower than the floor in it: so the map gets the
+   box's width, but in a narrow window no less than the floor's. */
+.stage { display: table; width: 100%; }
+.floor { display: block; height: 0; }
+.full { display: none; }
+.fight:has(#rules:checked) .full { display: inline; }
+.fight:has(#rules:checked) .calm { display: none; }
+/* In the legend a calm mark has its square to itself and has to be read. */
+.legend .calm path[fill="none"] { opacity: 0.95; }
+.switch { padding-inline: 14px; margin: 10px 0 0; font-size: 0.9rem; }
+.switch label { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--turn-line); }
 svg text { text-anchor: middle; font-family: Verdana, "DejaVu Sans", system-ui, sans-serif; }
 .letter { font-size: 25px; font-weight: 700; }
+.asked { font-size: 15px; font-weight: 700; }
 .height { font-size: 25px; font-weight: 700; }
 .number { fill: var(--quiet); font-size: 23px; }
+/* The numbers of the rows stay in view when a map is scrolled, over the map too. */
+.rows .number { stroke: var(--paper); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke; }
+.corner .letter { font-size: 14px; }
 
 ul { margin: 0; padding: 0; list-style: none; }
-svg.mark { flex: none; width: 26px; height: 26px; }
+svg.mark { flex: none; width: 40px; height: 40px; }
+svg.mark .letter { font-size: 20px; }
+svg.mark .corner .letter { font-size: 14px; }
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -131,4 +151,5 @@ svg.mark { flex: none; width: 26px; height: 26px; }
   main > .fight { padding-left: 14px; }
   .fight > div:last-child > h2:first-child { margin-top: 0; }
   svg.map { max-height: 82vh; }
+  .floor { display: none; }
 }
