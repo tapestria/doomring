@@ -13,6 +13,7 @@ from dnd5e_engine import (
     GridScene,
     LiveCombatView,
     PlayerIntent,
+    brutal_strike_choice,
     cast_options,
     cell_id,
     parse_cell,
@@ -104,9 +105,6 @@ _NAMES_ITS_TARGET = {
     "the flames out",
     "shove": "who to shove",
 }
-# Features that change a roll, an attack or the turn itself, for which the engine has no rule
-# and no other tool a place.
-_NO_PLACE = frozenset({"brutal-strike"})
 # The features that go with an attack or a cast, and with which. The same call carries
 # the targets and the weapon, or the spell.
 _RIDERS = {"reckless-attack": "attack", "quickened-spell": "cast_spell"}
@@ -126,6 +124,8 @@ _WITH_POINT_SAID = frozenset(
 _FREE_SAID = frozenset(
     {"", "free", "no point", "no focus point", "without focus point", "without a focus point"}
 )
+# What a Brutal Strike is called, or an effect of one.
+_BRUTAL = frozenset({"brutal", "forceful", "hamstring", "staggering", "sundering"})
 # What players call the features that go with an attack or a cast.
 _SHORT_FOR = {"reckless": "reckless-attack", "quickened": "quickened-spell"}
 # What the engine does by itself with a feature that a player may want to use.
@@ -151,7 +151,9 @@ _BY_ITSELF = {
         "It counts by itself, when damage would bring the hero to 0 Hit Points",
     ),
     "potent-cantrip": "It counts by itself with every cantrip",
-    "agonizing-blast": "It counts by itself with Eldritch Blast",
+    **dict.fromkeys(
+        ("agonizing-blast", "repelling-blast"), "It counts by itself with Eldritch Blast"
+    ),
     "empowered-evocation": "It counts by itself, in one damage roll of each Wizard Evocation spell",
     "elemental-affinity": "It counts by itself, in one damage roll of each spell that deals the "
     "chosen damage type, and its Resistance does too",
@@ -281,8 +283,10 @@ class Scene:
 def build_intent(request: Request, scene: Scene) -> PlayerIntent:
     """The engine's intent. Raises ``GameError`` for a request that names
     something that isn't there; the rules themselves stay the engine's."""
+    request, blows = _brutal_strike(request, scene)
     request, rider = _riding(_monk_form(request, scene), scene)
-    if (request.cell or request.preview) and request.action not in _ON_THE_MAP:
+    follows = "forceful-blow" in blows and not request.preview
+    if (request.cell or request.preview) and request.action not in _ON_THE_MAP and not follows:
         raise GameError(f"{request.action} takes no `cell` and no `preview`. Leave them out.")
     if (request.spare or request.willing) and request.action not in _WITH_A_SAVE:
         raise GameError(f"{request.action} takes no `spare` and no `willing`. Leave them out.")
@@ -298,10 +302,13 @@ def build_intent(request: Request, scene: Scene) -> PlayerIntent:
         "damage_type": _damage_type(request.damage_type),
         "excluded_target_ids": None if request.spare is None else _called(request.spare, scene),
         "willing_target_ids": _willing(request, scene),
+        "brutal_strike": blows,
     }
     write = _FIELDS.get(request.action)
     if write is not None:
         fields |= write(request, scene, targets)
+    if follows and request.cell:
+        fields["target_zone_id"] = _named_cell(request.cell, scene.grid)
     if rider is not None:
         fields["feature_id"] = rider
     elif request.bonus_action:
@@ -360,6 +367,29 @@ def _monk_form(request: Request, scene: Scene) -> Request:
         )
     plain = replace(request, feature=None, option=None, bonus_action=True)
     return replace(plain, action=cast(Action, action))
+
+
+def _brutal_strike(request: Request, scene: Scene) -> tuple[Request, tuple[str, ...]]:
+    """``request`` for a Brutal Strike as the attack it is, with Reckless Attack where that
+    isn't in force yet, and the effects it names."""
+    said = f"{key(request.feature or '')} {key(request.option or '')}".split()
+    if request.action not in ("attack", "use_feature") or _BRUTAL.isdisjoint(said):
+        return request, ()
+    if "brutal-strike" not in scene.features:
+        raise GameError(
+            f"Brutal Strike comes at Barbarian level 9: {scene.actor.name} doesn't have it. "
+            "Nothing was spent."
+        )
+    has, most = brutal_strike_choice(scene.features)
+    blows = tuple(blow for blow in has if blow.partition("-")[0] in said)
+    if not blows or len(blows) > most:
+        names = ", ".join(blow.replace("-", " ").title() for blow in has)
+        raise GameError(
+            f"Nothing was spent. A Brutal Strike takes {'one or two' if most > 1 else 'one'} of "
+            f"these as `option`: {names}."
+        )
+    reckless = None if scene.actor.reckless else "reckless attack"
+    return replace(request, action="attack", feature=reckless, option=None), blows
 
 
 def _riding(request: Request, scene: Scene) -> tuple[Request, str | None]:
@@ -953,15 +983,6 @@ def _check_usable(slug: str, request: Request, scene: Scene) -> None:
     if slug not in scene.features:
         return  # the engine says that the character doesn't have it
     feature = srd.lookup("features", slug)
-    called = feature.name
-    if len(feature.activities) > 1 and request.option:
-        called = request.option.partition(" (")[0]
-    if srd.key(called).replace(" ", "-") in _NO_PLACE:
-        instead = " Reckless Attack they do play." if "brutal" in srd.key(called) else ""
-        raise GameError(
-            f"These fights don't play {called}, and no other tool can. Nothing was spent: say so, "
-            f"and let the player choose something else.{instead}"
-        )
     if slug in _BY_ITSELF:
         raise GameError(f"{feature.name} is no action. {_BY_ITSELF[slug]}.")
     if not feature.activities:

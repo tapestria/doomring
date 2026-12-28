@@ -5,11 +5,12 @@ only from the ones before it:
 2. ``live_state``
 3. ``roster``
 4. ``feature_damage``
-5. ``targeting``
-6. ``dnd5e_engine.views``, which is outside this package because hosts import from it
-7. ``effect_projection``
-8. ``area_aiming``
-9. ``event_folding``
-10. ``monster_planning``
+5. ``brutal_strike``
+6. ``targeting``
+7. ``dnd5e_engine.views``, which is outside this package because hosts import from it
+8. ``effect_projection``
+9. ``area_aiming``
+10. ``event_folding``
+11. ``monster_planning``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

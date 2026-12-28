@@ -32,9 +32,9 @@ async def _hide(player: Player, **how: Any) -> str:
     return text
 
 
-async def test_a_hide_with_the_bonus_action_leaves_the_action(player: Player, dice: Dice) -> None:
-    """SRD 5.2 Cunning Action: "you can take one of the following actions as a Bonus Action:
-    Dash, Disengage, or Hide"."""
+async def test_a_hide_takes_the_action_or_a_rogues_bonus_action(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Hide: "With the Hide action, you try to hide yourself." Cunning Action: "you can
+    take one of the following actions as a Bonus Action: Dash, Disengage, or Hide"."""
     for seed in range(1, 20):
         dice(seed)
         text = await _hide(player, bonus_action=True)
@@ -43,9 +43,12 @@ async def test_a_hide_with_the_bonus_action_leaves_the_action(player: Player, di
     else:
         pytest.fail("Finn never hid")
     assert "has action, 30 ft of movement, reaction left" in text
-    assert "Hide takes an action" not in text
     dice(seed)
-    assert "leave the action of this turn unused" in await _hide(player)
+    assert "has bonus action, 30 ft of movement, reaction left" in await _hide(player)
+    text = await no_act(player, "attack", weapon="shortbow", targets=["Commoner"])
+    assert "nothing was spent" in text.lower()
+    # What is left of the turn can still try again.
+    assert "(stealth) check" in await act(player, "hide", bonus_action=True)
 
 
 # ── on fire ──────────────────────────────────────────────────────────────────
@@ -115,24 +118,19 @@ async def test_help_without_a_word_still_makes_the_dying_stable(player: Player, 
 
 # ── what the start of a fight says of Reactions ──────────────────────────────
 
-HALVES = "half of the damage told"
-
 
 @pytest.mark.parametrize(
-    ("levels", "subclass", "names", "halved"),
+    ("levels", "subclass", "names"),
     [
-        ({"barbarian": 10}, "berserker", "Retaliation", ""),
-        ({"bard": 7}, "college-of-lore", "Countercharm or Cutting Words", ""),
-        ({"monk": 4}, "warrior-of-the-open-hand", "Slow Fall", ""),
-        ({"rogue": 5}, "thief", "Uncanny Dodge", "Uncanny Dodge"),
-        ({"ranger": 15}, "hunter", "Superior Hunter's Defense", "Superior Hunter's Defense"),
+        ({"barbarian": 10}, "berserker", "Retaliation"),
+        ({"bard": 7}, "college-of-lore", "Countercharm or Cutting Words"),
+        ({"monk": 4}, "warrior-of-the-open-hand", "Slow Fall"),
     ],
 )
 async def test_each_reaction_is_told_by_its_own_text(
-    player: Player, levels: dict[str, int], subclass: str, names: str, halved: str
+    player: Player, levels: dict[str, int], subclass: str, names: str
 ) -> None:
-    """SRD 5.2 Retaliation: "you can take a Reaction to make one melee attack"; Uncanny Dodge:
-    "halve the attack's damage against you (round down)"."""
+    """SRD 5.2 Retaliation: "you can take a Reaction to make one melee attack"."""
     hero = FINN | {"class_levels": levels, "subclass": subclass, "equipment": ["shortbow"]}
     await player.begin(hero)
     text = await fight(player, "ogre", feet=60)
@@ -140,9 +138,6 @@ async def test_each_reaction_is_told_by_its_own_text(
     for name in names.split(" or "):
         assert name in text
     assert "play it from its text" in text
-    assert (HALVES in text) == bool(halved)
-    if halved:
-        assert f"{halved} gives back {HALVES}, rounded up" in text
 
 
 # ── rulings ──────────────────────────────────────────────────────────────────

@@ -93,6 +93,7 @@ def apply_damage(
     rolls: Mapping[str, RolledDice] | None = None,
     sneak_attack_type: str | None = None,
     frenzy_type: str | None = None,
+    brutal_type: str | None = None,
     attack: AttackKind | None = None,
     evaded: bool = False,
     potent_cantrip: bool = False,
@@ -130,7 +131,8 @@ def apply_damage(
 
     ``sneak_attack_type`` — the damage type Sneak Attack's dice were added to,
     ``None`` when none were (``DamageApplied.sneak_attack``). ``frenzy_type``
-    is the same for Frenzy's (``DamageApplied.frenzy``).
+    and ``brutal_type`` are the same for Frenzy's (``DamageApplied.frenzy``) and Brutal
+    Strike's (``DamageApplied.brutal_strike``).
 
     ``attack`` is the kind of the attack roll that hit, ``None`` for any other damage:
     a Reaction may answer it (``ctx.damage_reaction``) before anything of the target's
@@ -172,12 +174,16 @@ def apply_damage(
     landing: dict[str, int] = {}
     if ctx.damage_reaction is not None:
         landing = {kind: rolled[kind] for kind, amount in dealt if amount}
-        reduction = ctx.damage_reaction(target, landing, attack) if landing else None
+        resisted = frozenset(
+            kind
+            for kind, amount in dealt
+            if amount and "resistance" in _adjustments(kind, resistances, (), ())
+        )
+        reduction = ctx.damage_reaction(target, landing, resisted, attack) if landing else None
     if reduction is not None:
-        less = reduction.amount
-        for kind, amount in landing.items():
-            rolled[kind] = max(0, amount - less)
-            less = max(0, less - amount)
+        rolled |= reduction.left
+        if reduction.resists is not None:
+            resistances.add(reduction.resists)
         dealt = modified()
     total_dealt = sum(amount for _, amount in dealt)
     held_on = _undead_fortitude_holds(target, dealt, ctx, is_crit=is_crit, knock_out=knock_out)
@@ -196,6 +202,7 @@ def apply_damage(
                 roll=roll.as_damage_roll() if roll is not None else None,
                 sneak_attack=srd_type == sneak_attack_type,
                 frenzy=srd_type == frenzy_type,
+                brutal_strike=srd_type == brutal_type,
                 adjustments=[
                     *(("evasion",) if evaded else ()),
                     *_adjustments(srd_type, resistances, immunities, vulnerabilities),
@@ -209,7 +216,7 @@ def apply_damage(
     if (
         reduction is not None
         and reduction.none_left is not None
-        and reduction.amount >= sum(landing.values())
+        and not any(reduction.left.values())
     ):
         reduction.none_left()
     return total_dealt

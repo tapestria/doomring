@@ -29,17 +29,18 @@ AttackKind = Literal["melee", "ranged"]
 
 
 class DamageReduction(NamedTuple):
-    """What a Reaction to damage does to it: ``amount`` off the total, and what follows
-    when that leaves none."""
+    """What a Reaction to damage does to it: what it leaves of each type, the type it gives
+    Resistance to, and what follows when none is left."""
 
-    amount: int
+    left: Mapping[str, int]
+    resists: str | None = None
     none_left: Callable[[], None] | None = None
 
 
-#: ``(target, the damage of each type that is about to hurt it, the attack's kind)`` to
-#: what the target's Reaction takes off, ``None`` for nothing.
+#: ``(target, the damage of each type that is about to hurt it, those of the types it has
+#: Resistance to, the attack's kind)`` to what the target's Reaction does, ``None`` for nothing.
 type DamageReaction = Callable[
-    [Combatant, Mapping[str, int], AttackKind | None], DamageReduction | None
+    [Combatant, Mapping[str, int], frozenset[str], AttackKind | None], DamageReduction | None
 ]
 
 
@@ -736,6 +737,12 @@ class ActivityResolutionContext:
     affinity: tuple[str, int] | None = None
     # The dice and the damage type that the first hit adds (Divine Strike, Primal Strike).
     strike: tuple[str, str] | None = None
+    # The dice a Brutal Strike adds, when the attacker chose this attack for it. The resolver
+    # marks ``"brutal_roll"`` in ``spent_once`` when the roll was one, ``"brutal_hit"`` when it hit.
+    brutal_dice: str | None = None
+    # The lowest a damage die counts in the attack whose damage a spell such as Divine Smite
+    # adds to: Great Weapon Fighting's 3.
+    attack_die_floor: int | None = None
     # What each creature this resolution restores Hit Points to regains on top. SRD
     # 5.2 Disciple of Life: "The additional Hit Points equal 2 plus the spell slot's
     # level." The orchestrator sets it for a spell cast with a slot, and only then.

@@ -217,6 +217,8 @@ class _LiveCombat:
     # Whether each legendary creature takes its action by itself as a turn ends, before the
     # next one begins (``start_combat``).
     plays_legendary_actions: bool = False
+    # Whether a Hide without ``use_bonus_action`` spends the Action (``start_combat``).
+    hide_takes_action: bool = False
     # SRD §Reactions / one-round buffs — a reaction-applied effect (Shield)
     # fires DURING another actor's turn, so the generic caster-turn-end
     # duration tick (``_tick_durations_at_turn_end``) won't recur until the

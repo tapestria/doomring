@@ -531,6 +531,8 @@ class DamageApplied(BaseModel):
     # SRD 5.2 Frenzy: whether its dice are among this damage's, added by itself
     # like Sneak Attack's.
     frenzy: bool = False
+    # SRD 5.2 Brutal Strike: whether its dice are among this damage's.
+    brutal_strike: bool = False
     # What of the target's own changed ``amount``, in the order it was applied: a save's
     # damage halved or avoided by Evasion, halved by Resistance, doubled by Vulnerability,
     # nothing left by Immunity.
@@ -616,6 +618,8 @@ class ConditionApplied(BaseModel):
     type: Literal["condition_applied"] = "condition_applied"
     target_id: str
     condition: ConditionType
+    # For Prone: the creature in whose space it ended its turn, when that is why.
+    in_the_space_of: str | None = None
 
 
 class ConditionRemoved(BaseModel):
@@ -865,6 +869,12 @@ class AttackFailed(BaseModel):
         # SRD 5.2 Reckless Attack is decided "When you make your first attack
         # roll on your turn".
         "not_first_attack",
+        # SRD 5.2 Brutal Strike: "If you use Reckless Attack", "on one Strength-based attack
+        # roll of your choice on your turn", and "one Brutal Strike effect" before Barbarian 17.
+        "not_reckless",
+        "no_strength_attack",
+        "used_this_turn",
+        "one_effect",
         # The attack named a feature the attacker does not have.
         "feature_not_granted",
         # SRD 5.2 Bardic Inspiration — the attack asked to redeem a die
@@ -978,14 +988,15 @@ class ReactionTriggered(BaseModel):
 class DamageReduced(BaseModel):
     """A Reaction took ``amount`` off damage, before Resistance: ``damage_before`` became
     ``damage_left``, over all its types. SRD 5.2 Deflect Attacks: "The reduction equals
-    1d10 plus your Dexterity modifier and Monk level." The ``DamageApplied`` that follow
-    are of what is left; their ``roll`` is still the whole."""
+    1d10 plus your Dexterity modifier and Monk level." Uncanny Dodge halves, with no
+    ``roll``. The ``DamageApplied`` that follow are of what is left; their ``roll`` is still
+    the whole."""
 
     type: Literal["damage_reduced"] = "damage_reduced"
     target_id: str
     source_id: str
     amount: int
-    roll: DamageRoll
+    roll: DamageRoll | None = None
     damage_before: int
     damage_left: int
 

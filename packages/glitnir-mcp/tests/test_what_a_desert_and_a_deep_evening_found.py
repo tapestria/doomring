@@ -14,6 +14,13 @@ from tests.conftest import BROM, MIRA, Player
 from tests.test_class_features import FINN, SHRIEKER, crush
 from tests.test_told_in_a_fight import CLERIC, Dice, turn_of
 
+REPELS = MIRA | {
+    "class_levels": {"warlock": 2},
+    "subclass": None,
+    "spells": ["hex", "eldritch blast"],
+    "choices": ["repelling blast"],
+}
+
 
 async def act(player: Player, action: str, **rest: Any) -> str:
     return await player.play("fight_action", action=action, **rest)
@@ -253,18 +260,34 @@ async def test_a_trait_that_gives_advantage_is_no_ruling(player: Player) -> None
     assert "It can't give Advantage, Disadvantage or a bonus" in text
 
 
-async def test_what_no_fight_asks_about_is_said_as_it_starts(player: Player) -> None:
-    rogue = FINN | {"class_levels": {"rogue": 5}}
-    warlock = MIRA | {
-        "class_levels": {"warlock": 2},
-        "subclass": None,
-        "spells": ["hex", "eldritch blast"],
-        "choices": ["repelling blast"],
-    }
-    await player.begin(rogue, warlock)
-    text = await fight(player, "ogre", feet=60)
-    assert "Finn: no fight stops to ask about Uncanny Dodge" in text
-    assert "the push of Repelling Blast isn't played" in text
+async def test_repelling_blast_pushes_unless_the_player_holds_it_back(
+    player: Player, dice: Dice
+) -> None:
+    """SRD 5.2: "you can push the creature up to 10 feet straight away from you"."""
+    pushed = {}
+    for held in (False, True):
+        for seed in range(1, 40):
+            dice(seed)
+            await player.begin(REPELS)
+            text = await fight(player, SHRIEKER, feet=20)
+            assert "`spare` names whom the player doesn't want to push" in text
+            await turn_of(player, "Mira")
+            blast = {"spell": "eldritch blast", "targets": ["Shrieker Fungus 1"]}
+            text = await act(
+                player, "cast_spell", **blast, **({"spare": blast["targets"]} if held else {})
+            )
+            if "hits" in text:
+                break
+        pushed[held] = "Shrieker Fungus 1 is pushed 10 ft" in text
+    assert pushed == {False: True, True: False}
+
+
+async def test_repelling_blast_is_nothing_to_use_by_itself(player: Player) -> None:
+    await player.begin(REPELS)
+    await fight(player, "ogre", feet=60)
+    await turn_of(player, "Mira")
+    refused = await no_act(player, "use_feature", feature="repelling blast")
+    assert "It counts by itself with Eldritch Blast" in refused
 
 
 # ── an Opportunity Attack that nobody wanted ─────────────────────────────────
@@ -398,3 +421,24 @@ async def test_a_curse_moves_on_from_the_fallen_without_a_slot(player: Player) -
     await act(player, "end_turn")
     await turn_of(player, "Mira")
     assert "Mira casts Hex with a level 3 slot." in await curse(3)
+
+
+async def test_a_frightened_monster_comes_no_nearer(player: Player, dice: Dice) -> None:
+    """An Ogre 30 feet from Mira has a Greatclub and Javelins, and walks up to her unafraid."""
+    await player.begin(MIRA | {"class_levels": {"wizard": 5}, "spells": ["fear"]})
+    for feared in (False, True):
+        dice(1)
+        await player.play(
+            "start_fight", map="open-field", monsters=["ogre"], distance_ft=30, surprised="foes"
+        )
+        assert "30 ft away" in await turn_of(player, "Mira")
+        if feared:
+            # The end of the turn too: nothing is left to do in it.
+            text = await act(player, "cast_spell", spell="fear", targets=["Ogre 1"])
+            assert "Ogre 1 is now frightened." in text
+        else:
+            text = await act(player, "end_turn")
+        assert "Ogre 1 attacks Mira" in text
+        assert ("Ogre 1 moves" in text) is not feared
+        await player.play("end_fight")
+        await player.play("take_rest", kind="long")

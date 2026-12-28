@@ -5,6 +5,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Uncanny Dodge (Rogue 5) and Superior Hunter's Defense (Hunter 15) are asked about through
+  `choose_reaction`, and are in `REACTION_FEATURES`. Uncanny Dodge comes with the trigger
+  `"damaged_by_attack"` and halves the whole attack, rounded down and before Resistance. Superior Hunter's
+  Defense comes with `"damaged"` and gives Resistance to one type until the current turn ends.
+- An effect with the flag `until_end_of_turn` ends with the turn it was applied in, whoever's it is.
+- Repelling Blast: every beam of an Eldritch Blast that hits pushes a Large or smaller creature 10 feet
+  straight away from the caster. `PlayerIntent.excluded_target_ids` names whom the caster doesn't push.
+- `start_combat(hide_takes_action=True)`: the Hide action spends the Action, as the SRD has it. Without it
+  Hide stays free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
+- `PlayerIntent.brutal_strike` makes an `attack` a Brutal Strike (Barbarian 9), with Reckless Attack in the
+  same intent or in force already: no Advantage, 1d10 more damage on a hit (2d10 at level 17,
+  `DamageApplied.brutal_strike`), and the effects it names: `forceful-blow`, with `target_zone_id` for the
+  way after it, `hamstring-blow`, and from level 13 `staggering-blow` and `sundering-blow`. `AttackFailed`
+  has the new reasons `not_reckless`, `no_strength_attack`, `used_this_turn` and `one_effect`.
+
+### Fixed
+
+- A Frightened creature that the engine plays takes no step nearer to what it fears: not to attack, not
+  with a Dash and not in flight. It attacks from where it stands, or somebody it reaches another way.
+  A `move` intent kept to that already.
+- Great Weapon Fighting counts for the dice of Divine Smite, Searing Smite and Shining Smite as they hit,
+  which their text calls damage "from the attack".
+- Who ends a turn in the space of another living creature falls Prone, unless it is Tiny or the larger of
+  the two, or one of them is a swarm. `ConditionApplied.in_the_space_of` names the other. This happens when
+  something stops a creature on its way through an ally's space, as webs do.
+
+### Changed
+
+- `DamageReduced.roll` is `None` for Uncanny Dodge, which rolls nothing.
+
 ## [0.15.0]
 
 Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors

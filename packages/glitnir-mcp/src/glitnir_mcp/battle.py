@@ -85,7 +85,7 @@ class _AskedError(Exception):
 
 # Raise it with any change to how a fight plays that no version number shows, so that
 # a fight recorded before the change is closed and not played on differently.
-_PLAYS = "5"
+_PLAYS = "6"
 
 
 def rules_version() -> str:
@@ -397,6 +397,7 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
         active_effects=[effect.model_copy(deep=True) for effect in fight.effects],
         choose_reaction=answers,
         plays_legendary_actions=True,
+        hide_takes_action=True,
     )
     with _released_on_error(started.handle):
         battle = _seated(fight, started.handle, answers, keeps=keeps)

@@ -5,12 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## Unreleased
 
-Shorter replies in a fight, by about three tenths, and faster ones.
+More rules that a fight plays by itself, such as Uncanny Dodge and Brutal Strike. The replies in a fight are
+shorter, by about three tenths, and come faster.
+
+A fight that is open during the update is closed once, because it can't be played on by other rules.
+The characters keep the Hit Points, spell slots and items they had after the last action.
+
+### Added
+
+- A fight stops and asks about Uncanny Dodge and Superior Hunter's Defense, as it does about Shield. The
+  start of a fight no longer says how to work them out with rulings.
+- Eldritch Blast pushes whom it hits when the Warlock has Repelling Blast. `spare` on `fight_action` names
+  whom the player doesn't want to push.
+- Brutal Strike and Improved Brutal Strike: `attack` with "brutal strike" as `feature` and Forceful Blow,
+  Hamstring Blow, Staggering Blow or Sundering Blow as `option`. A fight with a Barbarian of level 9 begins
+  by saying so.
 
 ### Changed
 
+- Hide spends the action of the turn, so a hero who hides attacks on a later turn. A Rogue's Cunning
+  Action hides with the Bonus Action, as before. The reply no longer asks to leave the action unused.
 - A reply in a fight draws the map when somebody moved or joined, and once a round in any case. Otherwise
   it says that the places are unchanged and that `get_campaign` shows the map. The lines below still say
   where everyone stands, in every reply.
@@ -23,6 +39,14 @@ Shorter replies in a fight, by about three tenths, and faster ones.
   after hundreds of actions.
 - A fight that nobody played on for six hours leaves the server's memory with the next fight that comes in.
   It goes on from its record, as after a restart.
+
+### Fixed
+
+- A Frightened monster doesn't come nearer to whom it fears.
+- Great Weapon Fighting lifts the dice of Divine Smite, Searing Smite and Shining Smite too.
+- Whoever is stopped in the space of another, by webs for example, and ends the turn there falls Prone,
+  and the reply says why.
+- A Dragon Orb has 7 charges, which its spells spend, and gets 1d4 + 3 of them back at dawn.
 
 ## [0.18.0]
 

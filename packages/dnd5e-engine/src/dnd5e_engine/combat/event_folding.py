@@ -35,11 +35,13 @@ from dnd5e_engine.activities.effects import (
     hides_until_it_acts,
     is_condition_immune,
     opens_to_attack,
+    passive_effect_to_active_effect,
 )
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.activities.save import deal_failed_save_damage, spell_save_dc
 from dnd5e_engine.areas import area_template, template_placed
+from dnd5e_engine.combat.brutal_strike import STAGGERED, SUNDERED
 from dnd5e_engine.combat.effect_projection import (
     _avoided_with_advantage,
     _build_hydration_payload,
@@ -161,7 +163,12 @@ from dnd5e_engine.spellcasting import (
 )
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.conditions import ActiveCondition
-from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration, EffectSource
+from dnd5e_engine.types.effects import (
+    UNTIL_END_OF_TURN,
+    ActiveEffect,
+    ActiveEffectDuration,
+    EffectSource,
+)
 
 # The name hosts know these messages by, whichever module of the combat loop logs them.
 _LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
@@ -574,7 +581,13 @@ def _fold_condition_onto_combatant(
     _end_what_incapacitation_ends(live, entity_id, condition)
 
 
-def _emit_condition_applied(live: _LiveCombat, target: Combatant, condition: ConditionType) -> bool:
+def _emit_condition_applied(
+    live: _LiveCombat,
+    target: Combatant,
+    condition: ConditionType,
+    *,
+    in_the_space_of: str | None = None,
+) -> bool:
     """Emit ``ConditionApplied`` for a condition an action applies (Shove's
     Prone, Hide's Invisible) unless the target is immune — SRD 5.2: "If you
     have Immunity to a damage type or a condition, it doesn't affect you in any
@@ -586,7 +599,12 @@ def _emit_condition_applied(live: _LiveCombat, target: Combatant, condition: Con
             "condition_immune_suppressed status=%s target_id=%s", condition, target.entity_id
         )
         return False
-    _emit(live, ConditionApplied(target_id=target.entity_id, condition=condition))
+    _emit(
+        live,
+        ConditionApplied(
+            target_id=target.entity_id, condition=condition, in_the_space_of=in_the_space_of
+        ),
+    )
     return True
 
 
@@ -1081,9 +1099,9 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     _publish(live, event)
     _show_who_acted(live, event, dealer_id)
 
-    if isinstance(event, AttackRolled):
+    if isinstance(event, (AttackRolled, SaveRolled, ConcentrationCheck)):
         for effect in list(live.active_effects.get(event.target_id, [])):
-            if opens_to_attack(effect):
+            if _ends_with(event, effect):
                 _expire_effect(live, effect, "expended")
         return
 
@@ -1132,12 +1150,12 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
 
     if isinstance(event, EffectApplied):
         _emit_apply_effect_applied(live, event)
-        _note_guiding_bolt(live, event.effect.target_id)
+        _note_what_a_roll_ends(live, event.effect.target_id)
         return
 
     if isinstance(event, EffectExpired):
         _emit_apply_effect_expired(live, event)
-        _note_guiding_bolt(live, event.target_id)
+        _note_what_a_roll_ends(live, event.target_id)
         _restore_withheld_movement(live, event.target_id)
         return
 
@@ -1179,12 +1197,30 @@ def _show_who_acted(live: _LiveCombat, event: CombatEvent, dealer_id: str | None
             _end_hold(live, identity, spec, reason="expended")
 
 
-def _note_guiding_bolt(live: _LiveCombat, target_id: str) -> None:
-    """Copy onto the creature whether it bears Guiding Bolt's effect."""
+def _ends_with(event: AttackRolled | SaveRolled | ConcentrationCheck, effect: ActiveEffect) -> bool:
+    """Whether ``effect`` was for the next roll of that kind alone, on or by its target."""
+    if not isinstance(event, AttackRolled):
+        return effect.id == STAGGERED
+    others = effect.id == SUNDERED and _origin_entity(effect.origin) != event.attacker_id
+    return others or opens_to_attack(effect)
+
+
+def _note_what_a_roll_ends(live: _LiveCombat, target_id: str) -> None:
+    """Copy onto the creature what it bears that helps the next attack roll against it:
+    Guiding Bolt's effect, and Sundering Blow's."""
     target = _find_combatant(live, target_id)
-    lit = any(map(opens_to_attack, live.active_effects.get(target_id, [])))
-    if target is not None and target.lit_by_guiding_bolt is not lit:
-        _update_combatant(live, target_id, lit_by_guiding_bolt=lit)
+    borne = live.active_effects.get(target_id, [])
+    lit = any(map(opens_to_attack, borne))
+    sundered_by = tuple(
+        source
+        for effect in borne
+        if effect.id == SUNDERED and (source := _origin_entity(effect.origin)) is not None
+    )
+    if target is not None and (target.lit_by_guiding_bolt, target.sundered_by) != (
+        lit,
+        sundered_by,
+    ):
+        _update_combatant(live, target_id, lit_by_guiding_bolt=lit, sundered_by=sundered_by)
 
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
@@ -1198,6 +1234,7 @@ _LASTS_THIS_TURN: Final[Mapping[str, Any]] = {
     "steady_aim": False,
     "speed_held": False,
     "frenzy_ready": False,
+    "brutal_strike_used_this_turn": False,
     "strike_spent_this_turn": False,
     "stunning_strike_used_this_turn": False,
     "open_hand_on": None,
@@ -2910,10 +2947,20 @@ def _end_polymorph_on_depletion(live: _LiveCombat, target_id: str) -> None:
 # Deflect Energy (Monk 13) is Deflect Attacks "against attacks that deal any damage type".
 _DEFLECT_ATTACKS: Final = "deflect-attacks"
 _DEFLECT_ENERGY: Final = "deflect-energy"
+_UNCANNY_DODGE: Final = "uncanny-dodge"
 _STONES_ENDURANCE: Final = "stones-endurance"
+_SUPERIOR_HUNTERS_DEFENSE: Final = "superior-hunters-defense"
 #: The features whose Reaction ``choose_reaction`` is asked about. ``use_feature``
 #: resolves none of them: they are taken as the damage lands, or not at all.
-REACTION_FEATURES: Final = frozenset({_DEFLECT_ATTACKS, _DEFLECT_ENERGY, _STONES_ENDURANCE})
+REACTION_FEATURES: Final = frozenset(
+    {
+        _DEFLECT_ATTACKS,
+        _DEFLECT_ENERGY,
+        _STONES_ENDURANCE,
+        _SUPERIOR_HUNTERS_DEFENSE,
+        _UNCANNY_DODGE,
+    }
+)
 _PHYSICAL: Final = frozenset({"bludgeoning", "piercing", "slashing"})
 # "a creature you can see within 5 feet of yourself if the attack was a melee attack or
 # ... within 60 feet of yourself ... if the attack was a ranged attack"
@@ -2921,13 +2968,16 @@ _THROWN_BACK_FT: Final[Mapping[AttackKind, int]] = {"melee": 5, "ranged": 60}
 
 
 def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | None:
-    """``ActivityResolutionContext.damage_reaction`` for what ``dealer`` deals: Deflect
-    Attacks and Stone's Endurance, offered to whom ``choose_reaction`` answers for."""
+    """``ActivityResolutionContext.damage_reaction`` for what ``dealer`` deals: the
+    ``REACTION_FEATURES``, offered to whom ``choose_reaction`` answers for."""
     if live.choose_reaction is None:
         return None
 
     def react(
-        target: Combatant, damage: Mapping[str, int], attack: AttackKind | None
+        target: Combatant,
+        damage: Mapping[str, int],
+        resisted: frozenset[str],
+        attack: AttackKind | None,
     ) -> DamageReduction | None:
         reactor = _find_combatant(live, target.entity_id)
         if reactor is None or not _can_take_a_reaction(reactor):
@@ -2941,8 +2991,17 @@ def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | N
             assert attack is not None
             return DamageReduction(
                 _reduce(live, reactor, _DEFLECT_ATTACKS, damage),
-                lambda: _throw_back(live, reactor.entity_id, dealer.entity_id, damage, attack),
+                none_left=lambda: _throw_back(
+                    live, reactor.entity_id, dealer.entity_id, damage, attack
+                ),
             )
+        if (
+            _UNCANNY_DODGE in granted
+            and attack is not None
+            and _combatant_can_see(live, reactor, dealer)
+            and _agreed(live, reactor, dealer, _UNCANNY_DODGE, damage)
+        ):
+            return DamageReduction(_halve(live, reactor, damage))
         if (
             _STONES_ENDURANCE in granted
             and _feature_uses_left(live, reactor, _STONES_ENDURANCE)
@@ -2950,6 +3009,17 @@ def _damage_reaction(live: _LiveCombat, dealer: Combatant) -> DamageReaction | N
         ):
             _increment_feature_use(live, reactor.entity_id, _STONES_ENDURANCE)
             return DamageReduction(_reduce(live, reactor, _STONES_ENDURANCE, damage))
+        # Of several types the player would choose the one that deals the most.
+        resists = max(damage.keys() - resisted, key=lambda kind: (damage[kind], kind), default=None)
+        if (
+            _SUPERIOR_HUNTERS_DEFENSE in granted
+            and resists is not None
+            and _agreed(
+                live, reactor, dealer, _SUPERIOR_HUNTERS_DEFENSE, {resists: damage[resists]}
+            )
+        ):
+            _take_resistance(live, reactor, resists)
+            return DamageReduction({}, resists=resists)
         return None
 
     return react
@@ -2969,7 +3039,9 @@ def _agreed(
                 reactor_id=reactor.entity_id,
                 spell_id=None,
                 slot_level=None,
-                trigger="damaged_by_attack" if feature_id == _DEFLECT_ATTACKS else "damaged",
+                trigger="damaged_by_attack"
+                if feature_id in (_DEFLECT_ATTACKS, _UNCANNY_DODGE)
+                else "damaged",
                 triggering_actor_id=dealer.entity_id,
                 feature_id=feature_id,
                 damage=dict(damage),
@@ -2981,11 +3053,7 @@ def _agreed(
     )
 
 
-def _reduce(
-    live: _LiveCombat, reactor: Combatant, feature_id: str, damage: Mapping[str, int]
-) -> int:
-    """Take ``reactor``'s Reaction and roll what ``feature_id`` takes off ``damage``: the
-    amount its data has as a heal of its user."""
+def _react(live: _LiveCombat, reactor: Combatant, feature_id: str) -> None:
     _update_combatant(live, reactor.entity_id, reaction_available=False)
     _emit(
         live,
@@ -2993,6 +3061,63 @@ def _reduce(
             actor_id=reactor.entity_id, reaction_name=feature_id, trigger_event_uuid=""
         ),
     )
+
+
+def _halve(live: _LiveCombat, reactor: Combatant, damage: Mapping[str, int]) -> dict[str, int]:
+    """SRD 5.2 Uncanny Dodge: "you can take a Reaction to halve the attack's damage against
+    you (round down)". The whole is rounded and not each type, so of two odd types the first
+    keeps its odd point."""
+    _react(live, reactor, _UNCANNY_DODGE)
+    before = sum(damage.values())
+    over = before // 2 - sum(amount // 2 for amount in damage.values())
+    left = {}
+    for kind, amount in damage.items():
+        extra = min(over, amount % 2)
+        left[kind] = amount // 2 + extra
+        over -= extra
+    _emit(
+        live,
+        DamageReduced(
+            target_id=reactor.entity_id,
+            source_id=_UNCANNY_DODGE,
+            amount=before - before // 2,
+            damage_before=before,
+            damage_left=before // 2,
+        ),
+    )
+    return left
+
+
+def _take_resistance(live: _LiveCombat, reactor: Combatant, damage_type: str) -> None:
+    """SRD 5.2 Superior Hunter's Defense: "give yourself Resistance to that damage and any
+    other damage of the same type until the end of the current turn"."""
+    _react(live, reactor, _SUPERIOR_HUNTERS_DEFENSE)
+    feature = get_lib_loader().get_feature(_SUPERIOR_HUNTERS_DEFENSE)
+    [resistance] = [
+        effect
+        for effect in (feature.passive_effects if feature is not None else ())
+        if any(change.value == damage_type for change in effect.changes)
+    ]
+    effect = passive_effect_to_active_effect(
+        resistance,
+        target_id=reactor.entity_id,
+        caster_id=reactor.entity_id,
+        ctx=_own_feature_context(live, reactor, reactor, _SUPERIOR_HUNTERS_DEFENSE),
+        extra_flags={UNTIL_END_OF_TURN: True},
+    )
+    # The data counts one turn of the bearer, which would hold until the end of its next.
+    _emit(
+        live,
+        EffectApplied(effect=effect.model_copy(update={"duration": ActiveEffectDuration()})),
+    )
+
+
+def _reduce(
+    live: _LiveCombat, reactor: Combatant, feature_id: str, damage: Mapping[str, int]
+) -> dict[str, int]:
+    """Take ``reactor``'s Reaction, roll what ``feature_id`` takes off ``damage``, the
+    amount its data has as a heal of its user, and return what is left of each type."""
+    _react(live, reactor, feature_id)
     ctx = _own_feature_context(live, reactor, reactor, feature_id)
     [heal] = [a for a in _feature_activities(feature_id) if isinstance(a, HealActivity)]
     rolled = rolled_damage_part(resolve_damage_block(heal.healing, ctx), live.rng)
@@ -3009,7 +3134,11 @@ def _reduce(
             damage_left=max(0, before - less),
         ),
     )
-    return less
+    left = {}
+    for kind, amount in damage.items():
+        left[kind] = max(0, amount - less)
+        less = max(0, less - amount)
+    return left
 
 
 def _throw_back(

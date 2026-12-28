@@ -1,8 +1,8 @@
 # Reactions
 
 Opportunity attacks happen by themselves. For Shield and Counterspell the host has two
-ways: answer when the engine asks, or arm the spell in advance. Deflect Attacks and
-Stone's Endurance are only asked about.
+ways: answer when the engine asks, or arm the spell in advance. Deflect Attacks, Uncanny
+Dodge, Stone's Endurance and Superior Hunter's Defense are only asked about.
 
 ## Asked at the moment
 
@@ -23,9 +23,9 @@ started = await start_combat(..., choose_reaction=choose)
 | `"hit_by_attack"` | An attack roll has hit and Shield's +5 to AC turns it into a miss. Never for a natural 20. `attack_total` and `armor_class` say by how much |
 | `"targeted_by_magic_missile"` | Magic Missile is cast at the creature |
 | `"cast_spell"` | An enemy within Counterspell's range, in sight, casts `triggering_spell_id`: a character's cast, or a monster's from its stat block unless that says "requiring no spell components" |
-| `"damaged_by_attack"` | The damage of an attack that hit is about to land on a Monk with Deflect Attacks: some of it Bludgeoning, Piercing or Slashing, or any type with Deflect Energy. `damage` has each type |
+| `"damaged_by_attack"` | The damage of an attack that hit is about to land on a Monk with Deflect Attacks: some of it Bludgeoning, Piercing or Slashing, or any type with Deflect Energy. `damage` has each type. Also about to land on a Rogue with Uncanny Dodge who sees the attacker: yes halves it |
 | `"attack_deflected"` | Nothing was left of that damage, and the Monk has a Focus Point to throw it back. `target_ids` are the creatures it can hit, the attacker first and an Undead turned by the Monk's side last |
-| `"damaged"` | Any damage is about to land on a Goliath with a use of Stone's Endurance left |
+| `"damaged"` | Any damage is about to land on a Goliath with a use of Stone's Endurance left, or on a Hunter with Superior Hunter's Defense that doesn't resist it: `damage` is then the one type that the Resistance would be to, the one that deals the most |
 
 The first three offer a spell (`spell_id`), the others a feature (`feature_id`). An
 answer to `"attack_deflected"` can be one of its `target_ids`; a plain yes means the first.
@@ -109,7 +109,7 @@ entity_id, hold=True)` has the creature make none until it is called with `hold=
 ## Known limits
 
 - A readied Shield doesn't answer a spell attack; one chosen at the moment does.
-- Only these two spells and three features (`REACTION_FEATURES`) can be chosen. Hellish Rebuke is cast on its caster's next
+- Only these two spells and the five features of `REACTION_FEATURES` can be chosen. Hellish Rebuke is cast on its caster's next
   turn, against a creature that damaged it, and the Reactions in monsters' stat blocks
   (Parry, a Mage's Protective Magic) don't happen.
 

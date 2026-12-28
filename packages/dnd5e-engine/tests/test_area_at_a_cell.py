@@ -164,8 +164,14 @@ def test_web_restrains_and_burns_nobody() -> None:
         monster_turn(handle)
     failed = [e.target_id for e in events(live, SaveRolled) if not e.succeeded]
     assert failed
-    caught = events(live, ConditionApplied)
-    assert [(e.target_id, e.condition) for e in caught] == [(i, "restrained") for i in failed]
+    caught = [e for e in events(live, ConditionApplied) if e.condition == "restrained"]
+    assert [e.target_id for e in caught] == failed
+    # Whom the webs stop in the space of an ally ends the turn there: SRD 5.2 "you have the
+    # Prone condition".
+    [fallen] = [e for e in events(live, ConditionApplied) if e.condition == "prone"]
+    assert fallen.target_id in failed
+    assert fallen.in_the_space_of is not None
+    assert live.actor_zone[fallen.target_id] == live.actor_zone[fallen.in_the_space_of]
     assert events(live, DamageApplied) == []
 
 

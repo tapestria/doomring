@@ -164,6 +164,8 @@ Reaction would do and what it costs. The player decides, and `fight_action` with
 | Shield | An attack roll has hit, and 5 more Armor Class would make it a miss. Not for a natural 20, or a roll that hits anyway. Also when Magic Missile is cast at the character |
 | Counterspell | A foe within 60 feet that the character can see casts a spell, on its turn or as a Legendary Action. The question names the spell |
 | Deflect Attacks (Monk 3) | An attack has hit, and part of its damage is Bludgeoning, Piercing or Slashing. From level 13 (Deflect Energy) of any type. When nothing is left of the damage, the fight asks again whether to throw it back for a Focus Point: `react` alone means the attacker, and `targets` can name another creature the question lists |
+| Uncanny Dodge (Rogue 5) | An attack of somebody the character can see has hit. `react` halves its damage, rounded down |
+| Superior Hunter's Defense (Hunter 15) | Damage is about to land that the character has no Resistance to. `react` gives the Resistance until the turn ends, for one type: the one that deals the most |
 | Stone's Endurance (Goliath) | Damage of any kind is about to land, and a use is left. Not for damage dealt with [`make_ruling`](#rulings) |
 
 Nobody is asked who has no slot, free cast or use left, has used the Reaction or is Incapacitated,
@@ -203,6 +205,7 @@ their own way:
 | Patient Defense, Step of the Wind | `use_feature`. Free, or with `option` "Focus Point" for the stronger form |
 | Steady Aim | `use_feature`, before moving. Advantage on the next attack roll, and no movement this turn |
 | Reckless Attack | `attack` with it as `feature`, for the first attack of the turn |
+| Brutal Strike | `attack` with it as `feature` and its effect as `option`: with the first attack, which is then a Reckless Attack too, or a later one of that turn. From level 17 `option` can name two effects. `cell` is where to follow a Forceful Blow |
 | Frenzy | By itself, after a Reckless Attack while raging |
 | Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
@@ -846,7 +849,6 @@ once it is made anew.
 
 ## What isn't covered
 
-- Brutal Strike and Improved Brutal Strike. A fight refuses them before anything is spent.
 - Parts of the class features a fight does play: Step of the Wind takes no other creature along and
   doubles no jump; Stunning Strike doesn't follow an Opportunity Attack; Open Hand Technique's Push
   goes the whole 15 feet, or as far as there is room; a Sacred Weapon sheds no light, can't be ended
@@ -859,8 +861,6 @@ once it is made anew.
   only attack: it ends the turn. The SRD sets no such order. The turn goes on after an Attack action
   with several attacks, and after a hit that a spell such as Divine Smite can follow.
 - Alert's swap of Initiative with an ally, and Tactical Shift's move without Opportunity Attacks.
-- The action that Hide takes: the reply says to leave it unused. Only a Rogue's Cunning Action pays
-  for it, with the Bonus Action.
 - How big a creature is that someone grapples or shoves, and the free hand that a Grapple needs. The SRD's
   limit is one size larger than the attacker.
 - How far Etherealness and Pass without Trace reach, and at what level Etherealness takes others along.
@@ -871,10 +871,11 @@ once it is made anew.
   attacks, and one with less runs away. Who can heal does so first, but only with a Bonus Action's
   spell. An ally whose Spirit Guardians was up before a creature was turned doesn't keep away from it.
 - All rays of a spell are aimed at once: those left over when their target falls are lost.
-- Ready actions, and Reactions other than [the four that a fight asks about](#reactions): Feather Fall,
-  Uncanny Dodge, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
+- Ready actions, and Reactions other than [those that a fight asks about](#reactions): Feather Fall,
+  Retaliation, the Reactions of monsters. The start of a fight names those of the heroes. A cast that
   would only waste its slot is refused.
-- The push of Repelling Blast, which the start of the fight says.
+- Agonizing Blast and Repelling Blast with another cantrip than Eldritch Blast. The start of a fight says
+  that it counts with that one, and how to push nobody.
 - What a monster does besides damage where its text isn't a plain condition. The reply [quotes
   it](#what-a-hit-does-besides-damage). The start of a fight quotes the traits that act by themselves,
   such as the Ghast's Stench.

@@ -47,6 +47,7 @@ TOP_LEVEL = {
     "WallSegment",
     "advance_monster_turn",
     "adjudicate",
+    "brutal_strike_choice",
     "build_party_member",
     "can_use_mastery",
     "cast_options",

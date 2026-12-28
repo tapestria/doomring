@@ -55,6 +55,12 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   immunity to conditions.
   Haste's additional action has no change at all.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
+- **Repelling Blast pushes once all beams are rolled, and the whole 10 feet (2026-12-27).**
+  SRD 5.2: "When you hit a Large or smaller creature with that cantrip, you can push the
+  creature up to 10 feet". A creature beside the caster still gives the second beam its
+  Disadvantage, nobody chooses 5 feet, and a readied Eldritch Blast pushes nobody. It goes
+  with Eldritch Blast alone, as the cantrip that was chosen isn't kept.
+  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_repel`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
   reads two item-change keys (`system.magicalBonus`, `system.properties`);
@@ -200,9 +206,6 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 
 ## Core combat rules not modelled (2026-08-22)
 
-- **Great Weapon Fighting doesn't lift the dice of Divine Smite (2026-12-27).** SRD 5.2
-  counts them among the attack's damage. The engine plays the smite as a cast of its own
-  after the hit, which knows neither the weapon nor the grip.
 - **An opportunity attack never Cleaves, takes a versatile weapon in two hands,
   or redeems a Bardic Inspiration die (2026-10-03, C24).** SRD 5.2 Cleave
   follows any melee hit with the weapon and Bardic Inspiration any failed D20
@@ -289,10 +292,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (2026-10-03, C24).** The trigger knows only Disengage, sight, Charmed and
   Incapacitated. Unmodelled: the Agile trait (Deer, Rat: "doesn't provoke an
   Opportunity Attack when it moves out of an enemy's reach"); "can't make
-  Opportunity Attacks" riders other than a monk's Addle (Shocking Grasp,
-  Improved Brutal Strike's Staggering Blow, Mace of Terror); moves "without
-  provoking Opportunity Attacks" (Tactical Shift, Cunning Strike's Withdraw,
-  Brutal Strike's Forceful Blow, Remarkable Athlete); Disadvantage on
+  Opportunity Attacks" riders other than a monk's Addle and a barbarian's
+  Staggering Blow (Shocking Grasp, Mace of Terror); moves "without
+  provoking Opportunity Attacks" but the one after a Forceful Blow (Tactical
+  Shift, Cunning Strike's Withdraw, Remarkable Athlete); Disadvantage on
   opportunity attacks against a creature (Hunter's Escape the Horde, Boots of
   Speed). Flyby and Nimble Escape are recorded under "Typed traits are
   hydrated".
@@ -625,16 +628,6 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   one cell wide, so a 5-ft-wide Lightning Bolt is treated as a 1-cell ray and a
   wider `template.width` is ignored.
   (`packages/dnd5e-engine/src/dnd5e_engine/spatial.py::cells_in_template`)
-- **A move that is stopped halfway can leave two creatures on one cell**
-  (2026-11-14, amended 2026-12-27). A hero's `move` and a monster's closing walk
-  pass through an ally's space and plan to end on a free cell (SRD 5.2: "You
-  can't willingly end a move in a space occupied by another creature"), but what
-  stops the mover on the way leaves it on the cell it has reached, which may be
-  that ally's: Web restrains it there, or an opportunity attack grapples it or
-  drops its Speed to 0. It did not choose to end there; the SRD's Prone
-  consequence for ending a turn in another creature's space is not applied.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_move`,
-  `::_plan_closing_route`)
 - **A spaced cell id is stored as written (2026-09-27, C21b).**
   `GridTopology.is_valid_cell` parses with `int()`, which also reads `"1, 1"`
   or `" 1,1"`, so `start_combat` seats a combatant at such a `zone_id` and
@@ -837,20 +830,12 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Shortswords the bonus reaches both, the Light extra attack's included.
   Telling them apart needs an intent that names one copy.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_conjuration_carrier`)
-- **Brutal Strike isn't tied to a Reckless Attack hit (2026-09-25; predates
-  C20).** SRD 5.2 Brutal Strike (Barbarian 9): "If you use Reckless Attack,
-  you can forgo any Advantage on one Strength-based attack roll of your choice
-  on your turn. The chosen attack roll mustn't have Disadvantage. If the
-  chosen attack roll hits, the target takes an extra 1d10 damage of the same
-  type dealt by the weapon or Unarmed Strike, and you can cause one Brutal
-  Strike effect of your choice." The corpus carries it as a
-  `special`-activation damage activity, and Reckless Attack, which the engine
-  applies, has no link to it, so nothing forgoes the Advantage or adds the
-  damage: `use_feature brutal-strike` is
-  refused (`unsupported_activity`) before anything is spent (amended
-  2026-12-03).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`,
-  `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/brutal-strike.json`)
+- **A Staggering Blow doesn't touch a Death Saving Throw (2026-12-27).** SRD 5.2
+  Improved Brutal Strike: "The target has Disadvantage on the next saving throw
+  it makes". The engine gives it on the next save with an ability and on the next
+  Concentration save. A creature at 0 Hit Points rolls its Death Saving Throw
+  without it.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/brutal_strike.py`)
 - **Bardic Inspiration applies to weapon attack rolls only (2026-09-24, C20
   scope cut).** SRD 5.2: "Once within the next hour when the creature fails a
   D20 Test, the creature can roll the Bardic Inspiration die and add the number
@@ -886,8 +871,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **Features that ride a hit, a spell or another activity (2026-12-03).**
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
-  Hunter's Prey, Superior Hunter's Prey, Brutal Strike and
-  Improved Brutal Strike, Quivering
+  Hunter's Prey, Superior Hunter's Prey, Quivering
   Palm's Instill Vibrations, Empowered Strikes, Heightened Focus, Hurl Through
   Hell ("Once per turn when you hit a creature with an attack roll"),
   Overchannel, Improved Blessed Strikes' Temporary Hit Points, Dark One's Blessing, Land's
@@ -905,8 +889,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `use_feature` refuses all of them.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
-  Words, Countercharm, Slow Fall, Uncanny
-  Dodge, Retaliation, Superior Hunter's Defense, Multiattack Defense,
+  Words, Countercharm, Slow Fall, Retaliation, Multiattack Defense,
   Tactical Mind ("When you fail an
   ability check, you can expend a use of your Second Wind"), Indomitable,
   Stroke of Luck, Dark One's Own Luck, Peerless Skill, Survivor's
@@ -915,7 +898,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Chain Master's Resistance act on an event (a hit, a failed save or check, a drop
   to 0 Hit Points) that `use_feature` on the user's own turn cannot name. They
   are refused (see "Reactions are not data-driven"). Deflect Attacks, Deflect
-  Energy and Stone's Endurance are asked about through `choose_reaction`. Relentless
+  Energy, Uncanny Dodge, Superior Hunter's Defense and Stone's Endurance are asked about
+  through `choose_reaction`. Relentless
   Rage and Relentless Endurance answer a fall to 0 Hit Points by themselves (2026-12-27),
   whether or not the player would rather save the use.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
@@ -925,7 +909,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   "When you take damage, you can take a Reaction". Several creatures damaged
   by one Fireball are asked one after the other, each before its own damage. A
   host without `choose_reaction` never sees these features used, and the monsters
-  that have such a Reaction (Parry) don't take it.
+  that have such a Reaction (Parry) don't take it. Of an attack with several types,
+  Superior Hunter's Defense is offered for the one that deals the most.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_damage_reaction`)
 - **Activities that regain or convert a resource (2026-12-03).** Uncanny
   Metabolism ("When you roll Initiative, you can regain all expended Focus
@@ -939,7 +924,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_feature_resources`)
 - **Enchantments other than Magic Weapon (2026-12-03).** Martial Arts' Master
   weapons, Spell Mastery's and Signature Spells' choices,
-  and the picks Eldritch Spear and Repelling Blast (a chosen cantrip) and Pact
+  and the pick Eldritch Spear (a chosen cantrip) and Pact
   of the Blade (a bonded pact weapon, and its attack with that weapon) change
   a weapon or a spell the engine does not change mid-combat; they are
   refused.
@@ -1331,18 +1316,6 @@ zone + apply logic:
   check-advantage producer exists). Deliberately deferred from C14 in full:
   none of the four has an agreed intent shape or acceptance scenario yet.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
-- **Hide costs no Action** (2026-09-01). SRD 5.2 costs an Action to Hide;
-  `_handle_hide` deliberately charges no Action/Bonus-Action budget (the
-  same turn-keeping shape as Dash/`drop_concentration`) because the
-  approved S02 catalog script requires a hide-then-attack sequence inside
-  one turn, and the first attack swing hard-requires the Action — an
-  Action-consuming Hide would make that script unsatisfiable. Tighten once
-  strict Attack-action accounting lands. Cunning Action's Hide
-  (`use_bonus_action`, or its `use_feature` activity) charges the Bonus Action
-  (amended 2026-12-04), as SRD 5.2 Cunning Action says, so until the plain
-  Hide costs its Action, Cunning Action's Hide costs a Bonus Action that the
-  plain Hide, with the same check, does not.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_hide`)
 - **Help's ability-check flavor is unimplemented.** No check-advantage
   producer exists on the check-resolution path, so a helper cannot grant
   Advantage on an ally's upcoming ability check (only the attack-roll
@@ -1386,8 +1359,7 @@ zone + apply logic:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_stand_up`).
   An enemy's space can be passed, as Difficult Terrain, only while that enemy is
   Incapacitated (2026-12-24): the SRD's Tiny and two-sizes pass-through needs creature
-  size, which the grid doesn't model. The forced Prone of ending a turn in a shared space
-  is not applied either.
+  size, which the grid doesn't model.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_spaces_in_the_way`)
 
 ## Audit 2026-08-26 — spellcasting & concentration
@@ -1653,11 +1625,9 @@ now calls the engine rather than standing in for it. Residual gaps:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::start_combat`)
 - **The monster AI picks the enemy with the fewest Hit Points (amended 2026-12-24).** Of
   those it can harm this turn, else of those it can walk to: a character, a party-side
-  ally or a summon. It weighs no threat, never consults `_combatant_can_see`, and a
-  Frightened monster still walks toward the source of its fear, which SRD 5.2 forbids ("You
-  can't willingly move closer to the source of fear"); a `move` intent keeps to that.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_plan_closing_route`)
+  ally or a summon. It weighs no threat and never consults `_combatant_can_see`. One
+  that is Frightened and can harm nobody without coming nearer to what it fears stands still.
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_choose_monster_act`)
 - **The default of `physical_resistances_nonmagical_only` is the 2014 rule**
   (2026-08-30; amended 2026-12-25). In SRD 5.2 a magic weapon or a spell gets
   past no Resistance. Both specs take `False`, and `build_party_member` and the
@@ -2009,12 +1979,6 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   every other head are checked in `tests/test_stat_block_headers.py`.
   (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::Monster`)
 
-## Items whose charges aren't in the data (2026-12-27)
-
-- **A Dragon Orb never runs out.** Its text gives it "7 charges" and "1d4 + 3" back at dawn, and
-  its spells spend 1 to 4 of them, but the entry has `uses: null`, so nothing is counted.
-  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/items/dragon-orb.json`)
-
 ## Magic-armor category and template defects (2026-09-23, C19)
 
 `derive_sheet`'s AC formula reads each worn armor's `armor_category` and
@@ -2189,8 +2153,6 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 - **The weaker or older of two casts is gone at once.** SRD 5.2: the most potent one applies "while
   their durations overlap", so an Aid from a lower slot, or the first of two Stoneskins, should
   count again when the other ends (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::with_one_more`).
-- **Repelling Blast's push and Uncanny Dodge aren't played.** The start of a fight says so
-  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_ways`).
 - **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
   a Bonus Action. Only its Sleight of Hand check is played
   (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).

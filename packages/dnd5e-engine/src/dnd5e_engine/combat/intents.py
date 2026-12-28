@@ -18,8 +18,8 @@ from dnd5e_engine.events import DamageType, IntentType
 # intended examples.
 ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]
 # What a feature's Reaction answers besides: an attack that hit is about to deal its
-# damage (Deflect Attacks), any damage is (Stone's Endurance), and a deflected attack
-# has none left and can be thrown back.
+# damage (Deflect Attacks, Uncanny Dodge), any damage is (Stone's Endurance, Superior
+# Hunter's Defense), and a deflected attack has none left and can be thrown back.
 OfferTrigger = ReactionTrigger | Literal["damaged_by_attack", "damaged", "attack_deflected"]
 
 
@@ -36,8 +36,10 @@ class ReactionOffer:
     ``"targeted_by_magic_missile"``.
 
     ``damage`` is what each damage type is about to deal, before the reactor's
-    Resistance, for ``"damaged_by_attack"`` (Deflect Attacks) and ``"damaged"``
-    (Stone's Endurance). ``"attack_deflected"`` asks whether to spend a Focus Point on
+    Resistance, for ``"damaged_by_attack"`` (Deflect Attacks, Uncanny Dodge) and
+    ``"damaged"`` (Stone's Endurance). For Superior Hunter's Defense it is the one type
+    that the Resistance would be to: of several without it, the one that deals the most.
+    ``"attack_deflected"`` asks whether to spend a Focus Point on
     throwing the attack back, and ``target_ids`` are the creatures it can be thrown at:
     the attacker first, if it is one, then the reactor's enemies, the nearest first and
     an Undead that its side has turned last.
@@ -66,6 +68,9 @@ type ReactionChoice = Callable[[ReactionOffer], bool | str]
 # SRD 5.2 granted dice a creature spends on its own roll. One today: "That
 # creature gains one of your Bardic Inspiration dice."
 GrantedDie = Literal["feature_grant:bardic-inspiration"]
+
+# SRD 5.2 Brutal Strike and Improved Brutal Strike: "Brutal Strike effect of your choice".
+BrutalStrikeEffect = Literal["forceful-blow", "hamstring-blow", "staggering-blow", "sundering-blow"]
 
 
 class PlayerIntent(BaseModel):
@@ -159,9 +164,10 @@ class PlayerIntent(BaseModel):
     # damage), and its enemies when it helps; ``()`` spares nobody, so the
     # actor opts itself in. Also whom an Evoker's Sculpt Spells protects from an
     # Evocation spell's area: at most 1 plus the spell's level, creatures it can
-    # see, never itself. Refused with ``target_invalid`` before anything is
-    # spent when an id is not in the combat, or when an attack, cast, item use
-    # or feature use resolves neither. Other intents ignore it.
+    # see, never itself. And whom a Repelling Blast hits and doesn't push. Refused
+    # with ``target_invalid`` before anything is spent when an id is not in the
+    # combat, or when an attack, cast, item use or feature use resolves neither. Other
+    # intents ignore it.
     excluded_target_ids: tuple[str, ...] | None = None
     # SRD 5.2 Saving Throws: "If you don't want to resist the effect, you can
     # choose to fail the save without rolling." The creatures that choose so for
@@ -235,6 +241,22 @@ class PlayerIntent(BaseModel):
     # caster or from an item, whose caster chooses (``spellcasting.damage_choices``:
     # Chromatic Orb). Ignored by other intents.
     damage_type: DamageType | None = None
+    # SRD 5.2 Brutal Strike: "you can forgo any Advantage on one Strength-based attack roll
+    # of your choice on your turn", with Reckless Attack in force or in ``feature_id`` of the
+    # same ``attack``. The effects the attacker causes on a hit, two different ones with the
+    # level 17 Improved Brutal Strike; naming one makes the attack a Brutal Strike. A roll that
+    # turns out to have Disadvantage, or not to use Strength, is an ordinary one, and the
+    # Brutal Strike is still to come. On a hit with Forceful Blow, ``target_zone_id`` is where
+    # the attacker then moves "up to half your Speed straight toward the target without
+    # provoking Opportunity Attacks"; it stays where it is when that isn't such a place.
+    brutal_strike: tuple[BrutalStrikeEffect, ...] = ()
+
+    @field_validator("brutal_strike")
+    @classmethod
+    def _blows_differ(cls, value: tuple[BrutalStrikeEffect, ...]) -> tuple[BrutalStrikeEffect, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("brutal_strike must name different effects")
+        return value
 
     @field_validator("direction")
     @classmethod

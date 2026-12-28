@@ -1081,6 +1081,11 @@ _ITEM_CORRECTIONS: dict[tuple[str, str], dict[str, Any]] = {
 #: gives this one no uses, and the use it spends (``consumption``) was spent on nothing.
 _USES_CORRECTIONS: dict[str, ItemUses] = {
     "potion-of-mind-reading": ItemUses(max="1", auto_destroy=True),
+    # SRD 5.2 Dragon Orb: "The orb has 7 charges and regains 1d4 + 3 expended charges daily at
+    # dawn."
+    "dragon-orb": ItemUses(
+        max="7", recovery=[RecoveryRule(period="dawn", type="formula", formula="1d4 + 3")]
+    ),
 }
 
 

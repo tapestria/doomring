@@ -181,6 +181,15 @@ from dnd5e_engine.combat.area_aiming import (
     _sculpts_around,
     _spell_is_self_or_targetless,
 )
+from dnd5e_engine.combat.brutal_strike import (
+    FORCEFUL_BLOW,
+    HAMSTRUNG,
+    STAGGERED,
+    brutal_strike_choice,
+    brutal_strike_dice,
+    brutal_strike_refusal,
+    left_by,
+)
 from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
@@ -194,6 +203,7 @@ from dnd5e_engine.combat.event_folding import (
     _ANCHOR_FLAG,  # noqa: F401
     _MONKS_FOCUS,
     _NO_SPELL,
+    _SIZES,
     REACTION_FEATURES,
     _anchor_identity,
     _attacker_context_kwargs,
@@ -233,6 +243,7 @@ from dnd5e_engine.combat.event_folding import (
     _sync_legendary_resistance,
 )
 from dnd5e_engine.combat.feature_damage import (
+    CANTRIP_OF_THE_INVOCATIONS,
     affinity,
     spell_damage_bonus,
     spell_damage_bonus_once,
@@ -479,6 +490,7 @@ from dnd5e_engine.turn_lifecycle import (
 from dnd5e_engine.types.combat import Combatant, MonsterActionUses, WornArmor
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import (
+    UNTIL_END_OF_TURN,
     ActiveEffect,
     ActiveEffectDuration,
     EffectSource,
@@ -844,16 +856,48 @@ def _fold_mastery_procs(
             live.slow_marks.setdefault(target_id, set()).add(attacker_id)
             _clamp_movement_budget(live, target_id)
         elif mastery_slug == "push":
-            # SRD 5.2 Push: "if it is Large or smaller".
-            target = _find_combatant(live, target_id)
-            if (
-                attacker_cell is not None
-                and target is not None
-                and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
-            ):
-                push_combatant(live, target_id, attacker_cell, 10)
+            _push_large_or_smaller(live, target_id, attacker_cell)
         elif mastery_slug == "cleave":
             _update_combatant(live, attacker_id, cleave_spent_this_turn=True)
+
+
+def _push_large_or_smaller(live: _LiveCombat, target_id: str, attacker_cell: str | None) -> None:
+    """SRD 5.2 Push and Repelling Blast: "you can push the creature up to 10 feet straight
+    away", "if it is Large or smaller"."""
+    target = _find_combatant(live, target_id)
+    if (
+        attacker_cell is not None
+        and target is not None
+        and _size_of(live, target) not in (CreatureSize.HUGE, CreatureSize.GARGANTUAN)
+    ):
+        push_combatant(live, target_id, attacker_cell, 10)
+
+
+def _repels(live: _LiveCombat, caster: Combatant, intent: PlayerIntent) -> bool:
+    return (
+        intent.intent_type == "cast_spell"
+        and intent.spell_id == CANTRIP_OF_THE_INVOCATIONS
+        and "repelling-blast" in _features_in_force(live, caster)
+    )
+
+
+def _repel(
+    live: _LiveCombat, caster: Combatant, intent: PlayerIntent, pre_event_count: int
+) -> None:
+    """SRD 5.2 Repelling Blast: "When you hit a Large or smaller creature with that cantrip,
+    you can push the creature". Every beam that hit does, once all are rolled, but for whom
+    ``excluded_target_ids`` names."""
+    if not _repels(live, caster, intent):
+        return
+    held_back = intent.excluded_target_ids or ()
+    for event in live.event_log[pre_event_count:]:
+        if (
+            isinstance(event, AttackRolled)
+            and event.attacker_id == caster.entity_id
+            and event.is_hit
+            and event.target_id not in held_back
+        ):
+            _push_large_or_smaller(live, event.target_id, live.actor_zone.get(caster.entity_id))
 
 
 def push_combatant(live: _LiveCombat, target_id: str, origin_cell: str, distance_ft: int) -> None:
@@ -1067,6 +1111,8 @@ def _plan_closing_route(
     way, it comes up to that enemy; with no way at all it stays where it is. A creature
     too slow for the first free cell of its route (over a body, in a bog) Dashes there,
     or else goes round the bodies: it would stand before them for good.
+
+    No step brings a Frightened mover nearer to what it fears (``_cell_feared``).
     """
     mover_id = mover.entity_id
     start = live.actor_zone[mover_id]
@@ -1077,6 +1123,12 @@ def _plan_closing_route(
     speed = _effective_speed(mover, live)
     by_cell = _movement_by_cell(live, mover)
     dashed_by_cell = None if by_cell is None else _movement_by_cell(live, mover, dashing=True)
+    feared = _cell_feared(live, mover)
+
+    def way(avoid: Collection[str], slow: Collection[str] = ()) -> list[str]:
+        return grid.shortest_path(
+            start, target_zone, avoid=avoid, slow=slow, never_nearer_to=feared
+        )
 
     def in_range(cell: str) -> bool:
         return _in_range_with_los(grid, cell, target_zone, range_ft)
@@ -1087,7 +1139,12 @@ def _plan_closing_route(
         budget_at: Callable[[str], int] | None = None,
     ) -> list[str] | None:
         reached = grid.reachable_cells(
-            start, budget_ft, avoid=enemy_cells, slow=slow, budget_at=budget_at
+            start,
+            budget_ft,
+            avoid=enemy_cells,
+            slow=slow,
+            away_from=() if feared is None else (feared,),
+            budget_at=budget_at,
         )
         free = sorted(
             (cost, parse_cell(cell), cell)
@@ -1102,7 +1159,7 @@ def _plan_closing_route(
             route.append(previous)
         return route[::-1]
 
-    path = grid.shortest_path(start, target_zone, avoid=enemy_cells - {target_zone}, slow=slow)
+    path = way(enemy_cells - {target_zone}, slow)
     stop = next((i for i in range(1, len(path)) if in_range(path[i])), None)
     stop_cost = (
         _path_total_distance(grid, path[: stop + 1], slow=slow)
@@ -1125,11 +1182,7 @@ def _plan_closing_route(
         path = (
             cheapest_cell(sys.maxsize)
             or cheapest_cell(sys.maxsize, ())
-            or [
-                *itertools.takewhile(
-                    lambda cell: cell not in enemy_cells, grid.shortest_path(start, target_zone)
-                )
-            ]
+            or [*itertools.takewhile(lambda cell: cell not in enemy_cells, way(()))]
         )
     walked = _free_prefix(grid, path, movement, occupied, slow, by_cell)
     if len(walked) < 2 and len(path) > 1:
@@ -1137,9 +1190,7 @@ def _plan_closing_route(
             dashed = _free_prefix(grid, path, movement + speed, occupied, slow, dashed_by_cell)
             if len(dashed) > 1:
                 return _ClosingRoute(dashed, movement + speed)
-        round_bodies = grid.shortest_path(
-            start, target_zone, avoid=(enemy_cells | slow) - {target_zone}
-        )
+        round_bodies = way((enemy_cells | slow) - {target_zone})
         walked = _free_prefix(grid, round_bodies, movement, occupied, slow, by_cell)
     return _ClosingRoute(walked, None)
 
@@ -1242,11 +1293,14 @@ def _walk_away(
 ) -> None:
     """Spend ``monster``'s movement to get as far from ``threat_cells`` as it goes
     (``_plan_flee_route``), for as long as ``goes_on`` holds; with ``never_nearer``
-    without a step that brings it closer to one of them."""
+    without a step that brings it closer to one of them, and never with one closer to
+    what it fears."""
     start = live.actor_zone.get(monster.entity_id)
     if start is None:
         return
     barred, slow = _spaces_in_the_way(live, monster.entity_id)
+    feared = _cell_feared(live, monster)
+    dreaded = [*(threat_cells if never_nearer else ()), *([feared] if feared is not None else [])]
     route = _plan_flee_route(
         live.topology,
         start,
@@ -1255,7 +1309,7 @@ def _walk_away(
         enemy_cells=barred,
         occupied_cells=_occupied_cells(live, exclude=(monster.entity_id,)),
         slow_cells=slow,
-        away_from=threat_cells if never_nearer else (),
+        away_from=dreaded,
         budget_at=_movement_by_cell(live, monster),
     )
     if route is not None:
@@ -3019,12 +3073,11 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     you must be out of any enemy's line of sight... On a successful
     check, you have the Invisible condition while hidden."*
 
-    The plain Hide costs NO Action-economy budget at all — the same zero-cost,
-    turn-keeping shape as ``_handle_drop_concentration``. The SRD actually
-    costs an Action; this divergence is deliberately UNENFORCED pending
-    strict Attack-action accounting (an Action-consuming Hide would make a
-    hide-then-attack turn impossible against the hard Action gate the first
-    attack swing enforces) — see BACKLOG.md.
+    The plain Hide keeps the turn and spends the Action where the host asked for it
+    (``start_combat``'s ``hide_takes_action``), as the SRD has it: "With the Hide
+    action, you try to hide yourself." Else it costs nothing, for a host whose
+    players hide and attack in one turn. A host asks, as Hide was free before it
+    could cost anything.
 
     Gate: the hider's own cell must be behind Three-Quarters/Total cover,
     Heavily Obscured, or in Darkness (SRD 5.2 §Vision and Light glossary:
@@ -3058,16 +3111,21 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     Action or with the Bonus Action spent it raises
     ``IntentRejectedError("no_action_economy")`` before any draw.
 
-    One Hide attempt per turn. Zero-cost + turn-
+    Where it is free, one Hide attempt per turn. Zero-cost + turn-
     keeping with no repeat gate would otherwise let a host loop ``hide``
     against the DC 15 check until it lands. A SECOND attempt this turn
     raises ``IntentRejectedError("no_action_economy")`` before the cover
-    gate even runs — zero draws either way.
+    gate even runs — zero draws either way. Where it takes the Action, what
+    is left to pay with is the limit.
     """
     actor_id = current.entity_id
     if intent.use_bonus_action:
         _require_bonus_action_form(current, "Hide")
-    if current.hide_attempted_this_turn:
+    elif live.hide_takes_action and not _action_payment(current, "hide"):
+        raise IntentRejectedError(
+            "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for Hide"
+        )
+    if current.hide_attempted_this_turn and not live.hide_takes_action:
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={actor_id!r} has already attempted Hide this turn",
@@ -3112,6 +3170,8 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     _update_combatant(live, actor_id, hide_attempted_this_turn=True)
     if intent.use_bonus_action:
         _update_combatant(live, actor_id, bonus_action_available=False)
+    elif live.hide_takes_action:
+        _update_combatant(live, actor_id, **_action_payment(current, "hide"))
 
     _emit(
         live,
@@ -3553,7 +3613,7 @@ def _area_target_failure(
     - A named cell that isn't on the map, or is blocked.
     - ``excluded_target_ids`` naming a creature not in the combat, or sent with
       an intent that resolves no area of your choice and none that the actor can
-      sculpt (``_sculpts_around``).
+      sculpt (``_sculpts_around``), and is no Repelling Blast.
     - A counted area naming more creatures than it affects, one creature
       twice, a creature not in the combat, or one outside the area around a
       named cell.
@@ -3583,9 +3643,16 @@ def _area_target_failure(
         or (
             intent.excluded_target_ids is not None
             and (
-                plan is None
-                or not set(intent.excluded_target_ids) <= in_combat
-                or not (is_choice(plan.activity) or _sculpts_around(live, current, intent, plan))
+                not set(intent.excluded_target_ids) <= in_combat
+                or not (
+                    _repels(live, current, intent)
+                    or (
+                        plan is not None
+                        and (
+                            is_choice(plan.activity) or _sculpts_around(live, current, intent, plan)
+                        )
+                    )
+                )
             )
         )
         or (
@@ -3838,6 +3905,27 @@ def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None
     _run_end_of_turn_saves(live, actor_id)
 
 
+def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_end`` hook: SRD 5.2 Moving around Other Creatures, "If you somehow end a turn in
+    a space with another creature, you have the Prone condition unless you are Tiny or are of a
+    larger size than the other creature." Not with a swarm: "The swarm can occupy another
+    creature's space and vice versa"."""
+    actor = _find_combatant(live, actor_id) if actor_id is not None else None
+    if actor is None or not actor.is_alive or "prone" in _condition_names(actor):
+        return
+    size = _SIZES.index(_size_of(live, actor))
+    for other in live.initiative:
+        if (
+            other is not actor
+            and other.is_alive
+            and live.actor_zone.get(other.entity_id) == live.actor_zone.get(actor.entity_id)
+            and 0 < size <= _SIZES.index(_size_of(live, other))
+            and not any(MonsterTraitMechanic.SWARM in c.trait_mechanics for c in (actor, other))
+        ):
+            _emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
+            return
+
+
 def _hook_tick_durations(live: _LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook — adapt ``_tick_durations_at_turn_end`` to ``TurnHook``."""
     if actor_id is None:
@@ -3955,10 +4043,11 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     spell and the creature's other effects are still up. ``engine:ground`` is the LAST of the
     ``turn_start`` hooks: whoever "starts its turn there" (Web) is caught once what ends at
     that moment has ended.
-    ``engine:rage-extension`` (C20) is appended LAST among the ``turn_end``
+    ``engine:rage-extension`` (C20) comes after those ``turn_end``
     hooks: it reads only the ending turn's own events and Bonus-Action mark,
     and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
-    stays the outer cap.
+    stays the outer cap. ``engine:shared-space`` follows it: who falls Prone is Prone for the
+    next creature's turn, and no hook asks before.
     ``engine:repeat-save`` is registered FIRST among the ``turn_end`` hooks: the
     SRD repeat save (Hold Person, Slow, Confusion) must resolve
     while its source effect is still live, so it runs before
@@ -3986,6 +4075,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     )
     live.lifecycle.register("turn_end", _hook_expire_vex_grants, key="engine:vex-expiry")
     live.lifecycle.register("turn_end", _hook_rage_extension, key="engine:rage-extension")
+    live.lifecycle.register("turn_end", _hook_shared_space, key="engine:shared-space")
     live.lifecycle.register(
         "turn_start", _hook_expire_reaction_effects, key="engine:reaction-effect-expiry"
     )
@@ -4182,6 +4272,8 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
     grace when the effect was applied during that same actor's turn
     (``_effect_applied_during_current_turn``).
 
+    ``flags["until_end_of_turn"]`` — whoever's turn ends.
+
     Concentration-flagged effects are exempt from all three branches, exactly
     as they are from the round tick: the concentration cascade and the
     spell's own ways out own their lifetime, and the Foundry packs ship
@@ -4230,7 +4322,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             ):
                 expired = True
 
-            if expired:
+            if expired or eff.flags.get(UNTIL_END_OF_TURN):
                 to_expire.append((target_id, eff.id, eff.origin))
             elif duration is not eff.duration:
                 # Immutable replacement — previously emitted EffectApplied
@@ -4750,6 +4842,7 @@ async def start_combat(
     active_effects: Sequence[ActiveEffect] = (),
     choose_reaction: ReactionChoice | None = None,
     plays_legendary_actions: bool = False,
+    hide_takes_action: bool = False,
 ) -> StartCombatResult:
     """Open a combat, materialize runtime state, kick off the initiative loop.
 
@@ -4775,6 +4868,9 @@ async def start_combat(
     With ``plays_legendary_actions`` each legendary creature of the encounter side takes a
     Legendary Action by itself, "immediately after another creature's turn": before the
     next turn begins, which a host's ``advance_monster_turn(legendary=True)`` comes after.
+
+    With ``hide_takes_action`` the Hide action spends the Action, as the SRD has it. Without
+    it Hide is free, once a turn. Cunning Action's Hide spends the Bonus Action either way.
     """
     if not party:
         raise ValueError("start_combat: party must be non-empty")
@@ -4869,6 +4965,7 @@ async def start_combat(
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
         plays_legendary_actions=plays_legendary_actions,
+        hide_takes_action=hide_takes_action,
         opportunity_attack_weapons={
             pc.entity_id: slug
             for pc in party
@@ -7692,6 +7789,31 @@ def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
     return not (ranged and follows_a_hit(spell) == "melee")
 
 
+def _hit_followed(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent, spell: Spell | None
+) -> AttackRolled | None:
+    """The hit whose damage ``spell`` adds to, for one such as Divine Smite."""
+    if spell is None or follows_a_hit(spell) is None:
+        return None
+    return next((h for h in _last_hits(live, actor_id) if h.target_id == intent.target_id), None)
+
+
+def _die_floor_of(live: _LiveCombat, hit: AttackRolled | None) -> int | None:
+    """The least that a damage die of ``hit`` counts, as its damage tells. SRD 5.2 Divine Smite
+    is "damage from the attack", so what lifts the dice of the one lifts those of the other."""
+    if hit is None:
+        return None
+    dealt = None
+    for event in reversed(live.event_log):
+        if event is hit:
+            break
+        if isinstance(event, DamageApplied) and event.target_id == hit.target_id:
+            dealt = event
+    if dealt is None or dealt.roll is None:
+        return None
+    return max((group.minimum for group in dealt.roll.dice), default=None)
+
+
 def _lacks_its_hit(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """Whether this is a spell that goes with a hit and its target was not just hit so
     by its caster."""
@@ -8991,6 +9113,57 @@ def _bless_healer(live: _LiveCombat, current: Combatant, slot: int, since: int) 
         )
     ):
         _emit(live, HealingApplied(target_id=current.entity_id, amount=_LIFE_HEALING + slot))
+
+
+def _brutal_blows(
+    live: _LiveCombat, attacker_id: str, intent: PlayerIntent, actx: ActivityResolutionContext
+) -> None:
+    """The effects of a Brutal Strike (``combat.brutal_strike``) on the creature it hit."""
+    if "brutal_roll" in actx.spent_once:
+        _update_combatant(live, attacker_id, brutal_strike_used_this_turn=True)
+    target = _find_combatant(live, intent.target_id or "")
+    if "brutal_hit" not in actx.spent_once or target is None:
+        return
+    for blow in intent.brutal_strike:
+        left = left_by(blow, attacker_id, target.entity_id)
+        if blow == FORCEFUL_BLOW:
+            push_combatant(live, target.entity_id, live.actor_zone[attacker_id], 15)
+        elif left is not None and target.entity_id not in live.dead_ids:
+            # "A target can be affected by only one Hamstring Blow at a time - the most recent
+            # one", and the barbarian's own earlier blow of another kind goes on no further.
+            for older in list(live.active_effects.get(target.entity_id, [])):
+                if older.id == left.id and (older.id == HAMSTRUNG or older.origin == left.origin):
+                    _expire_effect(live, older, "remove_ieffect")
+            _emit(live, EffectApplied(effect=left))
+    if FORCEFUL_BLOW in intent.brutal_strike and intent.target_zone_id is not None:
+        _follow_the_blow(live, attacker_id, target.entity_id, intent.target_zone_id)
+
+
+def _follow_the_blow(live: _LiveCombat, mover_id: str, target_id: str, destination: str) -> None:
+    """SRD 5.2 Forceful Blow: "You can then move up to half your Speed straight toward the
+    target without provoking Opportunity Attacks." To ``destination``, or not at all."""
+    mover = _find_combatant(live, mover_id)
+    here, there = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)
+    if mover is None or here is None or there is None or _cell_feared(live, mover) == there:
+        return
+    barred, slow = _spaces_in_the_way(live, mover_id)
+    half = _effective_speed(mover, live) // 2
+    path = live.topology.shortest_path(here, destination, avoid=barred, slow=slow)
+    away = [live.topology.distance_ft(cell, there) or 0 for cell in path]
+    if (
+        destination in _occupied_cells(live, exclude=(mover_id,))
+        or any(later >= earlier for earlier, later in itertools.pairwise(away))
+        or (_path_total_distance(live.topology, path, slow=slow) or 0) > half
+    ):
+        return
+    _update_combatant(live, mover_id, movement_remaining=half, disengaging_this_turn=True)
+    _walk_path(live, mover_id, path)
+    _update_combatant(
+        live,
+        mover_id,
+        movement_remaining=mover.movement_remaining,
+        disengaging_this_turn=mover.disengaging_this_turn,
+    )
 
 
 def _drain_life(live: _LiveCombat, current: Combatant, intent: PlayerIntent, since: int) -> None:
@@ -10314,9 +10487,8 @@ async def _dispatch_turn_nonending_intent(
       keeps the actor on turn.
     * ``hide`` — SRD §Actions in Combat, Hide: gate on cover/obscurement,
       roll a DC 15 Dexterity (Stealth) check, grant Invisible on success.
-      Touches NO Action-economy budget (see
-      ``_handle_hide``'s docstring for the divergence from strict SRD
-      cost) and keeps the actor on turn.
+      Spends the Action where the host asked for it (``start_combat``'s
+      ``hide_takes_action``) and keeps the actor on turn.
     * ``stand_up`` — SRD 5.2 Prone, Restricted Movement: spend half Speed
       (rounded down) of movement to end Prone. Touches NO Action/Bonus
       Action budget — movement only — and keeps the actor on turn.
@@ -10468,6 +10640,21 @@ def _rider_failure(
     elif _attacked_this_turn(live, current.entity_id):
         reason = "not_first_attack"
     else:
+        return None
+    return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
+
+
+def _brutal_strike_failure(
+    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+) -> CombatEvent | None:
+    if intent.intent_type != "attack" or not intent.brutal_strike:
+        return None
+    reckless = current.reckless or rider == _RECKLESS_ATTACK
+    reason = brutal_strike_refusal(live, current, intent, reckless=reckless)
+    weapon = get_lib_loader().get_weapon(intent.weapon_id or "")
+    if reason is None and weapon is not None and weapon.weapon_category.endswith("_ranged"):
+        reason = "no_strength_attack"
+    if reason is None:
         return None
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
 
@@ -10668,6 +10855,7 @@ async def _resolve_player_intent(
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
         lambda: _rider_failure(live, current, intent, rider),
+        lambda: _brutal_strike_failure(live, current, intent, rider),
         lambda: _after_quickening_failure(current, intent),
         lambda: _spell_out_of_range_failure(live, actor_id, intent, cast_spell_for_timing),
         lambda: _item_out_of_range_failure(live, actor_id, intent),
@@ -11042,6 +11230,7 @@ async def _resolve_player_intent(
                 cover_origin=_area_cover_origin(live, current.entity_id, intent, activities),
             ),
         )
+        followed = _hit_followed(live, actor_id, intent, cast_spell)
         actx = replace(
             actx,
             hit_reaction=_shield_reaction(live, current),
@@ -11057,18 +11246,15 @@ async def _resolve_player_intent(
             spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
             affinity=affinity(live, current, cast_spell),
             strike=strike(live, current, intent, fetched_weapon),
+            brutal_dice=brutal_strike_dice(current, intent),
             healing_is_shared=intent.spell_id in _SHARED_HEALING,
             heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
                 actx.variables | {"in_crit": 1}
-                if cast_spell is not None
-                and follows_a_hit(cast_spell)
-                and any(
-                    hit.is_crit and hit.target_id == intent.target_id
-                    for hit in _last_hits(live, actor_id)
-                )
+                if followed is not None and followed.is_crit
                 else actx.variables
             ),
+            attack_die_floor=_die_floor_of(live, followed),
         )
         with _simultaneous_volley(
             live, simultaneous=_strikes_simultaneously(intent, activities, cast_spell)
@@ -11120,6 +11306,8 @@ async def _resolve_player_intent(
         # save/damage resolution so the push never perturbs the seeded roll
         # order and a target that died is left where it fell.
         _apply_forced_movement_riders(live, current, intent, pre_event_count)
+        _repel(live, current, intent, pre_event_count)
+        _brutal_blows(live, actor_id, intent, actx)
         _after_stunning_strike(live, current.entity_id, intent, pre_event_count)
         _after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 
@@ -11238,7 +11426,7 @@ def _opportunity_attackers(
     the mover's enemy, alive above 0 HP, not Incapacitated, has its Reaction
     and a melee attack to make (``_opportunity_attack_of``), can see the mover
     (``_combatant_can_see``) and is not Charmed by it (SRD 5.2 Charmed: "You
-    can't attack the charmer"), under a monk's Addle or holding back
+    can't attack the charmer"), under a monk's Addle or a Staggering Blow, or holding back
     (``hold_opportunity_attacks``). Nobody takes it against an
     Undead that their own side turned (``_spares_turned``). The step provokes when
     ``from_cell`` is within that attack's reach, with line of sight and short of
@@ -11275,7 +11463,7 @@ def _opportunity_attackers(
             continue
         if _condition_source_entity(live, reactor, "charmed") == mover_id:
             continue
-        if _live_effect(live, reactor_id, _ADDLED_EFFECT_ID) is not None:
+        if any(_live_effect(live, reactor_id, e) for e in (_ADDLED_EFFECT_ID, STAGGERED)):
             continue
         if _spares_turned(live, reactor_id, mover_id):
             continue
@@ -12399,6 +12587,7 @@ __all__ = [
     "UnknownHandleError",
     "adjudicate",
     "advance_monster_turn",
+    "brutal_strike_choice",
     "can_use_mastery",
     "drain_pending_events",
     "end_combat",

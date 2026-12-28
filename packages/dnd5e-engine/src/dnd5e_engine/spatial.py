@@ -888,11 +888,7 @@ class GridTopology:
             if found is not best[here]:
                 continue
             for nb, step in self._neighbors(here):
-                if nb in avoid_set or (
-                    never_nearer_to is not None
-                    and (self._chebyshev(nb, never_nearer_to) or 0)
-                    < (self._chebyshev(here, never_nearer_to) or 0)
-                ):
+                if nb in avoid_set or self._nears(here, nb, never_nearer_to):
                     continue
                 if nb in slow:
                     step = 2 * self._cell_size_ft
@@ -903,6 +899,12 @@ class GridTopology:
                     best[nb] = onward
                     heapq.heappush(frontier, onward)
         return []
+
+    def _nears(self, here: str, there: str, dreaded: str | None) -> bool:
+        """Whether the step from ``here`` to ``there`` shortens the distance to ``dreaded``."""
+        return dreaded is not None and (self._chebyshev(there, dreaded) or 0) < (
+            self._chebyshev(here, dreaded) or 0
+        )
 
     def reachable_cells(
         self,
@@ -948,10 +950,7 @@ class GridTopology:
                     step = 2 * self._cell_size_ft
                 if nb in avoid_set or cost + step > limit:
                     continue
-                if any(
-                    (self._chebyshev(nb, c) or 0) < (self._chebyshev(cid, c) or 0)
-                    for c in away_from
-                ):
+                if any(self._nears(cid, nb, c) for c in away_from):
                     continue
                 known = reached.get(nb)
                 if known is None or cost + step < known[0]:
@@ -960,10 +959,13 @@ class GridTopology:
                     heapq.heappush(frontier, (cost + step, nb_col, nb_row, nb))
         return reached
 
-    def cells_from(self, start: str, *, avoid: Collection[str] = ()) -> Iterator[str]:
+    def cells_from(
+        self, start: str, *, avoid: Collection[str] = (), never_nearer_to: str | None = None
+    ) -> Iterator[str]:
         """Every cell a creature on ``start`` can walk to with movement enough, ``start``
         first, then by the fewest steps: ``reachable_cells`` for a question that ends at
-        the first cell that answers it. ``avoid`` cells are never entered."""
+        the first cell that answers it. ``avoid`` cells are never entered, and no step
+        shortens the distance to ``never_nearer_to``."""
         if not self._in_bounds(start):
             return
         seen = {start, *avoid}
@@ -972,7 +974,7 @@ class GridTopology:
             cell = queue.popleft()
             yield cell
             for onward, _ in self._neighbors(cell):
-                if onward not in seen:
+                if onward not in seen and not self._nears(cell, onward, never_nearer_to):
                     seen.add(onward)
                     queue.append(onward)
 

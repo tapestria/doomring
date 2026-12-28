@@ -127,6 +127,7 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
             character_level=ctx.caster_level,
             slot_level=dice_slot_level,
             base_level=ctx.base_spell_level,
+            die_floor=ctx.attack_die_floor,
         )
 
     if is_crit and critical.bonus and first_type is not None:

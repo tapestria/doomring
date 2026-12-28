@@ -16,9 +16,12 @@ namespace ("attack.roll.bonus", "save.wisdom.bonus",
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
+
+#: The flag of an effect that lasts "until the end of the current turn", whoever's it is.
+UNTIL_END_OF_TURN: Final = "until_end_of_turn"
 
 ChangeMode = Literal["custom", "multiply", "add", "downgrade", "upgrade", "override"]
 
@@ -123,13 +126,14 @@ class ActiveEffect(BaseModel):
     `bridge_conditions` derivation). `flags` is a free-form dict for
     extensibility; uses {"concentration": bool,
     "applicable_action_types": list[str]} until those fields warrant
-    promotion. Two flags are durations, not modifiers:
+    promotion. Three flags are durations, not modifiers:
     ``{"until_end_of_next_turn_of": "<entity_id>"}`` expresses SRD's "until
     the end of your next turn" — the engine expires the effect at that
     actor's next turn end, granting a one-turn grace when the effect was
     applied during that actor's own turn.
     ``{"until_start_of_next_turn_of": "<entity_id>"}`` expresses "until the
     start of your next turn" and expires it as that actor's next turn starts.
+    ``{"until_end_of_turn": True}`` expires it with the turn it was applied in.
 
     `source` names the spell, item or feature the effect comes from. The
     engine sets it on every effect a spell, item or feature applies during

@@ -82,6 +82,39 @@ async def test_a_hero_pays_for_the_webs_and_is_caught_walking_in(
     assert "Held by Web: escape_grapple" in text
 
 
+async def test_whoever_is_stopped_in_the_space_of_a_friend_ends_the_turn_prone(
+    player: Player, dice: Dice
+) -> None:
+    """SRD 5.2: "If you somehow end a turn in a space with another creature, you have the Prone
+    condition". Her own webs catch Mira on the cell where Brom stands."""
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(_caster("web"), BROM)
+        text = await player.play(
+            "start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field"
+        )
+        here = re.search(r"- Mira: .*?at (\d+),(\d+)", text)
+        assert here
+        column, row = map(int, here.groups())
+        while "Mira's turn: has" not in text:
+            ahead = {"action": "move", "cell": f"{column + 3},{row - 1}"}
+            his = "Brom's turn: has" in text and f"Brom: 44/44 HP, at {ahead['cell']}" not in text
+            text = await player.play("fight_action", **(ahead if his else {"action": "end_turn"}))
+        if f"at {column + 3},{row - 1}" not in text:
+            continue
+        text = await _cast(player, "web", f"{column + 5},{row}")
+        while "Mira's turn: has" not in text:
+            text = await _act(player, "end_turn")
+        text = await _act(player, "move", cell=f"{column + 4},{row}")
+        if (
+            "Mira is now restrained." in text
+            and f"- Mira: 56/56 HP, at {column + 3},{row - 1}" in text
+        ):
+            break
+    text = await _act(player, "end_turn")
+    assert "Mira is now prone, as the turn ended in the space of Brom." in text
+
+
 async def test_a_beam_burns_who_ends_a_turn_in_it(player: Player, dice: Dice) -> None:
     dice(4)
     start = await _begin(player, "moonbeam", feet=30)

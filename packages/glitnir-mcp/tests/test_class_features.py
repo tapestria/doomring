@@ -4,11 +4,13 @@ a reload (the server replays a kept fight for every action)."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from glitnir_mcp import srd
+from glitnir_mcp.store import Store
 from tests.conftest import BROM, MIRA, Player
 from tests.test_told_in_a_fight import ANY_LIST, CLERIC, Dice, turn_of
 
@@ -175,6 +177,109 @@ async def test_reckless_attack_with_dexterity_says_it_gave_nothing(
     text = await use(player, "reckless attack", weapon="shortbow", targets=["shrieker"])
     assert "didn't use Strength" in text
     assert "no `feature`" not in text
+
+
+async def brute(player: Player, level: int = 9, foe: str = SHRIEKER) -> str:
+    """Greta at 5,7 begins, with a creature at 6,6, 6,7 and 6,8. The start of the fight."""
+    await player.begin(GRETA | {"class_levels": {"barbarian": level}})
+    text = await player.play("start_fight", map="open-field", monsters=[foe] * 3, distance_ft=5)
+    await turn_of(player, "Greta")
+    return text
+
+
+def brutal(option: str | None, **rest: Any) -> dict[str, Any]:
+    blow = {"action": "attack", "feature": "brutal strike", "option": option}
+    return blow | {"weapon": "greataxe", "targets": ["Shrieker Fungus 1"]} | rest
+
+
+async def test_a_forceful_blow_pushes_and_the_barbarian_follows(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Brutal Strike: one attack gives up its Advantage for 1d10 and an effect, here
+    "The target is pushed 15 feet straight away from you. You can then move up to half your
+    Speed straight toward the target"."""
+    dice(4)
+    text = await brute(player)
+    assert "`feature` 'brutal strike' and `option` naming its effect" in text
+    text = await player.play("fight_action", **brutal("forceful blow", cell="8,4"))
+    assert "hits (Brutal Strike: Advantage given up)" in text
+    assert "slashing damage, Brutal Strike included." in text
+    assert "Shrieker Fungus 1 is pushed 15 ft (6,6 -> 9,3)" in text
+    assert "Greta attacks recklessly" in text and "didn't use Strength" not in text
+    assert "- Greta: 86/86 HP, at 8,4" in text and "40 ft of movement" in text
+    text = await player.denied("fight_action", **brutal("hamstring blow"))
+    assert "A turn has one Brutal Strike" in text and "nothing was spent" in text
+    # The other attack of the turn has the Advantage of Reckless Attack.
+    text = await player.play("fight_action", **brutal(None, feature=None))
+    assert "Advantage: Reckless Attack" in text and "Brutal Strike" not in text
+
+
+async def test_the_way_after_a_forceful_blow_is_straight_or_isnt_taken(
+    player: Player, dice: Dice
+) -> None:
+    dice(4)
+    await brute(player)
+    text = await player.play("fight_action", **brutal("forceful blow", cell="5,10"))
+    assert "Greta doesn't follow: 5,10 isn't free" in text and "at 5,7" in text
+
+
+async def test_a_brutal_strike_asks_for_an_effect_that_the_level_has(
+    player: Player, dice: Dice
+) -> None:
+    dice(4)
+    await brute(player)
+    for option in (None, "staggering blow", "forceful blow and hamstring blow"):
+        text = await player.denied("fight_action", **brutal(option))
+        assert "takes one of these as `option`: Forceful Blow, Hamstring Blow." in text
+    text = await player.play("fight_action", **brutal("hamstring blow"))
+    assert "Its Speed is 15 ft less until Greta's next turn." in text
+
+
+async def test_a_brutal_strike_can_be_the_second_attack_of_a_reckless_turn(
+    player: Player, dice: Dice
+) -> None:
+    dice(4)
+    await brute(player, 17, "ogre")
+    on = {"targets": ["Ogre 1"]}
+    await player.play("fight_action", **brutal(None, feature="reckless attack", **on))
+    both = brutal("Staggering Blow and Sundering Blow", action="use_feature", **on)
+    text = await player.play("fight_action", **both)
+    assert "hits (Brutal Strike: Advantage given up)" in text
+    assert "Disadvantage on its next saving throw, and makes no Opportunity Attacks" in text
+    assert "somebody other than Greta against it gets +5" in text
+
+
+async def test_an_action_is_kept_with_what_it_said_alone(
+    player: Player, database: Path, dice: Dice
+) -> None:
+    """A server of the version before can't read an action with a word that it doesn't know."""
+    dice(4)
+    await brute(player)
+    await player.play("fight_action", **brutal(None, feature=None))
+    await player.play("fight_action", action="end_turn")
+    saved = Store(database).load(player.code).campaign.model_dump(mode="json")
+    attack, passed = [command["intent"] for command in saved["fight"]["commands"]][-2:]
+    assert "brutal_strike" not in attack and attack["weapon_id"] == "greataxe"
+    assert passed == {"intent_type": "pass"}
+
+
+async def test_a_brutal_strike_after_a_plain_attack_is_refused(player: Player, dice: Dice) -> None:
+    dice(4)
+    await brute(player)
+    await player.play("fight_action", **brutal(None, feature=None))
+    text = await player.denied("fight_action", **brutal("forceful blow"))
+    assert "decided with the first attack roll" in text and "nothing was spent" in text.lower()
+
+
+async def test_no_brutal_strike_before_level_9_or_with_a_bow(player: Player, dice: Dice) -> None:
+    dice(4)
+    await brute(player, 8)
+    text = await player.denied("fight_action", **brutal("forceful blow"))
+    assert "Brutal Strike comes at Barbarian level 9" in text
+    await player.play("end_fight")
+    await player.play("level_up", character="Greta")
+    await player.play("start_fight", map="open-field", monsters=[SHRIEKER], distance_ft=60)
+    await turn_of(player, "Greta")
+    bow = brutal("forceful blow", weapon="shortbow", targets=["shrieker"])
+    assert "takes Strength" in await player.denied("fight_action", **bow)
 
 
 async def test_an_attack_takes_no_other_feature(player: Player) -> None:

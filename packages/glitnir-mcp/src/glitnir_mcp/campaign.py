@@ -132,6 +132,12 @@ class Command(BaseModel):
     actor: str
     intent: PlayerIntent
 
+    @field_serializer("intent")
+    def _only_what_was_said(self, intent: PlayerIntent) -> dict[str, Any]:
+        """An older server can't read an intent with a field that it doesn't know, so one is
+        kept only where it says something."""
+        return intent.model_dump(mode="json", exclude_defaults=True)
+
 
 class Fight(BaseModel):
     """A fight in progress: how it started, its dice seed and every action

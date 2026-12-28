@@ -1,10 +1,13 @@
-"""Deflect Attacks and Stone's Endurance, asked and answered through the server."""
+"""The Reactions to damage, asked and answered through the server: Deflect Attacks, Stone's
+Endurance, Uncanny Dodge and Superior Hunter's Defense."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
 from typing import Any
+
+import pytest
 
 from glitnir_mcp.kept import SHELF
 from tests.conftest import Player
@@ -20,6 +23,10 @@ GOLIATH = WREN | {
     "subclass": "champion",
     "choices": ["stones-endurance"],
 }
+ROGUE = MONK | {"class_levels": {"rogue": 5}, "subclass": "thief", "choices": []}
+HUNTER = MONK | {"class_levels": {"ranger": 15}, "subclass": "hunter", "choices": []}
+DODGES = "can take a Reaction, Uncanny Dodge (half of the damage, rounded down: "
+RESISTS = "can take a Reaction, Superior Hunter's Defense (Resistance to piercing damage "
 
 
 async def _act(player: Player, action: str, **rest: Any) -> str:
@@ -163,3 +170,41 @@ async def test_a_bite_thrown_back_knocks_down_whom_it_hit(player: Player, dice: 
                 assert "Dire Wolf 1 is now prone" not in text
                 return
     raise AssertionError("no wolf fails its save")
+
+
+@pytest.mark.parametrize("taken", [True, False])
+async def test_uncanny_dodge_stops_the_fight_and_halves(
+    player: Player, dice: Dice, taken: bool
+) -> None:
+    """SRD 5.2: "halve the attack's damage against you (round down)"."""
+    text = await _until(player, dice, DODGES, ROGUE)
+    dealt = int(re.findall(r"to deal Wren (\d+) piercing damage", text)[0])
+    assert f"{DODGES}{dealt // 2})" in text
+    before = await player.hp("Wren")
+    # The question is still open, whoever reads the fight from the start.
+    SHELF.clear()
+    text = await _act(player, "react" if taken else "no_reaction", character="Wren")
+    left = dealt // 2 if taken else dealt
+    assert f"Wren takes {left} piercing damage" in text
+    assert ("Wren reacts: Uncanny Dodge." in text) is taken
+    assert await player.hp("Wren") == before - left
+
+
+async def test_the_hunters_defense_asks_for_the_type_that_hits(player: Player, dice: Dice) -> None:
+    text = await _until(player, dice, RESISTS, HUNTER)
+    dealt = int(re.findall(r"to deal Wren (\d+) piercing damage", text)[0])
+    text = await _act(player, "react")
+    assert "Wren reacts: Superior Hunter's Defense." in text
+    assert re.search(rf"Wren takes {dealt // 2} piercing damage[^\n]*resist", text, re.I), text
+
+
+@pytest.mark.parametrize(
+    ("hero", "feature"), [(ROGUE, "Uncanny Dodge"), (HUNTER, "Superior Hunter's Defense")]
+)
+async def test_the_start_names_no_reaction_that_the_fight_asks_about(
+    player: Player, hero: dict[str, Any], feature: str
+) -> None:
+    await player.begin(hero)
+    text = await player.play("start_fight", monsters=["wolf"], distance_ft=60, map="open-field")
+    assert "no fight stops to ask about" not in text
+    assert f"takes the Reaction from {feature}" in text

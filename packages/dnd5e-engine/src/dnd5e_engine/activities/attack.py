@@ -237,8 +237,9 @@ def resolve_attack(
             attacker_has_disadvantage=attacker_has_disadvantage,
             heavy_disadvantage=heavy_disadvantage,
         )
+        to_hit = attack_bonus + _sundered_bonus(target, ctx)
         roll = roll_d20_test(
-            ctx.rng, attack_bonus, sources, forced_natural=_forced_d20(ctx, index), lucky=lucky
+            ctx.rng, to_hit, sources, forced_natural=_forced_d20(ctx, index), lucky=lucky
         )
         mode: AdvantageMode = roll.mode
         natural, total = roll.kept, roll.total
@@ -315,7 +316,7 @@ def resolve_attack(
                     activity, weapon, ctx.target_distance_ft.get(target.entity_id)
                 ),
                 natural=roll.kept,
-                modifier=attack_bonus,
+                modifier=to_hit,
                 sources=list(roll.sources),
                 dice=list(roll.dice),
                 advantage_sources=list(sources.advantage),
@@ -452,7 +453,8 @@ def _resolve_cleave_chain(
         heavy_disadvantage=heavy_disadvantage,
     )
     lucky = ctx.has_feature(ctx.caster, HALFLING_LUCK)
-    roll = roll_d20_test(ctx.rng, attack_bonus, sources, lucky=lucky)
+    to_hit = attack_bonus + _sundered_bonus(candidate, ctx)
+    roll = roll_d20_test(ctx.rng, to_hit, sources, lucky=lucky)
     total = roll.total
     if attack_bonus_expr:
         total += roll_expr(attack_bonus_expr, ctx.rng)
@@ -486,7 +488,7 @@ def _resolve_cleave_chain(
             weapon_id=weapon.slug if weapon is not None else None,
             cleave=True,
             natural=roll.kept,
-            modifier=attack_bonus,
+            modifier=to_hit,
             sources=list(roll.sources),
             dice=list(roll.dice),
             advantage_sources=list(sources.advantage),
@@ -712,11 +714,12 @@ def _attack_roll_sources(
     ):
         dis_sources.append("trait")
         causes.append("Sunlight Sensitivity")
+    brutal = swings and not dis_sources and _is_the_brutal_strike(ctx)
     # SRD 5.2 Elusive: "No attack roll can have Advantage against you unless you have the
     # Incapacitated condition."
-    if adv_sources and _is_elusive(target, ctx, target_conditions):
+    if brutal or (adv_sources and _is_elusive(target, ctx, target_conditions)):
         adv_sources = []
-        causes.append("Elusive")
+        causes = ["Brutal Strike"] if brutal else [*causes, "Elusive"]
     # F3 — Heavy and Sap (and, on the advantage side, Vex) all reuse the
     # SAME "trait" token (no dedicated ``AdvantageSource`` exists for any
     # of the three). When two of them are simultaneously active on one
@@ -728,6 +731,15 @@ def _attack_roll_sources(
         disadvantage=tuple(_dedupe_preserve_order(dis_sources)),
         causes=tuple(causes),
     )
+
+
+def _is_the_brutal_strike(ctx: ActivityResolutionContext) -> bool:
+    """SRD 5.2 Brutal Strike: "you can forgo any Advantage on one Strength-based attack roll of
+    your choice on your turn. The chosen attack roll mustn't have Disadvantage." """
+    if not ctx.brutal_dice or "brutal_roll" in ctx.spent_once:
+        return False
+    ctx.spent_once.add("brutal_roll")
+    return True
 
 
 def _dedupe_preserve_order(sources: list[AdvantageSource]) -> list[AdvantageSource]:
@@ -775,6 +787,16 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     ]
     ctx.spent_once.update(opened)
     return now
+
+
+def _sundered_bonus(target: Combatant, ctx: ActivityResolutionContext) -> int:
+    """SRD 5.2 Sundering Blow: "the next attack roll made by another creature against the target
+    gains a +5 bonus to the roll. An attack roll can gain only one Sundering Blow bonus." """
+    used = f"sundered:{target.entity_id}"
+    if used in ctx.spent_once or not {*target.sundered_by} - {ctx.caster.entity_id}:
+        return 0
+    ctx.spent_once.add(used)
+    return 5
 
 
 def attacker_advantage_flags(ctx: ActivityResolutionContext) -> tuple[bool, bool]:
@@ -1362,6 +1384,20 @@ def _apply_on_hit_damage(
         frenzy_type = first_type
         ctx.spent_once.add("frenzy")
 
+    brutal_type: str | None = None
+    if (
+        first_type is not None
+        and ctx.brutal_dice
+        and not half_on_miss
+        and "brutal_roll" in ctx.spent_once
+        and "brutal_hit" not in ctx.spent_once
+    ):
+        by_type[first_type] += rolled_expr(
+            ctx.brutal_dice, ctx.rng, crit=is_crit, die_floor=die_floor
+        )
+        brutal_type = first_type
+        ctx.spent_once.add("brutal_hit")
+
     for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
         by_type[kind] += more
     if ctx.strike is not None and not half_on_miss and "strike" not in ctx.spent_once:
@@ -1390,6 +1426,7 @@ def _apply_on_hit_damage(
         rolls=by_type,
         sneak_attack_type=sneak_attack_type,
         frenzy_type=frenzy_type,
+        brutal_type=brutal_type,
         attack=None if half_on_miss else _attack_kind(activity, ctx, target, weapon),
         potent_cantrip=half_on_miss,
     )

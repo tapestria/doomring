@@ -148,6 +148,8 @@ All exported names live in `__all__` in `src/dnd5e_engine/__init__.py`. The key 
   pays for each (`BonusAttack`): Light, Bonus Unarmed Strike, owed Flurry strikes. Changes nothing.
 - `resolved_feature_activities()` — the `(feature_id, activity_id)` pairs `use_feature`
   resolves; it refuses every other one.
+- `brutal_strike_choice(features)`: the Brutal Strike effects a character with these features can
+  name in `PlayerIntent.brutal_strike`, and how many at once.
 - `REACTION_FEATURES` — the features whose Reaction `start_combat(choose_reaction=...)` is asked
   about.
 - `resolve_check(spec)` — resolve an out-of-combat ability check / saving throw

@@ -129,10 +129,6 @@ MAX_COMMANDS = 300
 # Characters of what happened in one reply. Twelve foes between two heroes' turns take less.
 _MOST_TOLD = 12_000
 
-_HIDE_IS_FREE = (
-    "Hide takes an action by the rules, and the server doesn't count it: leave the action of this "
-    "turn unused."
-)
 _ONLY_A_DASH = "The Dash only added movement: `move` with the same `targets` goes there."
 # The engine's reason for a spell, item or feature it can't resolve at all.
 _NOT_WORKED_OUT = "unsupported_activity"
@@ -375,6 +371,11 @@ _WAYS = {
         "Reckless Attack goes with the first attack of a turn: `attack` with `feature` 'reckless "
         "attack'"
     ),
+    "brutal-strike": (
+        "Brutal Strike goes with a Reckless Attack, or a later attack of that turn: `attack` with "
+        "`feature` 'brutal strike' and `option` naming its effect. `cell` is where to follow a "
+        "Forceful Blow"
+    ),
     "blessed-strikes-divine-strike": (
         "Divine Strike counts by itself, on the first hit with a weapon each turn. `damage_type` "
         "on `attack` chooses radiant or necrotic, and without it the damage is radiant"
@@ -393,18 +394,15 @@ _WAYS = {
         "`use_feature` with `option` and `targets`"
     ),
     "repelling-blast": (
-        "the push of Repelling Blast isn't played, so tell it without moving anybody on the map"
+        "Repelling Blast counts by itself with Eldritch Blast: every beam that hits a Large or "
+        "smaller creature pushes it 10 ft straight away. `spare` names whom the player doesn't "
+        "want to push. If they chose another cantrip for it, that one pushes nobody"
     ),
     "alert": (
         "Alert is counted in the Initiative roll. The swap of Initiative with a willing ally isn't "
         "played"
     ),
 }
-
-
-# The Reactions that halve damage the fight has dealt already. SRD 5.2: "Whenever you divide or
-# multiply a number in the game, round down", so the larger half was not to be dealt.
-_HALVES = ("uncanny-dodge", "superior-hunters-defense")
 
 
 def _ways(party: Sequence[Character]) -> list[str]:
@@ -419,12 +417,6 @@ def _ways(party: Sequence[Character]) -> list[str]:
                 "play it from its text, with roll_dice and with make_ruling, which takes its name "
                 "as `rule`."
             )
-        said += [
-            f"{hero.name}: {srd.name_of('features', slug)} gives back half of the damage told, "
-            "rounded up: `kind` healing with the plain number as `dice`."
-            for slug in _HALVES
-            if slug in has
-        ]
         if for_what := _reactions_of(hero):
             said.append(
                 f"{hero.name}: Opportunity Attacks are made at once, and each takes the "
@@ -538,7 +530,8 @@ def _hold_back(
     if action == "react" and who not in held:
         raise GameError(
             "No Reaction is being asked about. The fight stops by itself and asks when a "
-            "character could use Shield, Counterspell, Deflect Attacks or Stone's Endurance. "
+            "character could use Shield, Counterspell, Deflect Attacks, Uncanny Dodge, Stone's "
+            "Endurance or Superior Hunter's Defense. "
             "Another Reaction is yours to judge: make_ruling records what it changes."
         )
     held = held - {who} if action == "react" else held | {who}
@@ -676,7 +669,6 @@ async def _take(
     notes = [
         _free_cast(campaign, battle, scene.actor, moving=moving) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
-        _HIDE_IS_FREE if _hid_for_free(command.intent) else "",
         _fell_short(request, scene, battle),
         _no_frenzy(request, scene),
         _mastered(command.intent, scene, battle),
@@ -684,6 +676,7 @@ async def _take(
         leftovers.of_the_action(command.intent, command.actor, battle),
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
+        _brutal_strike(command.intent, scene, battle),
         _tactical_shift(command.intent, scene),
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
@@ -694,11 +687,6 @@ async def _take(
     return _report(
         campaign, battle, lead=_used(command.intent, scene), note="\n".join(filter(None, notes))
     )
-
-
-def _hid_for_free(intent: PlayerIntent) -> bool:
-    """Not by Cunning Action, which has paid with the Bonus Action."""
-    return intent.intent_type == "hide" and not intent.use_bonus_action
 
 
 def _ends_the_turn(intent: PlayerIntent, scene: Scene) -> str:
@@ -828,8 +816,11 @@ def _in_plain_words(detail: str, scene: Scene) -> str:
 # Why a class feature was refused, by the engine's one word for it.
 _WHY_NOT_NOW = {
     "not_first_attack": (
-        "Reckless Attack is decided with the first attack roll of a turn: leave it out."
+        "Reckless Attack, which a Brutal Strike needs too, is decided with the first attack roll "
+        "of a turn: leave it out."
     ),
+    "used_this_turn": "A turn has one Brutal Strike: attack without it.",
+    "no_strength_attack": "A Brutal Strike takes Strength: attack with a Melee weapon.",
     "already_moved": "Steady Aim is for a turn without movement: use it before moving.",
     "invalid_weapon": "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`.",
     "no_attack_action": (
@@ -1210,12 +1201,52 @@ def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
             "turn of theirs began."
         )
     if intent.feature_id == "reckless-attack" and not any(
-        "Reckless Attack" in event.causes
+        not {"Reckless Attack", "Brutal Strike"}.isdisjoint(event.causes)
         for event in battle.events
         if isinstance(event, AttackRolled) and event.attacker_id == me
     ):
         said += " This attack didn't use Strength, so it got no Advantage from it."
     return said.format(who=scene.names[me])
+
+
+# What a Brutal Strike leaves on the creature it hit, by the engine's name for it.
+_AFTER_A_BLOW = {
+    "Hamstrung": "Its Speed is 15 ft less until {who}'s next turn.",
+    "Staggered": (
+        "It has Disadvantage on its next saving throw, and makes no Opportunity Attacks until "
+        "{who}'s next turn."
+    ),
+    "Sundered": (
+        "The next attack roll of somebody other than {who} against it gets +5, until {who}'s next "
+        "turn."
+    ),
+}
+
+
+def _brutal_strike(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """What no event tells of a Brutal Strike: what its effect does, that the way after a
+    Forceful Blow wasn't open, and that the roll was none."""
+    if not intent.brutal_strike:
+        return ""
+    me = scene.actor.entity_id
+    who = battle.names[me]
+    roll = next(
+        (e for e in battle.events if isinstance(e, AttackRolled) and e.attacker_id == me), None
+    )
+    if roll is None:
+        return ""
+    if "Brutal Strike" not in roll.causes:
+        why = "had Disadvantage" if roll.disadvantage_sources else "didn't use Strength"
+        return f"This attack {why}, so it was no Brutal Strike, and this turn's isn't spent."
+    left = {e.effect.name for e in battle.events if isinstance(e, EffectApplied)}
+    said = [text.format(who=who) for name, text in _AFTER_A_BLOW.items() if name in left]
+    followed = any(isinstance(e, ActorMoved) and e.actor_id == me for e in battle.events)
+    if roll.is_hit and intent.target_zone_id and not followed:
+        said.append(
+            f"{who} doesn't follow: {intent.target_zone_id} isn't free, or is more than half "
+            f"their Speed away, or not straight toward {battle.names[roll.target_id]}."
+        )
+    return " ".join(said)
 
 
 # Monk's Focus by the engine's name for each way that costs a point: what it does.
@@ -1835,16 +1866,19 @@ def _asked_of_a_feature(battle: Battle, asked: ReactionOffer, who: str, foe: str
     damage = asked.damage or {}
     kinds = " and ".join(f"{amount} {kind}" for kind, amount in damage.items())
     if asked.feature_id == "stones-endurance":
-        called, die = "Stone's Endurance", 12
         bonus = ability_modifier(actor.constitution)
-        pays = f", {_count(asked.uses_left or 0, 'use')} left"
+        does = f"1d12 {bonus:+} less damage, {_count(asked.uses_left or 0, 'use')} left"
+    elif asked.feature_id == "uncanny-dodge":
+        does = f"half of the damage, rounded down: {sum(damage.values()) // 2}"
+    elif asked.feature_id == "superior-hunters-defense":
+        does = f"Resistance to {' '.join(damage)} damage until the end of this turn"
     else:
-        called, die, pays = "Deflect Attacks", 10, ""
         level = actor.classes.get("monk", actor.character_level)
-        bonus = ability_modifier(actor.dexterity) + level
+        does = f"1d10 {ability_modifier(actor.dexterity) + level:+} less damage"
+    called = srd.name_of("features", asked.feature_id or "")
     return (
         f"THE FIGHT WAITS FOR A PLAYER. {foe} is about to deal {name} {kinds} damage.\n"
-        f"{who} can take a Reaction, {called} (1d{die} {bonus:+} less damage{pays}).\n"
+        f"{who} can take a Reaction, {called} ({does}).\n"
         f"Ask {name}'s player and wait for the answer. Then call fight_action with action react "
         "to take it, or no_reaction to let it happen."
     )
