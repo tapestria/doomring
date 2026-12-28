@@ -355,8 +355,9 @@ async def test_a_fight_that_is_over_leaves_the_memory(player: Player) -> None:
     assert not SHELF._fights
 
 
+@pytest.mark.parametrize("call", ["fight_action", "get_campaign"])
 async def test_a_fight_that_nobody_comes_back_to_leaves_the_memory(
-    player: Player, monkeypatch: pytest.MonkeyPatch
+    player: Player, monkeypatch: pytest.MonkeyPatch, call: str
 ) -> None:
     codes = []
     for hour in (0, 5, 10):
@@ -366,11 +367,21 @@ async def test_a_fight_that_nobody_comes_back_to_leaves_the_memory(
             codes.append(player.code)
             await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
         else:
-            await player.play("fight_action", action="end_turn")
+            await player.play(call, **({"action": "end_turn"} if call == "fight_action" else {}))
     assert len(SHELF._fights) == 1
     # It goes on all the same.
     player.code = codes[0]
     assert "Brom's turn" in await player.play("fight_action", action="end_turn")
+
+
+async def test_so_does_one_whose_campaign_is_deleted(player: Player, database: Path) -> None:
+    await player.begin(BROM)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
+    await player.play("fight_action", action="end_turn")
+    assert SHELF._fights
+    Store(database).delete(player.code)
+    assert not SHELF._fights
+    assert SHELF._size == 0
 
 
 async def test_a_reply_does_not_ask_the_engine_for_each_creature(

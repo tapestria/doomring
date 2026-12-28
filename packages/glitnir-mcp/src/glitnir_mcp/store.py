@@ -17,16 +17,19 @@ import secrets
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
+
+from pydantic import ValidationError
 
 from glitnir_mcp import items, monsters
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.homebrew import MOST, Library, take_in
 from glitnir_mcp.items import CustomItem
+from glitnir_mcp.kept import SHELF
 from glitnir_mcp.monsters import CustomMonster
 
 _SCHEMA = """
@@ -384,6 +387,10 @@ class Store:
                 "nothing was deleted. Ask the player which campaign they mean."
             )
         self._erase(row["key"], "DELETE FROM campaigns WHERE key = ?")
+        # One that can't be read is in no memory.
+        with suppress(ValidationError):
+            if fight := Campaign.model_validate_json(row["state"]).fight:
+                SHELF.forget(fight)
         return real_name
 
     def delete_account(self, owner: str) -> tuple[int, int]:

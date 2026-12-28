@@ -677,6 +677,7 @@ async def _take(
         _monks_focus(campaign, request, command.intent, scene, battle),
         _what_now(command.intent, scene, battle),
         _brutal_strike(command.intent, scene, battle),
+        _not_pushed(command.intent, scene, battle),
         _tactical_shift(command.intent, scene),
         _sacred_weapon(campaign, command.intent, scene, battle),
         _quickened(campaign, command.intent, scene, battle),
@@ -820,7 +821,9 @@ _WHY_NOT_NOW = {
         "of a turn: leave it out."
     ),
     "used_this_turn": "A turn has one Brutal Strike: attack without it.",
-    "no_strength_attack": "A Brutal Strike takes Strength: attack with a Melee weapon.",
+    "no_strength_attack": (
+        "A Brutal Strike takes Strength: attack with a Melee weapon or one with Finesse."
+    ),
     "already_moved": "Steady Aim is for a turn without movement: use it before moving.",
     "invalid_weapon": "Sacred Weapon takes a Melee weapon that is carried: name it as `weapon`.",
     "no_attack_action": (
@@ -1212,10 +1215,8 @@ def _what_now(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
 # What a Brutal Strike leaves on the creature it hit, by the engine's name for it.
 _AFTER_A_BLOW = {
     "Hamstrung": "Its Speed is 15 ft less until {who}'s next turn.",
-    "Staggered": (
-        "It has Disadvantage on its next saving throw, and makes no Opportunity Attacks until "
-        "{who}'s next turn."
-    ),
+    "Staggered": "It has Disadvantage on its next saving throw.",
+    "Off Balance": "It makes no Opportunity Attacks until {who}'s next turn.",
     "Sundered": (
         "The next attack roll of somebody other than {who} against it gets +5, until {who}'s next "
         "turn."
@@ -1247,6 +1248,30 @@ def _brutal_strike(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
             f"their Speed away, or not straight toward {battle.names[roll.target_id]}."
         )
     return " ".join(said)
+
+
+def _not_pushed(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
+    """Whom a Forceful Blow or Repelling Blast hit and didn't move, which no event tells."""
+    blast = intent.spell_id == "eldritch-blast" and "repelling-blast" in scene.features
+    if not blast and "forceful-blow" not in intent.brutal_strike:
+        return ""
+    own = [*takewhile(lambda event: event.type != "turn_ended", battle.events)]
+    hit = dict.fromkeys(
+        e.target_id
+        for e in own
+        if isinstance(e, AttackRolled)
+        and e.attacker_id == scene.actor.entity_id
+        and e.is_hit
+        and (blast or "Brutal Strike" in e.causes)
+    )
+    moved = {e.actor_id for e in own if isinstance(e, CombatantMoved)}
+    out = moved | battle.view.dead_ids | {*(intent.excluded_target_ids or ())}
+    why = "it is larger than Large, or " if blast else ""
+    return "\n".join(
+        f"{battle.names[who]} isn't pushed: {why}the way straight behind it isn't free."
+        for who in hit
+        if who not in out
+    )
 
 
 # Monk's Focus by the engine's name for each way that costs a point: what it does.
@@ -1714,7 +1739,7 @@ def _report(
         _reactions_spent(campaign, battle),
         _unseen(campaign, battle),
     ]
-    if battle.question is not None:
+    if battle.question is not None and not whole:
         return "\n".join(filter(None, [*story, _question(battle, battle.question)]))
     decision = battle.decision()
     if decision is not None:
@@ -2090,30 +2115,19 @@ def _began_against(fight: Fight) -> str:
     return f"It began against {foes}. Which of them have fallen can't be told any more."
 
 
-# The lines below still say where everyone is. The chat may have lost the last drawing, or be
-# another one.
-_NOT_DRAWN = "places unchanged, so not drawn: get_campaign shows it"
+# The lines below still say where everyone is. Another chat may have moved somebody before.
+_NOT_DRAWN = "not drawn: nobody's place changed in this action"
 
 
 def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
     """Whose turn it is, what they can still do, and where everyone is. The map is drawn once
-    a round and when somebody moved, and all of it, however big, for ``whole``."""
-    if battle.question is not None:
-        return _question(battle, battle.question)
-    view, actor = battle.view, battle.current()
-    here = view.actor_zone[actor.entity_id]
-    lines = [f"Round {view.round_number}, {battle.names[actor.entity_id]}'s turn: {_left(actor)}."]
-    block = stat_block_of(view, actor.entity_id)
-    if block is not None:
-        lines.append(f"Attacks in this form: {', '.join(block_attacks(block).values())}.")
-    if weapons := _bonus_weapons(campaign, battle):
-        lines.append(
-            f"A bonus attack is open with {', '.join(map(srd.marked, weapons))}: attack with "
-            "bonus_action true."
-        )
-    lines += _marks(battle)
-    if actor.action_available:
-        lines += _ways_out(battle)
+    a round and when somebody moved, and all of it, however big, for ``whole``. While a
+    Reaction is asked about, the distances are from whoever may take it."""
+    view, actor, asked = battle.view, battle.current(), battle.question
+    here = view.actor_zone[asked.reactor_id if asked else actor.entity_id]
+    turn = f"Round {view.round_number}, {battle.names[actor.entity_id]}'s turn"
+    lines = [_question(battle, asked), f"{turn}."] if asked else [f"{turn}: {_left(actor)}."]
+    lines += [] if asked else _open_to(campaign, battle)
     grid = _running(campaign).scene
     homebrew = _homebrew(_running(campaign))
     present = [c for c in view.initiative if c.entity_id not in view.dead_ids]
@@ -2156,6 +2170,24 @@ def _standing(campaign: Campaign, battle: Battle, *, whole: bool) -> str:
         what = "turned or fleeing" if turned else "fleeing"
         lines.append(f"Every foe left is {what}: if nobody goes after them, end_fight fits.")
     return "\n".join(lines)
+
+
+def _open_to(campaign: Campaign, battle: Battle) -> list[str]:
+    """What the creature whose turn it is can do now, besides what anybody can."""
+    view, actor = battle.view, battle.current()
+    lines = []
+    block = stat_block_of(view, actor.entity_id)
+    if block is not None:
+        lines.append(f"Attacks in this form: {', '.join(block_attacks(block).values())}.")
+    if weapons := _bonus_weapons(campaign, battle):
+        lines.append(
+            f"A bonus attack is open with {', '.join(map(srd.marked, weapons))}: attack with "
+            "bonus_action true."
+        )
+    lines += _marks(battle)
+    if actor.action_available:
+        lines += _ways_out(battle)
+    return lines
 
 
 def _around(battle: Battle, emanation: EmanationView) -> str:

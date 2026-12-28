@@ -282,6 +282,49 @@ async def test_repelling_blast_pushes_unless_the_player_holds_it_back(
     assert pushed == {False: True, True: False}
 
 
+async def test_repelling_blast_pushes_along_the_way_of_the_beam(player: Player, dice: Dice) -> None:
+    """Mira is eleven columns from the shrieker and one row below: it goes back along its row."""
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(REPELS)
+        await player.play("start_fight", monsters=[SHRIEKER], map="gorge-bridge", distance_ft=30)
+        text = await turn_of(player, "Mira")
+        mira, foe = (
+            tuple(map(int, re.search(rf"- {who}[^\n]*? at (\d+),(\d+)", text).groups()))
+            for who in ("Mira", "Shrieker Fungus 1")
+        )
+        text = await act(player, "cast_spell", spell="eldritch blast", targets=[SHRIEKER])
+        if "hits" in text:
+            break
+    x, y = foe
+    assert (x - mira[0], y - mira[1]) == (11, -1)
+    assert f"Shrieker Fungus 1 is pushed 10 ft ({x},{y} -> {x + 2},{y})" in text
+
+
+@pytest.mark.parametrize(("foe", "wall"), [("giant crocodile", False), (SHRIEKER, True)])
+async def test_a_reply_says_why_repelling_blast_pushed_nobody(
+    player: Player, dice: Dice, foe: str, wall: bool
+) -> None:
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(REPELS)
+        start = {"map": "arena"} if wall else {"map": "open-field", "distance_ft": 60}
+        await player.play("start_fight", monsters=[foe], **start)
+        told = []
+        # The Shrieker stands still, and a few blasts bring it to the wall.
+        for _ in range(8 if wall else 1):
+            await turn_of(player, "Mira")
+            told.append(await act(player, "cast_spell", spell="eldritch blast", targets=[foe]))
+            if "isn't pushed" in told[-1] or "The fight is over" in told[-1]:
+                break
+        if "isn't pushed" in told[-1]:
+            break
+        if "The fight is over" not in told[-1]:
+            await player.play("end_fight")
+    assert "is pushed" not in told[-1]
+    assert "isn't pushed: it is larger than Large, or the way straight behind it" in told[-1]
+
+
 async def test_repelling_blast_is_nothing_to_use_by_itself(player: Player) -> None:
     await player.begin(REPELS)
     await fight(player, "ogre", feet=60)

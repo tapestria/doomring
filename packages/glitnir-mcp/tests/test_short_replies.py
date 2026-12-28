@@ -10,7 +10,7 @@ import pytest
 from tests.conftest import BROM, MIRA, Player
 from tests.test_told_in_a_fight import CLERIC, Dice, cast, caster, turn_of
 
-NOT_DRAWN = "On the map (places unchanged, so not drawn: get_campaign shows it):"
+NOT_DRAWN = "On the map (not drawn: nobody's place changed in this action):"
 ROW = re.compile(r"^ ?\d+ [^ ]{18,}$", re.MULTILINE)
 PLACE = re.compile(r"^- (.+?) \((\w)\): .*?\bat (\d+),(\d+)", re.MULTILINE)
 
@@ -94,14 +94,16 @@ async def test_neither_a_refusal_nor_a_word_on_reactions_has_it_drawn(
 async def test_a_move_before_a_question_is_drawn_after_the_answer(
     player: Player, dice: Dice
 ) -> None:
-    """The question comes without the map."""
+    """The question comes without the map, but for one that comes first."""
     moved = 0
     for seed in range(1, 6):
         dice(seed)
         # No reply has shown the map yet.
         last: dict[str, tuple[str, int, int]] = {}
         await player.begin(caster("shield"))
-        text = await player.play("start_fight", monsters=["wolf", "wolf"], map="forest-road")
+        start = text = await player.play(
+            "start_fight", monsters=["wolf", "wolf"], map="forest-road"
+        )
         for _ in range(12):
             if "The fight is over" in text:
                 break
@@ -109,7 +111,7 @@ async def test_a_move_before_a_question_is_drawn_after_the_answer(
                 last = places(text)
                 text = await player.play("fight_action", action="end_turn")
                 continue
-            assert not ROW.search(text)
+            assert text == start or not ROW.search(text)
             text = await player.play("fight_action", action="no_reaction")
             if "Mira's turn: has" in text:
                 drawn = is_drawn(text)
@@ -128,6 +130,46 @@ async def test_whoever_joins_is_drawn(player: Player, dice: Dice) -> None:
     text = await cast(player, "summon dragon")
     assert len(places(text)) == len(before) + 1
     assert is_drawn(text)
+
+
+async def test_two_summons_are_told_apart_also_when_one_is_gone(player: Player, dice: Dice) -> None:
+    """Each keeps its name and its letter, which the last drawing shows."""
+    dice(3)
+    spells = caster("summon dragon", "fog cloud", class_levels={"wizard": 11})
+    await player.begin(spells, spells | {"name": "Nell"})
+    await player.play("start_fight", monsters=["shrieker fungus"], map="arena")
+    first = "Nell" if "Nell's turn: has" in await player.play("get_campaign") else "Mira"
+    second = "Mira" if first == "Nell" else "Nell"
+    await cast(player, "summon dragon", cell="9,8")
+    await turn_of(player, second)
+    text = await cast(player, "summon dragon", cell="9,3")
+    before = places(text)
+    assert {name for name in before if "Spirit" in name} == {"Draconic Spirit", "Draconic Spirit 2"}
+    assert before["Draconic Spirit"][1:] == (9, 8)
+    ruling = {"kind": "damage", "dice": "1d4", "damage_type": "cold", "reason": "An icicle falls."}
+    text = await player.play("make_ruling", target="draconic spirit 2", **ruling)
+    assert "Draconic Spirit 2 takes" in text
+    await turn_of(player, first)
+    text = await cast(player, "fog cloud", cell="12,1")
+    assert "Draconic Spirit leaves the fight" in text
+    assert places(text) == {name: at for name, at in before.items() if name != "Draconic Spirit"}
+
+
+async def test_a_question_that_comes_first_shows_the_field(player: Player, dice: Dice) -> None:
+    """The player decides on a spell slot, and has seen nothing of the fight yet."""
+    asked = 0
+    for seed in range(1, 9):
+        dice(seed)
+        await player.begin(BROM, caster("counterspell", class_levels={"wizard": 9}))
+        text = await player.play("start_fight", monsters=["mage", "skeleton"], map="crypt")
+        if "WAITS FOR A PLAYER" in text:
+            asked += 1
+            for shown in (text, await player.play("get_campaign")):
+                assert is_drawn(shown[shown.index("THE FIGHT WAITS") :])
+                assert {*places(shown)} == {"Brom", "Mira", "Mage 1", "Skeleton 2"}
+                assert "Mage 1's turn." in shown
+        await player.play("end_fight")
+    assert asked
 
 
 async def test_whoever_is_pushed_is_drawn_where_they_land(player: Player, dice: Dice) -> None:

@@ -2156,6 +2156,10 @@ Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
 - **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
   a Bonus Action. Only its Sleight of Hand check is played
   (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).
+- **A question in the middle of a fight comes without the map (2026-12-28).** The reply before has it, and
+  the lines above the question say who moved since. Only the start of a fight and `get_campaign` show the
+  field with the question. Showing it every time would make these replies some 500 characters longer
+  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_report`).
 - **The chat's map doesn't draw the ground of a spell.** The line below it says which columns and rows
   it covers (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_lying`).
 - **An NPC's armor isn't known.** A stat block has an Armor Class and no armor to read, so Mage Armor on

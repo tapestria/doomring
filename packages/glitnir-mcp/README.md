@@ -157,7 +157,8 @@ finished and how often a hero dies.
 A character who has one of these ready is asked at the moment it matters, in the middle of
 a monster's turn if need be. The fight stops there, and the reply says what happens, what the
 Reaction would do and what it costs. The player decides, and `fight_action` with `react` or
-`no_reaction` goes on from exactly that point.
+`no_reaction` goes on from exactly that point. Where everyone stands is in the reply before, or in this
+one when the fight begins with it, and `get_campaign` shows it at any time.
 
 | Reaction | When the fight asks |
 |----------|---------------------|
@@ -205,7 +206,7 @@ their own way:
 | Patient Defense, Step of the Wind | `use_feature`. Free, or with `option` "Focus Point" for the stronger form |
 | Steady Aim | `use_feature`, before moving. Advantage on the next attack roll, and no movement this turn |
 | Reckless Attack | `attack` with it as `feature`, for the first attack of the turn |
-| Brutal Strike | `attack` with it as `feature` and its effect as `option`: with the first attack, which is then a Reckless Attack too, or a later one of that turn. From level 17 `option` can name two effects. `cell` is where to follow a Forceful Blow |
+| Brutal Strike | `attack` with it as `feature` and its effect as `option`: with the first attack, which is then a Reckless Attack too, or a later one of that turn. From level 17 `option` can name two effects. `cell` is where to follow a Forceful Blow, on the straight line to whom it pushed |
 | Frenzy | By itself, after a Reckless Attack while raging |
 | Sacred Weapon | `use_feature` with the `weapon`, before the attack. Then `damage_type` "radiant" with an attack deals that |
 | Quickened Spell | `cast_spell` with it as `feature`. The spell takes the Bonus Action and 2 Sorcery Points |
@@ -953,9 +954,12 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
 - Without accounts, whoever has a campaign's code can play it. The database keeps a hash of the
   code, never the code, so a lost code can't be recovered. Homebrew belongs to one campaign.
 - A fight is saved as its starting point, a dice seed and the actions taken. The server also keeps
-  the fights played last in memory, up to 16 MB and for six hours, and goes on from there. A fight that
-  isn't there is played from its start, which can take a few seconds after hundreds of actions. So it
-  survives a restart, but not an update of the server, the engine or the dataset.
+  the fights played last in memory, up to 16 MB, and goes on from there. `end_fight` and
+  `delete_campaign` take a fight out at once. One that nobody has played or looked at for six hours, or
+  whose campaign was deleted with `--delete` or `--delete-account`, stays until the next call about any
+  fight after that time, or a restart. A fight that isn't there is played from its start, which can take
+  a few seconds after hundreds of actions. So it survives a restart, but not an update of the server,
+  the engine or the dataset.
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops

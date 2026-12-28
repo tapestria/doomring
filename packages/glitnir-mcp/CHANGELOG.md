@@ -7,8 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-More rules that a fight plays by itself, such as Uncanny Dodge and Brutal Strike. The replies in a fight are
-shorter, by about three tenths, and come faster.
+More rules that a fight plays by itself, such as Uncanny Dodge and Brutal Strike. The replies in a fight
+come faster and are shorter: by about a tenth on most maps, and by up to half on large ones with walls.
 
 A fight that is open during the update is closed once, because it can't be played on by other rules.
 The characters keep the Hit Points, spell slots and items they had after the last action.
@@ -28,8 +28,8 @@ The characters keep the Hit Points, spell slots and items they had after the las
 - Hide spends the action of the turn, so a hero who hides attacks on a later turn. A Rogue's Cunning
   Action hides with the Bonus Action, as before. The reply no longer asks to leave the action unused.
 - A reply in a fight draws the map when somebody moved or joined, and once a round in any case. Otherwise
-  it says that the places are unchanged and that `get_campaign` shows the map. The lines below still say
-  where everyone stands, in every reply.
+  it says that nobody's place changed in the action. The lines below still say where everyone stands, in
+  every reply.
 - On a map of more than 600 squares, a reply draws the 30 feet around everyone. It was 50 feet, on maps of
   more than 1,600 squares. The start of a fight and `get_campaign` draw all of it, and every built-in map
   is always drawn whole.
@@ -37,11 +37,18 @@ The characters keep the Hit Points, spell slots and items they had after the las
   or ally lies there, every reply names the dead.
 - An action in a fight with many creatures takes the server about half the time it took, and a third less
   after hundreds of actions.
-- A fight that nobody played on for six hours leaves the server's memory with the next fight that comes in.
-  It goes on from its record, as after a restart.
+- A fight that nobody played on for six hours leaves the server's memory with the next call about any
+  fight. It goes on from its record, as after a restart. `delete_campaign` takes its fight out at once.
+- When a fight begins with a question about a Reaction, the reply shows the map and where everyone
+  stands. So does `get_campaign` while any question is open.
+- A second summoned creature of the same name gets a number, such as "Draconic Spirit 2", and every
+  creature keeps its letter on the map when another one leaves.
 
 ### Fixed
 
+- A push goes straight away from whoever pushes, also from far off and at a slant. The reply says when
+  Repelling Blast hits somebody whom it can't push.
+- Shield ends being hidden, as every spell with a Verbal component does.
 - A Frightened monster doesn't come nearer to whom it fears.
 - Great Weapon Fighting lifts the dice of Divine Smite, Searing Smite and Shining Smite too.
 - Whoever is stopped in the space of another, by webs for example, and ends the turn there falls Prone,

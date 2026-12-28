@@ -217,8 +217,8 @@ async def test_the_way_after_a_forceful_blow_is_straight_or_isnt_taken(
 ) -> None:
     dice(4)
     await brute(player)
-    text = await player.play("fight_action", **brutal("forceful blow", cell="5,10"))
-    assert "Greta doesn't follow: 5,10 isn't free" in text and "at 5,7" in text
+    text = await player.play("fight_action", **brutal("forceful blow", cell="8,5"))
+    assert "Greta doesn't follow: 8,5 isn't free" in text and "at 5,7" in text
 
 
 async def test_a_brutal_strike_asks_for_an_effect_that_the_level_has(
@@ -243,8 +243,26 @@ async def test_a_brutal_strike_can_be_the_second_attack_of_a_reckless_turn(
     both = brutal("Staggering Blow and Sundering Blow", action="use_feature", **on)
     text = await player.play("fight_action", **both)
     assert "hits (Brutal Strike: Advantage given up)" in text
-    assert "Disadvantage on its next saving throw, and makes no Opportunity Attacks" in text
+    assert "Disadvantage on its next saving throw" in text and "no Opportunity Attacks" in text
     assert "somebody other than Greta against it gets +5" in text
+
+
+async def test_a_staggered_foe_makes_no_opportunity_attack_after_a_save_either(
+    player: Player, dice: Dice
+) -> None:
+    """The maul's Topple has the ogre make the save that its Disadvantage was for."""
+    dice(1)
+    await player.begin(GRETA | {"class_levels": {"barbarian": 13}, "equipment": ["maul"]})
+    await player.play("start_fight", map="open-field", monsters=["ogre"], distance_ft=5)
+    await turn_of(player, "Greta")
+    hit = brutal("staggering blow", weapon="maul", targets=["Ogre 1"])
+    text = await player.play("fight_action", **hit)
+    assert "It has Disadvantage on its next saving throw." in text
+    assert "It makes no Opportunity Attacks until Greta's next turn." in text
+    text += await player.play("fight_action", **hit | {"feature": None, "option": None})
+    assert "Staggered on Ogre 1 ends (expended)." in text
+    text = await player.play("fight_action", action="move", cell="1,3")
+    assert "Opportunity Attack" not in text and "at 1,3" in text
 
 
 async def test_an_action_is_kept_with_what_it_said_alone(
@@ -280,6 +298,16 @@ async def test_no_brutal_strike_before_level_9_or_with_a_bow(player: Player, dic
     await turn_of(player, "Greta")
     bow = brutal("forceful blow", weapon="shortbow", targets=["shrieker"])
     assert "takes Strength" in await player.denied("fight_action", **bow)
+
+
+async def test_a_brutal_strike_can_be_a_thrown_dart(player: Player, dice: Dice) -> None:
+    dice(1)
+    await player.begin(GRETA | {"class_levels": {"barbarian": 9}, "equipment": ["dart", "dart"]})
+    await player.play("start_fight", map="open-field", monsters=["ogre"], distance_ft=15)
+    await turn_of(player, "Greta")
+    dart = brutal("hamstring blow", weapon="dart", targets=["Ogre 1"])
+    text = await player.play("fight_action", **dart)
+    assert "(Brutal Strike: Advantage given up)" in text
 
 
 async def test_an_attack_takes_no_other_feature(player: Player) -> None:

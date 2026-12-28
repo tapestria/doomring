@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.metadata import version
+from itertools import chain, count
 from typing import Literal
 
 from dnd5e_engine import (
@@ -139,6 +140,8 @@ class Battle:
     # The fight as the last step left it, and what the steps so far left on the ground.
     moment: Moment
     trail: Trail = field(default_factory=Trail)
+    # Who summoned each creature that joined, also of those that are gone.
+    summoned_by: dict[str, str] = field(default_factory=dict)
     # Whether a later call may go on from here. Not from a mere look: the campaign it read can
     # be an action behind the one that is saved by now.
     keeps: bool = True
@@ -171,14 +174,12 @@ class Battle:
     def controlled(self, view: LiveCombatView, entity_id: str) -> bool:
         """Whether the players decide this creature's turn: a character, or a
         creature a character summoned."""
-        summon = view.summons.get(entity_id)
-        return (summon.owner_id if summon else entity_id) in self.characters
+        return self.summoned_by.get(entity_id, entity_id) in self.characters
 
     def with_the_party(self, view: LiveCombatView, entity_id: str) -> bool:
         """Whether this creature is on the players' side: a character, an ally, or what
         one of them summoned."""
-        summon = view.summons.get(entity_id)
-        return (summon.owner_id if summon else entity_id) in view.party_ids
+        return self.summoned_by.get(entity_id, entity_id) in view.party_ids
 
     def outlined(self, entity_id: str) -> bool:
         """Whether a spell such as Faerie Fire is on this creature, so that being Invisible
@@ -203,7 +204,8 @@ class Battle:
         events = drain_pending_events(self.handle)
         for event in events:
             if isinstance(event, CombatantJoined):
-                self.names[event.entity_id] = sanitize_name(event.name)
+                self.names[event.entity_id] = self._free_name(sanitize_name(event.name))
+                self.summoned_by[event.entity_id] = event.origin_caster_id
         now = moment(self.view)
         self.trail.follow(
             events,
@@ -216,6 +218,12 @@ class Battle:
         self.moment = now
         self.events += events
         return events
+
+    def _free_name(self, name: str) -> str:
+        """``name``, with a number when somebody in the fight is called so already."""
+        taken = {self.names.get(creature.entity_id) for creature in self.view.initiative}
+        numbered = (f"{name} {number}" for number in count(2))
+        return next(one for one in chain([name], numbered) if one not in taken)
 
     def told(self, count: int) -> None:
         """The first ``count`` of the ``events`` are no news any more."""
@@ -297,7 +305,10 @@ class Battle:
         when it stopped in the middle of one to ask: the answer needs the state before."""
         if self.question is not None or not self.keeps:
             return
-        rest = (self.names, self.events, self.earlier, self.stalled, self.trail)
+        rest = (
+            *(self.names, self.summoned_by),
+            *(self.events, self.earlier, self.stalled, self.trail),
+        )
         try:
             frozen = pickle.dumps((freeze_combat(self.handle), rest), pickle.HIGHEST_PROTOCOL)
         except Exception as exc:  # noqa: BLE001  # pickling may raise any, and the record is enough
@@ -420,12 +431,12 @@ async def _from_its_start(fight: Fight, *, keeps: bool) -> Battle:
 async def _from_memory(fight: Fight, kept: Kept, *, keeps: bool) -> Battle:
     answers = _Answers(fight.answers, kept.answers)
     # Bytes that ``Battle.keep`` made in this very process.
-    combat, (names, events, earlier, stalled, trail) = pickle.loads(kept.battle)  # nosec B301
+    combat, rest = pickle.loads(kept.battle)  # nosec B301
     handle = thaw_combat(combat, choose_reaction=answers)
     with _released_on_error(handle):
         battle = _seated(fight, handle, answers, keeps=keeps)
-        battle.names, battle.events, battle.earlier = names, events, earlier
-        battle.stalled, battle.trail = stalled, trail
+        battle.names, battle.summoned_by, *rest = rest
+        battle.events, battle.earlier, battle.stalled, battle.trail = rest
         if kept.steps < len(fight.commands):
             await battle.play(fight, range(kept.steps, len(fight.commands)))
             battle.keep(fight, len(fight.commands))

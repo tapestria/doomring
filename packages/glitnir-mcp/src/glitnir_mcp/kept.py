@@ -22,7 +22,8 @@ from glitnir_mcp.campaign import Fight
 # All fights together: some 140 of 300 actions between 18 creatures on the biggest map, or 650 of
 # 30 actions.
 MOST_BYTES = 16 * 1024 * 1024
-# After an evening nobody comes back to it soon, and a deleted campaign leaves the memory too.
+# After an evening nobody comes back to it soon. A campaign deleted by another process, as
+# ``--delete`` is, leaves the memory this way too.
 MOST_IDLE_S = 6 * 60 * 60
 
 
@@ -47,7 +48,7 @@ class Kept:
 @dataclass
 class Shelf:
     """One copy of each fight. The ones untouched for longest go first, and those untouched for
-    too long with the next fight that is kept."""
+    too long with the next call about any fight."""
 
     most_bytes: int = MOST_BYTES
     most_idle_s: float = MOST_IDLE_S
@@ -60,10 +61,12 @@ class Shelf:
         start = _start(fight)
         with self._lock:
             kept = self._fights.get(start)
-            if kept is None:
-                return None
-            self._fights.move_to_end(start)
-            kept.used_at = monotonic()
+            if kept is not None:
+                self._fights.move_to_end(start)
+                kept.used_at = monotonic()
+            self._make_room()
+        if kept is None:
+            return None
         return kept if _past(fight, kept.steps, kept.answers) == kept.past else None
 
     def keep(self, fight: Fight, steps: int, answers: int, battle: bytes) -> None:
@@ -74,11 +77,10 @@ class Shelf:
             self._drop(start)
             self._fights[start] = kept
             self._size += len(kept.packed)
-            while self._size > self.most_bytes or self._is_idle():
-                self._drop(next(iter(self._fights)))
+            self._make_room()
 
     def forget(self, fight: Fight) -> None:
-        """Make room at once: this fight is over."""
+        """This fight is over, or its campaign is gone."""
         with self._lock:
             self._drop(_start(fight))
 
@@ -86,6 +88,10 @@ class Shelf:
         with self._lock:
             self._fights.clear()
             self._size = 0
+
+    def _make_room(self) -> None:
+        while self._size > self.most_bytes or self._is_idle():
+            self._drop(next(iter(self._fights)))
 
     def _is_idle(self) -> bool:
         """Whether nobody has come back to the oldest for too long."""
