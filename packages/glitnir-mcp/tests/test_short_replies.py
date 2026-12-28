@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import pytest
 
@@ -33,10 +34,12 @@ def is_drawn(text: str) -> bool:
     return True
 
 
-async def at_the_ogre(player: Player, dice: Dice, *monsters: str, seed: int = 4) -> str:
+async def at_the_ogre(
+    player: Player, dice: Dice, *monsters: str, seed: int = 4, **brom: Any
+) -> str:
     """Brom's turn in the crypt, beside an ogre."""
     dice(seed)
-    await player.begin(BROM, MIRA)
+    await player.begin(BROM | brom, MIRA)
     text = await player.play("start_fight", monsters=["ogre", *monsters], map="crypt")
     assert is_drawn(text)
     while "Ogre 1 (a): unhurt, at" not in text or not re.search(r"Ogre 1 .*, 5 ft away", text):
@@ -125,6 +128,24 @@ async def test_whoever_joins_is_drawn(player: Player, dice: Dice) -> None:
     text = await cast(player, "summon dragon")
     assert len(places(text)) == len(before) + 1
     assert is_drawn(text)
+
+
+async def test_whoever_is_pushed_is_drawn_where_they_land(player: Player, dice: Dice) -> None:
+    """Two blows that hit alike: one pushes the ogre, and one leaves it where it stood."""
+    barbarian = {"class_levels": {"barbarian": 9}, "subclass": "berserker"}
+    barbarian |= {"equipment": ["greataxe"], "choices": []}
+    for blow, pushes in {"forceful blow": True, "hamstring blow": False}.items():
+        before = places(await at_the_ogre(player, dice, seed=1, **barbarian))
+        text = await player.play(
+            "fight_action",
+            action="attack",
+            targets=["Ogre 1"],
+            feature="brutal strike",
+            option=blow,
+        )
+        assert ", hits" in text
+        assert is_drawn(text) is pushes
+        assert (places(text) != before) is pushes
 
 
 async def test_the_dead_are_named_when_they_fall(player: Player, dice: Dice) -> None:

@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import pickle
 import random
+import re
 import shutil
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -25,6 +26,7 @@ from glitnir_mcp.store import Store
 from tests.conftest import BROM, MIRA, Player, playing
 
 Dice = Callable[[int], None]
+SameFromMemory = Callable[..., Awaitable[str]]
 # What is in memory as a call comes: the fight as the last one left it, nothing, or now and then
 # nothing, after a restart, or an older copy, after another server on the same file played on.
 Memory = Literal["the last", "nothing", "anything"]
@@ -44,6 +46,28 @@ ODO = MIRA | {
     "equipment": ["mace"],
     "spells": ["spirit guardians", "healing word"],
     "choices": [],
+}
+# Two who give the fight a Reaction to ask about, and two who push and frighten.
+KIT = BROM | {
+    "name": "Kit",
+    "class_levels": {"rogue": 5},
+    "subclass": "thief",
+    "equipment": ["shortbow", "shortsword"],
+    "choices": [],
+}
+ROWAN = KIT | {"name": "Rowan", "class_levels": {"ranger": 15}, "subclass": "hunter"}
+GRETA = KIT | {
+    "name": "Greta",
+    "class_levels": {"barbarian": 17},
+    "subclass": "berserker",
+    "equipment": ["greataxe"],
+}
+VEX = MIRA | {
+    "name": "Vex",
+    "class_levels": {"warlock": 5},
+    "subclass": "fiend",
+    "spells": ["eldritch blast", "hex", "fear"],
+    "choices": ["repelling blast"],
 }
 # The undead run from Turn Undead, and beasts from death.
 FOES = [
@@ -71,33 +95,55 @@ def acted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return played
 
 
-def _any_call(rng: random.Random) -> tuple[str, dict[str, Any]]:
-    """One thing a player could ask for, possible or not."""
-    foe = [rng.choice(FOES).title()]
-    friend = [rng.choice(["Brom", "Mira", "Odo"])]
+def _any_call(
+    rng: random.Random, heroes: list[str], foes: list[str], text: str
+) -> tuple[str, dict[str, Any]]:
+    """One thing a player could ask for after the reply ``text``, possible or not."""
+    foe = [rng.choice([*foes, *foes, rng.choice(FOES)]).title()]
+    friend = [rng.choice(heroes)]
+    turn = re.search(r"(\w+)'s turn: has", text)
+    cell = f"{rng.randrange(20)},{rng.randrange(12)}"
+    blow = {"action": "attack", "targets": foe, "feature": "brutal strike"}
+    blast = {"action": "cast_spell", "spell": "eldritch blast", "targets": foe}
+    their_own: dict[str, list[dict[str, Any]]] = {
+        "Kit": [{"action": "hide", "bonus_action": rng.random() < 0.5}] * 2,
+        "Rowan": [{"action": "attack", "targets": foe}],
+        "Greta": [
+            *[blow | {"option": "forceful blow", "cell": cell}, blow | {"option": "forceful blow"}],
+            *[blow | {"option": "hamstring blow"}, blow | {"option": "staggering and sundering"}],
+            {"action": "attack", "targets": foe, "feature": "reckless attack"},
+        ],
+        "Vex": [blast, blast, blast | {"spare": foe}, blast | {"spell": "fear"}],
+    }
     acts: list[dict[str, Any]] = [
         *[{"action": "end_turn"}] * 4,
         *[{"action": "attack", "targets": foe}] * 3,
         *[{"action": "move", "targets": foe}] * 2,
-        {"action": "move", "cell": f"{rng.randrange(20)},{rng.randrange(12)}"},
+        {"action": "move", "cell": cell},
         {"action": rng.choice(["dodge", "dash", "hide", "stand_up", "escape_grapple"])},
         {"action": rng.choice(["grapple", "shove"]), "targets": foe},
         {"action": "help", "targets": rng.choice([foe, friend])},
         {"action": rng.choice(["no_reaction", "react"]), "character": friend[0]},
         {"action": "use_item", "item": "potion of healing", "targets": friend},
-        {"action": "use_feature", "feature": rng.choice(["second-wind", "action-surge"])},
-        {"action": "use_feature", "feature": "channel-divinity", "option": "turn undead"},
-        {"action": "cast_spell", "spell": rng.choice(["spirit guardians", "healing word"])}
-        | ({"targets": friend} if rng.random() < 0.5 else {}),
-        {"action": "cast_spell", "spell": rng.choice(["haste", "misty step"]), "targets": friend},
-        {"action": "cast_spell", "spell": "polymorph", "targets": friend, "form": "giant ape"},
-        {"action": "cast_spell", "spell": "summon dragon"},
-        *(
-            {"action": "cast_spell", "spell": spell, "targets": foe, "preview": preview}
-            for spell in ("fire bolt", "fireball", "web", "hold person")
-            for preview in (False, rng.random() < 0.3)
-        ),
     ]
+    if turn and turn[1] in their_own:
+        acts += their_own[turn[1]] * 3
+    else:
+        acts += [
+            {"action": "use_feature", "feature": rng.choice(["second-wind", "action-surge"])},
+            {"action": "use_feature", "feature": "channel-divinity", "option": "turn undead"},
+            {"action": "cast_spell", "spell": rng.choice(["spirit guardians", "healing word"])}
+            | ({"targets": friend} if rng.random() < 0.5 else {}),
+            {"action": "cast_spell", "spell": rng.choice(["haste", "misty step"])}
+            | {"targets": friend},
+            {"action": "cast_spell", "spell": "polymorph", "targets": friend, "form": "giant ape"},
+            {"action": "cast_spell", "spell": "summon dragon"},
+            *(
+                {"action": "cast_spell", "spell": spell, "targets": foe, "preview": preview}
+                for spell in ("fire bolt", "fireball", "web", "hold person")
+                for preview in (False, rng.random() < 0.3)
+            ),
+        ]
     ruling = {"target": rng.choice([*foe, *friend]), "reason": "The roof comes down"}
     hurt = {"kind": "damage", "dice": "2d6", "damage_type": "bludgeoning"}
     others = [
@@ -108,7 +154,9 @@ def _any_call(rng: random.Random) -> tuple[str, dict[str, Any]]:
     return rng.choice(others) if rng.random() < 0.15 else ("fight_action", rng.choice(acts))
 
 
-async def _played(database: Path, code: str, seed: int, memory: Memory) -> list[str]:
+async def _played(
+    database: Path, code: str, heroes: list[str], seed: int, memory: Memory
+) -> list[str]:
     """All a campaign says over one fight, and how it is saved after every call."""
     rng, luck, told = random.Random(seed), random.Random(seed), list[str]()
     older = [({}, 0)]
@@ -128,8 +176,9 @@ async def _played(database: Path, code: str, seed: int, memory: Memory) -> list[
             told.append(Store(database).load(code).campaign.model_dump_json())
             return text
 
+        foes = rng.sample(FOES, rng.choice([2, 3]))
         start = {
-            "monsters": rng.sample(FOES, rng.choice([2, 3])),
+            "monsters": foes,
             "distance_ft": rng.choice([5, 30]),
             "map": rng.choice(get_args(MapName)),
             "allies": rng.choice([[], [], ["guard"]]),
@@ -144,28 +193,80 @@ async def _played(database: Path, code: str, seed: int, memory: Memory) -> list[
             elif "The fight is over" in text:
                 break
             else:
-                text = await call(*_any_call(rng))
+                text = await call(*_any_call(rng, heroes, foes, text))
         await call("end_fight", {})
     assert not registry
     return told
 
 
+@pytest.fixture
+def same_from_memory(
+    player: Player, database: Path, tmp_path: Path, dice: Dice, acted: list[str]
+) -> SameFromMemory:
+    """Plays one random fight three times, with other things in memory each time. All it said."""
+
+    async def play(seed: int, *party: dict[str, Any]) -> str:
+        await player.begin(*party)
+        heroes = [hero["name"] for hero in party]
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        other, third = tmp_path / "other.db", tmp_path / "third.db"
+        shutil.copy(database, other)
+        shutil.copy(database, third)
+        dice(seed)
+        acted.clear()
+        from_memory = await _played(database, player.code, heroes, seed, "the last")
+        spared, _ = len(acted), acted.clear()
+        assert await _played(other, player.code, heroes, seed, "nothing") == from_memory
+        assert spared < len(acted) / 2
+        assert await _played(third, player.code, heroes, seed, "anything") == from_memory
+        return "\n".join(from_memory)
+
+    return play
+
+
 @pytest.mark.parametrize("seed", range(8))
 async def test_a_random_fight_goes_on_as_if_played_from_its_start(
-    player: Player, database: Path, tmp_path: Path, dice: Dice, acted: list[str], seed: int
+    same_from_memory: SameFromMemory, seed: int
 ) -> None:
-    await player.begin(BROM | {"class_levels": {"fighter": 9}}, WARDED, ODO)
-    with closing(sqlite3.connect(database)) as db:
-        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    other, third = tmp_path / "other.db", tmp_path / "third.db"
-    shutil.copy(database, other)
-    shutil.copy(database, third)
-    dice(seed)
-    from_memory = await _played(database, player.code, seed, "the last")
-    spared, _ = len(acted), acted.clear()
-    assert await _played(other, player.code, seed, "nothing") == from_memory
-    assert spared < len(acted) / 2
-    assert await _played(third, player.code, seed, "anything") == from_memory
+    await same_from_memory(seed, BROM | {"class_levels": {"fighter": 9}}, WARDED, ODO)
+
+
+@pytest.mark.parametrize(
+    ("party", "seeds", "happens"),
+    [
+        (
+            [KIT, GRETA],
+            [9, 18],
+            {
+                "can take a Reaction, Uncanny Dodge",
+                "reacts: Uncanny Dodge.",
+                "hits (Brutal Strike: Advantage given up)",
+                "is pushed 15 ft",
+                "Speed is 15 ft less until Greta's next turn",
+                "Disadvantage on its next saving throw",
+            },
+        ),
+        (
+            [ROWAN, VEX],
+            [7, 16],
+            {
+                "can take a Reaction, Superior Hunter's Defense",
+                "reacts: Superior Hunter's Defense.",
+                "is pushed 10 ft",
+                "is now frightened",
+            },
+        ),
+    ],
+)
+async def test_so_does_one_with_these_in_it(
+    same_from_memory: SameFromMemory,
+    party: list[dict[str, Any]],
+    seeds: list[int],
+    happens: set[str],
+) -> None:
+    told = "\n".join([await same_from_memory(seed, *party) for seed in seeds])
+    assert {what for what in happens if what in told} == happens
 
 
 async def test_an_action_plays_only_itself(player: Player, dice: Dice, acted: list[str]) -> None:
