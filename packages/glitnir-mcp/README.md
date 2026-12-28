@@ -834,7 +834,7 @@ only for the account that began it. `list_campaigns` shows them, each with its c
 `get_srd_entry` and `roll_dice` need no account. The server keeps nothing about a player but the
 account's id, and until when a browser is signed in to the page of a fight.
 
-Without a plan, an account can have one campaign at a time, with four living characters. With the
+Without a plan, an account can have three campaigns at a time, with four living characters each. With the
 Glitnir plan it can have 50 campaigns, with 6 living characters each. Only a new campaign or a new
 character above that is refused: what is there stays and can be played on. NPCs don't count until they
 join the party. Each campaign has a name of its own and holds 20 characters in all. `delete_campaign`
@@ -1158,5 +1158,5 @@ affiliated with or endorsed by Wizards of the Coast.
 
 ---
 
-Doomring is open source. Glitnir is free for one campaign at a time with four living characters. Both
+Doomring is open source. Glitnir is free for three campaigns at a time with four living characters each. Both
 come from [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo developer.
