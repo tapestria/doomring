@@ -89,8 +89,9 @@ async def test_the_player_names_what_the_item_leaves_open(player: Player, dice: 
     ],
 )
 async def test_an_item_is_refused_where_it_does_nothing(
-    player: Player, item: str, foe: str, why: str
+    player: Player, dice: Dice, item: str, foe: str, why: str
 ) -> None:
+    dice(3)
     await _begin(player, BROM | {"equipment": ["longsword", item]}, foe)
     option = {
         "manacles": "Bind",
