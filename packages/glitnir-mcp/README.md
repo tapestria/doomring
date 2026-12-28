@@ -960,6 +960,11 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   fight after that time, or a restart. A fight that isn't there is played from its start, which can take
   a few seconds after hundreds of actions. So it survives a restart, but not an update of the server,
   the engine or the dataset.
+- Over HTTP, a save keeps the call that made it beside the campaign until the reply has been sent. If
+  the server is killed in between, the assistant would make that call again. So the next call for the
+  campaign, and any other within a second of its reply, does nothing and says which one counted. Of
+  several lost at the same moment it names the last. It can't tell when a reply was sent and got lost
+  further on. Two servers on one file would take each other's calls for lost.
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops
@@ -1000,6 +1005,9 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   campaign's hash. It never has the code or what was said. A call with arguments that the tool
   doesn't take, such as a name that is too long, is turned away before that: it isn't counted or
   logged.
+- `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge` with the code and nothing
+  else, without a sign-in. OpenAI gives the code and reads it there before an app can be in ChatGPT's
+  directory. Without the option there is no such address.
 
 `--pages-client-id` turns on the pages of fights. They are below `/f/` on the host of
 `--public-url`, so anything in front of the server must pass that path on. Without the option there

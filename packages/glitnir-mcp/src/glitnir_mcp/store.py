@@ -24,7 +24,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from glitnir_mcp import items, monsters
+from glitnir_mcp import answering, items, monsters
 from glitnir_mcp.campaign import Campaign
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.homebrew import MOST, Library, take_in
@@ -94,6 +94,11 @@ _ADD_PAGES = (
     "CREATE INDEX sessions_by_owner ON sessions (owner)",
     "PRAGMA user_version = 3",
 )
+# The call that saved a campaign last, until its reply is sent: see answering.py.
+_ADD_UNANSWERED = (
+    "ALTER TABLE campaigns ADD COLUMN unanswered TEXT",
+    "PRAGMA user_version = 4",
+)
 # No 0/o, 1/l/i: people read these codes aloud and retype them.
 _ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
 _CODE_LENGTH = 16
@@ -132,6 +137,7 @@ class Row:
     page: str | None
     # Whether everyone with the link to the page may look.
     shared: bool
+    unanswered: str | None
 
 
 @dataclass(frozen=True)
@@ -213,7 +219,7 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             db.execute(_SCHEMA)
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            steps = (_ADD_ACCOUNTS, _ADD_LIBRARIES, _ADD_PAGES)
+            steps = (_ADD_ACCOUNTS, _ADD_LIBRARIES, _ADD_PAGES, _ADD_UNANSWERED)
             for number, statements in enumerate(steps, start=1):
                 if version < number:
                     for statement in statements:
@@ -334,6 +340,7 @@ class Store:
             ),
             page=row["page"],
             shared=bool(row["shared"]),
+            unanswered=row["unanswered"],
         )
 
     def _homebrew(
@@ -456,9 +463,15 @@ class Store:
         saved = Saved(take_in(row.campaign, row.library), "none")
         with self._connect() as db:
             written = db.execute(
-                "UPDATE campaigns SET version = version + 1, state = ?, page = ?, "
+                "UPDATE campaigns SET version = version + 1, state = ?, page = ?, unanswered = ?, "
                 "updated_at = CURRENT_TIMESTAMP WHERE key = ? AND version = ?",
-                (row.campaign.model_dump_json(), row.page, row.key, row.version),
+                (
+                    row.campaign.model_dump_json(),
+                    row.page,
+                    answering.mark(row.key, row.version + 1),
+                    row.key,
+                    row.version,
+                ),
             ).rowcount
             if not written:
                 raise ChangedMeanwhileError(
@@ -470,6 +483,14 @@ class Store:
             if row.owner is not None and removed is not None:
                 saved.on_account = _unshelve(db, row.owner, removed)
         return saved
+
+    def answered(self, key: str, mark: str) -> None:
+        """The reply to the call that saved this campaign was sent. The version stays."""
+        with self._connect() as db:
+            db.execute(
+                "UPDATE campaigns SET unanswered = NULL WHERE key = ? AND unanswered = ?",
+                (key, mark),
+            )
 
 
 def _write_ahead(db: sqlite3.Connection) -> None:
@@ -626,6 +647,7 @@ def _kept(row: sqlite3.Row) -> dict[str, Any]:
         "page_shared": bool(row["shared"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "unanswered_call": row["unanswered"],
         "campaign": json.loads(row["state"]),
     }
 

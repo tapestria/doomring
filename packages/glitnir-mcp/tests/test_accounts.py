@@ -700,6 +700,21 @@ async def _shut_out(player: Player, tool: str, **arguments: Any) -> None:
     assert text == f"Error executing tool {tool}: {_NOT_YOURS}"
 
 
+async def test_openai_reads_its_code_without_an_account(tmp_path: Path) -> None:
+    port = _free_port()
+    where = f"http://127.0.0.1:{port}/.well-known/openai-apps-challenge"
+    code = "-Ab_9z"  # they can begin with a dash
+    with _sign_in_service(f"http://127.0.0.1:{port}/mcp") as service:
+        server = Glitnir(port, tmp_path, service)
+        with server.running(f"--openai-challenge={code}"):
+            answer = httpx2.get(where)
+            assert (answer.status_code, answer.content) == (200, code.encode())
+            assert answer.headers["content-type"].startswith("text/plain")
+            assert (await server.post("list_campaigns")).status_code == 401
+        with server.running():
+            assert httpx2.get(where).status_code == 404
+
+
 async def test_a_campaign_opens_only_for_its_account(glitnir: Glitnir) -> None:
     async with glitnir.player("user_owner") as owner, glitnir.player("user_other") as other:
         await owner.begin(BROM)
