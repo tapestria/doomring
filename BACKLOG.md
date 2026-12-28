@@ -1993,12 +1993,6 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   every other head are checked in `tests/test_stat_block_headers.py`.
   (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::Monster`)
 
-## Items whose charges aren't in the data (2026-12-27)
-
-- **A Dragon Orb never runs out.** Its text gives it "7 charges" and "1d4 + 3" back at dawn, and
-  its spells spend 1 to 4 of them, but the entry has `uses: null`, so nothing is counted.
-  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/items/dragon-orb.json`)
-
 ## Magic-armor category and template defects (2026-09-23, C19)
 
 `derive_sheet`'s AC formula reads each worn armor's `armor_category` and

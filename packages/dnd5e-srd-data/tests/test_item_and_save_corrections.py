@@ -70,6 +70,25 @@ def test_the_translator_gives_the_uses_that_upstream_lacks(tmp_path: Path) -> No
         assert item.uses == shipped.uses == uses
 
 
+def test_what_spends_charges_has_a_number_of_them() -> None:
+    """SRD 5.2 Dragon Orb: "The orb has 7 charges and regains 1d4 + 3 expended charges daily at
+    dawn." An Iron Flask counts the creature in it, and a Torch can strike again and again."""
+    endless = [
+        slug
+        for slug in LOADER.list_slugs("items")
+        if (item := LOADER.get_item(slug)) is not None
+        and (item.uses is None or not item.uses.max)
+        and any(t.type == "itemUses" for a in item.activities for t in a.consumption.targets)
+    ]
+    assert endless == ["iron-flask", "torch"]
+    orb = LOADER.get_item("dragon-orb")
+    assert orb is not None and orb.uses is not None
+    assert (orb.uses.max, [(r.period, r.formula) for r in orb.uses.recovery]) == (
+        "7",
+        [("dawn", "1d4 + 3")],
+    )
+
+
 def _emptied(activity: Any) -> dict[str, Any]:
     return {"effects": []} if hasattr(activity, "effects") else {}
 

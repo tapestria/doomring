@@ -243,6 +243,31 @@ async def test_a_magic_items_charges_run_out_and_come_back(player: Player) -> No
     )
 
 
+async def test_a_dragon_orb_runs_out_and_regains_charges_at_dawn(player: Player) -> None:
+    """SRD 5.2 Dragon Orb: 7 charges, 4 for Cure Wounds and 3 for Scrying, and "regains 1d4 + 3
+    expended charges daily at dawn"."""
+    await player.begin(BROM | {"equipment": ["dragon orb"], "attuned_items": ["dragon orb"]})
+    orb = {"character": "Brom", "item": "dragon orb"}
+    for spell, left in {"cure wounds": 3, "scrying": 0, "detect magic": 0}.items():
+        text = await player.play("cast_or_use", **orb, option=spell)
+        if spell != "detect magic":  # It costs no charge.
+            assert f"{left} left." in text
+    assert "no uses left" in await player.denied("cast_or_use", **orb, option="daylight")
+    await player.play("take_rest", kind="long")
+    text = await player.play("cast_or_use", **orb, option="daylight")
+    left = re.search(r"\(Daylight\): (\d) left", text)
+    assert left is not None and 3 <= int(left[1]) <= 6
+
+
+async def test_a_dragon_orb_runs_out_in_a_fight(player: Player) -> None:
+    await player.begin(BROM | {"equipment": ["dragon orb"], "attuned_items": ["dragon orb"]})
+    await player.play("start_fight", monsters=["shrieker fungus"], distance_ft=60, map="open-field")
+    heal = {"action": "use_item", "item": "dragon orb", "option": "cure wounds"}
+    await player.play("fight_action", **heal, targets=["Brom"])
+    refused = await player.denied("fight_action", **heal, targets=["Brom"])
+    assert "used up every Dragon Orb" in refused
+
+
 async def test_nobody_casts_out_of_turn_or_unconscious(player: Player) -> None:
     await player.begin(MIRA)
     await player.play("start_fight", monsters=["zombie"], distance_ft=30, map="open-field")
