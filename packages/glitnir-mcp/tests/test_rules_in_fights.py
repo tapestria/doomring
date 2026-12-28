@@ -293,6 +293,27 @@ async def test_a_flurry_goes_on_the_living_and_says_what_is_open(
     pytest.fail("Moe never hit the rat")
 
 
+async def test_great_weapon_fighting_lifts_the_dice_of_a_smite(player: Player, dice: Dice) -> None:
+    """SRD 5.2 Divine Smite is "damage from the attack", on whose dice Great Weapon Fighting
+    counts a 1 or 2 as a 3: 2d8 are 6 or more."""
+    style = {"choices": ["great-weapon-fighting"], "equipment": ["greatsword", "chain mail"]}
+    smites = []
+    for seed in range(1, 26):
+        dice(seed)
+        await player.begin(PALADIN | style | {"spells": ["divine smite"]})
+        await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
+        await turn_of(player, "Ana")
+        on = {"targets": ["shrieker"]}
+        text = await player.play("fight_action", action="attack", weapon="greatsword", **on)
+        if ", hits" in text and "dies" not in text:
+            text = await player.play(
+                "fight_action", action="cast_spell", spell="divine smite", **on
+            )
+            smites += map(int, re.findall(r"takes (\d+) radiant damage", text))
+    assert len(smites) > 15
+    assert min(smites) >= 6
+
+
 async def test_a_paladin_has_their_own_channel_divinity(player: Player) -> None:
     await player.begin(PALADIN)
     await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")

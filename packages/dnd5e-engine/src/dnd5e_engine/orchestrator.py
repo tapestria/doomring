@@ -7789,6 +7789,31 @@ def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
     return not (ranged and follows_a_hit(spell) == "melee")
 
 
+def _hit_followed(
+    live: _LiveCombat, actor_id: str, intent: PlayerIntent, spell: Spell | None
+) -> AttackRolled | None:
+    """The hit whose damage ``spell`` adds to, for one such as Divine Smite."""
+    if spell is None or follows_a_hit(spell) is None:
+        return None
+    return next((h for h in _last_hits(live, actor_id) if h.target_id == intent.target_id), None)
+
+
+def _die_floor_of(live: _LiveCombat, hit: AttackRolled | None) -> int | None:
+    """The least that a damage die of ``hit`` counts, as its damage tells. SRD 5.2 Divine Smite
+    is "damage from the attack", so what lifts the dice of the one lifts those of the other."""
+    if hit is None:
+        return None
+    dealt = None
+    for event in reversed(live.event_log):
+        if event is hit:
+            break
+        if isinstance(event, DamageApplied) and event.target_id == hit.target_id:
+            dealt = event
+    if dealt is None or dealt.roll is None:
+        return None
+    return max((group.minimum for group in dealt.roll.dice), default=None)
+
+
 def _lacks_its_hit(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """Whether this is a spell that goes with a hit and its target was not just hit so
     by its caster."""
@@ -11205,6 +11230,7 @@ async def _resolve_player_intent(
                 cover_origin=_area_cover_origin(live, current.entity_id, intent, activities),
             ),
         )
+        followed = _hit_followed(live, actor_id, intent, cast_spell)
         actx = replace(
             actx,
             hit_reaction=_shield_reaction(live, current),
@@ -11225,14 +11251,10 @@ async def _resolve_player_intent(
             heals_at_most=_heals_at_most(current, cast_spell, slot_spent, intent.feature_id),
             variables=(
                 actx.variables | {"in_crit": 1}
-                if cast_spell is not None
-                and follows_a_hit(cast_spell)
-                and any(
-                    hit.is_crit and hit.target_id == intent.target_id
-                    for hit in _last_hits(live, actor_id)
-                )
+                if followed is not None and followed.is_crit
                 else actx.variables
             ),
+            attack_die_floor=_die_floor_of(live, followed),
         )
         with _simultaneous_volley(
             live, simultaneous=_strikes_simultaneously(intent, activities, cast_spell)

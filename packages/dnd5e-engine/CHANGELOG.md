@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Frightened creature that the engine plays takes no step nearer to what it fears: not to attack, not
   with a Dash and not in flight. It attacks from where it stands, or somebody it reaches another way.
   A `move` intent kept to that already.
+- Great Weapon Fighting counts for the dice of Divine Smite, Searing Smite and Shining Smite as they hit,
+  which their text calls damage "from the attack".
 - Who ends a turn in the space of another living creature falls Prone, unless it is Tiny or the larger of
   the two, or one of them is a swarm. `ConditionApplied.in_the_space_of` names the other. This happens when
   something stops a creature on its way through an ally's space, as webs do.

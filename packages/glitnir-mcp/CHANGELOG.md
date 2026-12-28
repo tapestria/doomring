@@ -27,6 +27,7 @@ A fight that is open during the update is closed once, because it can't be playe
 ### Fixed
 
 - A Frightened monster doesn't come nearer to whom it fears.
+- Great Weapon Fighting lifts the dice of Divine Smite, Searing Smite and Shining Smite too.
 - Whoever is stopped in the space of another, by webs for example, and ends the turn there falls Prone,
   and the reply says why.
 - A Dragon Orb has 7 charges, which its spells spend, and gets 1d4 + 3 of them back at dawn.

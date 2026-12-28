@@ -234,6 +234,40 @@ def test_gwf_leaves_dice_that_take_damage_away() -> None:
     assert _minimums({}, active_effects=[weakened]) == [[3, 1]]
 
 
+@pytest.mark.parametrize("spell", ["divine-smite", "searing-smite", "shining-smite"])
+@pytest.mark.parametrize(
+    ("swing", "minimum"),
+    [
+        ({"weapon_id": "greatsword"}, 3),
+        ({"weapon_id": "longsword", "two_handed": True}, 3),
+        ({"weapon_id": "longsword"}, 1),
+    ],
+)
+def test_gwf_counts_for_the_smite_that_follows_the_hit(
+    spell: str, swing: dict[str, Any], minimum: int
+) -> None:
+    """SRD 5.2 Divine Smite: "The target takes an extra 2d8 Radiant damage from the attack", and
+    the other two say it so. The spell itself knows neither the weapon nor the grip."""
+    hero = pc(
+        strength=16,
+        attack_bonus=20,
+        equipment=("greatsword", "longsword"),
+        fighting_style="great-weapon-fighting",
+        spells_known=[spell],
+        spell_slots={2: 1},
+    )
+    for seed in range(1, 12):
+        handle, live = start([hero], seed=seed)
+        act(handle, "char:hero", intent_type="attack", target_id="mon:foe", **swing)
+        smite = {"spell_id": spell, "slot_level": 2, "target_id": "mon:foe"}
+        act(handle, "char:hero", intent_type="cast_spell", **smite)
+        _, extra = events(live, DamageApplied)[:2]
+        assert extra.roll is not None
+        assert {group.minimum for group in extra.roll.dice} == {minimum}
+        faces = [face for group in extra.roll.dice for face in group.faces]
+        assert extra.amount == sum(max(face, minimum) for face in faces)
+
+
 def test_gwf_ignores_a_two_handed_ranged_weapon() -> None:
     """A Shortbow is Two-Handed but a Ranged weapon. At 20 ft, seed 2: d20 2
     hits AC 1; d6 1 + DEX 2 = 3 with or without the style."""
