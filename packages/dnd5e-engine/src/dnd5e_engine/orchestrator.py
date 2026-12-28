@@ -203,6 +203,7 @@ from dnd5e_engine.combat.event_folding import (
     _ANCHOR_FLAG,  # noqa: F401
     _MONKS_FOCUS,
     _NO_SPELL,
+    _SIZES,
     REACTION_FEATURES,
     _anchor_identity,
     _attacker_context_kwargs,
@@ -3904,6 +3905,27 @@ def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None
     _run_end_of_turn_saves(live, actor_id)
 
 
+def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
+    """``turn_end`` hook: SRD 5.2 Moving around Other Creatures, "If you somehow end a turn in
+    a space with another creature, you have the Prone condition unless you are Tiny or are of a
+    larger size than the other creature." Not with a swarm: "The swarm can occupy another
+    creature's space and vice versa"."""
+    actor = _find_combatant(live, actor_id) if actor_id is not None else None
+    if actor is None or not actor.is_alive or "prone" in _condition_names(actor):
+        return
+    size = _SIZES.index(_size_of(live, actor))
+    for other in live.initiative:
+        if (
+            other is not actor
+            and other.is_alive
+            and live.actor_zone.get(other.entity_id) == live.actor_zone.get(actor.entity_id)
+            and 0 < size <= _SIZES.index(_size_of(live, other))
+            and not any(MonsterTraitMechanic.SWARM in c.trait_mechanics for c in (actor, other))
+        ):
+            _emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
+            return
+
+
 def _hook_tick_durations(live: _LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook — adapt ``_tick_durations_at_turn_end`` to ``TurnHook``."""
     if actor_id is None:
@@ -4021,10 +4043,11 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     spell and the creature's other effects are still up. ``engine:ground`` is the LAST of the
     ``turn_start`` hooks: whoever "starts its turn there" (Web) is caught once what ends at
     that moment has ended.
-    ``engine:rage-extension`` (C20) is appended LAST among the ``turn_end``
+    ``engine:rage-extension`` (C20) comes after those ``turn_end``
     hooks: it reads only the ending turn's own events and Bonus-Action mark,
     and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
-    stays the outer cap.
+    stays the outer cap. ``engine:shared-space`` follows it: who falls Prone is Prone for the
+    next creature's turn, and no hook asks before.
     ``engine:repeat-save`` is registered FIRST among the ``turn_end`` hooks: the
     SRD repeat save (Hold Person, Slow, Confusion) must resolve
     while its source effect is still live, so it runs before
@@ -4052,6 +4075,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     )
     live.lifecycle.register("turn_end", _hook_expire_vex_grants, key="engine:vex-expiry")
     live.lifecycle.register("turn_end", _hook_rage_extension, key="engine:rage-extension")
+    live.lifecycle.register("turn_end", _hook_shared_space, key="engine:shared-space")
     live.lifecycle.register(
         "turn_start", _hook_expire_reaction_effects, key="engine:reaction-effect-expiry"
     )

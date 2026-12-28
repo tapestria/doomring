@@ -260,7 +260,9 @@ def _fmt_action_outcome_text(e: Any, names: dict[str, str]) -> str:
 @_register("condition_applied")
 def _fmt_condition_applied(e: Any, names: dict[str, str]) -> str:
     who = _who(e.target_id, names)
-    return f"{who} is now {e.condition}."
+    beside = getattr(e, "in_the_space_of", None)
+    why = f", as the turn ended in the space of {_who(beside, names)}" if beside else ""
+    return f"{who} is now {e.condition}{why}."
 
 
 @_register("condition_removed")

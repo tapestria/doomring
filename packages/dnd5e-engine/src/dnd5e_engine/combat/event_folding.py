@@ -581,7 +581,13 @@ def _fold_condition_onto_combatant(
     _end_what_incapacitation_ends(live, entity_id, condition)
 
 
-def _emit_condition_applied(live: _LiveCombat, target: Combatant, condition: ConditionType) -> bool:
+def _emit_condition_applied(
+    live: _LiveCombat,
+    target: Combatant,
+    condition: ConditionType,
+    *,
+    in_the_space_of: str | None = None,
+) -> bool:
     """Emit ``ConditionApplied`` for a condition an action applies (Shove's
     Prone, Hide's Invisible) unless the target is immune — SRD 5.2: "If you
     have Immunity to a damage type or a condition, it doesn't affect you in any
@@ -593,7 +599,12 @@ def _emit_condition_applied(live: _LiveCombat, target: Combatant, condition: Con
             "condition_immune_suppressed status=%s target_id=%s", condition, target.entity_id
         )
         return False
-    _emit(live, ConditionApplied(target_id=target.entity_id, condition=condition))
+    _emit(
+        live,
+        ConditionApplied(
+            target_id=target.entity_id, condition=condition, in_the_space_of=in_the_space_of
+        ),
+    )
     return True
 
 

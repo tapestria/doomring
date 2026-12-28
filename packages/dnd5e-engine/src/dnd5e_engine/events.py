@@ -618,6 +618,8 @@ class ConditionApplied(BaseModel):
     type: Literal["condition_applied"] = "condition_applied"
     target_id: str
     condition: ConditionType
+    # For Prone: the creature in whose space it ended its turn, when that is why.
+    in_the_space_of: str | None = None
 
 
 class ConditionRemoved(BaseModel):
