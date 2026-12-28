@@ -12,7 +12,7 @@ import sys
 import time
 import tracemalloc
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from importlib.metadata import requires, version
 from pathlib import Path
 from typing import Any
@@ -267,13 +267,13 @@ async def test_over_stdio_a_campaign_outlives_the_process(tmp_path: Path) -> Non
         assert "A fight is running" in await second.play("get_campaign")
 
 
-@pytest.fixture
-def http_server(tmp_path: Path) -> Iterator[str]:
+@contextmanager
+def running(data: Path, run: str = _RUN) -> Iterator[str]:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     process = subprocess.Popen(
-        [sys.executable, "-c", _RUN, "--http", "--port", str(port), "--data-dir", str(tmp_path)]
+        [sys.executable, "-c", run, "--http", "--port", str(port), "--data-dir", str(data)]
     )
     try:
         for _ in range(200):
@@ -285,6 +285,12 @@ def http_server(tmp_path: Path) -> Iterator[str]:
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+@pytest.fixture
+def http_server(tmp_path: Path) -> Iterator[str]:
+    with running(tmp_path) as url:
+        yield url
 
 
 async def test_over_http_two_apps_share_a_campaign(http_server: str) -> None:

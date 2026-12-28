@@ -960,6 +960,11 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   fight after that time, or a restart. A fight that isn't there is played from its start, which can take
   a few seconds after hundreds of actions. So it survives a restart, but not an update of the server,
   the engine or the dataset.
+- Over HTTP, a save keeps the call that made it beside the campaign until the reply has been sent. If
+  the server is killed in between, the assistant would make that call again. So the next call for the
+  campaign, and any other within a second of its reply, does nothing and says which one counted. Of
+  several lost at the same moment it names the last. It can't tell when a reply was sent and got lost
+  further on. Two servers on one file would take each other's calls for lost.
 - A campaign's [story](#the-story) is saved with it, as `story`, with the text of a ready adventure
   copied into it.
 - An older version opens campaigns that a newer one saved, but its first save of a campaign drops

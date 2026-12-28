@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no
+  longer counts twice when the assistant makes it again: an attack, a payment, a used potion. The next
+  call for the campaign does nothing and says which one counted.
+
 ## [0.18.0]
 
 Seven more maps, and fights that keep to the rules in about sixty places where they didn't: critical hits

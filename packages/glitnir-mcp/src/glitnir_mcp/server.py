@@ -35,6 +35,7 @@ from pydantic import BeforeValidator, Field
 from glitnir_mcp import (
     __version__,
     adventures,
+    answering,
     asking,
     browsing,
     casting,
@@ -208,6 +209,7 @@ def _logged[**P, R](tool: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]
     async def call(*args: P.args, **kwargs: P.kwargs) -> R:
         began = time.perf_counter()
         outcome = "failed"
+        answering.begin(tool.__name__, kwargs)
         try:
             text = await _to_its_end(tool, *args, **kwargs)
         except GameError as exc:
@@ -356,6 +358,13 @@ class _Tools:
 
     def _load(self, code: str, account: str | None) -> Row:
         row = self._store.load(code, account)
+        if call := answering.unheard(row.key, row.version, row.unanswered):
+            raise GameError(
+                "The server stopped before the reply to an earlier call for this campaign could be "
+                f"sent. That call counts, so don't make it again: {call}\nOthers that you sent "
+                "with it may count too. This new call did nothing. Call get_campaign to see where "
+                "things stand, and go on from there."
+            )
         homebrew.use(row.campaign, row.library)
         return row
 

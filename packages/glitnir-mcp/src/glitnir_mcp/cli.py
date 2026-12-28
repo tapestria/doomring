@@ -14,6 +14,7 @@ import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
 
 from glitnir_mcp.allowance import Allowance
+from glitnir_mcp.answering import Answering
 from glitnir_mcp.campaign import MAX_LIVING
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.limits import Limits
@@ -244,6 +245,7 @@ def _serve(
         max_request_body_size=_MOST_BYTES,
         transport_security=TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins),
     )
+    app.add_middleware(Answering, store=store)
     if sign_in:
         issuer = Issuer(args.sign_in_issuer)
         if args.pages_client_id is not None:

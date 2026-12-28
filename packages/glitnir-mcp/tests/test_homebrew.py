@@ -45,6 +45,7 @@ _MAIL = {
 _BEFORE_LIBRARIES = """
 DROP TABLE homebrew;
 DROP INDEX campaigns_by_page;
+ALTER TABLE campaigns DROP COLUMN unanswered;
 ALTER TABLE campaigns DROP COLUMN page;
 ALTER TABLE campaigns DROP COLUMN shared;
 DROP TABLE sessions;
@@ -570,9 +571,9 @@ async def test_what_was_made_before_goes_on_its_owners_account(tmp_path: Path) -
             as_saved = db.execute(campaigns).fetchall()
 
             await asyncio.gather(*(asyncio.to_thread(Store, file) for _ in range(8)))
-            # The last columns are their page, which each gets with its next fight, and that it is
-            # private.
-            assert db.execute(campaigns).fetchall() == [(*row, None, 0) for row in as_saved]
+            # The last columns are their page, which each gets with its next fight, that it is
+            # private, and no call without a reply.
+            assert db.execute(campaigns).fetchall() == [(*row, None, 0, None) for row in as_saved]
             kept = db.execute("SELECT owner, kind, slug FROM homebrew ORDER BY slug").fetchall()
             assert kept == [("user_a", "items", "dusk-mail"), ("user_a", "monsters", "frost-wolf")]
         with server.running():
