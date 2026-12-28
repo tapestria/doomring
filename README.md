@@ -17,7 +17,7 @@ required. Formerly called Nat20. The new name comes from Old Norse *domhringr*, 
 judgment of a Norse court.
 
 [Glitnir](https://glitnir.tapestria.quest/), the game master toolkit for AI chat apps, is built on
-Doomring. Glitnir is free for one campaign at a time with four living characters. Both come from
+Doomring. Glitnir is free for three campaigns at a time with four living characters each. Both come from
 [Tapestria](https://tapestria.quest), a persistent AI RPG by a solo developer.
 The game is in open alpha, with free sign-up.
 
