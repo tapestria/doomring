@@ -1,5 +1,11 @@
 # nat20-bridge
 
+> **Deprecated since 29 December 2026.** The bridge gets no new features. For fifth edition rules in
+> SillyTavern, use [SillyTavern-Glitnir](https://github.com/tapestria/SillyTavern-Glitnir):
+> there is nothing to run beside SillyTavern, the model calls the tools by itself, and characters and
+> campaigns are saved. The bridge keeps working, and it is still the way to play offline, without an account,
+> with a model that has no function calling, or with homebrew spells and classes.
+
 [Doomring](https://doomring.tapestria.quest/), the 5e rules engine for Python, over HTTP: a
 localhost REST API that puts the [`dnd5e-engine`](https://pypi.org/project/dnd5e-engine/)
 SRD 5.2 rules engine (backed by
