@@ -62,7 +62,7 @@ nav:
   - API reference: api.md
   - Hosting:
       - Character-sheet contract: hosting/character-sheet-contract.md
-  - nat20-bridge (SillyTavern): bridge.md
+  - nat20-bridge (deprecated): bridge.md
   - Glitnir (AI chat apps): mcp.md
   - Comparison: comparison.md
   - Design notes:

@@ -1,11 +1,11 @@
 [project]
 name = "nat20-bridge"
 version = "0.15.0"
-description = "Doomring, the 5e rules engine for Python, over HTTP: a localhost REST API for SRD 5.2 rolls, checks and full combat. The backend of the SillyTavern nat20 extension."
+description = "Deprecated, no new features. Doomring, the 5e rules engine for Python, over HTTP: a localhost REST API for SRD 5.2 rolls, checks and full combat. The backend of the SillyTavern nat20 extension."
 readme = "README.md"
 keywords = ["doomring", "nat20", "dnd", "dnd5e", "5e", "srd", "ttrpg", "rules-engine", "sillytavern", "fastapi", "rest-api", "game-master"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 7 - Inactive",
     "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",

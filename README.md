@@ -25,8 +25,8 @@ The game is in open alpha, with free sign-up.
 
 - **An LLM game master that must not invent rules.** The model narrates; Doomring decides
   hits, damage, saves and conditions, and the same seed gives the same dice.
-- **SillyTavern roleplay with real 5e mechanics**, through `nat20-bridge` and the
-  [SillyTavern-nat20](https://github.com/tapestria/SillyTavern-nat20) extension.
+- **SillyTavern roleplay with real 5e mechanics**, through Glitnir and its extension,
+  [SillyTavern-Glitnir](https://github.com/tapestria/SillyTavern-Glitnir).
 - **Playing 5e in an AI chat app** such as Claude, through
   [Glitnir](https://glitnir.tapestria.quest/), the toolkit built on Doomring: the assistant
   narrates and the server rolls. Its server is [`glitnir-mcp`](docs/mcp.md).
@@ -42,7 +42,7 @@ The repository is a `uv` workspace of four packages:
 |---------|-----------|---------|
 | [`dnd5e-engine`](packages/dnd5e-engine) | Pure-Python 5e SRD rules engine — combat, checks, effects, grid movement. Ships no rules data; reads the dataset at runtime. | **MIT** (code) |
 | [`dnd5e-srd-data`](packages/dnd5e-srd-data) | The typed, canonical SRD 5.2 dataset the engine consumes via `BundledAssetLoader`. | **CC-BY-4.0** (data) |
-| [`nat20-bridge`](packages/nat20-bridge) | Localhost FastAPI sidecar that exposes the engine over HTTP — rolls, checks, rests, party validation, full combat lifecycle, SRD browsing, and homebrew content. | **MIT** (code) |
+| [`nat20-bridge`](packages/nat20-bridge) | Deprecated. Localhost FastAPI sidecar that exposes the engine over HTTP — rolls, checks, rests, party validation, full combat lifecycle, SRD browsing, and homebrew content. | **MIT** (code) |
 | [`glitnir-mcp`](packages/glitnir-mcp) | The server of [Glitnir](https://glitnir.tapestria.quest/), an MCP rules referee for AI chat apps: saved characters, dice, checks, rests and full fights. [Connect](https://glitnir.tapestria.quest/play/) to the hosted service. | **MIT** (code) |
 
 The engine is edition-agnostic: it resolves whatever typed content it is handed —
@@ -55,6 +55,10 @@ honest per-mechanic inventory of what resolves and what does not; read it before
 depending on a specific rule.
 
 ## SillyTavern bridge
+
+**Deprecated:** it keeps working and gets no new features. For SillyTavern, use
+[SillyTavern-Glitnir](https://github.com/tapestria/SillyTavern-Glitnir). The bridge is for
+playing offline, or with a model that has no function calling.
 
 `nat20-bridge` is a small localhost HTTP host that puts the engine behind a REST API,
 so a non-Python client can drive combat, checks, and rests without embedding Python.

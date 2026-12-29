@@ -1,5 +1,11 @@
 # nat20-bridge — the SillyTavern sidecar
 
+> **Deprecated since 29 December 2026.** The bridge gets no new features. For fifth edition rules in
+> SillyTavern, use [SillyTavern-Glitnir](https://github.com/tapestria/SillyTavern-Glitnir):
+> there is nothing to run beside SillyTavern, the model calls the tools by itself, and characters and
+> campaigns are saved. The bridge keeps working, and it is still the way to play offline, without an account,
+> with a model that has no function calling, or with homebrew spells and classes.
+
 `nat20-bridge` is a small **localhost FastAPI sidecar** that puts Doomring,
 the 5e rules engine for Python (`dnd5e-engine` and `dnd5e-srd-data`), behind a
 plain HTTP/JSON API. It keeps its name from when Doomring was called
