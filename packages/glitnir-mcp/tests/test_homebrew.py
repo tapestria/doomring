@@ -49,6 +49,7 @@ ALTER TABLE campaigns DROP COLUMN unanswered;
 ALTER TABLE campaigns DROP COLUMN page;
 ALTER TABLE campaigns DROP COLUMN shared;
 DROP TABLE sessions;
+DROP TABLE keys;
 PRAGMA user_version = 1;
 """
 

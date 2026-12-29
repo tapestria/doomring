@@ -7,7 +7,9 @@ fight that the tools go on from.
 
 The work has two threads of its own, so a crowd of viewers waits for each other and not the
 players for them. One drawing is made for each save of a campaign, however many watch, and
-"anything new?" is answered from the campaign's version alone."""
+"anything new?" is answered from the campaign's version alone.
+
+Behind the same sign-in is the page where a player makes keys for apps that can't sign in."""
 
 from __future__ import annotations
 
@@ -17,15 +19,19 @@ import hmac
 import logging
 import re
 import secrets
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date
 from hashlib import sha256
 from html import escape
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qs
 
+from nat20_bridge.encounter import sanitize_name
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -38,7 +44,17 @@ from glitnir_mcp.errors import GameError, where
 from glitnir_mcp.fights import as_it_stands
 from glitnir_mcp.limits import Viewers
 from glitnir_mcp.pictures import Picture, Pictures
-from glitnir_mcp.store import Look, Store
+from glitnir_mcp.signin import KEY_HEADER
+from glitnir_mcp.store import (
+    MOST_KEYS,
+    NO_ROOM_FOR_KEYS,
+    SIGN_IN_FIRST,
+    Key,
+    Look,
+    NoKeyError,
+    Store,
+    Visitor,
+)
 from glitnir_mcp.visiting import Door, SignInError
 from glitnir_mcp.watching import Creature, Shown, shown
 
@@ -47,6 +63,9 @@ _LOGGER = logging.getLogger("glitnir_mcp")
 PATH = "/f/"
 # Where the sign-in service sends browsers back to. Whoever hosts the server registers it there.
 SIGNED_IN = f"{PATH}signed-in"
+# No campaign's page: their codes are longer.
+_KEYS = "keys"
+KEYS = f"{PATH}{_KEYS}"
 # All drawings together, with the pictures of their creatures. A drawing is between 5 and 100 KB, a
 # picture 4 KB as a rule.
 _MOST_BYTES = 8 * 1024 * 1024
@@ -81,12 +100,20 @@ _PRIVATE = "This map is private"
 _SHARE = "Let anyone with the link watch"
 _NO_COOKIE = (
     "The sign-in took longer than 10 minutes, or this browser doesn't keep cookies, as some apps' "
-    "built-in browsers don't. Open the map's link again, best in Safari, Chrome or Firefox "
+    "built-in browsers don't. Open the page's link again, best in Safari, Chrome or Firefox "
     "itself, and sign in there if it asks you to."
 )
 _TOO_MANY_SIGN_INS = "Too many sign-ins right now. Try again in a minute."
 _TOO_MANY_CLICKS = "This page is asked for too often right now. Try again in a minute."
-_NOT_FROM_HERE = "This didn't come from the map's own page, so nothing was changed."
+_NOT_FROM_HERE = "This didn't come from the page itself, so nothing was changed."
+_YOUR_KEYS = "Keys for your apps"
+_WHAT_FOR = "An app that can't sign in to Glitnir, such as SillyTavern, can use a key instead."
+_CAREFUL = (
+    "Whoever has a key can play, change and delete your campaigns. Give it only to an app that you "
+    "trust, and never write it in a chat."
+)
+_NO_NAME = "Give the key a name, so that you know later which app it is for."
+_LONGEST_NAME = 40
 # Under a map with a picture. The style sheet alone does the switching.
 _SWITCH = (
     '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
@@ -172,9 +199,19 @@ class _Shelf:
 
 class _Pages:
     def __init__(
-        self, store: Store, door: Door, viewers: Viewers, sign_ins: Viewers, grounds: Pictures
+        self,
+        store: Store,
+        door: Door,
+        viewers: Viewers,
+        sign_ins: Viewers,
+        grounds: Pictures,
+        *,
+        has_keys: bool,
     ) -> None:
         self._grounds = grounds
+        self._has_keys = has_keys
+        # Everybody signs in for that one page, so it takes as many as all maps together.
+        self._sign_ins_for_keys = Viewers(of_a_page=300, together=300)
         self._store = store
         self._door = door
         self._viewers = viewers
@@ -295,7 +332,7 @@ class _Pages:
         """To the sign-in service, and from there back to one of our pages. For a page that
         exists it isn't counted: it costs nothing, and a crowd would keep the owner out."""
         page = request.query_params.get("to", "")
-        look = await self._look(page, self._door.session(request))
+        look = await self._way_back(page, self._door.session(request))
         if look is None:
             return self._no_such_page()
         try:
@@ -308,11 +345,12 @@ class _Pages:
         begun = self._door.begun(request)
         if begun is None:
             return _not_signed_in(_NO_COOKIE)
-        if await self._look(begun.page) is None:
+        if await self._way_back(begun.page) is None:
             return self._no_such_page()
+        sign_ins = self._sign_ins_for_keys if begun.page == _KEYS else self._sign_ins
         try:
             code = self._door.code(request, begun)
-            if not self._sign_ins.look(begun.page):
+            if not sign_ins.look(begun.page):
                 return _not_signed_in(_TOO_MANY_SIGN_INS, begun.page, status=429)
             account = await self._door.account(code, begun)
         except SignInError as exc:
@@ -320,6 +358,14 @@ class _Pages:
         answer = _to(begun.page)
         self._door.let_in(answer, await asyncio.to_thread(self._store.begin_session, account))
         return answer
+
+    async def _way_back(self, page: str, session: str = "") -> Look | None:
+        """A page that a sign-in may lead back to. The one for keys is nobody's own, so whoever is
+        signed in there and signs in again is asked which account it shall be."""
+        if page != _KEYS or not self._has_keys:
+            return await self._look(page, session)
+        visitor = await asyncio.to_thread(self._store.visitor, session)
+        return Look(as_of="", shared=False, signed_in=visitor is not None, owns=False)
 
     def _no_such_page(self) -> Response:
         if self._viewers.guess():
@@ -357,6 +403,88 @@ class _Pages:
         elif look.owns:
             await asyncio.to_thread(self._store.share, page, session, shared=what == "share")
         return answer
+
+
+class _KeysPage:
+    """Where a player makes a key for an app that can't sign in, sees it once, and revokes it.
+    ``tools`` is the address of the tools, which the app needs too."""
+
+    def __init__(self, store: Store, door: Door, viewers: Viewers, tools: str) -> None:
+        self._store = store
+        self._door = door
+        self._viewers = viewers
+        self._tools = tools
+
+    async def show(self, request: Request) -> Response:
+        visitor = await self._visitor(request)
+        return self._too_many(visitor) or await self._page(visitor)
+
+    async def make(self, request: Request) -> Response:
+        return await self._change(request, "make")
+
+    async def revoke(self, request: Request) -> Response:
+        return await self._change(request, "revoke")
+
+    async def sign_out(self, request: Request) -> Response:
+        return await self._change(request, "sign-out")
+
+    async def _change(
+        self, request: Request, what: Literal["make", "revoke", "sign-out"]
+    ) -> Response:
+        """A button was pressed. Whoever isn't signed in any more is asked to."""
+        visitor = await self._visitor(request)
+        if refusal := self._too_many(visitor):
+            return refusal
+        if not self._door.from_our_page(request):
+            return _message("Nothing changed", _NOT_FROM_HERE, _KEYS, status=403)
+        answer = _to(_KEYS)
+        if visitor is None:
+            return answer
+        session = self._door.session(request)
+        if what == "sign-out":
+            await asyncio.to_thread(self._store.end_session, session)
+            self._door.let_out(answer)
+            return answer
+        form = parse_qs((await request.body()).decode(errors="replace"))
+        if what == "revoke":
+            sha256 = form.get("key", [""])[0]
+            await asyncio.to_thread(self._store.revoke_key, visitor.account, sha256)
+            return answer
+        # Without marks that nobody sees: a name of them alone would be none.
+        seen = "".join(c for c in form.get("name", [""])[0] if unicodedata.category(c) != "Cf")
+        name = sanitize_name(seen, _LONGEST_NAME)
+        if not name:
+            return await self._page(visitor, _NO_NAME)
+        try:
+            key = await asyncio.to_thread(self._store.add_key, session, name)
+        except NoKeyError as exc:
+            return await self._page(await self._visitor(request), str(exc))
+        # The answer to the button itself. So the key is at no address, and a page that is loaded
+        # again finds the name taken.
+        body = _new_key(name, key, self._tools)
+        return _html(_document("Your new key", body, follows=False))
+
+    async def _visitor(self, request: Request) -> Visitor | None:
+        return await asyncio.to_thread(self._store.visitor, self._door.session(request))
+
+    def _too_many(self, visitor: Visitor | None) -> Response | None:
+        """Each account is counted by itself. Whoever isn't signed in gets one short page that
+        costs nothing more, and counting those would let a crowd close it."""
+        if visitor is None or self._viewers.look(visitor.account, owns=True):
+            return None
+        return _message("Not now", _TOO_MANY_CLICKS, _KEYS, status=429)
+
+    async def _page(self, visitor: Visitor | None, refusal: str = "") -> Response:
+        """``refusal``: why no key was made."""
+        title = "No key was made" if refusal else _YOUR_KEYS
+        head = _head(title, escape(refusal or _WHAT_FOR))
+        if visitor is None:
+            body = _keys_of_whom()
+        else:
+            keys = await asyncio.to_thread(self._store.keys, visitor.account)
+            body = _keys(keys, lately=visitor.lately)
+        text = _document(title, f'{head}<div class="keys">{body}</div>', follows=False)
+        return _html(text, status=400 if refusal else 200)
 
 
 async def _body(campaign: Campaign) -> tuple[str, str, Mapping[str, bytes]]:
@@ -442,6 +570,64 @@ def _foot(page: str, look: Look) -> str:
         f'<p class="account">Is this your campaign? <a href="{_sign_in(page)}">Sign in</a> to '
         "choose who can watch.</p>"
     )
+
+
+def _keys_of_whom() -> str:
+    return (
+        "<p>To make one, sign in with the account that you use for Glitnir in your other chats."
+        f"</p>{_button(_KEYS, 'Sign in')}"
+    )
+
+
+def _keys(keys: Sequence[Key], *, lately: bool) -> str:
+    """An account's keys, with a form for the next one if its player signed in ``lately``."""
+    listed = "".join(
+        f"<li><div><strong>{escape(key.name)}</strong>"
+        f'<span class="more">Made on {_day(key.made_on)}. '
+        f"{f'Last used on {_day(key.used_on)}' if key.used_on else 'Not used yet'}.</span></div>"
+        f'<form class="quieter" method="post" action="{KEYS}/revoke">'
+        f'<button name="key" value="{key.sha256}" aria-label="Revoke {escape(key.name)}">Revoke'
+        "</button></form></li>"
+        for key in keys
+    )
+    if len(keys) >= MOST_KEYS:
+        make = f"<p>{NO_ROOM_FOR_KEYS}</p>"
+    elif not lately:
+        make = f"<p>{SIGN_IN_FIRST}</p>{_button(_KEYS, 'Sign in again')}"
+    else:
+        make = (
+            f'<form class="watch" method="post" action="{KEYS}">'
+            '<label for="name">Name of the app</label>'
+            f'<input id="name" name="name" maxlength="{_LONGEST_NAME}" autocomplete="off" required>'
+            "<button>Make a key</button></form>"
+        )
+    return (
+        f"<p>{_CAREFUL}</p><h2>Your keys</h2>"
+        f"{f'<ul class="people">{listed}</ul>' if keys else '<p>None yet.</p>'}"
+        f"<h2>A new key</h2>{make}"
+        '<p class="quiet">A key that you revoke stops working at once. The others go on. '
+        "Days are in UTC.</p>"
+        f'<form class="account" method="post" action="{KEYS}/sign-out"><p>You are signed in. '
+        f'<a href="{_sign_in(_KEYS)}">Sign in with another account</a></p>'
+        "<button>Sign out</button></form>"
+    )
+
+
+def _new_key(name: str, key: str, tools: str) -> str:
+    return (
+        f"{_head('Your new key', 'Copy it now. It is shown only this once.')}"
+        f'<div class="keys"><code class="key">{key}</code>'
+        f"<p>It is for {escape(name)}. Enter it there as a header:</p>"
+        f"<ul><li>Address of the server: <code>{escape(tools)}</code></li>"
+        f"<li>Name of the header: <code>{KEY_HEADER}</code></li>"
+        "<li>Value of the header: the key</li></ul>"
+        f'<p>{_CAREFUL}</p><p><a class="button" href="{KEYS}">I have copied it</a></p></div>'
+    )
+
+
+def _day(day: str) -> str:
+    on = date.fromisoformat(day)
+    return f"{on.day} {on:%B %Y}"
 
 
 def _button(page: str, text: str) -> str:
@@ -565,7 +751,8 @@ def _shown(
 
 def _message(title: str, words: str, page: str | None, *, status: int, again: str = "") -> Response:
     """A short page of its own. ``page``: the one to go back to, which exists."""
-    back = "" if page is None else f'<p><a href="{PATH}{page}">Back to the map</a></p>'
+    where_to = "your keys" if page == _KEYS else "the map"
+    back = "" if page is None else f'<p><a href="{PATH}{page}">Back to {where_to}</a></p>'
     body = f"{_head(title, escape(words))}{again}{back}"
     return _html(_document(title, body, follows=False), status=status)
 
@@ -629,12 +816,25 @@ def add_pages(
     viewers: Viewers | None = None,
     sign_ins: Viewers | None = None,
     grounds: Pictures = pictures.NONE,
+    tools: str | None = None,
 ) -> None:
     """Serve the pages of the campaigns in ``store`` below ``PATH``. Their owners come in by
-    ``door``. ``grounds``: pictures of built-in maps, for the fights on them."""
+    ``door``. ``grounds``: pictures of built-in maps, for the fights on them. ``tools``: the
+    address of the tools, for which players can make keys. Without it there is no page for that."""
     # Each one asks the sign-in service.
     sign_ins = sign_ins or Viewers(of_a_page=30, together=300)
-    pages = _Pages(store, door, viewers or Viewers(), sign_ins, grounds)
+    viewers = viewers or Viewers()
+    pages = _Pages(store, door, viewers, sign_ins, grounds, has_keys=tools is not None)
+    if tools is not None:
+        keys = _KeysPage(store, door, viewers, tools)
+        app.router.routes.extend(
+            [
+                Route(KEYS, keys.show),
+                Route(KEYS, keys.make, methods=["POST"]),
+                Route(f"{KEYS}/revoke", keys.revoke, methods=["POST"]),
+                Route(f"{KEYS}/sign-out", keys.sign_out, methods=["POST"]),
+            ]
+        )
     app.router.routes.extend(
         [
             _file("page.css", "text/css; charset=utf-8"),
@@ -654,4 +854,4 @@ def add_pages(
     )
 
 
-__all__ = ["PATH", "SIGNED_IN", "add_pages"]
+__all__ = ["KEYS", "PATH", "SIGNED_IN", "add_pages"]

@@ -69,11 +69,32 @@ button, .button {
   cursor: pointer;
 }
 :focus-visible { outline: 3px solid var(--turn-line); outline-offset: 2px; }
-main > p > .button { margin-block: 6px; }
+p > .button { margin-block: 6px; }
 .watch, form.account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .watch { margin: 0 0 12px; font-size: 0.95rem; }
 .watch p, .account p { margin: 0; }
 .quieter button { background: none; color: inherit; }
+.keys { max-width: 640px; }
+.keys input {
+  flex: 1;
+  min-width: 180px;
+  padding: 9px 12px;
+  border: 1px solid var(--quiet);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+.key {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--turn-line);
+  border-radius: 8px;
+  background: var(--turn);
+  font-size: 1.05rem;
+}
+code { user-select: all; }
 .account { margin-top: 18px; color: var(--quiet); font-size: 0.85rem; }
 .account button {
   padding: 6px 0;

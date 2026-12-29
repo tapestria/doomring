@@ -832,7 +832,8 @@ of Glitnir can list the rulings by rule, without campaign codes, with the reason
 A player signs in with a free account, and the campaigns are there in every chat. A campaign opens
 only for the account that began it. `list_campaigns` shows them, each with its code. `search_srd`,
 `get_srd_entry` and `roll_dice` need no account. The server keeps nothing about a player but the
-account's id, and until when a browser is signed in to the page of a fight.
+account's id, until when a browser is signed in to the page of a fight, and a hash, the name and the
+days of each of the player's [keys](#keys-for-apps).
 
 Without a plan, an account can have three campaigns at a time, with four living characters each. With the
 Glitnir plan it can have 50 campaigns, with 6 living characters each. Only a new campaign or a new
@@ -849,6 +850,24 @@ once accepted. `get_campaign` names the character, says why and shows what is sa
 assistant can repair it with `add_character`. The other characters can play on. The same goes for a
 homebrew item or monster whose base the SRD no longer has: `get_campaign` names it, and it works again
 once it is made anew.
+
+### Keys for apps
+
+Some apps, such as SillyTavern, can't sign in. A server that [offers keys](#keys) has a page for them,
+`/f/keys` on its host. There a player signs in with the same account as in the other chats, gives the
+new key the name of the app and copies it. The page shows a key only once. The app then sends it with
+every call, as the value of the header `X-Glitnir-Key`.
+
+- A new key needs a sign-in from the last 10 minutes. After that the page asks for another one: that a
+  browser is still signed in to watch a map isn't enough. It is enough to list the keys and to revoke
+  them.
+- A key opens everything a sign-in opens: whoever has it can play, change and delete the campaigns of
+  that account. Give it only to an app you trust.
+- An account can have 5 keys. Calls by key and by sign-in count together against the same limits.
+- The page lists the keys with the day each was made and last used, and revokes any of them at once. A
+  key has no end of its own: it works until it is revoked or the account's data is deleted.
+- With a wrong or revoked key the rules and the dice still work. Every other tool tells the app that
+  the key isn't valid, and where to make a new one.
 
 ## What isn't covered
 
@@ -986,6 +1005,11 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   ends the oldest. Those that have ended are removed at the next sign-in of anybody.
   `--export-account` lists them, and `--delete-account` removes them. A version from before the pages
   knows nothing of them: run its `--delete-account` again with the newer one.
+- Of a [key](#keys) the database keeps a hash, its name, the account's id, and the days it was made and
+  last used, in UTC. The key itself is kept nowhere. Whoever revokes a key deletes all of that.
+  `--export-account` lists the keys, and `--delete-account` removes them, so they stop working at once.
+  A version from before the keys leaves them where they are, also with its `--delete-account`: run that
+  again with the newer one.
 - `--rulings` lists all rulings by SRD rule.
 - `--export CODE` prints everything kept about a campaign as JSON, and `--delete CODE` removes it
   for good, also while the server is running. Both refuse a campaign that has an owner. Copies of
@@ -1128,6 +1152,34 @@ also [a client of it](#http).
   its owner's account. Where two campaigns use one name for different things, the account gets the
   one played last. Of more than 100 items or monsters it gets the newest 100. Each campaign keeps its
   own.
+
+#### Keys
+
+`--player-keys` lets players make [keys for apps](#keys-for-apps) that can't sign in. It goes with
+`--pages-client-id`, because a player signs in on the page for them the same way as on the page of a
+fight. Without it there is no such page, and the header means nothing. Keys that were made before
+stay in the database and open nothing until the option is back.
+
+- A key is `glt_` and 32 random letters and digits, which is 158 bits. It is the server's own, so the
+  server needs no secret of the sign-in service.
+- It counts only in the header `X-Glitnir-Key`, sent once: never in an address, a cookie or
+  `Authorization`. Beside an `Authorization` header it is passed over, whatever that one holds. So
+  nothing changes for apps that sign in.
+- A bad key gets the same 401 as a call without an account. Its `error_description` names the header
+  and the page for a new key, and never repeats what was sent.
+- A call with a key costs one look into the database. Only the first one on a day writes, for the day
+  of the last use. When the database can't take that right now, the call goes on without it.
+- The server never logs a key. If something in front of it logs the headers of requests, leave
+  `X-Glitnir-Key` out there: many hide only `Authorization` and cookies by themselves.
+- A key goes on working when the account is closed at the sign-in service. Run `--delete-account` then.
+- Requests from a web page on another site stay closed: the server answers no CORS preflight. An app
+  that runs in a browser has to call from a server part of its own.
+- Everybody signs in for the one page, so it takes 300 sign-ins a minute, counted apart from those for
+  maps. Anybody can use them up with made-up codes, and then nobody can sign in there for as long as
+  that goes on. A browser that is signed in still revokes keys. For a player without one, only
+  `--delete-account` stops a single key then. A start without `--player-keys` stops all of them.
+
+#### Limits for an account
 
 The options that lower an account's limits are off by default:
 
