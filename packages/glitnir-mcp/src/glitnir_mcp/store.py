@@ -18,7 +18,7 @@ import sqlite3
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -99,6 +99,13 @@ _ADD_UNANSWERED = (
     "ALTER TABLE campaigns ADD COLUMN unanswered TEXT",
     "PRAGMA user_version = 4",
 )
+# The keys that players made for apps that can't sign in. ``key`` is the hash of one.
+_ADD_KEYS = (
+    "CREATE TABLE keys (key TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, "
+    "made_on TEXT NOT NULL DEFAULT CURRENT_DATE, used_on TEXT)",
+    "CREATE INDEX keys_by_owner ON keys (owner)",
+    "PRAGMA user_version = 5",
+)
 # No 0/o, 1/l/i: people read these codes aloud and retype them.
 _ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
 _CODE_LENGTH = 16
@@ -106,8 +113,15 @@ _CODE_LENGTH = 16
 _PAGE_LENGTH = 20
 MOST_CAMPAIGNS = 50
 SESSION_DAYS = 30
+# A key has no end, so an old sign-in, on a shared computer perhaps, isn't enough to make one.
+_LATELY = (f"+{SESSION_DAYS} days", "-10 minutes")
 # Of one account: a new one ends the oldest.
 _MOST_SESSIONS = 20
+MOST_KEYS = 5
+NO_ROOM_FOR_KEYS = f"You have {MOST_KEYS} keys, and that is the most. Revoke one first."
+SIGN_IN_FIRST = "To make a key, sign in again. After that you have 10 minutes for it."
+# 158 bits, so a plain hash is enough: nobody can try them all out.
+_KEY = re.compile(f"glt_[{_ALPHABET}]{{32}}")
 
 # What an account has of a thing that a call made or removed: the same as the campaign,
 # another one with its name, or none.
@@ -156,6 +170,15 @@ class Look:
         return self.shared or self.owns
 
 
+@dataclass(frozen=True)
+class Visitor:
+    """Whose browser it is."""
+
+    account: str
+    # Signed in a moment ago, and so may make a key.
+    lately: bool
+
+
 @dataclass
 class Listed:
     """A campaign as its owner's list shows it."""
@@ -166,6 +189,20 @@ class Listed:
     fighting: bool
     # The last save, in UTC.
     played: str
+
+
+@dataclass(frozen=True)
+class Key:
+    """A key as its page lists it. The days are in UTC."""
+
+    sha256: str
+    name: str
+    made_on: str
+    used_on: str | None
+
+
+class NoKeyError(Exception):
+    """Why no key was made, in words for the page."""
 
 
 class FullError(Exception):
@@ -185,8 +222,18 @@ def code_key(code: str) -> str:
     return hashlib.sha256(_plain(code).encode()).hexdigest()
 
 
-def _session_key(session: str) -> str:
-    return hashlib.sha256(session.encode()).hexdigest()
+def _hash(secret: str) -> str:
+    """The stored form of a session or a key."""
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _visitor(db: sqlite3.Connection, session: str) -> Visitor | None:
+    row = db.execute(
+        "SELECT owner, ends_at > datetime('now', ?, ?) AS lately FROM sessions "
+        "WHERE key = ? AND ends_at > CURRENT_TIMESTAMP",
+        (*_LATELY, _hash(session)),
+    ).fetchone()
+    return None if row is None else Visitor(row["owner"], bool(row["lately"]))
 
 
 def _plain(code: str) -> str:
@@ -219,7 +266,7 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             db.execute(_SCHEMA)
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            steps = (_ADD_ACCOUNTS, _ADD_LIBRARIES, _ADD_PAGES, _ADD_UNANSWERED)
+            steps = (_ADD_ACCOUNTS, _ADD_LIBRARIES, _ADD_PAGES, _ADD_UNANSWERED, _ADD_KEYS)
             for number, statements in enumerate(steps, start=1):
                 if version < number:
                     for statement in statements:
@@ -271,7 +318,7 @@ class Store:
                 "SELECT version, updated_at, shared, campaigns.owner, sessions.owner AS visitor "
                 "FROM campaigns LEFT JOIN sessions "
                 "ON sessions.key = ? AND ends_at > CURRENT_TIMESTAMP WHERE page = ?",
-                (_session_key(session), page),
+                (_hash(session), page),
             ).fetchone()
         if row is None:
             return None
@@ -290,7 +337,7 @@ class Store:
             db.execute(
                 "UPDATE campaigns SET shared = ? WHERE page = ? AND owner = "
                 "(SELECT owner FROM sessions WHERE key = ? AND ends_at > CURRENT_TIMESTAMP)",
-                (shared, page, _session_key(session)),
+                (shared, page, _hash(session)),
             )
 
     def begin_session(self, owner: str) -> str:
@@ -300,7 +347,7 @@ class Store:
             db.execute("DELETE FROM sessions WHERE ends_at <= CURRENT_TIMESTAMP")
             db.execute(
                 "INSERT INTO sessions (key, owner, ends_at) VALUES (?, ?, datetime('now', ?))",
-                (_session_key(session), owner, f"+{SESSION_DAYS} days"),
+                (_hash(session), owner, f"+{SESSION_DAYS} days"),
             )
             db.execute(
                 "DELETE FROM sessions WHERE owner = ? AND key NOT IN "
@@ -311,7 +358,71 @@ class Store:
 
     def end_session(self, session: str) -> None:
         with self._connect() as db:
-            db.execute("DELETE FROM sessions WHERE key = ?", (_session_key(session),))
+            db.execute("DELETE FROM sessions WHERE key = ?", (_hash(session),))
+
+    def visitor(self, session: str) -> Visitor | None:
+        """Who is signed in with this session."""
+        with self._connect() as db:
+            return _visitor(db, session)
+
+    def add_key(self, session: str, name: str) -> str:
+        """Make a key to the account of a session and return it. It can't be shown again."""
+        key = f"glt_{_letters(32)}"
+        with self._connect() as db:
+            # Two calls at once can't both take the last place or the same name.
+            db.execute("BEGIN IMMEDIATE")
+            # Looked up here, so that an account deleted meanwhile gets no key.
+            visitor = _visitor(db, session)
+            if visitor is None:
+                raise NoKeyError(SIGN_IN_FIRST)
+            owner = visitor.account
+            made = db.execute("SELECT name FROM keys WHERE owner = ?", (owner,)).fetchall()
+            # So a page that is loaded again after it made a key doesn't make a second one.
+            if name.casefold() in {row["name"].casefold() for row in made}:
+                raise NoKeyError(
+                    f"You already have a key called “{name}”. A key can't be shown again. If you "
+                    "didn't copy it, revoke it and make a new one."
+                )
+            if len(made) >= MOST_KEYS:
+                raise NoKeyError(NO_ROOM_FOR_KEYS)
+            if not visitor.lately:
+                raise NoKeyError(SIGN_IN_FIRST)
+            db.execute(
+                "INSERT INTO keys (key, owner, name) VALUES (?, ?, ?)", (_hash(key), owner, name)
+            )
+        return key
+
+    def keys(self, owner: str) -> list[Key]:
+        """An account's keys, the oldest first."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT key, name, made_on, used_on FROM keys WHERE owner = ? ORDER BY rowid",
+                (owner,),
+            ).fetchall()
+        return [Key(*row) for row in rows]
+
+    def revoke_key(self, owner: str, sha256: str) -> None:
+        self._erase((owner, sha256), "DELETE FROM keys WHERE owner = ? AND key = ?")
+
+    def key_owner(self, key: str) -> str | None:
+        """The account that a key opens. The first use on a day is written down."""
+        if not _KEY.fullmatch(key):
+            return None
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT owner, used_on IS CURRENT_DATE AS noted FROM keys WHERE key = ?",
+                (_hash(key),),
+            ).fetchone()
+            if row is None:
+                return None
+            if not row["noted"]:
+                # Only a note: a call that can't write it doesn't wait or fail for it.
+                db.execute("PRAGMA busy_timeout = 100")
+                with suppress(sqlite3.OperationalError), db:
+                    db.execute(
+                        "UPDATE keys SET used_on = CURRENT_DATE WHERE key = ?", (_hash(key),)
+                    )
+        return str(row["owner"])
 
     def shown_on(self, page: str) -> tuple[str, Row] | None:
         """The campaign with this page, and the ``as_of`` of a look at it."""
@@ -380,6 +491,7 @@ class Store:
                     for kind in ("items", "monsters")
                 },
                 "signed_in_browsers": [dict(row) for row in sessions],
+                "keys": [asdict(key) for key in self.keys(owner)],
             }
         )
 
@@ -393,7 +505,7 @@ class Store:
                 f"The campaign with this code is called {real_name!r}, not {name[:80]!r}, so "
                 "nothing was deleted. Ask the player which campaign they mean."
             )
-        self._erase(row["key"], "DELETE FROM campaigns WHERE key = ?")
+        self._erase((row["key"],), "DELETE FROM campaigns WHERE key = ?")
         # One that can't be read is in no memory.
         with suppress(ValidationError):
             if fight := Campaign.model_validate_json(row["state"]).fight:
@@ -403,17 +515,18 @@ class Store:
     def delete_account(self, owner: str) -> tuple[int, int]:
         """Remove everything of an account for good. Returns how many campaigns there were
         and how many homebrew items and monsters."""
-        campaigns, homebrew, _ = self._erase(
-            owner,
+        campaigns, homebrew, *_ = self._erase(
+            (owner,),
             "DELETE FROM campaigns WHERE owner = ?",
             "DELETE FROM homebrew WHERE owner = ?",
             "DELETE FROM sessions WHERE owner = ?",
+            "DELETE FROM keys WHERE owner = ?",
         )
         return campaigns, homebrew
 
-    def _erase(self, value: str, *statements: str) -> list[int]:
+    def _erase(self, values: tuple[str, ...], *statements: str) -> list[int]:
         with self._connect() as db:
-            erased = [db.execute(statement, (value,)).rowcount for statement in statements]
+            erased = [db.execute(statement, values).rowcount for statement in statements]
         with self._connect() as db:
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return erased
@@ -658,11 +771,16 @@ def _as_json(kept: dict[str, Any]) -> str:
 
 __all__ = [
     "MOST_CAMPAIGNS",
+    "MOST_KEYS",
+    "NO_ROOM_FOR_KEYS",
     "SESSION_DAYS",
+    "SIGN_IN_FIRST",
     "ChangedMeanwhileError",
     "FullError",
+    "Key",
     "Listed",
     "Look",
+    "NoKeyError",
     "OnAccount",
     "Row",
     "Saved",

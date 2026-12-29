@@ -1,4 +1,4 @@
-"""Sign-in for a public server: which calls need an account, and whose token is good.
+"""Sign-in for a public server: which calls need an account, and whose token or key is good.
 
 The SDK's own sign-in locks every tool. Here the rules and the dice stay open, so a gate
 in front of the server reads each call and asks for an account only when its tool needs one.
@@ -14,6 +14,8 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import jwt
@@ -32,11 +34,11 @@ from mcp.server.auth.routes import (
 from mcp.server.transport_security import RequestBodyLimitMiddleware
 from pydantic import AnyHttpUrl, ConfigDict, TypeAdapter
 from starlette.applications import Starlette
-from starlette.authentication import AuthenticationError
+from starlette.authentication import AuthCredentials, AuthenticationError
 from starlette.datastructures import Headers
 from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.requests import HTTPConnection
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _LOGGER = logging.getLogger("glitnir_mcp")
@@ -48,6 +50,8 @@ _PERMISSIONS = ["openid"]
 # What ChatGPT puts in the `_meta` of its tool calls: the conversation, and the player
 # without a name. Its other keys are hints that it may leave out.
 _CHATGPT_KEYS = ("openai/session", "openai/subject")
+# What an app that can't sign in sends instead of a token.
+KEY_HEADER = "X-Glitnir-Key"
 _SIGN_IN = "Sign in to your Tapestria account to use this."
 # RFC 9068. An ID token has the same issuer and signature, but it isn't a key to anything.
 _TOKEN_TYPES = frozenset({"at+jwt", "application/at+jwt"})
@@ -146,6 +150,42 @@ class _Verifier(TokenVerifier):
         )
 
 
+@dataclass(frozen=True)
+class Keys:
+    """The keys that players make for apps that can't sign in."""
+
+    # The account that a key opens.
+    owner: Callable[[str], str | None]
+    # Where a player makes one.
+    page: str
+
+
+class _Backend(BearerAuthBackend):
+    """Finds the account by a token, or by a key if there are ``keys``. Beside an
+    ``Authorization`` header a key doesn't count, so nothing changes for an app that signs in."""
+
+    def __init__(self, verifier: TokenVerifier, keys: Keys | None) -> None:
+        super().__init__(verifier)
+        self._keys = keys
+
+    async def authenticate(
+        self, conn: HTTPConnection
+    ) -> tuple[AuthCredentials, AuthenticatedUser] | None:
+        sent = conn.headers.getlist(KEY_HEADER)
+        if self._keys is None or not sent or "authorization" in conn.headers:
+            found: tuple[AuthCredentials, AuthenticatedUser] | None = await super().authenticate(
+                conn
+            )
+            return found
+        # Of two keys nobody can say which one was meant.
+        account = await asyncio.to_thread(self._keys.owner, sent[0]) if len(sent) == 1 else None
+        if account is None:
+            return None
+        # Without the key itself: nobody behind the gate needs it.
+        who = AccessToken(token="", client_id="key", scopes=[], subject=account)  # nosec B106
+        return AuthCredentials([]), AuthenticatedUser(who)
+
+
 def security_schemes(tool: str) -> list[dict[str, Any]]:
     """What the list of tools says about signing in for ``tool``."""
     if tool in OPEN_TOOLS:
@@ -177,18 +217,34 @@ def _from_chatgpt(call: dict[str, Any]) -> bool:
     )
 
 
+def _challenge(metadata_url: AnyHttpUrl, why: str) -> str:
+    return (
+        f'Bearer resource_metadata="{metadata_url}", scope="{" ".join(_PERMISSIONS)}", '
+        f'error="invalid_token", error_description="{why}"'
+    )
+
+
+def _bad_key(keys: Keys, metadata_url: AnyHttpUrl) -> Response:
+    """The 401 for a key that opens no account. It never repeats what was sent."""
+    why = (
+        f"The key in the header {KEY_HEADER} is not valid. It is incomplete or was revoked. "
+        f"Make a new one at {keys.page}"
+    )
+    return JSONResponse(
+        {"error": "invalid_token", "error_description": why},
+        401,
+        headers={"WWW-Authenticate": _challenge(metadata_url, why)},
+    )
+
+
 def _sign_in_result(call_id: str | int, metadata_url: AnyHttpUrl) -> Response:
     """The refusal as a tool result, which is what opens the sign-in in ChatGPT."""
-    challenge = (
-        f'Bearer resource_metadata="{metadata_url}", scope="{" ".join(_PERMISSIONS)}", '
-        f'error="invalid_token", error_description="{_SIGN_IN}"'
-    )
     result = {
         "content": [{"type": "text", "text": f"{_SIGN_IN} Nothing was done."}],
         "isError": True,
         # The newest protocol wants it, and older ones pass over it.
         "resultType": "complete",
-        "_meta": {"mcp/www_authenticate": [challenge]},
+        "_meta": {"mcp/www_authenticate": [_challenge(metadata_url, _SIGN_IN)]},
     }
     # ASCII: an id can hold half a character, which UTF-8 can't write.
     answer = json.dumps({"jsonrpc": "2.0", "id": call_id, "result": result})
@@ -197,13 +253,15 @@ def _sign_in_result(call_id: str | int, metadata_url: AnyHttpUrl) -> Response:
 
 class _Gate:
     """Refuses a call that needs an account and has none, and any bad token. The refusal
-    is a 401, but for ChatGPT's call without a token, which gets a tool result.
+    is a 401, but for ChatGPT's call without a token, which gets a tool result. A bad key
+    refuses only what needs an account.
 
     It stands behind ``RequestBodyLimitMiddleware``, which hands the whole body over as
     one message."""
 
-    def __init__(self, app: ASGIApp, metadata_url: AnyHttpUrl) -> None:
+    def __init__(self, app: ASGIApp, metadata_url: AnyHttpUrl, keys: Keys | None) -> None:
         self._app = app
+        self._bad_key = None if keys is None else _bad_key(keys, metadata_url)
         self._metadata_url = metadata_url
         self._signed_in_only = RequireAuthMiddleware(
             app, [], metadata_url, scopes_supported=_PERMISSIONS
@@ -223,8 +281,11 @@ class _Gate:
         headers = Headers(scope=scope)
         bad_token = headers.get("authorization", "").lower().startswith("bearer ")
         call = _locked_call(first.get("body", b""))
+        no_token = "authorization" not in headers
         answer: ASGIApp = self._app
-        if call is not None and "authorization" not in headers and _from_chatgpt(call):
+        if call is not None and no_token and self._bad_key and KEY_HEADER in headers:
+            answer = self._bad_key
+        elif call is not None and no_token and _from_chatgpt(call):
             answer = _sign_in_result(call["id"], self._metadata_url)
         elif bad_token or call is not None:
             answer = self._signed_in_only
@@ -243,10 +304,16 @@ def address(text: str) -> AnyHttpUrl:
 
 
 def add_sign_in(
-    app: Starlette, *, issuer: Issuer, public_url: AnyHttpUrl, max_body_size: int
+    app: Starlette,
+    *,
+    issuer: Issuer,
+    public_url: AnyHttpUrl,
+    max_body_size: int,
+    keys: Keys | None = None,
 ) -> None:
     """Put the gate in front of ``app``. ``issuer`` keeps the accounts and signs their
-    tokens, and players reach the server at ``public_url``."""
+    tokens, and players reach the server at ``public_url``. Without ``keys`` the header for
+    one means nothing."""
     app.router.routes.extend(
         create_protected_resource_routes(
             public_url,
@@ -256,14 +323,22 @@ def add_sign_in(
         )
     )
     # The last one added runs first.
-    app.add_middleware(_Gate, metadata_url=build_resource_metadata_url(public_url))
+    app.add_middleware(_Gate, metadata_url=build_resource_metadata_url(public_url), keys=keys)
     app.add_middleware(RequestBodyLimitMiddleware, max_body_size=max_body_size)
     app.add_middleware(AuthContextMiddleware)
     app.add_middleware(
         AuthenticationMiddleware,
-        backend=BearerAuthBackend(_Verifier(issuer, str(public_url))),
+        backend=_Backend(_Verifier(issuer, str(public_url)), keys),
         on_error=_unavailable,
     )
 
 
-__all__ = ["OPEN_TOOLS", "Issuer", "add_sign_in", "address", "security_schemes"]
+__all__ = [
+    "KEY_HEADER",
+    "OPEN_TOOLS",
+    "Issuer",
+    "Keys",
+    "add_sign_in",
+    "address",
+    "security_schemes",
+]

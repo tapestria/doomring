@@ -41,8 +41,10 @@ def page_server(
     *,
     origin: str | None = None,
     grounds: Pictures = NONE,
+    has_keys: bool = False,
 ) -> Iterator[str]:
-    """Its address. ``origin``: the public one, when that is another."""
+    """Its address. ``origin``: the public one, when that is another. ``has_keys``: with the page
+    for keys, which open nothing here."""
     here = service.audience.removesuffix("/mcp")
     public = origin or here
     store = Store(database)
@@ -50,7 +52,8 @@ def page_server(
     app = server.streamable_http_app(stateless_http=True, json_response=True)
     issuer = Issuer(address(service.url))
     door = Door(issuer, CLIENT_ID, public, SIGNED_IN)
-    add_pages(app, store, door, viewers, sign_ins, grounds)
+    tools = service.audience if has_keys else None
+    add_pages(app, store, door, viewers, sign_ins, grounds, tools)
     add_sign_in(app, issuer=issuer, public_url=address(service.audience), max_body_size=256 * 1024)
     port = urlsplit(here).port
     assert port

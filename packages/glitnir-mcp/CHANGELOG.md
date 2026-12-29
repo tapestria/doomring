@@ -11,9 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge`, where OpenAI checks who owns
   the address before an app can be in ChatGPT's directory.
+- Keys for apps that can't sign in, such as SillyTavern. With `--player-keys` a player makes one on the
+  page `/f/keys`, and the app sends it in the header `X-Glitnir-Key`. It opens what a sign-in to that
+  account opens, under the same limits, until it is revoked there. It is off by default: see
+  [Keys](README.md#keys). `--export-account` lists the keys and `--delete-account` removes them.
 
 ### Changed
 
+- The database gets a table for the keys. An older version still opens the file, but its
+  `--delete-account` leaves the keys: run it again with this one.
 - A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend
   a purchase, and no longer gives the end of the account's id. With a `--limits-page` it says instead that
   the chat may be signed in to another account.

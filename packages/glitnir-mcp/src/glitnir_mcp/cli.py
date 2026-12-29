@@ -21,12 +21,12 @@ from glitnir_mcp.campaign import MAX_LIVING
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import LEAST_KEY, MapServer
-from glitnir_mcp.pages import PATH, SIGNED_IN, add_pages
+from glitnir_mcp.pages import KEYS, PATH, SIGNED_IN, add_pages
 from glitnir_mcp.pictures import NONE, PictureError, Pictures
 from glitnir_mcp.pictures import load as load_pictures
 from glitnir_mcp.search_model import SEARCH_MODEL, ModelError, check_extra, fetch, load
 from glitnir_mcp.server import create_server
-from glitnir_mcp.signin import Issuer, add_sign_in, address
+from glitnir_mcp.signin import Issuer, Keys, add_sign_in, address
 from glitnir_mcp.store import MOST_CAMPAIGNS, Store
 from glitnir_mcp.visiting import Door
 
@@ -94,6 +94,12 @@ def _parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="HTTP with sign-in: gives each campaign a page that shows its fights live. ID is a "
         "public client at the sign-in service, by which players sign in there",
+    )
+    parser.add_argument(
+        "--player-keys",
+        action="store_true",
+        help="with --pages-client-id: players can make keys on a page of their own, for apps that "
+        "can't sign in",
     )
     parser.add_argument(
         "--pictures",
@@ -179,7 +185,7 @@ def _parser() -> argparse.ArgumentParser:
     upkeep.add_argument(
         "--delete-account",
         metavar="ID",
-        help="delete all of an account's campaigns, homebrew and sign-ins for good, and stop",
+        help="delete all of an account's campaigns, homebrew, sign-ins and keys for good, and stop",
     )
     return parser
 
@@ -262,12 +268,14 @@ def _serve(
         issuer = Issuer(args.sign_in_issuer)
         if args.pages_client_id is not None:
             door = Door(issuer, args.pages_client_id, origin, SIGNED_IN)
-            add_pages(app, store, door, grounds=grounds)
+            tools = str(args.public_url) if args.player_keys else None
+            add_pages(app, store, door, grounds=grounds, tools=tools)
         add_sign_in(
             app,
             issuer=issuer,
             public_url=args.public_url,
             max_body_size=_MOST_BYTES,
+            keys=Keys(store.key_owner, f"{origin}{KEYS}") if args.player_keys else None,
         )
     uvicorn.run(app, host=args.host, port=args.port, log_config=None)
 
@@ -288,8 +296,11 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error("--sign-in-issuer and --public-url need --http")
     if args.pages_client_id is not None and not (args.pages_client_id and args.sign_in_issuer):
         parser.error("--pages-client-id needs the client's id and --sign-in-issuer")
-    if args.pictures is not None and args.pages_client_id is None:
-        parser.error("--pictures needs --pages-client-id")
+    if args.pages_client_id is None:
+        if args.pictures is not None:
+            parser.error("--pictures needs --pages-client-id")
+        if args.player_keys:
+            parser.error("--player-keys needs --pages-client-id")
     if args.maps_url is not None:
         _check_maps(parser, args)
     limited = (args.campaigns_per_account, args.living_per_campaign) != (None, None)
