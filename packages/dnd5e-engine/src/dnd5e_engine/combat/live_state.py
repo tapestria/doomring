@@ -156,6 +156,9 @@ class _LiveCombat:
     # then Pact — see ``_take_spell_slot``.
     pact_slots_by_entity: dict[str, dict[int, int]] = field(default_factory=dict)
     spells_known_by_entity: dict[str, list[str]] = field(default_factory=dict)
+    # Only the casters whose host gave ``PartyMemberSpec.spells_prepared``: an entry,
+    # even an empty one, is a gate (``_has_prepared``), a missing one is none.
+    spells_prepared_by_entity: dict[str, list[str]] = field(default_factory=dict)
     custom_counters_by_entity: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
     # SRD §Concentration — persistent IEffect parent/child lifecycle graph.
     # ``concentration_chain[caster_id] = [(target_id, effect.id, effect.origin), …]``

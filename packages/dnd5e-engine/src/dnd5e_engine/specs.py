@@ -75,6 +75,15 @@ class PartyMemberSpec(BaseModel):
     # resolver. Unknown slugs are skipped (with no warning — the caster simply
     # cannot cast that spell at runtime).
     spells_known: list[str] = Field(default_factory=list)
+    # SRD 5.2 Preparing Spells — the spells of level 1+ the caster can cast with its
+    # own spellcasting; cantrips need no entry. ``None`` (the default) means the host
+    # keeps one list, ``spells_known``, and the engine refuses no cast for it. With a
+    # list, even an empty one, ``cast_spell``, ``ready`` and the Reaction offers take
+    # only these (``CastFailed(reason="spell_not_prepared")``); items, ``at_will_casts``
+    # and ``slotless_casts`` need no entry. The host puts in it what a class, subclass,
+    # species or feat always prepares, which doesn't count toward
+    # ``prepared_spell_limit``. The engine doesn't check the limit.
+    spells_prepared: list[str] | None = None
     # SRD 5.2 Magic Initiate: "Intelligence, Wisdom, or Charisma is your
     # spellcasting ability for this feat's spells". A spell slug → the ability
     # (``"wis"``) that casts it, in place of the class's. ``build_party_member``

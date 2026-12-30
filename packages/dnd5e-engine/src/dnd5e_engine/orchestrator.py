@@ -471,6 +471,7 @@ from dnd5e_engine.spell_clauses import (
 from dnd5e_engine.spellcasting import (
     LEAPS_FT,
     attack_count,
+    can_cast_prepared,
     cast_activities,
     cast_options,
     counted_activity,
@@ -4437,11 +4438,12 @@ def _build_pc_combatants(
     spell_slots_by_entity: dict[str, dict[int, int]],
     pact_slots_by_entity: dict[str, dict[int, int]],
     spells_known_by_entity: dict[str, list[str]],
+    spells_prepared_by_entity: dict[str, list[str]],
     custom_counters_by_entity: dict[str, dict[str, dict[str, int]]],
 ) -> None:
     """Append a ``Combatant`` per party member and populate the passed
     accumulator dicts (actor_zone, tracked_hp, spell_slots/pact_slots/
-    spells_known/custom_counters) in place. Mutation-only helper — returns
+    spells_known/spells_prepared/custom_counters) in place. Mutation-only helper — returns
     ``None``.
     """
     for pc in party:
@@ -4521,6 +4523,8 @@ def _build_pc_combatants(
             pact_slots_by_entity[pc.entity_id] = dict(pc.pact_slots)
         if pc.spells_known:
             spells_known_by_entity[pc.entity_id] = list(pc.spells_known)
+        if pc.spells_prepared is not None:
+            spells_prepared_by_entity[pc.entity_id] = list(pc.spells_prepared)
         if pc.custom_counters:
             custom_counters_by_entity[pc.entity_id] = {
                 k: dict(v) for k, v in pc.custom_counters.items()
@@ -4916,6 +4920,7 @@ async def start_combat(
     spell_slots_by_entity: dict[str, dict[int, int]] = {}
     pact_slots_by_entity: dict[str, dict[int, int]] = {}
     spells_known_by_entity: dict[str, list[str]] = {}
+    spells_prepared_by_entity: dict[str, list[str]] = {}
     custom_counters_by_entity: dict[str, dict[str, dict[str, int]]] = {}
     _build_pc_combatants(
         party,
@@ -4925,6 +4930,7 @@ async def start_combat(
         spell_slots_by_entity,
         pact_slots_by_entity,
         spells_known_by_entity,
+        spells_prepared_by_entity,
         custom_counters_by_entity,
     )
     _build_foe_combatants(
@@ -4963,6 +4969,7 @@ async def start_combat(
         spell_slots_by_entity=spell_slots_by_entity,
         pact_slots_by_entity=pact_slots_by_entity,
         spells_known_by_entity=spells_known_by_entity,
+        spells_prepared_by_entity=spells_prepared_by_entity,
         custom_counters_by_entity=custom_counters_by_entity,
         choose_reaction=choose_reaction,
         plays_legendary_actions=plays_legendary_actions,
@@ -7837,13 +7844,21 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
         return False
     if not actor.is_alive or conditions_block_actions(_condition_names(actor)):
         return False
-    known = map(get_lib_loader().get_spell, live.spells_known_by_entity.get(actor_id, ()))
+    slugs = dict.fromkeys(
+        [
+            *live.spells_known_by_entity.get(actor_id, ()),
+            *live.spells_prepared_by_entity.get(actor_id, ()),
+        ]
+    )
     return any(
         spell is not None
         and follows_a_hit(spell) is not None
         and any(_goes_with(spell, hit) for hit in hits)
-        and any(_cast_payable(live, actor, spell, level) for level in range(spell.level, 10))
-        for spell in known
+        and any(
+            _cast_payable(live, actor, spell, level) and _has_prepared(live, actor, spell, level)
+            for level in range(spell.level, 10)
+        )
+        for spell in map(get_lib_loader().get_spell, slugs)
     )
 
 
@@ -8923,7 +8938,8 @@ def _asked_level(asked: PlayerIntent | _PendingReaction, spell: Spell) -> int:
 def _slot_available(live: _LiveCombat, entity_id: str, slot_level: int) -> bool:
     """SRD §Spell Slots — does ``entity_id`` hold an unexpended slot at ``slot_level``
     in EITHER pool (Spellcasting feature or Pact Magic)? SRD §Multiclassing lets
-    either pool cast either prepared spell; the engine has no spell-list gate."""
+    either pool cast either prepared spell. Whether the spell is prepared is
+    ``_has_prepared``'s question, not this one's."""
     spell = live.spell_slots_by_entity.get(entity_id, {})
     pact = live.pact_slots_by_entity.get(entity_id, {})
     return int(spell.get(slot_level, 0)) > 0 or int(pact.get(slot_level, 0)) > 0
@@ -8947,6 +8963,24 @@ def _slotless_cast_available(
     counters = live.custom_counters_by_entity.get(caster.entity_id, {})
     spent = counters.get(f"{SLOTLESS_CAST_COUNTER_PREFIX}{spell.slug}", {}).get("spent", 0)
     return spent < caster.slotless_casts.count(spell.slug)
+
+
+def _has_prepared(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level: int) -> bool:
+    """Whether ``caster``'s own spellcasting may cast ``spell`` at ``slot_level``: always
+    without ``PartyMemberSpec.spells_prepared``; else a cantrip or a listed spell
+    (``can_cast_prepared``), or one that needs no entry. A spell named in
+    ``slotless_casts`` needs none with a slot either, its free use spent or not (SRD 5.2
+    Magic Initiate: "You always have that spell prepared ... You can also cast the spell
+    using any spell slots you have"). At will, or to move a Hex or Hunter's Mark already
+    cast (``_marks_to_move``), only the cast without a slot needs none."""
+    prepared = live.spells_prepared_by_entity.get(caster.entity_id)
+    if prepared is None or can_cast_prepared(spell, prepared):
+        return True
+    if spell.slug in caster.slotless_casts:
+        return True
+    return slot_level == spell.level and (
+        spell.slug in caster.at_will_casts or spell.slug in _marks_to_move(live, caster.entity_id)
+    )
 
 
 def _cast_payable(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level: int) -> bool:
@@ -9051,19 +9085,27 @@ def _uncastable_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The refusal for a cast its caster can't make, or ``None``:
-    ``ritual_in_combat`` for a Ritual, which takes 10 minutes longer, and
+    ``ritual_in_combat`` for a Ritual, which takes 10 minutes longer,
+    ``spell_not_prepared`` for a cast or a readied spell the caster hasn't
+    prepared (``_has_prepared``), and
     ``no_slot`` for a leveled spell nothing can pay for (``_cast_payable``) or a
     cantrip asked for at a slot level (a caller bug, never silently demoted). One of
     ``submit_player_intent``'s ``pre_resolution_gates``, so it comes before a
     readied Counterspell can be drawn by a cast that was never going to
     resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
     the turn is in the way."""
-    spell = _spell_cast_by(intent)
+    request = _cast_or_item_request(intent)  # a readied spell too
+    spell = _spell_cast_by(request) if request is not None else None
     if spell is None:
         return None
     slot_level = _asked_level(intent, spell)
-    if intent.as_ritual:
+    casts = intent.intent_type == "cast_spell"
+    if casts and intent.as_ritual:
         reason: CastFailedReason = "ritual_in_combat"
+    elif not _has_prepared(live, current, spell, slot_level):
+        reason = "spell_not_prepared"
+    elif not casts:
+        return None  # a readied spell is paid for when it is released
     elif (
         slot_level != 0 if spell.level == 0 else not _cast_payable(live, current, spell, slot_level)
     ):
@@ -10081,8 +10123,11 @@ def _chosen_reaction(
     spell = get_lib_loader().get_spell(spell_id)
     if reactor is None or spell is None or not _can_cast_as_reaction(live, reactor):
         return None
+    # A caster with a prepared list is offered from it; ``spells_known`` is then
+    # no list to cast from.
+    listed = live.spells_prepared_by_entity.get(reactor_id)
     prepared = (
-        *live.spells_known_by_entity.get(reactor_id, ()),
+        *(live.spells_known_by_entity.get(reactor_id, ()) if listed is None else listed),
         *reactor.slotless_casts,
         *reactor.at_will_casts,
     )
@@ -10095,6 +10140,8 @@ def _chosen_reaction(
         None,
     )
     if spell.slug not in prepared or slot_level is None:
+        return None
+    if not _has_prepared(live, reactor, spell, slot_level):
         return None
     slotless = _slotless_cast_available(live, reactor, spell, slot_level)
     taken = live.choose_reaction(
