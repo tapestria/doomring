@@ -297,7 +297,7 @@ async def test_a_spirit_is_a_friend_in_an_area(player: Player, dice: Dice) -> No
 
 
 async def test_an_item_lands_its_spell_on_a_cell(player: Player, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     await player.begin({**MIRA, "equipment": ["necklace of fireballs"]})
     text = await player.play(
         "start_fight", monsters=["ogre", "ogre"], distance_ft=30, map="open-field"
