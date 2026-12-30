@@ -7844,12 +7844,11 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
         return False
     if not actor.is_alive or conditions_block_actions(_condition_names(actor)):
         return False
-    slugs = dict.fromkeys(
-        [
-            *live.spells_known_by_entity.get(actor_id, ()),
-            *live.spells_prepared_by_entity.get(actor_id, ()),
-        ]
-    )
+    candidates = list(live.spells_known_by_entity.get(actor_id, ()))
+    listed = live.spells_prepared_by_entity.get(actor_id)
+    if listed is not None:  # what needs no entry in either list counts too
+        candidates += [*listed, *actor.slotless_casts, *actor.at_will_casts]
+    slugs = dict.fromkeys(candidates)
     return any(
         spell is not None
         and follows_a_hit(spell) is not None

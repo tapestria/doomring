@@ -272,6 +272,22 @@ def test_a_smite_keeps_the_turn_only_when_prepared(prepared: list[str], follows:
         assert _cast_ids(live) == ["divine-smite"]
 
 
+@pytest.mark.parametrize("field", ["slotless_casts", "at_will_casts"])
+def test_a_smite_that_needs_no_entry_keeps_the_turn(field: str) -> None:
+    paladin = pc(
+        class_slug="paladin",
+        strength=16,
+        spells_known=[],
+        spells_prepared=[],
+        **{field: ("divine-smite",)},
+    )
+    handle, live = start([paladin], seed=1)
+    act(handle, HERO, intent_type="attack", weapon_id="longsword", target_id=FOE)
+    assert events(live, TurnEnded) == []
+    _cast(handle, "divine-smite")
+    assert _cast_ids(live) == ["divine-smite"]
+
+
 # ── carrying the list ────────────────────────────────────────────────────────
 
 
