@@ -256,7 +256,8 @@ readied-cast resolve (Shield), and the on-turn cast gate — now routes
 through `_slot_available(live, entity_id, slot_level)` /
 `_take_spell_slot(live, entity_id, slot_level)` rather than reading
 `live.spell_slots_by_entity` directly. SRD §Multiclassing lets either pool
-cast either prepared spell (the engine has no spell-list gate), so both
+cast either prepared spell (which spells are prepared is a separate gate,
+`PartyMemberSpec.spells_prepared`), so both
 functions check/draw from the regular Spellcasting pool FIRST, then Pact
 Magic — a caster holding a slot at the same level in both pools always
 spends the Spellcasting one. There is no way to force a specific pool

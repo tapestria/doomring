@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `PartyMemberSpec.spells_prepared` and `CombatInstance.spells_prepared`: the prepared spells,
+  for a host that keeps them apart from `spells_known`. `None`, the default, changes nothing.
+  With a list, `cast_spell` and `ready` of a spell of level 1+ that is not in it are refused
+  `CastFailed(reason="spell_not_prepared")` with nothing spent, and Reactions and spells that
+  follow a hit are offered from it. Cantrips, items, `at_will_casts` and `slotless_casts` need
+  no entry. `LiveCombatView.spells_prepared_by_entity` holds the lists.
+- `prepared_spell_limit(class_slug, level, *, loader)`: the class table's Prepared Spells.
+- `spellcasting.can_cast_prepared(spell, prepared)`.
+
 ## [0.15.0]
 
 Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors

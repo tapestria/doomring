@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The number of spells a class prepares is read with the engine's `prepared_spell_limit`; nothing
+  a player sees changes.
 - The database gets a table for the keys. An older version still opens the file, but its
   `--delete-account` leaves the keys: run it again with this one.
 - A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend

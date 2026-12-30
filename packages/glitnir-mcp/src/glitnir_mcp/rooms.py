@@ -10,7 +10,12 @@ from functools import cache
 from os.path import commonprefix
 from typing import Any
 
-from dnd5e_engine import DerivedSheet, derive_multiclass_slots, derive_pact_slots
+from dnd5e_engine import (
+    DerivedSheet,
+    derive_multiclass_slots,
+    derive_pact_slots,
+    prepared_spell_limit,
+)
 from dnd5e_engine.activities.conjuration import wild_shape_tier
 from dnd5e_engine.rules.character import (
     ABILITY_NAME_BY_CODE,
@@ -626,7 +631,7 @@ def _cantrips(class_slug: str, reached: int, sheet: DerivedSheet) -> int:
 
 def prepared_spells(class_slug: str, reached: int) -> int:
     """The class table's Prepared Spells column."""
-    return _scale(srd.lookup("classes", class_slug), "max-prepared", reached)
+    return prepared_spell_limit(class_slug, reached, loader=srd.library())
 
 
 def _spell_rooms(
