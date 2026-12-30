@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Monsters of one kind share one Initiative roll and act one after another, as SRD 5.2 has it. An open
+  fight closes on its next action, and the characters keep their state.
 - Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no
   longer counts twice when the assistant makes it again: an attack, a payment, a used potion. The next
   call for the campaign does nothing and says which one counted.

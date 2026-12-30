@@ -131,7 +131,7 @@ async def test_a_smite_goes_with_the_hit_before_a_cleave(
     ana = PALADIN | {"class_levels": {"paladin": 4}}  # with one attack, a miss may end her turn
     ana |= {"equipment": ["greataxe", "chain mail"], "choices": ["mastery:greataxe"]}
     wanted = [("Ogre 1", "hits"), ("Ogre 2", "hits" if second_hits else "misses")]
-    for seed in range(1, 60):
+    for seed in range(4, 60):
         dice(seed)
         await player.begin(ana)
         await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=5, map="open-field")

@@ -95,7 +95,7 @@ async def test_an_opportunity_attack_is_made_with_the_best_weapon_carried(
 
 
 async def test_a_lost_fight_leaves_the_party_down(player: Player, dice: Dice) -> None:
-    dice(1)
+    dice(2)
     weak = MIRA | {"class_levels": {"wizard": 1}, "subclass": None, "spells": ["fire bolt"]}
     await player.begin(weak)
     text = await player.play("start_fight", monsters=["ogre"] * 4, distance_ft=5, map="open-field")

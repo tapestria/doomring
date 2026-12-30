@@ -660,7 +660,7 @@ async def test_a_wild_shape_rolls_with_the_better_number(player: Player, dice: D
 
 
 async def test_what_a_fight_rolls_itself_is_sent_there(player: Player, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     await player.begin(BROM, MIRA)
     await player.play(
         "start_fight", monsters=["ogre", "ogre"], characters=["Mira"], map="open-field"

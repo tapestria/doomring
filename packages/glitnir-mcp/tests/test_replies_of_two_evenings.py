@@ -119,7 +119,7 @@ async def test_the_dead_are_not_in_spirit_guardians(player: Player, dice: Dice) 
 
 async def test_a_save_against_sear_undead_deals_no_nought(player: Player, dice: Dice) -> None:
     saved = 0
-    for seed in range(1, 12):
+    for seed in range(4, 12):
         dice(seed)
         await player.begin(ODO)
         await player.play(

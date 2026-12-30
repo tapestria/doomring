@@ -293,7 +293,8 @@ class EncounterMemberSpec(BaseModel):
     # host-supplied path, zero RNG draws). ``None`` opts into an
     # engine-rolled d20 in ``start_combat`` instead, plus what the stat block of
     # ``monster_template_slug`` prints (``Monster.initiative_bonus``), or the DEX
-    # modifier without one or with another ``dexterity``.
+    # modifier without one or with another ``dexterity``. "For a group of identical
+    # creatures, the GM makes a single roll": members of one stat block share it.
     initiative: int | None
     # SRD 5.2 Surprise — "that creature is surprised, which causes it to
     # have Disadvantage on its Initiative roll." Only consulted when

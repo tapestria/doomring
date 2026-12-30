@@ -170,8 +170,8 @@ XP as a dead foe's.
 characters in the same column, and the foes in column 1 of a 12×12 grid. Each foe comes from its stat block: its Hit Points, AC,
 Dexterity, damage resistances, immunities and vulnerabilities, condition
 immunities and senses, so a foe with Darkvision or Blindsight sees as its
-stat block says. The engine rolls every combatant's Initiative from the
-combat's own seeded generator — d20 plus the derived Dexterity modifier (a
+stat block says. The engine rolls every combatant's Initiative (one
+roll for creatures of the same stat block) from the combat's own seeded generator — d20 plus the derived Dexterity modifier (a
 background's increase included), plus the Proficiency Bonus for a character
 with Alert — so the same `seed` and the same requests replay the same
 combat. The view reports the seed and each combatant's Initiative.

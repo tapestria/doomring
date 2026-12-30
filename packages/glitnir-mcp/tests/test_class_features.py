@@ -158,7 +158,7 @@ async def test_reckless_attack_lasts_until_the_next_turn_starts(player: Player, 
 async def test_reckless_attack_is_refused_after_the_first_attack(
     player: Player, dice: Dice
 ) -> None:
-    dice(3)
+    dice(1)
     await begin(player, GRETA | {"class_levels": {"barbarian": 5}}, feet=5, foes=3)
     await player.play("fight_action", action="attack", **AXE)
     other = AXE | {"targets": ["Shrieker Fungus 2"]}
@@ -196,7 +196,7 @@ async def test_a_forceful_blow_pushes_and_the_barbarian_follows(player: Player, 
     """SRD 5.2 Brutal Strike: one attack gives up its Advantage for 1d10 and an effect, here
     "The target is pushed 15 feet straight away from you. You can then move up to half your
     Speed straight toward the target"."""
-    dice(4)
+    dice(6)
     text = await brute(player)
     assert "`feature` 'brutal strike' and `option` naming its effect" in text
     text = await player.play("fight_action", **brutal("forceful blow", cell="8,4"))

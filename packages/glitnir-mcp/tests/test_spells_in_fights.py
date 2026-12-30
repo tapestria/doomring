@@ -125,7 +125,7 @@ async def test_magic_weapon_goes_on_the_weapon_carried(player: Player, dice: Dic
 
 
 async def test_beams_and_rays_go_where_the_player_says(player: Player, dice: Dice) -> None:
-    dice(3)
+    dice(1)
     await player.begin(
         {**MIRA, "spells": ["eldritch-blast", "scorching-ray"], "house_rule": ANY_LIST}
     )
