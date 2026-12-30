@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Identical creatures share one Initiative roll, as SRD 5.2 has it: "For a group of identical creatures,
+  the GM makes a single roll". Those are encounter members with `initiative=None`, the same
+  `monster_template_slug` and `side`, and the same way to roll. A fight with such a group rolls other
+  dice than before with the same seed.
+
 ## [0.15.0]
 
 Lockstep release with `dnd5e-srd-data` 0.15.0 and `nat20-bridge` 0.15.0. The floors

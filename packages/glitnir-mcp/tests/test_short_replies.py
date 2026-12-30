@@ -102,7 +102,7 @@ async def test_a_move_before_a_question_is_drawn_after_the_answer(
         last: dict[str, tuple[str, int, int]] = {}
         await player.begin(caster("shield"))
         start = text = await player.play(
-            "start_fight", monsters=["wolf", "wolf"], map="forest-road"
+            "start_fight", monsters=["zombie", "zombie"], map="forest-road"
         )
         for _ in range(12):
             if "The fight is over" in text:

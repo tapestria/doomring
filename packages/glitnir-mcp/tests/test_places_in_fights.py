@@ -16,17 +16,17 @@ SLOTS = "level 1: 4/4, level 2: 3/3, level 3: 3/3, level 4: 1/1"
 
 
 async def begin(player: Player, dice: Dice, *spells: str) -> dict[str, str]:
-    """Mira's first turn in the open, Brom and an ogre next to her, another ogre 30 feet
+    """Mira's first turn in the open, Brom and an ogre next to her, a troll 30 feet
     away. Where each stands, by name."""
     dice(1)
     mira = {**MIRA, "class_levels": {"wizard": 7}, "spells": list(spells)}
     # Some of the spells are on other classes' lists.
     await player.begin({**mira, "house_rule": "Mira learned from every class."}, BROM)
-    await player.play("start_fight", monsters=["ogre", "ogre"], distance_ft=30, map="open-field")
+    await player.play("start_fight", monsters=["ogre", "troll"], distance_ft=30, map="open-field")
     text = await player.play("fight_action", action="end_turn")
     assert "Mira's turn" in text
     at = stands(text)
-    assert at == {"Brom": "5,8", "Ogre 1": "6,7", "Mira": "5,7", "Ogre 2": "11,8"}
+    assert at == {"Brom": "5,8", "Ogre 1": "6,7", "Mira": "5,7", "Troll 2": "11,8"}
     return at
 
 
@@ -107,7 +107,7 @@ async def test_dimension_door_takes_a_friend_along(player: Player, dice: Dice) -
     text = await cast(player, "dimension-door", "Brom", cell="1,1")
     assert "Mira teleports 30 ft (5,7 -> 1,1)." in text
     assert "Brom teleports" in text
-    # The ogres' turns are played by now: they came after them.
+    # The foes' turns are played by now: they came after them.
     assert stands(text)["Mira"] == "1,1"
     # It worked: nobody is told to apply the damage of one that fails.
     assert "rules engine" not in text and "4d6" not in text
@@ -117,7 +117,7 @@ async def test_dimension_door_takes_a_friend_along(player: Player, dice: Dice) -
     ("company", "reason"),
     [
         (["Ogre 1"], "Ogre 1 can't come along"),
-        (["Ogre 2"], "Ogre 2 can't come along"),
+        (["Troll 2"], "Troll 2 can't come along"),
         (["Brom", "Ogre 1"], "Brom and Ogre 1 can't come along"),
     ],
 )
@@ -161,24 +161,24 @@ async def test_a_fireball_lands_on_a_cell_and_names_all_it_catches(
     text = await player.play(
         "fight_action", action="cast_spell", spell="fireball", cell="12,8", preview=True
     )
-    assert "The 20-ft sphere from 12,8 would catch Ogre 2." in text
+    assert "The 20-ft sphere from 12,8 would catch Troll 2." in text
     text = await player.play(
         "fight_action", action="cast_spell", spell="fireball", cell="9,8", preview=True
     )
-    assert "would catch Brom (a friend), Ogre 1, Mira (the caster), Ogre 2." in text
+    assert "would catch Brom (a friend), Ogre 1, Mira (the caster), Troll 2." in text
     assert SLOTS in await player.play("get_campaign")
     text = await cast(player, "fireball", cell="10,8")
-    assert "a 20-ft sphere at 10,8: catches Ogre 1, Ogre 2." in text
+    assert "a 20-ft sphere at 10,8: catches Ogre 1, Troll 2." in text
 
 
 async def test_a_spell_that_would_miss_the_one_named_is_not_cast(
     player: Player, dice: Dice
 ) -> None:
     await begin(player, dice, "burning-hands", "fireball")
-    why = await no_cast(player, "burning-hands", "Ogre 2")
-    assert "The 15-ft cone from 5,7 wouldn't reach Ogre 2" in why
-    why = await no_cast(player, "fireball", "Ogre 1", "Ogre 2", cell="6,7")
-    assert "wouldn't reach Ogre 2" in why
+    why = await no_cast(player, "burning-hands", "Troll 2")
+    assert "The 15-ft cone from 5,7 wouldn't reach Troll 2" in why
+    why = await no_cast(player, "fireball", "Ogre 1", "Troll 2", cell="6,7")
+    assert "wouldn't reach Troll 2" in why
     assert SLOTS in await player.play("get_campaign")
     text = await cast(player, "burning-hands", cell="6,7")
     assert "catches Ogre 1." in text
@@ -206,12 +206,12 @@ async def test_a_spell_that_would_miss_the_one_named_is_not_cast(
         # Named by the place alone, or by who stands there.
         ("burning-hands", {"cell": "11,8"}, "The 15-ft cone from 5,7 wouldn't reach 11,8."),
         ("lightning-bolt", {"cell": "11,8"}, "wouldn't reach 11,8. It points in one of eight"),
-        ("lightning-bolt", {"targets": ["Ogre 2"]}, "wouldn't reach Ogre 2. It points in one"),
+        ("lightning-bolt", {"targets": ["Troll 2"]}, "wouldn't reach Troll 2. It points in one"),
         ("thunderwave", {"cell": "11,8", "preview": True}, "wouldn't reach 11,8."),
         (
             "conjure-woodland-beings",
-            {"targets": ["Ogre 2"]},
-            "wouldn't reach Ogre 2. Move first, or",
+            {"targets": ["Troll 2"]},
+            "wouldn't reach Troll 2. Move first, or",
         ),
     ],
 )
@@ -241,12 +241,12 @@ async def test_a_cloud_at_a_cell_is_told_and_not_put_on_its_caster(
 async def test_web_restrains_whom_it_catches(player: Player, dice: Dice) -> None:
     await begin(player, dice, "web")
     text = await cast(player, "web", cell="12,8")
-    assert "catches Ogre 2." in text and "fire damage" not in text.partition("The rules")[0]
+    assert "catches Troll 2." in text and "fire damage" not in text.partition("The rules")[0]
     # Nobody saves at the cast, and the ogre does as its turn starts.
-    cast_, _, turn = text.partition("Ogre 2's turn begins.")
-    assert "Ogre 2 rolls" not in cast_
-    assert "Ogre 2 rolls a dex save" in turn
-    assert ("Ogre 2 is now restrained" in turn) == ("(Web), fails" in turn)
+    cast_, _, turn = text.partition("Troll 2's turn begins.")
+    assert "Troll 2 rolls" not in cast_
+    assert "Troll 2 rolls a dex save" in turn
+    assert ("Troll 2 is now restrained" in turn) == ("(Web), fails" in turn)
     assert "doesn't work out that its webs are Lightly Obscured, and the fire" in text
 
 

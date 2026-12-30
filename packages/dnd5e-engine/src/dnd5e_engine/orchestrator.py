@@ -4805,6 +4805,31 @@ def _resolve_initiative(
     return roll_d20_test(rng, modifier, sources, lucky=HALFLING_LUCK in features).total
 
 
+def _with_group_initiative(
+    encounter: list[EncounterMemberSpec],
+    rng: random.Random,
+    seeded_incapacitated: frozenset[str],
+) -> list[EncounterMemberSpec]:
+    """SRD 5.2 Initiative: "For a group of identical creatures, the GM makes a single
+    roll, so each member of the group has the same Initiative." Identical are those of
+    one stat block, on one side, that would roll the same way: a surprised one and one
+    that isn't roll apart. A member without a stat block rolls for itself."""
+    rolled: dict[tuple[str, str, int, bool], int] = {}
+    seated = []
+    for member in encounter:
+        slug = member.monster_template_slug
+        if member.initiative is not None or slug is None:
+            initiative = _resolve_initiative(member, rng, seeded_incapacitated)
+        else:
+            hindered = member.is_surprised or member.entity_id in seeded_incapacitated
+            group = (slug, member.side, _initiative_modifier(member), hindered)
+            if group not in rolled:
+                rolled[group] = _resolve_initiative(member, rng, seeded_incapacitated)
+            initiative = rolled[group]
+        seated.append(member.model_copy(update={"initiative": initiative}))
+    return seated
+
+
 #: SRD 5.2 Feral Instinct, Remarkable Athlete: "you have Advantage on Initiative rolls".
 _QUICK_TO_ACT: Final = frozenset({"feral-instinct", "remarkable-athlete"})
 
@@ -4894,15 +4919,13 @@ async def start_combat(
     # RNG entirely (zero draws — every host-int-initiative caller keeps its
     # exact pre-C14 draw sequence). ``None`` entities roll in SPEC ORDER
     # (party first, then encounter) so results are reproducible per seed.
+    # Creatures of one kind share the roll of the first of them.
     seeded_incapacitated = _seeded_incapacitated_ids(active_effects)
     party = [
         p.model_copy(update={"initiative": _resolve_initiative(p, rng, seeded_incapacitated)})
         for p in party
     ]
-    encounter = [
-        e.model_copy(update={"initiative": _resolve_initiative(e, rng, seeded_incapacitated)})
-        for e in encounter
-    ]
+    encounter = _with_group_initiative(encounter, rng, seeded_incapacitated)
 
     # Initiative order: descending by initiative, ties broken by dex then
     # by entity_id for deterministic order. Mirrors the existing session

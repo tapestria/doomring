@@ -348,3 +348,67 @@ def test_a_monster_adds_what_its_stat_block_prints(
     )
     seated = next(c for c in _get_live(start.handle).initiative if c.entity_id == "mon:foe")
     assert seated.initiative == random.Random(5).randint(1, 20) + adds
+
+
+def test_identical_creatures_share_one_roll() -> None:
+    """SRD 5.2: "For a group of identical creatures, the GM makes a single roll, so each
+    member of the group has the same Initiative"."""
+    kinds: list[tuple[str, str | None, dict[str, object]]] = [
+        ("mon:lich-1", "lich", {}),
+        ("mon:plain-1", None, {}),
+        ("mon:lich-2", "lich", {}),
+        ("mon:late", "lich", {"is_surprised": True}),
+        ("mon:ally", "lich", {"side": "party"}),
+        ("mon:set", "lich", {"initiative": 3}),
+        ("mon:plain-2", None, {}),
+        ("mon:lich-3", "lich", {}),
+    ]
+    encounter = [
+        EncounterMemberSpec(
+            **{
+                "entity_id": entity_id,
+                "entity_type": "Monster",
+                "name": entity_id,
+                "initiative": None,
+                "hp_current": 20,
+                "hp_max": 20,
+                "zone_id": cell_id(2, row),
+                "monster_template_slug": slug,
+                **fields,
+            }
+        )
+        for row, (entity_id, slug, fields) in enumerate(kinds)
+    ]
+    hero = PartyMemberSpec(
+        entity_id="char:hero",
+        name="Hero",
+        initiative=1,
+        hp_current=20,
+        hp_max=20,
+        zone_id=cell_id(0, 0),
+    )
+    start = asyncio.run(
+        start_combat(
+            session_id="group-initiative",
+            party=[hero],
+            encounter=encounter,
+            grid_scene=GridScene(width=10, height=10),
+            rng_seed=5,
+        )
+    )
+    seated = {c.entity_id: c.initiative for c in _get_live(start.handle).initiative}
+    dice = random.Random(5)
+    liches, plain_1 = dice.randint(1, 20) + 17, dice.randint(1, 20)
+    late = min(dice.randint(1, 20), dice.randint(1, 20)) + 17
+    ally, plain_2 = dice.randint(1, 20) + 17, dice.randint(1, 20)
+    assert seated == {
+        "char:hero": 1,
+        "mon:lich-1": liches,
+        "mon:lich-2": liches,
+        "mon:lich-3": liches,
+        "mon:plain-1": plain_1,
+        "mon:late": late,
+        "mon:ally": ally,
+        "mon:set": 3,
+        "mon:plain-2": plain_2,
+    }

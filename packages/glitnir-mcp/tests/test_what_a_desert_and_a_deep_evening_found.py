@@ -55,7 +55,7 @@ async def test_a_mummy_beside_a_hero_strikes(player: Player, dice: Dice) -> None
 async def test_nobody_acts_on_the_turn_of_the_dead(player: Player, dice: Dice) -> None:
     """SRD 5.2 Legendary Actions: "Immediately after another creature's turn"."""
     acted = 0
-    for seed in (5, 6):
+    for seed in (19, 48):
         dice(seed)
         await player.begin(BROM | {"class_levels": {"fighter": 17}})
         await fight(player, "mummy lord", "commoner", "commoner", feet=60)

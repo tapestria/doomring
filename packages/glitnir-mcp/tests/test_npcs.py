@@ -500,7 +500,7 @@ async def test_the_party_loses_when_the_ally_falls_too(
     await player.begin(BROM)
     await player.play("save_npc", name="Pell", stat_block="commoner")
     await _leave_one_hit_point(player)
-    dice(1)
+    dice(4)
     await player.play("start_fight", monsters=["ogre", "ogre"], allies=["Pell"], map="open-field")
     text = await _to_the_end(player, await _rule(player, "Brom", "1d4+1"))
     assert "the whole party is down" in text
@@ -704,7 +704,7 @@ async def test_allies_who_fight_on_alone_are_told_in_a_reply_of_a_fair_size(
     await player.begin(BROM)
     await player.play("save_npc", name="Rust", stat_block="iron golem")
     await _leave_one_hit_point(player)
-    dice(3)
+    dice(4)
     text = await player.play(
         "start_fight",
         monsters=["iron golem"] * 6,
