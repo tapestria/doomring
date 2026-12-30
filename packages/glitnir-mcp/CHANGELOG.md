@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend
   a purchase, and no longer gives the end of the account's id. With a `--limits-page` it says instead that
   the chat may be signed in to another account.
+- The foot of the pages names Tapestria, the game by Glitnir's maker.
 
 ### Fixed
 

@@ -729,7 +729,9 @@ def _document(
         '<p id="said" role="status"></p>'
         f'<p id="trouble"{"" if trouble else " hidden"}>{trouble}</p>'
         f"{script if follows else ''}"
-        '<footer><a href="https://glitnir.tapestria.quest/">Glitnir: RPG Tools</a></footer>'
+        '<footer><a href="https://glitnir.tapestria.quest/">Glitnir: RPG Tools</a>'
+        '<p>Made by the creator of <a href="https://tapestria.quest">Tapestria</a>, an open world'
+        " RPG shared by all players. Your account works there too.</p></footer>"
         "</body></html>"
     ).encode()
 
