@@ -952,6 +952,10 @@ it out with `--ignore tests/test_every_monster.py` while you work.
 When an entry's text changes, a test fails and names it. Then run `make vectors`, which encodes the
 changed entries again. The first time it downloads that model, 436 MB.
 
+`server.json` is Glitnir's entry in the public [MCP Registry](https://registry.modelcontextprotocol.io/).
+The workflow "MCP Registry", started by hand, publishes it. A published version can't be changed, so set
+its `version` to the one the hosted server runs, and start the workflow after that server is updated.
+
 ### Search model
 
 ```bash

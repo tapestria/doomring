@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tapestria/glitnir-ttrpg",
+  "title": "Glitnir: RPG Tools",
+  "description": "Real dice, saved character sheets, monsters and full fights for fifth edition games in Claude.",
+  "version": "0.18.0",
+  "websiteUrl": "https://glitnir.tapestria.quest/play/",
+  "repository": {
+    "url": "https://github.com/tapestria/doomring",
+    "source": "github",
+    "subfolder": "packages/glitnir-mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.tapestria.quest/mcp"
+    }
+  ]
+}
