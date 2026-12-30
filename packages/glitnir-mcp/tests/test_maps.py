@@ -154,11 +154,11 @@ async def test_a_gorge_is_seen_across_and_not_entered(player: Player, dice: Dice
         "start_fight", monsters=["commoner"], map="gorge-bridge", surprised="foes"
     )
     assert "This map has heights." in text
-    assert drawing(text)[0] == "...#....~~~~~~..#..."
-    assert "Heights: . is 0 ft, ~ at 8,0 to 13,1 is 20 ft down," in text
+    assert drawing(text)[0] == "..##.......~~~~~.=........"
+    assert "Heights: . is 0 ft, ~ at 10,0 to 15,1 is 20 ft down," in text
     assert "out of sight" not in text
-    await player.play("fight_action", action="move", cell="6,5")
-    assert "7,5" in await player.denied("fight_action", action="move", cell="7,5")
+    await player.play("fight_action", action="move", cell="10,10")
+    assert "11,10" in await player.denied("fight_action", action="move", cell="11,10")
 
 
 async def test_the_roofs_of_the_bazaar_are_joined_and_have_a_stair(

@@ -237,9 +237,9 @@ async def test_a_picture_under_another_name_makes_another_page(
 ) -> None:
     """A picture that was saved as the wrong map's and then renamed: its bytes stay."""
     dice(3)
-    assert size("forest-road") == size("river-crossing")
+    assert size("cave") == size("river-crossing")
     content = png(*size("river-crossing"))
-    wrong = pictures.load(folder(tmp_path / "wrong", {"forest-road.png": content}))
+    wrong = pictures.load(folder(tmp_path / "wrong", {"cave.png": content}))
     right = pictures.load(folder(tmp_path / "right", {"river-crossing.png": content}))
     with page_server(database, service, grounds=wrong) as site:
         async with watching(site, database, service) as watched:

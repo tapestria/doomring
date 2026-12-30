@@ -283,7 +283,7 @@ async def test_repelling_blast_pushes_unless_the_player_holds_it_back(
 
 
 async def test_repelling_blast_pushes_along_the_way_of_the_beam(player: Player, dice: Dice) -> None:
-    """Mira is eleven columns from the shrieker and one row below: it goes back along its row."""
+    """Mira is fifteen columns from the shrieker and one row below: it goes back along its row."""
     for seed in range(1, 40):
         dice(seed)
         await player.begin(REPELS)
@@ -297,7 +297,7 @@ async def test_repelling_blast_pushes_along_the_way_of_the_beam(player: Player, 
         if "hits" in text:
             break
     x, y = foe
-    assert (x - mira[0], y - mira[1]) == (11, -1)
+    assert (x - mira[0], y - mira[1]) == (15, -1)
     assert f"Shrieker Fungus 1 is pushed 10 ft ({x},{y} -> {x + 2},{y})" in text
 
 

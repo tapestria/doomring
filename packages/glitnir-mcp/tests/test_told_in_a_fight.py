@@ -732,8 +732,8 @@ async def test_an_area_that_something_blocks_says_so(player: Player, dice: Dice)
     await player.begin(MIRA)
     where = {"map": "forest-road", "distance_ft": 60, "surprised": "foes"}
     await player.play("start_fight", monsters=["wolf"], **where)
-    reason = await no_cast(player, "fireball", "Wolf 1", cell="8,5")
-    assert "wouldn't reach Wolf 1: something solid stands between 8,5 and Wolf 1." in reason
+    reason = await no_cast(player, "fireball", "Wolf 1", cell="16,6")
+    assert "wouldn't reach Wolf 1: something solid stands between 16,6 and Wolf 1." in reason
 
 
 async def test_a_stable_hero_can_wake_by_themselves(player: Player, dice: Dice) -> None:

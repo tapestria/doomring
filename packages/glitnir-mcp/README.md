@@ -387,6 +387,12 @@ again. A name that no map has is refused with the same lines.
 | `oasis-camp` | A desert camp behind a slow pool, palms and tents for hiding. |
 | `bazaar-street` | Long market street full of stalls, two stairs to 10 ft roofs. |
 | `mushroom-market` | An underground market: giant mushrooms block sight, stalls give cover. |
+| `graveyard` | Night among gravestones, foes from the tombs, a broken chapel to hold. |
+| `farmstead` | A farmyard between houses: haystacks, fences, a pond, several ways round. |
+| `harbour` | Quay and jetties over slow deep water, crates and boats for cover. |
+| `snow-pass` | A snowy pass under a 10 ft ledge with one path up. |
+| `dragon-lair` | Lava nobody can cross, and a hoard on a 10 ft ledge. |
+| `library` | Reading hall between two 5 ft galleries, bookshelves that block sight. |
 
 Walls block movement and sight. Low things such as tables give half cover, and rough ground costs
 double movement. Monsters find their way round. A reply in a fight draws the map when somebody moved or

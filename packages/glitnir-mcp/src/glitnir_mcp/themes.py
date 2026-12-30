@@ -49,7 +49,7 @@ _THEMES: dict[MapName, Theme] = {
     "open-field": Theme("#a3b377", "#7f9258", "#4f5a3a", "#8a7a5c", "brush", round=True),
     "forest-road": Theme(
         "#93a768", "#74894c", "#3f5b36", "#8a6f4d", "brush",
-        laid="#bda57c", laid_at=((0, 4, 20, 4),), laid_planks=False, round=True,
+        laid="#bda57c", laid_at=((0, 6, 26, 4),), laid_planks=False, round=True,
     ),
     "river-crossing": Theme(
         "#a0b173", "#5f9db5", "#6b6a5f", "#87765a", "water",
@@ -62,11 +62,11 @@ _THEMES: dict[MapName, Theme] = {
     "town-street": Theme("#b3aa9a", "#91856f", "#6a4a3a", "#8a6238"),
     "camp": Theme("#aeb07a", "#83904f", "#5a4630", "#8c6b45", "brush"),
     "crypt": Theme("#a29c90", "#7f796c", "#322f33", "#77737c"),
-    "castle-courtyard": Theme("#b0a68f", "#8b8168", "#474440", "#8a6a45"),
+    "castle-courtyard": Theme("#b0a68f", "#5b8a99", "#474440", "#8a6a45", "water"),
     "ship-deck": Theme("#b98a58", "#33789a", "#4d3320", "#7d5733", "water", planks=True),
     "gorge-bridge": Theme(
         "#a5b077", "#5a5148", "#6c665c", "#867a66", "chasm",
-        laid=_WOOD, laid_at=((7, 2, 7, 1), (6, 6, 7, 2)), round=True,
+        laid=_WOOD, laid_at=((9, 2, 7, 1), (10, 8, 6, 2)), round=True,
     ),
     "mine": Theme("#a48c6c", "#86704f", "#3a2f25", "#7b5a38"),
     "swamp": Theme("#a3ac6c", "#6d7648", "#39482b", "#7d6a48", "mud", round=True),
@@ -110,6 +110,27 @@ _THEMES: dict[MapName, Theme] = {
     ),
     "mushroom-market": Theme(
         "#8b8598", "#34608c", "#3b2f4c", "#7d5a3c", "water", solid_is="Rock or giant mushroom"
+    ),
+    "graveyard": Theme(
+        "#87946a", "#66794a", "#55534f", "#8b8a84", "brush", solid_is="Wall, tomb or tree"
+    ),
+    "farmstead": Theme(
+        "#a3b06f", "#5f9db5", "#6f5a3a", "#95713f", "water",
+        solid_is="House or tree",
+        water_at=((2, 12, 5, 5),), dry="#7f9258", dry_called="Bushes",
+    ),
+    "harbour": Theme(
+        "#aca395", "#3f7590", "#6a4a3a", "#86663f", "water", solid_is="House, wall or crane"
+    ),
+    "snow-pass": Theme(
+        "#dce3e8", "#a9c9d9", "#5c626b", "#8d979f", solid_is="Cliff, rock or tree",
+        slow_called="Ice or bushes",
+    ),
+    "dragon-lair": Theme(
+        "#6f6878", "#c4532b", "#332f38", "#a89c84", "water", solid_is="Rock", slow_called="Lava"
+    ),
+    "library": Theme(
+        "#b98a5c", "#93704c", "#5d5751", "#74492b", planks=True, solid_is="Wall or bookshelf"
     ),
 }  # fmt: skip
 
