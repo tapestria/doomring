@@ -276,7 +276,7 @@ def test_a_smite_keeps_the_turn_only_when_prepared(prepared: list[str], follows:
 
 
 def test_the_view_and_a_thawed_combat_keep_the_list() -> None:
-    handle, live = _hero(spells_prepared=[])
+    handle, _ = _hero(spells_prepared=[])
     assert get_live(handle).spells_prepared_by_entity == {HERO: []}
     drain_pending_events(handle)
     thawed = thaw_combat(freeze_combat(handle))
