@@ -426,12 +426,12 @@ async def test_every_square_the_movement_pays_for_can_be_walked_to(
         fight = row.campaign.fight
         assert fight is not None
         # Among the trees and the brush, not on the road.
-        fight.party[0].zone_id, fight.party[0].initiative = "2,2", 20
-        fight.foes[0].zone_id, fight.foes[0].initiative = "19,11", 1
-        reach = GridTopology(fight.scene).reachable_cells("2,2", 30)
+        fight.party[0].zone_id, fight.party[0].initiative = "3,3", 20
+        fight.foes[0].zone_id, fight.foes[0].initiative = "25,14", 1
+        reach = GridTopology(fight.scene).reachable_cells("3,3", 30)
         assert len(reach) > 40
         for cell, (price, _before) in reach.items():
-            if cell == "2,2":
+            if cell == "3,3":
                 continue
             now = store.load(player.code)
             now.campaign.fight = fight

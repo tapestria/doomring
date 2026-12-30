@@ -237,7 +237,7 @@ async def test_a_random_fight_goes_on_as_if_played_from_its_start(
     [
         (
             [KIT, GRETA],
-            [9, 18],
+            [7, 32, 42],
             {
                 "can take a Reaction, Uncanny Dodge",
                 "reacts: Uncanny Dodge.",
@@ -249,7 +249,7 @@ async def test_a_random_fight_goes_on_as_if_played_from_its_start(
         ),
         (
             [ROWAN, VEX],
-            [7, 16],
+            [1, 6],
             {
                 "can take a Reaction, Superior Hunter's Defense",
                 "reacts: Superior Hunter's Defense.",

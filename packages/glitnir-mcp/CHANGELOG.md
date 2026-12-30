@@ -16,8 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account opens, under the same limits, until it is revoked there. It is off by default: see
   [Keys](README.md#keys). `--export-account` lists the keys and `--delete-account` removes them.
 
+- Six built-in maps, which makes 34: `graveyard`, `farmstead`, `harbour`, `snow-pass`, `dragon-lair` and
+  `library`.
+
 ### Changed
 
+- `forest-road`, `castle-courtyard`, `ship-deck`, `gorge-bridge` and `hilltop-ruin` are laid out anew, with
+  walls and paths that curve, and larger. A fight that is open keeps the ground it began on. Pictures of
+  these made for an older version don't fit any more and stop the start: put in the new ones with it.
 - The database gets a table for the keys. An older version still opens the file, but its
   `--delete-account` leaves the keys: run it again with this one.
 - A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend

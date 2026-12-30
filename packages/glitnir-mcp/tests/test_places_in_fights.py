@@ -68,10 +68,10 @@ async def test_a_teleport_that_cannot_be_costs_nothing(
 @pytest.mark.parametrize(
     ("name", "deep", "feet", "edge"),
     [
-        ("gorge-bridge", "8,5", 20, "8,6"),
+        ("gorge-bridge", "12,7", 20, "12,8"),
         ("red-canyon", "12,4", 20, "13,5"),
         ("deep-gate", "9,7", 20, "10,5"),
-        ("ship-deck", "1,1", 20, "3,2"),
+        ("ship-deck", "1,1", 20, "3,4"),
         ("rooftops", "2,5", 15, "4,3"),
     ],
 )
@@ -94,14 +94,12 @@ async def test_nobody_teleports_to_where_they_could_never_leave(
     assert "ft down" not in "".join(re.findall(r"^- .*", text, re.MULTILINE))
 
 
-async def test_a_thicket_that_nobody_walks_into_is_a_place_to_hide(
-    player: Player, dice: Dice
-) -> None:
+async def test_a_ledge_that_nobody_walks_to_is_a_place_to_hide(player: Player, dice: Dice) -> None:
     dice(3)
     await player.begin({**MIRA, "class_levels": {"wizard": 7}, "spells": ["dimension-door"]})
-    await player.play("start_fight", monsters=["shrieker fungus"], map="forest-road")
-    await player.denied("fight_action", action="move", cell="0,10")
-    assert "-> 0,10" in await cast(player, "dimension-door", cell="0,10")
+    await player.play("start_fight", monsters=["shrieker fungus"], map="red-canyon")
+    await player.denied("fight_action", action="move", cell="11,10")
+    assert "-> 11,10" in await cast(player, "dimension-door", cell="11,10")
 
 
 async def test_dimension_door_takes_a_friend_along(player: Player, dice: Dice) -> None:
