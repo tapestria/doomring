@@ -58,6 +58,7 @@ async def test_the_tools_say_what_they_are(player: Player) -> None:
         "fight_action",
         "end_fight",
         "make_ruling",
+        "show_table",
     }
     for tool in tools.values():
         assert tool.title
@@ -74,6 +75,7 @@ async def test_the_tools_say_what_they_are(player: Player) -> None:
         "find_monsters",
         "roll_dice",
         "make_check",
+        "show_table",
     }
 
 
@@ -174,7 +176,7 @@ async def test_every_argument_has_a_size_limit(database: Path) -> None:
         async with Client(create_server(Store(database), accounts=True, maps=beside)) as client:
             tools = (await client.list_tools()).tools
         schemas = {tool.name: tool.input_schema for tool in tools}
-        assert len(schemas) == 26
+        assert len(schemas) == 27
         unlimited = [
             path
             for name, schema in schemas.items()

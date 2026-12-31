@@ -41,6 +41,7 @@ _EVERY_FIELD: dict[str, Any] = {
     "knock_out": True,
     "damage_type": "radiant",
     "brutal_strike": ["forceful-blow"],
+    "defenses": {"ac": 16, "ac_on_top": 1, "base_speed": 30},
 }
 
 _BROM = {"name": "Brom", "build": {"species_slug": "human", "class_slug": "fighter", "level": 3}}

@@ -620,6 +620,10 @@ _PROBES: dict[str, tuple[Any, str]] = {
         ),
         "Cunning Action",
     ),
+    "Don or doff a Shield": (
+        lambda: "_handle_shield(live, current, intent)" in _combat_src(),
+        "`doff_shield`",
+    ),
     # C20: every corpus ``uses.max`` shape evaluates, and ``@scaling``
     # resolves for an amount-scaled feature activity (Lay on Hands' Heal).
     "Class/species feature activities": (
