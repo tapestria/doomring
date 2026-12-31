@@ -15,7 +15,7 @@ from tests.test_told_in_a_fight import Dice
 MONSTERS = sorted(slug for category, slug, _ in srd.index() if category == "monsters")
 CHAMPION = BROM | {
     "class_levels": {"fighter": 20},
-    "equipment": ["plate armor", "longsword", "shield", "longbow"],
+    "equipment": ["plate armor", "longsword", "shield", "hand crossbow"],
 }
 ROUNDS = 6
 
@@ -33,7 +33,7 @@ async def test_a_monster_fights_to_an_end(player: Player, slug: str) -> None:
             {
                 "campaign": player.code,
                 "action": "attack",
-                "weapon": "longsword" if away <= 5 else "longbow",
+                "weapon": "longsword" if away <= 5 else "hand crossbow",
                 "targets": [foe],
             },
         )
