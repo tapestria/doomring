@@ -115,7 +115,7 @@ async def test_level_up_fills_what_was_left_open(player: Player) -> None:
     left_out = {"skill:perception", "asi:fighter:4:strength+2"}
     choices = [choice for choice in WHOLE["choices"] if choice not in left_out]
     await player.begin(WHOLE | {"choices": choices})
-    asked = await player.denied("level_up", character="Brom")
+    asked = await player.asked("level_up", character="Brom")
     assert "1 for skill proficiency (Fighter)" in asked
     assert "`asi:fighter:4:<ability>+2`" in asked
     now = [*sorted(left_out), "asi:fighter:6:constitution+2"]
@@ -133,7 +133,6 @@ async def test_level_up_fills_what_was_left_open(player: Player) -> None:
     [
         # A Human Fighter has three skills, one of them of any kind.
         (["skill:stealth"], "no room for skill:stealth."),
-        (["skill:athletics"], "no room for skill:athletics."),  # the Soldier has it
         (["archery"], "no room for archery."),
         (["expertise:arcana"], "no room for expertise:arcana."),
         (["dr:fire"], "not a trait choice of the species"),
@@ -148,6 +147,20 @@ async def test_a_new_character_has_no_more_picks_than_the_build(
     )
     assert reason in refused
     assert "No characters yet" in await player.play("get_campaign")
+
+
+async def test_a_skill_they_have_anyway_takes_no_place(player: Player) -> None:
+    """The Soldier has Athletics, so the Fighter's two skills are both still to choose."""
+    await player.begin()
+    orc = {**BROM, "species": "orc", "choices": [*BROM["choices"], "skill:Athletics"]}
+    told = await player.play("add_character", **orc)
+    assert "Theirs already without being chosen: skill:Athletics." in told
+    assert "Skill proficiency (Fighter): choose 2" in told
+    assert "Skills they have already, not to choose again: athletics, intimidation." in told
+    more = ["skill:athletics", "skill:survival", "skill:history"]
+    await player.play("add_character", replaces="Brom", choices=more)
+    skills = line(await player.play("get_campaign"), "Skills")
+    assert skills == "athletics, history, intimidation, survival"
 
 
 async def test_class_skills_come_from_the_class_list(player: Player) -> None:

@@ -49,12 +49,27 @@ def roll(expression: str, rng: random.Random) -> Roll:
     return Roll(total=total, working=" ".join(working))
 
 
+def roll_each(expressions: str, times: int, rng: random.Random) -> list[Roll]:
+    """Roll each of ``expressions``, with commas between them, so many times. All of it is
+    read before any die is rolled."""
+    each = expressions.split(",")
+    if times * sum(map(_dice_in, each)) > MAX_DICE:
+        raise GameError(f"At most {MAX_DICE} dice in one call.")
+    return [roll(one, rng) for _ in range(times) for one in each]
+
+
+def _dice_in(expression: str) -> int:
+    return sum(count for _, count, sides, *_ in _parse(expression) if sides is not None)
+
+
 _Term = tuple[str, int, int | None, str, int, int]
 
 
 def _parse(expression: str) -> list[_Term]:
     if re.search(r"\d\s+\d", expression):  # Run together they would read as another number.
-        raise GameError(f"{expression[:60]!r} is several rolls. Make one call for each.")
+        raise GameError(
+            f"{expression[:60]!r} is several rolls. roll_dice takes them with commas between."
+        )
     text = re.sub(r"\s+", "", expression.lower())
     terms: list[_Term] = []
     position = 0
@@ -99,4 +114,4 @@ def _roll_dice(count: int, sides: int, keep: str, kept: int, rng: random.Random)
     return sum(counted), f"{label} ({', '.join(map(str, faces))})"
 
 
-__all__ = ["MAX_DICE", "Roll", "new_rng", "roll"]
+__all__ = ["MAX_DICE", "Roll", "new_rng", "roll", "roll_each"]

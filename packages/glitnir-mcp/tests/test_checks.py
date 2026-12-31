@@ -814,4 +814,15 @@ async def test_polymorph_leaves_only_the_beasts_numbers(player: Player, dice: Di
 @pytest.mark.parametrize("dice", ["4d6kh3 4d6kh3", "1d6 1d6", "2d6\n3"])
 async def test_several_rolls_in_one_are_not_run_together(player: Player, dice: str) -> None:
     text = await player.refused("roll_dice", dice=dice)
-    assert "is several rolls. Make one call for each." in text
+    assert "is several rolls. roll_dice takes them with commas between." in text
+
+
+async def test_several_rolls_in_one_call(player: Player) -> None:
+    scores = await player.call("roll_dice", dice="4d6kh3", times=6, reason="Scores")
+    title, *rolls = scores.splitlines()
+    assert title == "Scores:"
+    assert [roll.partition(" = ")[2][:6] for roll in rolls] == ["4d6kh3"] * 6
+    attack, damage = (await player.call("roll_dice", dice="d20+5, 1d8+3")).splitlines()
+    assert "1d20" in attack and "1d8" in damage
+    assert "At most 100 dice" in await player.refused("roll_dice", dice="30d6, 30d6", times=2)
+    assert "`times` must be" in await player.refused("roll_dice", dice="d20", times=21)

@@ -29,7 +29,7 @@ from glitnir_mcp.inventory import MAX_CARRIED
 from glitnir_mcp.levels import MAX_LEVEL, carry_over, casting_clash, multiclass_gap
 from glitnir_mcp.owed import no_room
 from glitnir_mcp.prose import coins
-from glitnir_mcp.rooms import spelled_out
+from glitnir_mcp.rooms import by_kind, spelled_out
 from glitnir_mcp.roster import cannot_attune, counted, derive, settled, sheet_of, why
 
 MAX_CHARACTERS = 20
@@ -250,6 +250,7 @@ def add(
     attuned = build.attuned_items
     build, owned = _with_belongings(build, place, gold)
     build = _with_hit_points(build, old, hit_points, rng)
+    build, theirs = _without_what_they_have(build)
     given = carrying.Held(build.selected_choices, tuple(own_picks), tuple(known), tuple(written))
     rule_stays = old is not None and bool(old.house_rule) and _same_footing(old.build, build)
     carried = _carried(old, build, given, drop, rule_stays)
@@ -290,7 +291,7 @@ def add(
             f"No room for {', '.join(causes)} beside {', '.join(among)}. Which one goes is the "
             "player's choice, named in `drop`. Nothing was changed."
         )
-    notes += _what_went(carried, given, character)
+    notes += [*theirs, *_what_went(carried, given, character)]
     notes += _from_before(campaign, character, old, joining, sheet)
     notes += _warnings(build)
     if former is not None:
@@ -310,6 +311,23 @@ def add(
         gone = " The secrets kept of them are deleted." if joining.secrets else ""
         notes.insert(0, f"{joining.name} joins the party and is no longer an NPC.{gone}")
     return character, notes
+
+
+def _without_what_they_have(build: BuildRequest) -> tuple[BuildRequest, list[str]]:
+    """The build without the skills chosen that it gives anyway, such as the background's, and
+    what to tell of them. They take no place, so there is no reason to refuse them."""
+    chosen = build.selected_choices
+    if not any(choice.startswith("skill:") for choice in chosen):
+        return build, []
+    given = derive(build.model_copy(update={"selected_choices": ()})).skill_proficiencies
+    theirs = [
+        choice
+        for choice in chosen
+        if any(skill in given for skill in by_kind([choice], (), ()).get("skill", ()))
+    ]
+    left = tuple(choice for choice in chosen if choice not in theirs)
+    told = f"Theirs already without being chosen: {', '.join(theirs)}."
+    return build.model_copy(update={"selected_choices": left}), [told] if theirs else []
 
 
 def _derived(build: BuildRequest, house_rule: str | None) -> DerivedSheet:

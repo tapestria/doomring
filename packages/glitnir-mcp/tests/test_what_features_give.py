@@ -134,7 +134,7 @@ async def test_a_house_rule_opens_a_level_too(player: Player) -> None:
         "choices": ["asi:wizard:4:intelligence+2"],
         "spellbook": ["sleep", "shield"],
     }
-    why = await player.denied("level_up", **up)
+    why = await player.asked("level_up", **up)
     assert "Wizard cantrip: choose 1" in why
     two = ["acid splash", "mending", "sleep"]
     why = await player.denied("level_up", **up, spells=two)

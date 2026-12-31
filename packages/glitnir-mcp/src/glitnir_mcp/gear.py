@@ -150,6 +150,12 @@ def without_training(slug: str, training: Collection[str]) -> str:
     )
 
 
+def takes_both_hands(slug: str) -> bool:
+    """SRD 5.2 Two-Handed: "requires two hands when you attack with it"."""
+    weapon = srd.library().get_weapon(slug)
+    return weapon is not None and "two_handed" in weapon.properties
+
+
 def body_armor(build: BuildRequest) -> Any:
     """The armor worn, a Shield not counted, or ``None``."""
     pieces = map(srd.library().get_armor, build.equipment)
@@ -283,5 +289,6 @@ __all__ = [
     "on_top",
     "only_a_text",
     "roll_bonuses",
+    "takes_both_hands",
     "working",
 ]

@@ -18,9 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Six built-in maps, which makes 34: `graveyard`, `farmstead`, `harbour`, `snow-pass`, `dragon-lair` and
   `library`.
+- `roll_dice` takes several rolls in one call: `times`, such as the six ability scores, or different dice
+  with commas between.
+- The log says why a call was refused, as `why=` and the part of the server that refused it. Calls with
+  arguments that the tool doesn't take are logged too.
 
 ### Changed
 
+- `level_up` answers with the choices of a level, where it used to refuse until all were made.
+- A skill that a character has anyway, such as one of the background's, no longer stops `add_character`
+  when it is chosen too: it takes no place, and the reply names it.
 - `forest-road`, `castle-courtyard`, `ship-deck`, `gorge-bridge` and `hilltop-ruin` are laid out anew, with
   walls and paths that curve, and larger. A fight that is open keeps the ground it began on. Pictures of
   these made for an older version don't fit any more and stop the start: put in the new ones with it.
@@ -35,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A character with a Shield on can't attack with a weapon that takes both hands. The sheet names the
+  ones they carry.
+- A shove that moves nobody, because the way behind is blocked or an edge, says so.
 - Monsters of one kind share one Initiative roll and act one after another, as SRD 5.2 has it. An open
   fight closes on its next action, and the characters keep their state.
 - Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no

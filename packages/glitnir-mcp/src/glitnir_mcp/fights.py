@@ -745,7 +745,7 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
         await battle.act(command)
     except IntentRejectedError as exc:
         why = _why_no_help(command.intent, scene) or _in_plain_words(exc.detail, scene)
-        raise GameError(_refused(scene, why, left)) from exc
+        raise GameError(_refused(scene, why, left), why=f"fight:{exc.reason}") from exc
     if battle.refused():
         intent = command.intent
         reasons = {getattr(event, "reason", "") for event in battle.events}
@@ -756,7 +756,10 @@ async def _try(command: Command, scene: Scene, battle: Battle) -> None:
         told = [said + there]
         told += _on_the_way(intent, scene, reasons)
         told += [_what_stands_in_the_way(reason, intent, scene) for reason in sorted(reasons)]
-        raise GameError(_refused(scene, " ".join(filter(None, told)), left))
+        raise GameError(
+            _refused(scene, " ".join(filter(None, told)), left),
+            why=f"fight:{min(filter(None, reasons), default='refused')}",
+        )
 
 
 def _why_no_help(intent: PlayerIntent, scene: Scene) -> str:
@@ -1248,11 +1251,21 @@ def _brutal_strike(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
 
 
 def _not_pushed(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
-    """Whom a Forceful Blow or Repelling Blast hit and didn't move, which no event tells."""
+    """Whom a shove, a Forceful Blow or Repelling Blast hit and didn't move, which no event
+    tells."""
+    own = [*takewhile(lambda event: event.type != "turn_ended", battle.events)]
+    moved = {e.actor_id for e in own if isinstance(e, CombatantMoved)}
+    free = "the way straight behind it isn't free"
+    if scene.ground.has_heights:
+        free += ", or there is an edge"
+    if intent.intent_type == "shove" and intent.shove_push:
+        failed = [e.target_id for e in own if isinstance(e, SaveRolled) and not e.succeeded]
+        return "\n".join(
+            f"{battle.names[who]} isn't pushed: {free}." for who in failed if who not in moved
+        )
     blast = intent.spell_id == "eldritch-blast" and "repelling-blast" in scene.features
     if not blast and "forceful-blow" not in intent.brutal_strike:
         return ""
-    own = [*takewhile(lambda event: event.type != "turn_ended", battle.events)]
     hit = dict.fromkeys(
         e.target_id
         for e in own
@@ -1261,13 +1274,10 @@ def _not_pushed(intent: PlayerIntent, scene: Scene, battle: Battle) -> str:
         and e.is_hit
         and (blast or "Brutal Strike" in e.causes)
     )
-    moved = {e.actor_id for e in own if isinstance(e, CombatantMoved)}
     out = moved | battle.view.dead_ids | {*(intent.excluded_target_ids or ())}
     why = "it is larger than Large, or " if blast else ""
     return "\n".join(
-        f"{battle.names[who]} isn't pushed: {why}the way straight behind it isn't free."
-        for who in hit
-        if who not in out
+        f"{battle.names[who]} isn't pushed: {why}{free}." for who in hit if who not in out
     )
 
 

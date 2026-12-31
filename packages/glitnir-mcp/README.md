@@ -31,7 +31,7 @@ Notes on working on the code are under [Development](#development).
 | `level_up` | Gives a character its next level: see [Gaining a level](#gaining-a-level) |
 | `search_srd` | Finds SRD entries by name or by what they are, rules such as cover, falling or grappling among them, and monsters by type and Challenge Rating |
 | `get_srd_entry` | Reads an SRD entry in full |
-| `roll_dice` | Rolls any dice |
+| `roll_dice` | Rolls any dice, also several rolls in one call |
 | `make_check` | Rolls a skill check, an ability check or a saving throw for heroes, NPCs and monsters, against a DC or another creature: see [Checks](#checks) |
 | `change_hp` | Damages or heals a character or an NPC outside a fight |
 | `cast_or_use` | Spends a spell slot, a charge, a potion, a use of Second Wind or points of Lay on Hands (`item` "Lay on Hands 10") outside a fight, and gives the rules text to apply. [Spells that last](#spells-that-last) go on the sheet, and `spell` "end Mage Armor" ends one |
@@ -417,7 +417,7 @@ a tower, a gallery or a canal:
   `^`, `v`, `<` and `>` are steps and point up. A line below it gives the heights in feet, and the
   lines of the creatures say who stands how high.
 - Everyone goes up and down by the steps only. When an edge is in the way, the reply names the steps
-  and how far it is by them. A push stops at the edge.
+  and how far it is by them. A push stops at the edge, and the reply says so.
 - Height counts as distance: someone 10 ft up right beside you is 10 ft away. Higher ground hides
   what lies behind it, and gives no bonus, as in the SRD.
 - Climbing, jumping down, falling and flying aren't played. `make_ruling` can deal the damage of a
@@ -569,8 +569,10 @@ into an occupied space is refused, where the SRD has the spell fail and deal dam
 
 A hero makes an Opportunity Attack with whatever they carry that does the most to that foe on average,
 or an Unarmed Strike. The reply names the weapon. The server makes it at once, and it takes the hero's
-Reaction: until their next turn there is none for Shield or Deflect Attacks. Someone with a Shield
-never uses a Two-Handed weapon for it.
+Reaction: until their next turn there is none for Shield or Deflect Attacks.
+
+Nobody with a Shield on attacks with a weapon that takes both hands, other than with an Animated
+Shield. The sheet names the ones they carry.
 
 ## Making a character
 
@@ -648,8 +650,8 @@ results, and a correction keeps them.
 ## Gaining a level
 
 `level_up` raises one character by one level. Belongings, money, wounds, and spent spell slots and
-uses stay as they are. When the level brings choices, the first call is refused and lists each one
-with its options, so that the assistant can ask the player: a subclass, a feat or higher ability
+uses stay as they are. When the level brings choices, the first call changes nothing and lists each
+one with its options, so that the assistant can ask the player: a subclass, a feat or higher ability
 scores, cantrips and prepared spells, the Wizard's spellbook, Expertise, Weapon Mastery, Metamagic,
 Eldritch Invocations, Wild Shape forms. It also says what the class lets the player swap at a new
 level, such as a Sorcerer's cantrip or a Fighter's Fighting Style.
@@ -1038,9 +1040,9 @@ uv run --package glitnir-mcp --extra meaning glitnir-mcp
   fights go on. So an account has 5 such calls under way at most, and further ones are refused
   until a reply has come.
 - The log has one line for each call, with the tool, the outcome, the time and part of the
-  campaign's hash. It never has the code or what was said. A call with arguments that the tool
-  doesn't take, such as a name that is too long, is turned away before that: it isn't counted or
-  logged.
+  campaign's hash. A refused call also has why, as the part of the server that refused it, such as
+  `why=dice:parse`, or as `why=argument:missing` for arguments that the tool doesn't take. The log
+  never has the code or what was said.
 - `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge` with the code and nothing
   else, without a sign-in. OpenAI gives the code and reads it there before an app can be in ChatGPT's
   directory. Without the option there is no such address.

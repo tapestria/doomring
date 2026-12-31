@@ -735,7 +735,7 @@ async def test_the_scores_are_offered_by_the_method_the_player_named(player: Pla
     answer = json.loads(reply.partition("As arguments: ")[2].splitlines()[0])
     assert answer["score_method"] == "point buy"
     rolled = await player.play("add_character", **known, score_method="rolled")
-    assert "roll_dice of 4d6kh3" in rolled
+    assert "roll_dice makes them: 4d6kh3, 6 `times`" in rolled
     assert "from the highest to the lowest: Wisdom, Constitution, " in rolled
     assert "standard array" not in rolled
     saved = await player.play("add_character", **known, **answer)

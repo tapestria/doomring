@@ -210,13 +210,25 @@ async def test_the_log_never_holds_a_code(player: Player, caplog: pytest.LogCapt
     with caplog.at_level(logging.INFO, logger="glitnir_mcp"):
         await player.begin(BROM)
         await player.denied("make_check", character="Zed", kind="skill", name="stealth")
+        await player.refused("roll_dice", dice="Zed")
+        await player.refused("roll_dice", Zed="d20")
+        await player.refused("roll_dice")
     lines = [r.getMessage() for r in caplog.records if r.name == "glitnir_mcp"]
     assert [line.split()[:2] for line in lines] == [
         ["tool=start_campaign", "outcome=ok"],
         ["tool=add_character", "outcome=ok"],
         ["tool=make_check", "outcome=refused"],
+        *[["tool=roll_dice", "outcome=refused"]] * 3,
     ]
-    assert lines[-1].endswith(f"campaign={code_key(player.code)[:8]}")
+    assert lines[2].endswith(f"campaign={code_key(player.code)[:8]}")
+    # Why, by the part of the server that refused or the kind of mistake in the arguments.
+    why = [line.split()[3] for line in lines[2:]]
+    assert why == [
+        "why=checks:find",
+        "why=dice:parse",
+        "why=argument:unknown",
+        "why=argument:missing",
+    ]
     assert player.code not in "".join(lines)
     assert "Zed" not in "".join(lines)
 

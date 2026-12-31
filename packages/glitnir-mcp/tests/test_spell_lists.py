@@ -70,7 +70,7 @@ async def test_a_level_offers_the_spells_of_the_class_and_no_others(
             text = await player.sheet(**vala, replaces="Vala")
             if at == reached:
                 always = line(text, "Always prepared").split(", ")
-        refused = await player.denied("level_up", character="Vala")
+        asked = await player.asked("level_up", character="Vala")
         lists = {class_name}
         if class_name == "bard" and reached >= 10:  # Magical Secrets
             lists = {"bard", "cleric", "druid", "wizard"}
@@ -78,8 +78,8 @@ async def test_a_level_offers_the_spells_of_the_class_and_no_others(
         if len(lists) > 1:
             what = "Bard, Cleric, Druid or Wizard spell"
         expected = on_the_lists(lists, range(1, top + 1))
-        assert offered(refused, what) == expected - {*always}, (class_name, reached)
-        assert "doesn't know" not in refused
+        assert offered(asked, what) == expected - {*always}, (class_name, reached)
+        assert "doesn't know" not in asked
 
 
 @pytest.mark.parametrize(
@@ -99,10 +99,10 @@ async def test_cantrips_and_features_offer_their_own_lists(
     player: Player, class_name: str, reached: int, what: str, lists: set[str]
 ) -> None:
     await player.begin(hero(class_name, reached - 1, subclass="lore" if reached == 6 else None))
-    refused = await player.denied("level_up", character="Vala")
+    asked = await player.asked("level_up", character="Vala")
     levels = {"Level 6 Warlock spell": range(6, 7), "Cleric, Druid or Wizard": range(4)}
     sizes = next((of for begins, of in levels.items() if what.startswith(begins)), range(1))
-    assert offered(refused, what) == on_the_lists(lists, sizes)
+    assert offered(asked, what) == on_the_lists(lists, sizes)
 
 
 async def test_a_spell_of_another_list_is_refused_with_the_reason(player: Player) -> None:

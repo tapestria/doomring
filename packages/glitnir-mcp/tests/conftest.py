@@ -89,6 +89,12 @@ class Player:
         own = next(part for part in shown.split("\n\n") if part.startswith(f"{name}: "))
         return f"{reply}\n{own}"
 
+    async def asked(self, tool: str, **arguments: Any) -> str:
+        """The reply that saves nothing and lists what the player has to choose first."""
+        text = await self.play(tool, **arguments)
+        assert text.startswith("Nothing is saved yet."), text
+        return text
+
     async def denied(self, tool: str, **arguments: Any) -> str:
         return await self.refused(tool, campaign=self.code, **arguments)
 

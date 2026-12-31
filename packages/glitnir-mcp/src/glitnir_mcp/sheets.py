@@ -271,11 +271,20 @@ def _labeled(rows: dict[str, str]) -> list[str]:
 def _owned(character: Character) -> str:
     rows = {
         "Carries": counted(character.build.equipment) or "nothing",
+        "Take both hands, so not with the Shield on": _barred_by_a_shield(character),
         "In the pack, not worn": counted(character.stowed),
         "Attuned to": counted(character.build.attuned_items),
         "Money": coins(character.copper),
     }
     return "\n".join(_labeled(rows))
+
+
+def _barred_by_a_shield(character: Character) -> str:
+    worn = character.build.equipment
+    pieces = [piece for slug in worn if (piece := srd.library().get_armor(slug))]
+    if "animated-shield" in worn or all(p.armor_category != "shield" for p in pieces):
+        return ""
+    return counted([slug for slug in dict.fromkeys(worn) if gear.takes_both_hands(slug)])
 
 
 def belongings(character: Character) -> str:
