@@ -372,6 +372,66 @@ async def test_a_weapon_for_both_hands_waits_while_a_shield_is_worn(player: Play
     await player.play("fight_action", weapon="longsword", **swing)
 
 
+async def test_a_shield_comes_off_for_an_action_and_goes_on_again(player: Player) -> None:
+    """SRD 5.2 Armor: a Shield takes the Utilize action to don or doff. The turn goes on, and
+    what is worn stays so after the fight."""
+    await player.begin({**BROM, "equipment": ["chain-mail", "longsword", "shield", "longbow"]})
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=30, map="open-field")
+    shoot = {"action": "attack", "weapon": "longbow", "targets": ["shrieker"]}
+    shield = {"action": "use_item", "item": "shield"}
+    await turn_of(player, "Brom")
+    assert "use_item" in await player.denied("fight_action", **shoot)
+    assert "not the Bonus Action" in await player.denied(
+        "fight_action", **shield, bonus_action=True
+    )
+    text = await player.play("fight_action", **shield, option="take off")
+    assert "Brom takes off Shield." in text
+    assert "Armor Class 17" in text
+    assert "has bonus action, 30 ft of movement, reaction left" in text
+    assert "action" in await player.denied("fight_action", **shield)
+    await player.play("fight_action", action="end_turn")
+    await player.play("fight_action", **shoot)
+    await player.play("fight_action", action="end_turn")
+    text = await player.play("fight_action", **shield)
+    assert "Brom puts on Shield." in text
+    assert "Armor Class 19" in text
+    await player.play("fight_action", action="end_turn")
+    await player.play("fight_action", **shield)
+    await player.play("end_fight")
+    sheet = await player.play("get_campaign")
+    assert "AC 17" in sheet
+    assert "In the pack, not worn: shield" in sheet
+
+
+async def test_a_magic_shield_works_again_when_it_is_back_on(player: Player) -> None:
+    """SRD 5.2: attunement doesn't end when an item is taken off."""
+    kit = ["chain-mail", "longsword", "shield-of-missile-attraction"]
+    await player.begin({**BROM, "equipment": kit})
+    await player.play(
+        "change_inventory", character="Brom", attuned_items=["shield-of-missile-attraction"]
+    )
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=30, map="open-field")
+    shield = {"action": "use_item", "item": "shield of missile attraction"}
+    for _ in range(2):
+        await turn_of(player, "Brom")
+        await player.play("fight_action", **shield)
+        await player.play("fight_action", action="end_turn")
+    await player.play("end_fight")
+    sheet = await player.play("get_campaign")
+    assert "Attuned to: shield-of-missile-attraction" in sheet
+    assert "In the pack" not in sheet
+
+
+async def test_a_shield_with_a_power_uses_it_unless_it_is_to_come_off(player: Player) -> None:
+    await player.begin({**BROM, "equipment": ["longsword", "shield-of-the-cavalier"]})
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
+    await turn_of(player, "Brom")
+    shield = {"action": "use_item", "item": "shield of the cavalier"}
+    assert "Forceful Bash" in await player.denied("fight_action", **shield)
+    text = await player.play("fight_action", **shield, option="take off")
+    assert "takes off Shield of the Cavalier" in text
+
+
 async def test_a_weapon_for_both_hands_works_without_a_shield(player: Player) -> None:
     await player.begin({**BROM, "equipment": ["greatsword"]})
     assert "Take both hands" not in await player.play("get_campaign")

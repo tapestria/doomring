@@ -1,0 +1,77 @@
+/* The card in the chat, after page.css. The app draws the frame around it. */
+body { max-width: none; background: var(--card); }
+[hidden] { display: none !important; }
+main { padding-bottom: 12px; }
+#open {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--quiet);
+  font-size: 0.9rem;
+  text-align: left;
+}
+#turn { margin: 0; padding-top: 10px; }
+[role="tablist"] { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); }
+[role="tab"] {
+  flex: none;
+  padding: 9px 12px 7px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+[role="tab"][aria-selected="true"] { border-color: var(--turn-line); color: var(--ink); }
+[role="tab"]:focus-visible { outline-offset: -3px; }
+main > section { padding: 10px 0 0; }
+section > .fight { padding: 0; }
+/* A chat has little room: what the marks mean shows with the marks. */
+.fight .quiet, .fight:not(:has(#rules:checked)) .legend { display: none; }
+.fight h2 { margin-top: 12px; }
+.fight .people li { margin: 0; padding: 5px 8px; }
+.fight .people { display: grid; gap: 6px; }
+section > :not(.fight) { margin-inline: 14px; }
+section > .bar { width: calc(100% - 28px); height: 8px; margin-block: 10px 12px; }
+header { display: flex; gap: 12px; align-items: center; }
+header img { width: 60px; height: 60px; border-radius: 50%; background: #d6cbb0; }
+header h2 {
+  margin: 0;
+  color: var(--ink);
+  font: 600 1.25rem/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+header p { margin: 2px 0 0; color: var(--quiet); font-size: 0.9rem; }
+.scores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; text-align: center; }
+.scores li {
+  display: grid;
+  padding: 5px 1px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: normal;
+}
+.scores b { font-size: 1.15rem; }
+.scores small { color: var(--quiet); font-size: 0.7rem; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin-block: 12px 0; font-size: 0.9rem; }
+dt { max-width: 9.5em; color: var(--quiet); }
+dd { margin: 0; }
+dd > span { margin-right: 12px; white-space: nowrap; }
+.pips i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  border: 2px solid #1f5fbf;
+  border-radius: 50%;
+  background: #1f5fbf;
+  vertical-align: -1px;
+}
+.pips .spent { background: none; }
+@media (max-width: 400px) { .scores { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 560px) {
+  .fight .people { grid-template-columns: 1fr 1fr; }
+  .floor { display: none; }
+}

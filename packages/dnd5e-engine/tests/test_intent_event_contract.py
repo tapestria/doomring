@@ -168,6 +168,21 @@ ACCEPTED: dict[str, Case] = {
     "grapple": Case({"intent_type": "grapple", "target_id": FOE}),
     "shove": Case({"intent_type": "shove", "target_id": FOE}),
     "stand_up": Case({"intent_type": "stand_up"}, setup=_prone, then=(ConditionRemoved,)),
+    "doff_shield": Case(
+        {
+            "intent_type": "doff_shield",
+            "item_id": "shield",
+            "defenses": {"ac": 16, "base_speed": 30},
+        },
+        hero={"equipment": ("shield",)},
+    ),
+    "don_shield": Case(
+        {
+            "intent_type": "don_shield",
+            "item_id": "shield",
+            "defenses": {"ac": 18, "base_speed": 30},
+        },
+    ),
     "escape_grapple": Case({"intent_type": "escape_grapple"}, setup=_grappled, then=(CheckRolled,)),
 }
 
@@ -217,6 +232,20 @@ def test_an_accepted_intent_is_submitted_once_and_first(case: Case) -> None:
     assert submitted.intent_type == (case.reports or case.intent["intent_type"])
     assert not any(isinstance(e, (AttackFailed, CastFailed, MoveFailed)) for e in new)
     assert tuple(type(e) for e in new[1 : 1 + len(case.then)]) == case.then
+
+
+def test_a_shield_on_or_off_takes_the_action_and_changes_the_armor_class() -> None:
+    """SRD 5.2 Armor: a Shield takes the Utilize action to don or doff."""
+    handle, live = _start({"ac": 18, "equipment": ("longsword", "shield")})
+    _submit(handle, **ACCEPTED["doff_shield"].intent)
+    hero = live.initiative[live.current_turn_index]
+    assert (hero.entity_id, hero.ac, hero.shield_equipped) == (HERO, 16, False)
+    assert hero.equipment == ("longsword",)
+    assert not hero.action_available
+    with pytest.raises(IntentRejectedError, match="no_action_economy"):
+        _submit(handle, **ACCEPTED["don_shield"].intent)
+    with pytest.raises(IntentRejectedError, match="shield_unavailable"):
+        _submit(handle, **ACCEPTED["doff_shield"].intent)
 
 
 def test_a_dash_is_the_same_two_events_however_it_is_paid() -> None:

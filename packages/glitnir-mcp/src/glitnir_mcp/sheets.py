@@ -58,7 +58,7 @@ def full_sheet(character: Character) -> str:
         "Feats": ", ".join(sheet.feats),
         **_feature_uses(character, sheet),
         _UNASKED: ", ".join(unasked_reactions(sheet)),
-        "Spellcasting": "; ".join(_spellcasting(character, sheet)),
+        "Spellcasting": "; ".join(spellcasting(character, sheet)),
         "Spells": ", ".join(character.spells),
         "Always prepared": ", ".join(always_prepared(character)),
         "Cast without a slot": _slotless(character),
@@ -154,24 +154,36 @@ def _weapons(proficiencies: Iterable[str]) -> list[str]:
     return [*whole, *sorted(name.replace("_", " ") for name in names)]
 
 
-def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
-    """What is left of each feature with a number of uses. The engine counts the
-    ones it resolves; the rest are the table's to count."""
+def uses_left(character: Character, sheet: DerivedSheet) -> dict[str, tuple[int, int]]:
+    """How many uses each feature that the fights count has left, and of how many."""
     played = _played()
     # Another feature's uses that one of those spends.
     if "sacred-weapon" in sheet.features:
         played.add("channel-divinity-paladin")
+    return {
+        slug: (
+            most - character.counters.get(FEATURE_USE_COUNTER_PREFIX + slug, {}).get("spent", 0),
+            most,
+        )
+        for slug, most in grants.feature_uses(character.build, sheet).items()
+        if slug in played
+    }
+
+
+def _feature_uses(character: Character, sheet: DerivedSheet) -> dict[str, str]:
+    """What is left of each feature with a number of uses. The engine counts the
+    ones it resolves; the rest are the table's to count."""
+    counted_here = uses_left(character, sheet)
     left, own = [], []
     for slug, most in grants.feature_uses(character.build, sheet).items():
-        spent = character.counters.get(FEATURE_USE_COUNTER_PREFIX + slug, {}).get("spent", 0)
-        if slug in played:
+        if slug in counted_here:
             # Divine Sense spends the same uses, and no tool plays it.
             also = (
                 " (Sacred Weapon spends it here; keep count of Divine Sense yourself)"
                 if slug == "channel-divinity-paladin"
                 else ""
             )
-            left.append(f"{slug} {most - spent}/{most}{also}")
+            left.append(f"{slug} {counted_here[slug][0]}/{most}{also}")
         else:
             own.append(f"{slug} {most}")
     return {
@@ -222,7 +234,7 @@ def _slotless(character: Character) -> str:
     )
 
 
-def _spellcasting(character: Character, sheet: DerivedSheet) -> list[str]:
+def spellcasting(character: Character, sheet: DerivedSheet) -> list[str]:
     """The save DC and attack bonus of each ability the character casts with."""
     dcs = spell_save_dcs(character, sheet)
 
@@ -297,6 +309,8 @@ __all__ = [
     "full_sheet",
     "left_to_the_table",
     "spell_save_dcs",
+    "spellcasting",
     "taken_off",
     "unasked_reactions",
+    "uses_left",
 ]

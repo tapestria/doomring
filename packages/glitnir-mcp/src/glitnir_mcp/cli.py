@@ -253,6 +253,7 @@ def _serve(
         allowance=allowance,
         maps=maps,
         pages=None if args.pages_client_id is None else f"{origin}{PATH}",
+        grounds=grounds,
     )
     app = server.streamable_http_app(
         stateless_http=True,

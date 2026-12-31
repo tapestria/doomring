@@ -77,7 +77,7 @@ async def test_the_map_tools_are_listed_beside_the_others(
     with beside(server, maps):
         async with server.player("user_lists") as player:
             tools = {tool.name: tool for tool in (await player.client.list_tools()).tools}
-    assert len(tools) == 32
+    assert len(tools) == 33
     assert tools.keys() > _MAP_TOOLS
     assert not {"get_map_file", "empty_the_store"} & tools.keys()
     for name in _MAP_TOOLS:
@@ -90,7 +90,7 @@ async def test_the_map_tools_are_listed_beside_the_others(
     destroys = {
         name: tool.annotations.destructive_hint for name, tool in tools.items() if tool.annotations
     }
-    assert len(destroys) == 32 and None not in destroys.values()
+    assert len(destroys) == 33 and None not in destroys.values()
     # What the map server says stands. Where it says nothing, a tool that only reads
     # destroys nothing, and any other one may.
     assert {name: destroys[name] for name in _MAP_TOOLS} == {
@@ -110,7 +110,7 @@ async def test_the_map_tools_are_listed_beside_the_others(
             listed = await player.client.list_tools()
             instructions = player.client.instructions or ""
     plain = {tool.name: tool for tool in listed.tools}
-    assert len(plain) == 26
+    assert len(plain) == 27
     assert set(plain["start_fight"].input_schema["properties"]["map"]["enum"]) == set(
         get_args(MapName)
     )
@@ -628,7 +628,7 @@ async def test_without_the_map_server_the_rest_goes_on(server: Glitnir, maps: Ma
     with beside(server, maps):
         async with server.player("user_alone") as player:
             await player.begin(BROM)
-            assert len((await player.client.list_tools()).tools) == 32
+            assert len((await player.client.list_tools()).tools) == 33
             maps.stop()
             began = time.monotonic()
             assert (await player.refused("make_map", setting="crypt")).startswith(_AWAY)
@@ -638,7 +638,7 @@ async def test_without_the_map_server_the_rest_goes_on(server: Glitnir, maps: Ma
             assert "Initiative" in await player.play(
                 "start_fight", monsters=["commoner"], map="tavern"
             )
-            assert len((await player.client.list_tools()).tools) == 32
+            assert len((await player.client.list_tools()).tools) == 33
             maps.start()
             assert CODE in await player.call("make_map", setting="crypt")
 
@@ -647,10 +647,10 @@ async def test_a_map_server_that_comes_later_is_found(server: Glitnir, maps: Map
     maps.stop()
     with beside(server, maps, run=_IMPATIENT):
         async with server.player("user_early") as player:
-            assert len((await player.client.list_tools()).tools) == 26
+            assert len((await player.client.list_tools()).tools) == 27
             maps.start()
             async with server.player("user_early") as later:
-                assert len((await later.client.list_tools()).tools) == 32
+                assert len((await later.client.list_tools()).tools) == 33
 
 
 @pytest.mark.parametrize(
@@ -714,13 +714,13 @@ async def test_a_broken_list_of_map_tools_costs_nobody_the_others(
     maps.says["tools/list"] = {"result": {"tools": tools}}
     with beside(server, maps, run=_IMPATIENT):
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 26
+            assert len((await player.client.list_tools()).tools) == 27
         del maps.says["tools/list"]
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 32
+            assert len((await player.client.list_tools()).tools) == 33
         maps.says["tools/list"] = {"result": {"tools": tools}}
         async with server.player("user_broken") as player:
-            assert len((await player.client.list_tools()).tools) == 32
+            assert len((await player.client.list_tools()).tools) == 33
             assert CODE in await player.call("make_map", setting="crypt")
     assert "in its list of tools" in (server.data / "log").read_text()
 

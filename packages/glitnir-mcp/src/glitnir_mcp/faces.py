@@ -107,12 +107,7 @@ class Faces:
 
     def _hero(self, entity_id: str) -> str | None:
         if self._heroes is None:
-            # All of them at once, in the order they joined, so that no two look alike and
-            # nobody's look changes when another arrives.
-            bases = {item.slug: item.base for item in self._campaign.items}
-            sheets = tuple(sheet_of(c, bases) for c in self._campaign.characters)
-            ids = [c.id for c in self._campaign.characters]
-            self._heroes = dict(zip(ids, likeness.party(sheets), strict=True))
+            self._heroes = portraits(self._campaign)
         return self._heroes.get(entity_id)
 
 
@@ -153,6 +148,15 @@ def _tells_no_more(
     # A name in another script is left empty, which would be found anywhere.
     sought = likeness.plain(block)
     return bool(sought) and f" {sought} " in f" {likeness.plain(f'{name} . {description}')} "
+
+
+def portraits(campaign: Campaign) -> dict[str, str | None]:
+    """The token of each hero. All of them at once, in the order they joined, so that no two look
+    alike and nobody's look changes when another arrives."""
+    bases = {item.slug: item.base for item in campaign.items}
+    sheets = tuple(sheet_of(c, bases) for c in campaign.characters)
+    ids = [c.id for c in campaign.characters]
+    return dict(zip(ids, likeness.party(sheets), strict=True))
 
 
 def sheet_of(character: Character, bases: Mapping[str, str | None]) -> likeness.Sheet:

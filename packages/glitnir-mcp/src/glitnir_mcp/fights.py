@@ -73,7 +73,18 @@ from nat20_bridge.encounter import monster_member
 from nat20_bridge.models import full_ability
 from nat20_bridge.narrate import act_names, narrate
 
-from glitnir_mcp import adventures, gear, grants, lasting, leftovers, npcs, picks, srd, using
+from glitnir_mcp import (
+    adventures,
+    gear,
+    grants,
+    lasting,
+    leftovers,
+    npcs,
+    picks,
+    shields,
+    srd,
+    using,
+)
 from glitnir_mcp import monsters as stat_blocks
 from glitnir_mcp import story as plot
 from glitnir_mcp.actions import (
@@ -118,6 +129,7 @@ from glitnir_mcp.roster import (
     derive,
     discard_used_up,
     member_spec,
+    sheet_of,
     summary,
 )
 from glitnir_mcp.sheets import unasked_reactions
@@ -637,7 +649,10 @@ async def _take(
     scene = _scene(campaign, battle)
     if character is not None:
         _check_turn(character, scene, battle)
-    command = Command(actor=scene.actor.entity_id, intent=build_intent(request, scene))
+    hero = next((c for c in campaign.characters if c.id == scene.actor.entity_id), None)
+    shield = hero and shields.changed(request, hero, scene.actor)
+    intent = shield[1] if shield else build_intent(request, scene)
+    command = Command(actor=scene.actor.entity_id, intent=intent)
     caught = _who_is_caught(command.intent, scene, battle)
     if request.preview:
         if caught is None:
@@ -662,7 +677,10 @@ async def _take(
     await _try(command, scene, battle)
     fight.commands.append(command)
     battle.keep(fight, len(fight.commands))
+    if hero and shield:
+        hero.build, hero.stowed = shield[0].build, shield[0].stowed
     notes = [
+        f"{hero.name}'s sheet: Armor Class {sheet_of(hero).ac}." if hero and shield else "",
         _free_cast(campaign, battle, scene.actor, moving=moving) if free else "",
         _ONLY_A_DASH if command.intent.intent_type == "dash" and request.targets else "",
         _fell_short(request, scene, battle),

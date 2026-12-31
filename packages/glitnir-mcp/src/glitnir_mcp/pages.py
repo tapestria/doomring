@@ -17,7 +17,6 @@ import asyncio
 import contextvars
 import hmac
 import logging
-import re
 import secrets
 import unicodedata
 from collections import OrderedDict
@@ -27,7 +26,6 @@ from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
 from html import escape
-from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs
 
@@ -39,8 +37,8 @@ from starlette.routing import Route
 
 from glitnir_mcp import __version__, homebrew, pictures, tokens
 from glitnir_mcp.campaign import Campaign
-from glitnir_mcp.drawing import badge, is_a_part, legend, picture
 from glitnir_mcp.errors import GameError, where
+from glitnir_mcp.fight_view import fight_view, read_file
 from glitnir_mcp.fights import as_it_stands
 from glitnir_mcp.limits import Viewers
 from glitnir_mcp.pictures import Picture, Pictures
@@ -56,7 +54,7 @@ from glitnir_mcp.store import (
     Visitor,
 )
 from glitnir_mcp.visiting import Door, SignInError
-from glitnir_mcp.watching import Creature, Shown, shown
+from glitnir_mcp.watching import shown
 
 _LOGGER = logging.getLogger("glitnir_mcp")
 
@@ -114,12 +112,6 @@ _CAREFUL = (
 )
 _NO_NAME = "Give the key a name, so that you know later which app it is for."
 _LONGEST_NAME = 40
-# Under a map with a picture. The style sheet alone does the switching.
-_SWITCH = (
-    '<p class="switch"><label><input type="checkbox" id="rules"> Show rules marks</label></p>'
-    '<p class="switch quiet">Whatever has no mark is only decoration. '
-    "So are light and weather.</p>"
-)
 
 
 @dataclass(frozen=True)
@@ -496,7 +488,7 @@ async def _body(campaign: Campaign) -> tuple[str, str, Mapping[str, bytes]]:
             assert battle is not None  # nosec B101  # a fight is running
             fight = shown(campaign, battle)
             album = _Album()
-            drawn = _fight(fight, album)
+            drawn = fight_view(fight, album, _address)
             line = f"<b>Round {fight.round}.</b> {escape(fight.turn)}"
             return line, drawn, album.pictures
     except GameError:  # its reason names every foe
@@ -638,77 +630,8 @@ def _sign_in(page: str) -> str:
     return f"{PATH}sign-in?to={page}"
 
 
-def _fight(fight: Shown, album: _Album) -> str:
-    ours = [c for c in fight.creatures if c.ours]
-    theirs = [c for c in fight.creatures if not c.ours]
-    part = (
-        "The map is bigger: only the part around the fight is shown. " if is_a_part(fight) else ""
-    )
-    found = pictures.IN_USE.get().find(fight.map_name, fight.look, fight.scene)
-    entries = legend(fight, painted=found is not None)
-    marks = "".join(f"<li>{mark}{escape(words)}</li>" for mark, words in entries)
-    drawn = picture(fight, album, _address(found) if found else None)
-    switch = _SWITCH if found else ""
-    # ``data-keep``: the script looks inside for what changed, so that the switch stays as it is
-    # and a map that is scrolled stays where it is.
-    return (
-        '<div class="fight" data-keep><div data-keep><div class="map-box" data-keep '
-        'role="group" aria-label="The map. In a narrow window it scrolls sideways.">'
-        f'<div class="stage" data-keep>{drawn}{_floor(drawn)}</div></div>'
-        f'{switch}<ul class="legend">{marks}</ul></div>'
-        f"<div><h2>The heroes&#x27; side</h2>{_people(ours, album)}<h2>Foes in sight</h2>"
-        f"{_people(theirs, album) if theirs else '<p>None.</p>'}"
-        '<p class="quiet">Foes that no hero can see are never shown here. '
-        f"{part}Places are column, row on the map, and one square is 5 ft.</p></div></div>"
-    )
-
-
-def _floor(drawn: str) -> str:
-    """As wide as a narrow window lets the map get, 28 pixels a square. Below that the map
-    scrolls in its own box."""
-    found = re.search(r' width="(\d+)"', drawn)
-    assert found is not None  # nosec B101  # the map says how wide it is
-    return f'<svg class="floor" width="{int(found[1]) * 7 // 10}" height="0" aria-hidden="true"/>'
-
-
 def _address(found: Picture) -> str:
-    return f"{PATH}map/{found.file}"
-
-
-def _people(creatures: Sequence[Creature], album: _Album) -> str:
-    standing = "".join(_person(c, album) for c in creatures if c.state != "dead")
-    dead = "".join(
-        f"<li>{badge(c, album)}{escape(c.name)}, {c.health}, at {c.cell}</li>"
-        for c in creatures
-        if c.state == "dead"
-    )
-    return (f'<ul class="people">{standing}</ul>' if standing else "") + (
-        f'<ul class="dead">{dead}</ul>' if dead else ""
-    )
-
-
-def _person(creature: Creature, album: _Album) -> str:
-    size = [creature.size] if creature.big else []
-    more = ", ".join([f"at {creature.cell}", *size, *creature.notes])
-    return (
-        f"<li{' class="turn"' if creature.turn else ''}>{badge(creature, album)}"
-        f"<div><p><span><strong>{escape(creature.name)}</strong>"
-        f"{' <em>acting now</em>' if creature.turn else ''}"
-        f"{' <em>can use a Reaction</em>' if creature.asked else ''}</span> "
-        f"<span>{escape(creature.health)}</span></p>"
-        f'{_bar(creature.left)}<span class="more">{escape(more)}</span></div></li>'
-    )
-
-
-def _bar(left: float | None) -> str:
-    if left is None:
-        return ""
-    state = "well" if left > 0.5 else "hurt"
-    return (
-        f'<svg class="bar {state}" viewBox="0 0 100 4" preserveAspectRatio="none" '
-        f'aria-hidden="true"><rect class="all" width="100" height="4"/>'
-        f'<rect class="left" width="{100 * left:.0f}" height="4"/></svg>'
-    )
+    return f"{PATH}{pictures.MAPS}{found.file}"
 
 
 def _document(
@@ -782,9 +705,10 @@ def _bare(answer: Response) -> Response:
     return answer
 
 
-def _file(name: str, kind: str) -> Route:
-    """A file beside this one. Its address names the version, so a browser can keep it."""
-    text = Path(__file__).with_name(name).read_text(encoding="utf-8")
+def _file(name: str, kind: str, *parts: str) -> Route:
+    """A file beside this one, or its ``parts``. Its address names the version, so a browser can
+    keep it."""
+    text = "\n".join(read_file(part) for part in parts or (name,))
 
     async def send(_request: Request) -> Response:
         headers = _HEADERS | {"Cache-Control": "public, max-age=86400"}
@@ -838,7 +762,7 @@ def add_pages(
     app.router.routes.extend(
         [
             _file("page.css", "text/css; charset=utf-8"),
-            _file("page.js", "text/javascript; charset=utf-8"),
+            _file("page.js", "text/javascript; charset=utf-8", "shown.js", "page.js"),
             *map(_picture, grounds.of_maps.values()),
             Route(f"{PATH}token/{{name}}", pages.token),
             Route(f"{PATH}sign-in", pages.sign_in),

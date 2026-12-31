@@ -45,6 +45,7 @@ from dnd5e_engine.lib_loader import configure_lib_loader
 from dnd5e_engine.orchestrator import (
     REACTION_FEATURES,
     CombatHandle,
+    Defenses,
     IntentRejectedError,
     LiveCombatView,
     PlayerIntent,
@@ -134,6 +135,7 @@ __all__ = [
     "CombatInstance",
     "CombatOutcome",
     "DeathRecord",
+    "Defenses",
     "DerivedSheet",
     "EffectSource",
     "EncounterMemberSpec",

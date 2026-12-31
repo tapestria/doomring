@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A card in the chat, in apps that show [MCP Apps](https://modelcontextprotocol.io/extensions/apps): the
+  fight's map and each hero's sheet, to look at. It opens on each hero's turn. See
+  [The card in the chat](README.md#the-card-in-the-chat).
 - `--openai-challenge CODE` answers `/.well-known/openai-apps-challenge`, where OpenAI checks who owns
   the address before an app can be in ChatGPT's directory.
 - Keys for apps that can't sign in, such as SillyTavern. With `--player-keys` a player makes one on the
@@ -43,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A character with a Shield on can't attack with a weapon that takes both hands. The sheet names the
-  ones they carry.
+  ones they carry. In a fight, `use_item` takes the Shield off or puts one on, for an action.
 - A shove that moves nobody, because the way behind is blocked or an edge, says so.
 - Monsters of one kind share one Initiative roll and act one after another, as SRD 5.2 has it. An open
   fight closes on its next action, and the characters keep their state.

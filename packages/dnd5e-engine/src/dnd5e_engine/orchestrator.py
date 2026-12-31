@@ -253,6 +253,7 @@ from dnd5e_engine.combat.feature_damage import (
 from dnd5e_engine.combat.intents import (
     CombatHandle,
     CombatSeamError,
+    Defenses,
     IntentRejectedError,
     PlayerIntent,
     ReactionChoice,
@@ -3026,6 +3027,43 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
             budget_consumed=budget_consumed,
         ),
     )
+
+
+def _handle_shield(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+    """SRD 5.2 Armor: a Shield takes the Utilize action to don or doff. The actor
+    keeps the turn. ``PlayerIntent.defenses`` holds what the change makes of the sheet."""
+    actor_id, slug, defenses = current.entity_id, intent.item_id or "", intent.defenses
+    armor = get_lib_loader().get_armor(slug)
+    dons = intent.intent_type == "don_shield"
+    if (
+        defenses is None
+        or armor is None
+        or armor.armor_category != ArmorCategory.SHIELD
+        or actor_id in live.transforms
+        or (current.shield_equipped if dons else slug not in current.equipment)
+    ):
+        raise IntentRejectedError(
+            "shield_unavailable", f"actor_id={actor_id!r} can't {intent.intent_type} {slug!r}"
+        )
+    payment = _action_payment(current, intent.intent_type)
+    if not payment:
+        raise IntentRejectedError(
+            "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for a Shield"
+        )
+    equipment = [*current.equipment, slug] if dons else list(current.equipment)
+    if not dons:
+        equipment.remove(slug)
+    _update_combatant(
+        live,
+        actor_id,
+        **payment,
+        equipment=tuple(equipment),
+        shield_equipped=dons,
+        ac=defenses.ac,
+        ac_on_top=defenses.ac_on_top,
+        base_speed=defenses.base_speed,
+    )
+    _emit(live, IntentSubmitted(actor_id=actor_id, intent_type=intent.intent_type, item_id=slug))
 
 
 def _handle_drop_concentration(live: _LiveCombat, current: Combatant) -> None:
@@ -10518,6 +10556,8 @@ async def _dispatch_turn_nonending_intent(
     * ``stand_up`` — SRD 5.2 Prone, Restricted Movement: spend half Speed
       (rounded down) of movement to end Prone. Touches NO Action/Bonus
       Action budget — movement only — and keeps the actor on turn.
+    * ``don_shield`` / ``doff_shield`` — SRD 5.2 Armor: spend the Action to
+      put a Shield on or take it off.
     """
     routed = _cunning_action_intent(current, intent)
     if routed is not None:
@@ -10542,6 +10582,9 @@ async def _dispatch_turn_nonending_intent(
         return True
     if intent.intent_type == "stand_up":
         _handle_stand_up(live, current, intent)
+        return True
+    if intent.intent_type in ("don_shield", "doff_shield"):
+        _handle_shield(live, current, intent)
         return True
     return False
 
@@ -12601,6 +12644,7 @@ __all__ = [
     "BonusAttack",
     "CombatHandle",
     "CombatSeamError",
+    "Defenses",
     "EncounterMemberSpec",
     "EndCombatResult",
     "GridScene",

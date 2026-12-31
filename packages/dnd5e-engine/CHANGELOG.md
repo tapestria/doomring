@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The intents `don_shield` and `doff_shield`: a Shield takes the action to put on or take off, and the
+  turn goes on. `PlayerIntent.item_id` names it, and `PlayerIntent.defenses` (`Defenses`) gives the Armor
+  Class and Speed that the host derives for the equipment then worn. One that can't be is refused with
+  `IntentRejectedError("shield_unavailable")`.
+
 ### Fixed
 
 - Identical creatures share one Initiative roll, as SRD 5.2 has it: "For a group of identical creatures,
