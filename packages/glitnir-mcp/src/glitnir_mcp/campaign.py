@@ -141,9 +141,13 @@ class Command(BaseModel):
 
 class Fight(BaseModel):
     """A fight in progress: how it started, its dice seed and every action
-    and ruling since. The engine replays it exactly, on the ``rules`` that recorded it."""
+    and ruling since. The engine replays it exactly, and after an update it goes on if that
+    still leads to where it stood."""
 
+    # The versions that played the last action.
     rules: str
+    # ``Battle.stands`` after it. Empty in a fight from before there was one.
+    stands: str = ""
     seed: int
     party: list[PartyMemberSpec]
     # Whoever a stat block plays: the foes, and the allies, whose side is the party.

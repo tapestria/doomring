@@ -15,7 +15,7 @@ from mcp import Client
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
-from tests.conftest import BROM, MIRA, Player
+from tests.conftest import BROM, MIRA, Player, restamp
 from tests.map_service import CODE, MapService
 from tests.test_accounts import Glitnir
 from tests.test_deflected_attacks import DEFLECTS, MONK, THROWS
@@ -202,6 +202,7 @@ async def test_an_npc_ally_spares_a_hero_with_an_area(
         ilsa.zone_id, ilsa.initiative = "0,5", 10
         for foe, cell in zip(foes, ("20,4", "20,5", "20,6"), strict=True):
             foe.zone_id, foe.initiative = cell, 1
+        await restamp(fight)
         store.save(saved)
 
         text = await player.play("fight_action", action="dodge")

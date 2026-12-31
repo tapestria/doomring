@@ -804,7 +804,7 @@ async def test_a_fight_of_an_older_version_is_not_shown(watched: Watched) -> Non
     with closing(sqlite3.connect(watched.database, autocommit=True)) as db:
         db.execute(
             "UPDATE campaigns SET version = version + 1, "
-            "state = json_set(state, '$.fight.rules', 'old')"
+            "state = json_set(state, '$.fight.rules', 'old', '$.fight.stands', 'elsewhere')"
         )
     page = await watched.page()
     assert _NOT_SHOWN in page

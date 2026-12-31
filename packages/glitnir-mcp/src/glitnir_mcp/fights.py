@@ -463,12 +463,10 @@ def _fighters(campaign: Campaign, wanted: Sequence[str] | None) -> list[Characte
 
 async def act(campaign: Campaign, character: str | None, request: Request) -> str:
     fight = _running(campaign)
-    if fight.rules != rules_version():
-        return _lost(campaign, _UPDATED)
     try:
         async with replayed(fight) as battle:
-            if not _matches(campaign, battle):
-                return _lost(campaign, _MISMATCHED)
+            if why := _why_not(campaign, battle):
+                return _lost(campaign, why)
             if request.action not in ("react", "no_reaction"):
                 _nothing_asked(battle)
                 if len(fight.commands) >= MAX_COMMANDS:
@@ -495,7 +493,7 @@ async def act(campaign: Campaign, character: str | None, request: Request) -> st
                 note = f"{_count((asked.uses_left or 1) - 1, 'Focus Point')} left."
             return _report(campaign, battle, note=note)
     except ReplayError:
-        return _lost(campaign, _BROKEN)
+        return _lost(campaign, _or_updated(_BROKEN, fight))
 
 
 def _nothing_asked(battle: Battle) -> None:
@@ -581,12 +579,10 @@ async def rule(
             "with end_fight. One that applies the text of a creature, spell, item or feature of "
             "this fight isn't counted: name that as `rule`."
         )
-    if fight.rules != rules_version():
-        return _lost(campaign, _UPDATED)
     try:
         async with replayed(fight) as battle:
-            if not _matches(campaign, battle):
-                return _lost(campaign, _MISMATCHED)
+            if why := _why_not(campaign, battle):
+                return _lost(campaign, why)
             _nothing_asked(battle)
             target_id = find_creature(target, battle.view, battle.names)
             ruling = Adjudication.model_validate({**decided, "target_id": target_id})
@@ -599,7 +595,7 @@ async def rule(
             battle.keep(fight, len(fight.commands))
             return _report(campaign, battle)
     except ReplayError:
-        return _lost(campaign, _BROKEN)
+        return _lost(campaign, _or_updated(_BROKEN, fight))
 
 
 def _is_here(rule: str, campaign: Campaign, fight: Fight) -> bool:
@@ -1704,8 +1700,21 @@ def _idle_turn(event: CombatEvent, last: CombatEvent | None) -> bool:
     )
 
 
+def _why_not(campaign: Campaign, battle: Battle) -> str | None:
+    """Why the fight can't go on, or ``None`` when the replay stands where the last call left
+    it. By newer rules it does so too, unless they change something that happened in it."""
+    fight = _running(campaign)
+    if fight.stands != battle.stands():
+        return _or_updated(_BROKEN, fight)
+    return None if _matches(campaign, battle) else _MISMATCHED
+
+
+def _or_updated(why: str, fight: Fight) -> str:
+    return why if fight.rules == rules_version() else _UPDATED
+
+
 def _matches(campaign: Campaign, battle: Battle) -> bool:
-    """The replay stands where the last call left it."""
+    """The characters are as the fight has them."""
     hp = battle.view.tracked_hp
     return all(hp.get(c.id, c.hp) == c.hp for c in campaign.characters) and all(
         (npc.wounds, npc.dead) == _hurt_in(npc, foe, battle.view)
@@ -1731,6 +1740,8 @@ def _report(
 ) -> str:
     """Save where the characters stand and write out what happened. A decided
     fight closes itself."""
+    fight = _running(campaign)
+    fight.rules, fight.stands = rules_version(), battle.stands()
     _save_characters(campaign, battle)
     story = [
         lead,
@@ -2479,16 +2490,14 @@ async def as_it_stands(campaign: Campaign, *, keeps: bool = True) -> AsyncIterat
     if fight is None:
         yield None
         return
-    why = _UPDATED
-    if fight.rules == rules_version():
-        try:
-            async with replayed(fight, keeps=keeps) as battle:
-                if _matches(campaign, battle):
-                    yield battle
-                    return
-                why = _MISMATCHED
-        except ReplayError:
-            why = _BROKEN
+    try:
+        async with replayed(fight, keeps=keeps) as battle:
+            why = _why_not(campaign, battle)
+            if why is None:
+                yield battle
+                return
+    except ReplayError:
+        why = _or_updated(_BROKEN, fight)
     raise GameError(
         f"A fight is open and can't go on: {why}. Close it with end_fight. The characters stand "
         "as they did after the last action, so it can be started again. "

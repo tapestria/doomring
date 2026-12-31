@@ -2,13 +2,15 @@
 
 A fight is its starting specs, its dice seed and the actions and rulings since; the
 engine is deterministic, so playing those again gives the same fight, and a server can
-stop at any point without losing one. ``kept`` spares most of that playing, and nothing
+stop at any point without losing one. An update that changes nothing that happened in it
+loses none either: ``Battle.stands`` tells. ``kept`` spares most of that playing, and nothing
 depends on it. Everything the characters don't decide (monsters' turns, Legendary
 Actions, the turns of the fallen) is played here by fixed rules, and so is never stored.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import pickle  # nosec B403
 import uuid
@@ -16,10 +18,14 @@ from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from functools import cache
+from hashlib import sha256
 from importlib.metadata import version
 from itertools import chain, count
+from pathlib import Path
 from typing import Literal
 
+import dnd5e_engine
+import dnd5e_srd_data
 from dnd5e_engine import (
     Adjudication,
     CombatEvent,
@@ -55,6 +61,7 @@ from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.types.combat import Combatant
 from nat20_bridge.encounter import sanitize_name
 
+import glitnir_mcp
 from glitnir_mcp.campaign import Command, Fight
 from glitnir_mcp.kept import SHELF, Kept
 from glitnir_mcp.srd import library
@@ -84,20 +91,18 @@ class _AskedError(Exception):
         self.offer = offer
 
 
-# Raise it with any change to how a fight plays that no version number shows, so that
-# a fight recorded before the change is closed and not played on differently.
-_PLAYS = "7"
-
-
-def rules_version() -> str:
-    """What a recorded fight depends on. The driver below is part of it."""
-    return "/".join([*_versions(), _PLAYS])
-
-
 @cache
-def _versions() -> tuple[str, ...]:
-    """Read from files on the disk, and a running server keeps the ones it began with."""
-    return tuple(map(version, ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp")))
+def rules_version() -> str:
+    """Whose rules a fight was last played by, to say why it can't go on. With a checksum of
+    their files, as a server can run any commit between two versions. A running one keeps what
+    it began with."""
+    checksum = sha256()
+    for package in (dnd5e_engine, dnd5e_srd_data, glitnir_mcp):
+        for file in sorted(Path(str(package.__file__)).parent.rglob("*")):
+            if file.suffix in (".py", ".json"):
+                checksum.update(file.read_bytes())
+    versions = map(version, ("dnd5e-engine", "dnd5e-srd-data", "glitnir-mcp"))
+    return "/".join([*versions, checksum.hexdigest()[:12]])
 
 
 _REFUSALS = frozenset({"cast_failed", "attack_failed", "move_failed"})
@@ -180,6 +185,45 @@ class Battle:
         """Whether this creature is on the players' side: a character, an ally, or what
         one of them summoned."""
         return self.summoned_by.get(entity_id, entity_id) in view.party_ids
+
+    def stands(self) -> str:
+        """A fingerprint of what the players know of the fight as it stands. After an update the
+        same one means that it plays back as it was told, and can go on by the new rules. So the
+        dice to come aren't in it. Whatever changes here closes every fight that is open."""
+        view, asked = self.view, self.question
+        everyone = [
+            {
+                "who": c.entity_id,
+                "initiative": c.initiative,
+                "hp": view.tracked_hp.get(c.entity_id),
+                "temp_hp": view.tracked_temp_hp.get(c.entity_id, 0),
+                "place": view.actor_zone.get(c.entity_id),
+                "alive": c.is_alive,
+                "death_saves": c.death_saves,
+                "conditions": sorted(view.active_conditions.get(c.entity_id, ())),
+                "effects": sorted(e.id for e in get_actor_active_effects(self.handle, c.entity_id)),
+                "left": [c.action_available, c.bonus_action_available, c.reaction_available],
+                "movement": c.movement_remaining,
+                "slots": view.spell_slots_by_entity.get(c.entity_id),
+                "pact_slots": view.pact_slots_by_entity.get(c.entity_id),
+                "uses": view.custom_counters_by_entity.get(c.entity_id),
+                "form": form.form_slug if (form := view.transformations.get(c.entity_id)) else None,
+            }
+            for c in view.initiative
+        ]
+        known = {
+            "round": view.round_number,
+            "turn": view.current_turn_index,
+            "attacks": view.turn.attacks_remaining,
+            "everyone": everyone,
+            "knocked_out": sorted(view.knocked_out_ids),
+            "constructs": sorted(
+                [c.owner_id, c.spell_id, c.zone_id] for c in view.constructs.values()
+            ),
+            "grounds": [[g.owner_id, g.spell_id, g.cells] for g in view.grounds],
+            "asked": asked and [asked.reactor_id, asked.trigger, asked.spell_id, asked.feature_id],
+        }
+        return sha256(json.dumps(known, sort_keys=True).encode()).hexdigest()
 
     def outlined(self, entity_id: str) -> bool:
         """Whether a spell such as Faerie Fire is on this creature, so that being Invisible
@@ -454,6 +498,11 @@ async def _battle(fight: Fight, *, keeps: bool) -> Battle:
         return await _from_its_start(fight, keeps=keeps)
     except IntentRejectedError as exc:
         raise ReplayError(str(exc)) from exc
+    except Exception as exc:  # what other rules recorded can break these anywhere
+        if isinstance(exc, ReplayError) or fight.rules == rules_version():
+            raise
+        _LOGGER.warning("a fight from before an update can't go on: %s", type(exc).__name__)
+        raise ReplayError(type(exc).__name__) from exc
 
 
 @asynccontextmanager

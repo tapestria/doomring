@@ -14,7 +14,9 @@ from mcp import Client, StdioServerParameters
 from mcp.client import Transport
 from mcp.server import MCPServer
 
-from glitnir_mcp import fights
+from glitnir_mcp import battle, fights
+from glitnir_mcp.campaign import Fight
+from glitnir_mcp.kept import SHELF
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
 
@@ -116,6 +118,31 @@ def hp_in(text: str, name: str) -> int:
     found = re.search(rf"{name}: .*?(\d+)/\d+ HP", text)
     assert found, text
     return int(found[1])
+
+
+async def restamp(fight: Fight) -> None:
+    """For a test that rewrote the record: the fight stands where it leads now."""
+    async with battle.replayed(fight, keeps=False) as now:
+        fight.stands = now.stands()
+
+
+def update(monkeypatch: pytest.MonkeyPatch, *, changes_the_fight: bool) -> None:
+    """The server is another version from here on, and one by which everyone who fights has
+    1 Hit Point more or one that changes nothing they met."""
+    SHELF.clear()  # the memory of the one before
+    for module in (battle, fights):
+        monkeypatch.setattr(module, "rules_version", lambda: "99.0")
+    if not changes_the_fight:
+        return
+    start_combat = battle.start_combat
+
+    async def tougher(**fight: Any) -> Any:
+        for member in (*fight["party"], *fight["encounter"]):
+            member.hp_current += 1
+            member.hp_max += 1
+        return await start_combat(**fight)
+
+    monkeypatch.setattr(battle, "start_combat", tougher)
 
 
 @pytest.fixture
