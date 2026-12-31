@@ -325,7 +325,8 @@ async def test_a_reply_says_why_repelling_blast_pushed_nobody(
     assert "isn't pushed: it is larger than Large, or the way straight behind it" in told[-1]
 
 
-async def test_repelling_blast_is_nothing_to_use_by_itself(player: Player) -> None:
+async def test_repelling_blast_is_nothing_to_use_by_itself(player: Player, dice: Dice) -> None:
+    dice(1)  # The ogre can fell her before her first turn.
     await player.begin(REPELS)
     await fight(player, "ogre", feet=60)
     await turn_of(player, "Mira")

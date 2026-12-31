@@ -476,5 +476,5 @@ def test_only_a_copy_of_the_same_past_is_found() -> None:
     shelf = Shelf()
     shelf.keep(fight, 0, 1, b"")
     assert shelf.find(fight.model_copy(update={"reactions": [True, False]}))
-    for other in ({"reactions": [False]}, {"reactions": []}, {"rules": "newer"}, {"seed": 1}):
+    for other in ({"reactions": [False]}, {"reactions": []}, {"seed": 1}):
         assert shelf.find(fight.model_copy(update=other)) is None

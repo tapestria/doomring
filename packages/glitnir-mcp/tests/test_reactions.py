@@ -17,7 +17,7 @@ from glitnir_mcp.kept import SHELF
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
 from tests.climbs import CLIMBS
-from tests.conftest import BROM, MIRA, Player, code_in
+from tests.conftest import BROM, MIRA, Player, code_in, update
 
 Dice = Callable[[int], None]
 WARDED = MIRA | {"spells": ["fire bolt", "shield", "counterspell", "fireball"]}
@@ -101,6 +101,15 @@ async def test_without_a_question_there_is_no_reaction_to_take(player: Player, d
     await player.begin(BROM)
     await player.play("start_fight", monsters=["wolf"], distance_ft=60, map="open-field")
     assert "No Reaction is being asked about" in await player.denied("fight_action", action="react")
+
+
+async def test_a_question_waits_through_an_update(
+    player: Player, dice: Dice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await ask(player, dice)
+    update(monkeypatch, changes_the_fight=False)
+    assert ASKED in await player.play("get_campaign")
+    assert "Mira casts Shield" in await player.play("fight_action", action="react")
 
 
 async def test_a_question_waits_through_a_restart(

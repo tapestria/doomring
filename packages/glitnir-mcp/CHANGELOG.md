@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `forest-road`, `castle-courtyard`, `ship-deck`, `gorge-bridge` and `hilltop-ruin` are laid out anew, with
   walls and paths that curve, and larger. A fight that is open keeps the ground it began on. Pictures of
   these made for an older version don't fit any more and stop the start: put in the new ones with it.
+- An update no longer closes every open fight. A fight goes on by the new rules if it still plays back to
+  where it stood, and closes on its next action only if the update changes something that already happened
+  in it. Fights that began before this version still close once.
 - The database gets a table for the keys. An older version still opens the file, but its
   `--delete-account` leaves the keys: run it again with this one.
 - A refusal for `--campaigns-per-account` or `--living-per-campaign` tells the assistant not to recommend

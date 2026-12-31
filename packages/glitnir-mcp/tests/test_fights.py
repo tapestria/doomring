@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import threading
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +17,11 @@ from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.testing import registry
 from mcp import Client
 
-from glitnir_mcp import battle, fights
+from glitnir_mcp import battle, srd
 from glitnir_mcp.kept import SHELF
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
-from tests.conftest import BROM, MIRA, Player, hp_in
+from tests.conftest import BROM, MIRA, Player, hp_in, restamp, update
 
 Dice = Callable[[int], None]
 
@@ -259,7 +261,7 @@ async def test_nobody_rests_or_joins_during_a_fight(player: Player) -> None:
     assert "No fight is running" in await player.denied("end_fight")
 
 
-async def test_a_rules_update_closes_the_fight_and_keeps_the_characters(
+async def test_an_update_that_changes_the_fight_closes_it_and_keeps_the_characters(
     player: Player, dice: Dice, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dice(5)
@@ -268,8 +270,7 @@ async def test_a_rules_update_closes_the_fight_and_keeps_the_characters(
     hurt = await player.hp("Brom")
     foes = ["commoner", "ogre"]
     await player.play("start_fight", monsters=foes, distance_ft=60, map="open-field")
-    for module in (battle, fights):
-        monkeypatch.setattr(module, "rules_version", lambda: "99.0")
+    update(monkeypatch, changes_the_fight=True)
     # Whoever starts it again needs to know against whom.
     foes_named = "It began against Commoner 1, Ogre 2. Which of them have fallen can't be told"
     shown = await player.play("get_campaign")
@@ -278,6 +279,42 @@ async def test_a_rules_update_closes_the_fight_and_keeps_the_characters(
     assert "the rules were updated since it began" in text and foes_named in text
     assert await player.hp("Brom") == hurt
     assert "A fight is" not in await player.play("get_campaign")
+
+
+async def test_a_fight_goes_on_after_an_update_that_changes_nothing_in_it(
+    player: Player, database: Path, dice: Dice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dice(5)
+    await player.begin(BROM, MIRA)
+    await player.play(
+        "start_fight", monsters=["ogre", "goblin warrior"], distance_ft=30, map="open-field"
+    )
+    for _ in range(4):
+        await player.play("fight_action", action="end_turn")
+    shown = await player.play("get_campaign")
+    update(monkeypatch, changes_the_fight=False)
+    assert await player.play("get_campaign") == shown
+    assert turn(await player.play("fight_action", action="end_turn"))
+    fight = Store(database).load(player.code).campaign.fight
+    assert fight is not None
+    assert (fight.rules, len(fight.commands)) == ("99.0", 5)
+    # From here on it is a fight of the new version, and played on as any other.
+    SHELF.clear()
+    assert turn(await player.play("fight_action", action="end_turn"))
+
+
+async def test_a_fight_from_before_there_was_a_fingerprint_is_closed(
+    player: Player, database: Path
+) -> None:
+    await player.begin(BROM)
+    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
+    with closing(sqlite3.connect(database, autocommit=True)) as db:
+        db.execute(
+            "UPDATE campaigns SET version = version + 1, "
+            "state = json_remove(json_set(state, '$.fight.rules', 'old'), '$.fight.stands')"
+        )
+    text = await player.play("fight_action", action="end_turn")
+    assert "had to be closed: the rules were updated since it began" in text
 
 
 async def test_a_record_that_no_longer_plays_back_closes_the_fight(
@@ -428,6 +465,7 @@ async def test_every_square_the_movement_pays_for_can_be_walked_to(
         # Among the trees and the brush, not on the road.
         fight.party[0].zone_id, fight.party[0].initiative = "3,3", 20
         fight.foes[0].zone_id, fight.foes[0].initiative = "25,14", 1
+        await restamp(fight)
         reach = GridTopology(fight.scene).reachable_cells("3,3", 30)
         assert len(reach) > 40
         for cell, (price, _before) in reach.items():
@@ -460,6 +498,7 @@ async def test_next_to_a_foe_but_behind_a_thin_wall_is_not_next_to_it(
         fight.scene = GridScene(width=8, height=8, wall_segments=[wall])
         fight.party[0].zone_id, fight.party[0].initiative = "2,2", 20
         fight.foes[0].zone_id, fight.foes[0].initiative = "3,2", 1
+        await restamp(fight)
         store.save(row)
 
         strike = {"action": "attack", "weapon": "longsword", "targets": ["Commoner 1"]}
@@ -492,6 +531,7 @@ async def test_a_foe_diagonally_past_a_rock_can_be_walked_up_to_and_struck(
         # and the foe, so walking on from there to the foe would cost more than 10 ft.
         fight.party[0].zone_id, fight.party[0].initiative = start, 20
         fight.foes[0].zone_id, fight.foes[0].initiative = foe, 1
+        await restamp(fight)
         store.save(row)
         text = await player.play("fight_action", action="move", targets=["Commoner 1"])
         assert "at 1,9" in text
@@ -517,6 +557,7 @@ async def test_the_walk_up_to_a_foe_leads_over_one_who_sleeps_in_the_way(
         fight.party[0].zone_id, fight.party[0].initiative = "0,0", 20
         for foe, cell in zip(fight.foes, ("1,0", "4,0"), strict=True):
             foe.zone_id, foe.initiative = cell, 1
+        await restamp(fight)
         store.save(row)
 
         walk = {"action": "move", "targets": ["Commoner 2"]}
@@ -546,6 +587,7 @@ async def test_the_list_says_who_stands_on_the_rough_ground_a_letter_hides(
         fight = row.campaign.fight
         assert fight is not None
         fight.party[0].zone_id, fight.party[0].initiative = "8,0", 20
+        await restamp(fight)
         store.save(row)
         [wading] = re.findall(r"- Brom \(A\): .*", await player.play("get_campaign"))
         assert wading.endswith("at 8,0, on rough ground")
@@ -584,15 +626,14 @@ async def test_a_long_fight_holds_up_nobody_elses_dice(
         await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
     playing, others_answered = threading.Event(), threading.Event()
     in_time: list[bool] = []
-    version = battle.rules_version()
 
-    def slowly() -> str:
+    def slowly() -> object:
         if not in_time:
             playing.set()
             in_time.append(others_answered.wait(timeout=5))
-        return version
+        return srd.library()
 
-    monkeypatch.setattr(fights, "rules_version", slowly)
+    monkeypatch.setattr(battle, "library", slowly)
     fighting = asyncio.create_task(player.play(tool, **arguments))
     assert await asyncio.to_thread(playing.wait, 20)
     assert "1d20" in await player.call("roll_dice", dice="1d20")
@@ -643,8 +684,8 @@ async def test_nobody_fills_the_queue_of_all_fights(
 ) -> None:
     await player.begin(BROM)
     await player.play("start_fight", monsters=["commoner"], distance_ft=60, map="open-field")
-    go_on, version = threading.Event(), battle.rules_version()
-    monkeypatch.setattr(fights, "rules_version", lambda: go_on.wait(20) and version)
+    go_on = threading.Event()
+    monkeypatch.setattr(battle, "library", lambda: go_on.wait(20) and srd.library())
     first = [asyncio.create_task(player.play("get_campaign")) for _ in range(5)]
     await asyncio.sleep(0.5)
     text = await player.denied("fight_action", action="dodge")

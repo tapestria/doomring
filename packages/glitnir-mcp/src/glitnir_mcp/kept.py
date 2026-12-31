@@ -108,8 +108,9 @@ def _start(fight: Fight) -> bytes:
 
 
 def _opening(fight: Fight) -> str:
-    """How the fight began, its dice seed and the rules version included."""
-    return fight.model_dump_json(exclude={"commands", "reactions", "chosen", "holding"})
+    """How the fight began, its dice seed included."""
+    since = {"commands", "reactions", "chosen", "holding", "rules", "stands"}
+    return fight.model_dump_json(exclude=since)
 
 
 def _past(fight: Fight, steps: int, answers: int) -> bytes:

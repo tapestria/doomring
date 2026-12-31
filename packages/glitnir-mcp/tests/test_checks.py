@@ -8,8 +8,7 @@ from typing import Any
 
 import pytest
 
-from glitnir_mcp import fights
-from tests.conftest import BROM, MIRA, Player
+from tests.conftest import BROM, MIRA, Player, update
 
 Dice = Callable[[int], None]
 SEEDS = range(200)
@@ -761,7 +760,7 @@ async def test_a_broken_record_stops_only_those_in_the_fight(
 ) -> None:
     await player.begin(BROM, MIRA)
     await player.play("start_fight", monsters=["ogre"], characters=["Mira"], map="open-field")
-    monkeypatch.setattr(fights, "rules_version", lambda: "newer")
+    update(monkeypatch, changes_the_fight=True)
     assert rolled(await check(player, "Brom", "athletics", dc=10), "Brom")
     assert "Close it with end_fight" in await refused(player, "Mira", "arcana", dc=10)
 

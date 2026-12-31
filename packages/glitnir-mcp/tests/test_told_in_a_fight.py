@@ -9,8 +9,7 @@ from typing import Any
 
 import pytest
 
-from glitnir_mcp import battle
-from tests.conftest import BROM, MIRA, Player
+from tests.conftest import BROM, MIRA, Player, update
 
 Dice = Callable[[int], None]
 BY_HAND = "The rules engine doesn't work out"
@@ -84,16 +83,6 @@ async def test_the_start_tells_who_goes_first(player: Player, dice: Dice) -> Non
     rolled = [int(one.rsplit(" ", 1)[1]) for one in order]
     assert rolled == sorted(rolled, reverse=True)
     assert "The foes are surprised and rolled with Disadvantage." in first
-
-
-async def test_a_fight_from_before_a_change_in_play_is_closed(
-    player: Player, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await player.begin(BROM)
-    await player.play("start_fight", monsters=["ogre"], distance_ft=60, map="open-field")
-    monkeypatch.setattr(battle, "_PLAYS", "another")
-    text = await player.play("fight_action", action="end_turn")
-    assert "the rules were updated since it began" in text
 
 
 # ── what a feature does by itself ────────────────────────────────────────────
@@ -755,7 +744,7 @@ async def test_a_fight_from_before_an_update_says_so(
     await player.play(
         "start_fight", monsters=["ogre"], distance_ft=30, surprised="foes", map="open-field"
     )
-    monkeypatch.setattr(battle, "_PLAYS", "another")
+    update(monkeypatch, changes_the_fight=True)
     text = await player.play("get_campaign")
     assert "can't go on: the rules were updated since it began. Close it with end_fight." in text
 

@@ -15,10 +15,10 @@ import pytest
 from dnd5e_srd_data.schema.feature import Feature
 from mcp import Client
 
-from glitnir_mcp import battle, cli, fights, srd
+from glitnir_mcp import battle, cli, srd
 from glitnir_mcp.server import create_server
 from glitnir_mcp.store import Store
-from tests.conftest import BROM, MIRA, Player
+from tests.conftest import BROM, MIRA, Player, update
 
 
 async def test_a_campaign_continues_in_a_new_chat(player: Player, database: Path) -> None:
@@ -502,14 +502,13 @@ async def test_an_error_of_the_server_during_a_fight_does_not_end_it(
     await player.play("fight_action", action="dodge")
 
 
-async def test_a_fight_of_other_rules_is_not_played_back(
+async def test_newer_rules_that_stumble_over_a_fight_close_it(
     player: Player, database: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The engine may stumble over what an older one recorded, so showing the
-    campaign must not try."""
+    """The engine may break anywhere on what an older one recorded."""
     await player.begin(BROM)
     await player.play("start_fight", monsters=["ogre"], map="open-field")
-    monkeypatch.setattr(fights, "rules_version", lambda: "newer")
+    update(monkeypatch, changes_the_fight=False)
     monkeypatch.setattr(battle, "start_combat", lambda **_: json.loads("{"))
     assert "the rules were updated since it began. Close it with end_fight" in await player.play(
         "get_campaign"
