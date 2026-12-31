@@ -45,7 +45,7 @@ from dnd5e_engine.spellcasting import (
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.views import BURNING, WayOut
 
-from glitnir_mcp import lasting, picks, srd
+from glitnir_mcp import gear, lasting, picks, srd
 from glitnir_mcp.errors import GameError
 from glitnir_mcp.items import kind_of
 from glitnir_mcp.names import matching, several
@@ -524,7 +524,29 @@ def _attack(request: Request, scene: Scene, targets: tuple[str, ...]) -> dict[st
     block = stat_block_of(scene.view, scene.actor.entity_id)
     if block is not None:
         return fields | {"stat_block_action_id": _block_attack(request.weapon, block)}
-    return fields | {"weapon_id": _carried_weapon(request.weapon, scene)}
+    weapon = _carried_weapon(request.weapon, scene)
+    _check_hands(weapon, scene, both=request.two_handed)
+    return fields | {"weapon_id": weapon}
+
+
+def _check_hands(weapon: str, scene: Scene, *, both: bool) -> None:
+    """SRD 5.2 Two-Handed: "requires two hands when you attack with it". An Animated Shield
+    leaves the hands free."""
+    if not scene.actor.shield_equipped or "animated-shield" in scene.equipment:
+        return
+    who, name = scene.actor.name, srd.name_of("items", weapon)
+    if gear.takes_both_hands(weapon):
+        free = [slug for slug in weapons_of(scene.equipment) if not gear.takes_both_hands(slug)]
+        raise GameError(
+            f"{name} takes both hands, and {who} has a Shield on. Nothing was spent. They can "
+            f"attack with: {_listed(map(srd.marked, [*free, UNARMED]))}. After the fight, "
+            "change_inventory takes the Shield off."
+        )
+    if both:
+        raise GameError(
+            f"{who} has a Shield on, so only one hand is free for {name}. Nothing was spent: "
+            "leave `two_handed` out."
+        )
 
 
 def _can_be_knocked_out(target: str, scene: Scene) -> None:

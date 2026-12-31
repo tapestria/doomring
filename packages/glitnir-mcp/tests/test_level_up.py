@@ -69,10 +69,10 @@ async def test_a_climb_to_20_matches_a_character_built_at_each_level(
     for level in range(2, 21):
         picks = climb.get(level, {})
         if picks:
-            refusal = await player.denied("level_up", character="Vala")
-            assert f"level {level} {class_name.title()}" in refusal
+            asked = await player.asked("level_up", character="Vala")
+            assert f"level {level} {class_name.title()}" in asked
             given = sum(1 if key == "subclass" else len(picks[key]) for key in picks)
-            assert _asked(refusal) == given, refusal
+            assert _asked(asked) == given, asked
         raised = await player.play("level_up", character="Vala", **picks)
         built = _with(built, level, picks)
         await player.call("add_character", campaign=code, replaces="Vala", **built)
@@ -194,8 +194,8 @@ async def test_rolled_hit_points_outlive_a_correction(
 
 async def test_a_refused_level_rolls_nothing(player: Player) -> None:
     await player.begin(BROM)
-    refused = await player.denied("level_up", character="Brom", hit_points="rolled")
-    assert "rolled" not in refused
+    asked = await player.asked("level_up", character="Brom", hit_points="rolled")
+    assert "rolled" not in asked
     assert await player.hp("Brom") == 44
 
 
@@ -205,17 +205,17 @@ async def test_a_refused_level_rolls_nothing(player: Player) -> None:
 async def test_a_feat_asks_for_what_it_gives(player: Player) -> None:
     await _climb(player, "fighter", 3)
     skilled = ["feat:fighter:4:skilled", "mastery:javelin"]
-    refused = await player.denied("level_up", character="Vala", choices=skilled)
-    assert _asked(refused) == 3
-    assert "stealth" in refused
+    asked = await player.asked("level_up", character="Vala", choices=skilled)
+    assert _asked(asked) == 3
+    assert "stealth" in asked
     skills = ["skill:stealth", "skill:arcana", "skill:insight"]
     after = await player.play("level_up", character="Vala", choices=[*skilled, *skills])
     assert "stealth" in _line(after, "Skills")
 
     initiate = ["feat:fighter:6:magic-initiate"]
     await player.play("level_up", character="Vala")
-    refused = await player.denied("level_up", character="Vala", choices=initiate)
-    assert "magic-initiate:<cleric, druid or wizard>" in refused
+    asked = await player.asked("level_up", character="Vala", choices=initiate)
+    assert "magic-initiate:<cleric, druid or wizard>" in asked
     spells = "magic-initiate:cleric:wis:guidance,sacred-flame:guiding-bolt"
     after = await player.play("level_up", character="Vala", choices=[*initiate, spells])
     assert "guiding-bolt" in _line(after, "Always prepared")
@@ -224,8 +224,8 @@ async def test_a_feat_asks_for_what_it_gives(player: Player) -> None:
 async def test_a_paladin_may_choose_cantrips_as_a_fighting_style(player: Player) -> None:
     await player.begin(CLIMBS["paladin"][0])
     style = {"choices": ["blessed-warrior"], "spells": ["command"]}
-    refused = await player.denied("level_up", character="Vala", **style)
-    assert "Cleric cantrip: choose 2" in refused
+    asked = await player.asked("level_up", character="Vala", **style)
+    assert "Cleric cantrip: choose 2" in asked
     style["spells"] += ["guidance", "sacred flame"]
     assert "guidance" in await player.play("level_up", character="Vala", **style)
 
@@ -233,9 +233,9 @@ async def test_a_paladin_may_choose_cantrips_as_a_fighting_style(player: Player)
 async def test_a_pact_asks_for_its_book(player: Player) -> None:
     await player.begin(CLIMBS["warlock"][0])
     picks = {"choices": ["Pact of the Tome", "Devil's Sight"], "spells": ["charm person"]}
-    refused = await player.denied("level_up", character="Vala", **picks)
-    assert "Cantrip for the Book of Shadows, from any class: choose 3" in refused
-    assert "Level 1 ritual for the Book of Shadows, from any class: choose 2" in refused
+    asked = await player.asked("level_up", character="Vala", **picks)
+    assert "Cantrip for the Book of Shadows, from any class: choose 3" in asked
+    assert "Level 1 ritual for the Book of Shadows, from any class: choose 2" in asked
     book = ["guidance", "light", "message", "alarm", "detect magic"]
     picks["choices"] += [f"tome:{spell}" for spell in book]
     after = await player.play("level_up", character="Vala", **picks)
@@ -244,14 +244,14 @@ async def test_a_pact_asks_for_its_book(player: Player) -> None:
 
 async def test_magic_initiate_left_open_is_asked_for_as_it_is_written(player: Player) -> None:
     await player.begin(MIRA)
-    refused = await player.denied("level_up", character="Mira")
+    asked = await player.asked("level_up", character="Mira")
     written = "magic-initiate:wizard:<int, wis or cha>:<cantrip>,<cantrip>:"
-    assert written in refused.partition("Earlier levels left these open")[2]
+    assert written in asked.partition("Earlier levels left these open")[2]
 
 
 async def test_a_wizard_with_the_whole_book_prepared_is_told_where_to_look(player: Player) -> None:
     await player.begin(MIRA)
-    refused = await player.denied("level_up", character="Mira")
+    refused = await player.asked("level_up", character="Mira")
     (asked,) = [line for line in refused.splitlines() if line.startswith("- Spell to prepare")]
     assert asked.endswith("choose 1, in `spells`: one of those added to the spellbook now")
 
@@ -266,8 +266,8 @@ async def test_higher_scores_are_offered_on_the_characters_own(player: Player) -
     }
     await player.begin(BROM | weak)
     # The Soldier's +2 is the character's own. The gauntlets' 19 isn't.
-    refused = await player.denied("level_up", character="Brom")
-    assert "now Strength 10 (19 with magic items), Dexterity 13, " in refused
+    asked = await player.asked("level_up", character="Brom")
+    assert "now Strength 10 (19 with magic items), Dexterity 13, " in asked
 
 
 async def test_an_invocation_the_srd_lets_repeat_is_kept_once(player: Player) -> None:
@@ -288,10 +288,10 @@ async def test_an_earlier_improvement_sent_again_is_named(player: Player) -> Non
 
 async def test_a_feat_asks_which_score_it_raises(player: Player) -> None:
     await _climb(player, "barbarian", 7)
-    asked = await player.denied("level_up", character="Vala")
+    asked = await player.asked("level_up", character="Vala")
     assert "grappler (+1 to strength or dexterity)" in asked
     grappler = "feat:barbarian:8:grappler"
-    open_ = await player.denied("level_up", character="Vala", choices=[grappler])
+    open_ = await player.asked("level_up", character="Vala", choices=[grappler])
     assert _asked(open_) == 0
     assert f"with `{grappler}:strength+1`. It can raise: strength, dexterity" in open_
     wrong = await player.denied("level_up", character="Vala", choices=[f"{grappler}:wisdom+1"])
@@ -308,7 +308,7 @@ async def test_a_score_that_a_feat_left_open_is_named_later(player: Player) -> N
     await player.begin(BROM | {"choices": [*BROM["choices"], grappler]})
     shown = await player.play("get_campaign")
     assert f"as `{grappler}:strength+1`" in _line(shown, "Still to choose")
-    asked = await player.denied("level_up", character="Brom")
+    asked = await player.asked("level_up", character="Brom")
     assert f"the score that {grappler} raises, as `{grappler}:strength+1`" in asked
     picks = [f"{grappler}:dexterity+1", "asi:fighter:6:strength+2"]
     after = await player.play("level_up", character="Brom", choices=picks)
@@ -336,14 +336,14 @@ async def test_a_score_from_a_magic_item_opens_no_feat(player: Player) -> None:
     worn = {"equipment": [gauntlets], "attuned_items": [gauntlets], "background": None}
     worn["score_method"] = "rolled"
     await player.begin(BROM | worn | {"ability_scores": weak, "choices": ["defense"]})
-    asked = await player.denied("level_up", character="Brom")
+    asked = await player.asked("level_up", character="Brom")
     assert "Strength 8 (19 with magic items)" in asked
     assert "grappler" not in asked
 
 
 async def test_only_feats_the_character_qualifies_for_are_offered(player: Player) -> None:
     await _climb(player, "wizard", 3)
-    offered = await player.denied("level_up", character="Vala")
+    offered = await player.asked("level_up", character="Vala")
     assert "skilled" in offered
     # Grappler asks for Strength or Dexterity 13: Vala has Dexterity 13.
     assert "grappler" in offered
@@ -360,7 +360,7 @@ async def test_only_feats_the_character_qualifies_for_are_offered(player: Player
             "choices": [],
         }
     )
-    assert "grappler" not in await player.denied("level_up", character="Brom")
+    assert "grappler" not in await player.asked("level_up", character="Brom")
 
 
 @pytest.mark.parametrize(
@@ -396,12 +396,12 @@ async def test_a_choice_left_open_earlier_can_be_made_now(player: Player) -> Non
     start = CLIMBS["fighter"][0]
     await player.begin(start | {"choices": ["skill:athletics", "skill:perception", "defense"]})
     await player.play("level_up", character="Vala")
-    refused = await player.denied("level_up", character="Vala")
-    assert _asked(refused) == 1
-    assert "3 for kind of weapon to master" in refused
+    asked = await player.asked("level_up", character="Vala")
+    assert _asked(asked) == 1
+    assert "3 for kind of weapon to master" in asked
     # One kind alone would take the mastery of every other weapon away.
     level = {"character": "Vala", "subclass": "champion"}
-    one = await player.denied("level_up", choices=["mastery:longsword"], **level)
+    one = await player.asked("level_up", choices=["mastery:longsword"], **level)
     assert "Kind of weapon to master: choose 2" in one
     kinds = ["mastery:longsword", "mastery:maul", "mastery:javelin"]
     after = await player.play("level_up", choices=kinds, **level)
@@ -521,9 +521,9 @@ async def test_a_spell_of_the_book_traded_away_can_be_traded_for(
 async def test_a_pact_traded_for_asks_for_its_book(player: Player) -> None:
     await _climb(player, "warlock", 2)
     picks = CLIMBS["warlock"][1][3] | {"swaps": {"devils sight": "pact of the tome"}}
-    refused = await player.denied("level_up", character="Vala", **picks)
-    assert "Cantrip for the Book of Shadows, from any class: choose 3" in refused
-    assert "Level 1 ritual for the Book of Shadows, from any class: choose 2" in refused
+    asked = await player.asked("level_up", character="Vala", **picks)
+    assert "Cantrip for the Book of Shadows, from any class: choose 3" in asked
+    assert "Level 1 ritual for the Book of Shadows, from any class: choose 2" in asked
     book = [f"tome:{spell}" for spell in ("guidance", "light", "message", "alarm", "detect magic")]
     # One too many: the refusal still says what the book holds.
     extra = await player.denied(
@@ -769,16 +769,16 @@ async def test_only_an_ordinary_kind_of_weapon_is_mastered(
 
 async def test_choices_are_named_in_whole_words(player: Player) -> None:
     await _climb(player, "druid", 6)
-    asked = await player.denied("level_up", character="Vala")
+    asked = await player.asked("level_up", character="Vala")
     assert "- Elemental Fury: choose 1" in asked
     await player.begin(BROM | {"species": "goliath"})
-    asked = await player.denied("level_up", character="Brom")
+    asked = await player.asked("level_up", character="Brom")
     assert "1 for Goliath option, in `choices`, by name" in asked
 
 
 async def test_a_beast_made_by_magic_is_no_form(player: Player) -> None:
     await _climb(player, "druid", 7)
-    asked = await player.denied("level_up", character="Vala")
+    asked = await player.asked("level_up", character="Vala")
     offered = next(line for line in asked.splitlines() if "Beast form" in line)
     assert "giant-badger" in offered  # and at level 8 the flying ones too
     assert "giant-bat" in offered
@@ -895,11 +895,11 @@ def full_hp_in(text: str) -> int:
 async def test_a_fighter_takes_up_a_second_class(player: Player) -> None:
     kinds = [f"mastery:{weapon}" for weapon in ("longsword", "javelin", "pike", "maul")]
     await player.begin(BROM | {"choices": [*BROM["choices"], *kinds]})
-    refused = await player.denied("level_up", character="Brom", class_name="rogue")
+    asked = await player.asked("level_up", character="Brom", class_name="rogue")
     # SRD 5.2, Rogue as a new class: one skill, and what every Rogue 1 has.
-    assert "Skill proficiency (Rogue): choose 1" in refused
-    assert "Skill for Expertise (Rogue): choose 2" in refused
-    assert "Kind of weapon to master: choose 2" in refused
+    assert "Skill proficiency (Rogue): choose 1" in asked
+    assert "Skill for Expertise (Rogue): choose 2" in asked
+    assert "Kind of weapon to master: choose 2" in asked
     after = await player.play(
         "level_up",
         character="Brom",
@@ -923,9 +923,9 @@ async def test_a_fighter_takes_up_a_second_class(player: Player) -> None:
 async def test_a_new_wizard_starts_a_spellbook(player: Player) -> None:
     clever = BROM["ability_scores"] | {"int": 13}
     await player.begin(BROM | {"ability_scores": clever, "score_method": "rolled"})
-    refused = await player.denied("level_up", character="Brom", class_name="wizard")
+    asked = await player.asked("level_up", character="Brom", class_name="wizard")
     # A Wizard 1: three cantrips, six spells in the book, four prepared.
-    assert _asked(refused) == 3 + 6 + 4
+    assert _asked(asked) == 3 + 6 + 4
     book = ["shield", "sleep", "mage armor", "alarm", "grease", "thunderwave"]
     after = await player.play(
         "level_up",
@@ -961,6 +961,4 @@ async def test_a_second_subclass_is_refused(player: Player) -> None:
     await player.begin(BROM | {"class_levels": {"fighter": 5, "rogue": 2}})
     refused = await player.denied("level_up", character="Brom", class_name="rogue")
     assert "keeps one for each character" in refused
-    assert "asi:fighter:6" in await player.denied(
-        "level_up", character="Brom", class_name="fighter"
-    )
+    assert "asi:fighter:6" in await player.asked("level_up", character="Brom", class_name="fighter")

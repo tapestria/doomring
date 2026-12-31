@@ -6,6 +6,7 @@ The SDK leaves an argument that a tool doesn't have out without a word, so a mis
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 from collections.abc import Collection, Mapping
 from typing import Any
@@ -15,6 +16,8 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, InputRequiredResult
 from pydantic import BaseModel, BeforeValidator, ValidationError
+
+_LOGGER = logging.getLogger("glitnir_mcp")
 
 _MOST = 5
 _SHOULD = re.compile(r"^\w+ should ")
@@ -43,13 +46,21 @@ class CheckedServer(MCPServer[Any]):
         tool = next((tool for tool in await super().list_tools() if tool.name == name), None)
         known = arguments if tool is None else tool.input_schema.get("properties", {})
         if unknown := [each for each in arguments if each not in known]:
+            if tool is not None:
+                _log(name, "unknown")
             raise ToolError(f"{_unknown(name, unknown, known)} Nothing was done.")
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as exc:
             if not isinstance(exc.__cause__, ValidationError):
                 raise
+            _log(name, exc.__cause__.errors()[0]["type"])
             raise ToolError(f"{_wrong(exc.__cause__, arguments)}\nNothing was done.") from None
+
+
+def _log(tool: str, wrong: str) -> None:
+    """As ``server._logged`` does for a call that reaches its tool. What was given stays out."""
+    _LOGGER.info("tool=%s outcome=refused ms=0 why=argument:%s campaign=-", tool, wrong)
 
 
 def _unknown(tool: str, unknown: Collection[str], known: Collection[str]) -> str:

@@ -351,3 +351,53 @@ async def test_a_ranged_spell_beside_a_foe_has_disadvantage(player: Player, dice
     await turn_of(player, "Mira")
     text = await cast(player, "fire-bolt", "shrieker")
     assert "ranged attack next to an enemy" in text
+
+
+# ── hands and edges ──────────────────────────────────────────────────────────
+
+
+async def test_a_weapon_for_both_hands_waits_while_a_shield_is_worn(player: Player) -> None:
+    """SRD 5.2 Two-Handed: it "requires two hands when you attack with it"."""
+    armed = {**BROM, "equipment": ["longsword", "shield", "greatsword"]}
+    await player.begin(armed)
+    sheet = await player.play("get_campaign")
+    assert "Take both hands, so not with the Shield on: greatsword" in sheet
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
+    await turn_of(player, "Brom")
+    swing = {"action": "attack", "targets": ["shrieker"]}
+    assert "Shield" in await player.denied("fight_action", weapon="greatsword", **swing)
+    assert "Shield" in await player.denied(
+        "fight_action", weapon="longsword", two_handed=True, **swing
+    )
+    await player.play("fight_action", weapon="longsword", **swing)
+
+
+async def test_a_weapon_for_both_hands_works_without_a_shield(player: Player) -> None:
+    await player.begin({**BROM, "equipment": ["greatsword"]})
+    assert "Take both hands" not in await player.play("get_campaign")
+    await player.play("start_fight", monsters=[SHRIEKER], distance_ft=5, map="open-field")
+    await turn_of(player, "Brom")
+    await player.play("fight_action", action="attack", weapon="greatsword", targets=["shrieker"])
+
+
+async def test_a_shove_that_stops_at_an_edge_says_so(player: Player, dice: Dice) -> None:
+    """The two stand side by side on the bridge, so straight behind the commoner is the gorge."""
+    for seed in range(1, 40):
+        dice(seed)
+        await player.begin(BROM)
+        await player.play("start_fight", monsters=["commoner"], map="gorge-bridge")
+        text = await turn_of(player, "Brom")
+        await player.play("fight_action", action="move", cell="11,9")
+        await player.play("fight_action", action="end_turn")
+        text = await turn_of(player, "Brom")
+        x, y = map(int, re.search(r"- Commoner 1[^\n]*? at (\d+),(\d+)", text).groups())
+        if not (11 <= x <= 14 and y in (8, 9)):
+            continue
+        await player.play("fight_action", action="move", cell=f"{x},{17 - y}")
+        text = await player.play("fight_action", action="shove", push=True, targets=["commoner"])
+        if "fails" in text:
+            break
+    assert (
+        "Commoner 1 isn't pushed: the way straight behind it isn't free, or there is an edge."
+        in text
+    )

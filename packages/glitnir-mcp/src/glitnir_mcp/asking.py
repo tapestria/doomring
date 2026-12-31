@@ -199,7 +199,7 @@ def _offer_scores(
 ) -> str:
     if method in ("rolled", "house rule"):
         order = ", ".join(name.title() for name in priority(class_slug))
-        rolls = " Each is a roll_dice of 4d6kh3." if method == "rolled" else ""
+        rolls = " roll_dice makes them: 4d6kh3, 6 `times`." if method == "rolled" else ""
         return (
             f"Next are the ability scores.{rolls}\n{_SUGGESTED}, from the highest to the lowest: "
             f"{order}. {again}."
@@ -218,7 +218,8 @@ def _offer_scores(
         f"{_SUGGESTED}: {method}, {values}{increases}.\n"
         f"As arguments: {json.dumps(answer)}\n"
         "A player who wants to make their own has the standard array "
-        f"({', '.join(map(str, _ARRAY))}), point buy, or rolls with roll_dice 4d6kh3. {again}."
+        f"({', '.join(map(str, _ARRAY))}), point buy, or roll_dice "
+        f"with 4d6kh3, 6 `times`. {again}."
     )
 
 
@@ -645,6 +646,9 @@ def after_saving(character: Character, notes: Sequence[str]) -> str:
     lines += question.extra
     if later:
         lines.append(f"Open after that: {'; '.join(q.title for q in later)}.")
+    if any(q.title.startswith("Skill proficiency") for q in open_ones):
+        have = ", ".join(sorted(map(str, roster.derive(character.build).skill_proficiencies)))
+        lines += [f"Skills they have already, not to choose again: {have}."] if have else []
     answers, without = all_suggested(character)
     # The equipment isn't written out above, so the ready call is where it is.
     if answers and (later or question.key == "kit"):

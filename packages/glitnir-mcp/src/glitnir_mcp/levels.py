@@ -62,6 +62,10 @@ _SWAP_CANTRIPS = frozenset({"bard", "cleric", "druid", "sorcerer", "warlock"})
 _SWAP_SPELLS = frozenset({"bard", "sorcerer", "warlock"})
 
 
+class AskFirst(Exception):  # noqa: N818  # nothing went wrong
+    """The choices a level brings, for the player to make. Nothing was changed."""
+
+
 @dataclass(frozen=True)
 class _Open:
     """A choice to make now, and how many more an earlier level left open."""
@@ -85,7 +89,7 @@ def level_up(
     house_rule: str | None,
     rng: random.Random,
 ) -> str:
-    """Give the character its next level, or say what must be chosen first."""
+    """Give the character its next level. Raises ``AskFirst`` while a choice is missing."""
     if campaign.fight is not None:
         raise GameError("Nobody gains a level during a fight. Finish it, or call end_fight, first.")
     saved = campaign.character(character)
@@ -324,7 +328,7 @@ def _check(
     subclass_missing: bool,
     allowed: bool,
 ) -> list[str]:
-    """Refuse a level with a choice missing, or with one it doesn't bring unless a
+    """Ask for a choice that is missing. Refuse one that the level doesn't bring, unless a
     house rule has ``allowed`` it. Returns those. ``bare`` is the level with nothing
     chosen."""
     # The narrowest first: they are the ones to ask for when a choice is missing.
@@ -354,9 +358,8 @@ def _check(
         if choice in chosen.choices
     ]
     if subclass_missing or unnamed or any(opening.due for opening in missing):
-        raise GameError(
-            _ask(who, level, missing, subclass_missing=subclass_missing, unnamed=unnamed)
-        )
+        asked = _ask(who, level, missing, subclass_missing=subclass_missing, unnamed=unnamed)
+        raise AskFirst(f"Nothing is saved yet. {asked}")
     return extra
 
 
@@ -815,4 +818,4 @@ def _unkept(build: BuildRequest, level: Level, features: list[str]) -> list[str]
     return [*(text for slug, text in _UNKEPT.items() if slug in features), *proficiencies]
 
 
-__all__ = ["MAX_LEVEL", "casting_clash", "level_up", "multiclass_gap"]
+__all__ = ["MAX_LEVEL", "AskFirst", "casting_clash", "level_up", "multiclass_gap"]

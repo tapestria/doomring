@@ -60,8 +60,8 @@ from glitnir_mcp.actions import Action, Request, why_not_in_a_fight
 from glitnir_mcp.allowance import Allowance
 from glitnir_mcp.arguments import CheckedServer, only_known
 from glitnir_mcp.campaign import MAX_LIVING, MAX_NPCS, Attitude, Campaign, Npc, ScoreMethod
-from glitnir_mcp.dice import new_rng, roll
-from glitnir_mcp.errors import GameError, where
+from glitnir_mcp.dice import new_rng, roll_each
+from glitnir_mcp.errors import GameError, reason_for, where
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import MAP_TOOLS, MapRefusedError, MapServer
 from glitnir_mcp.maps import MapName, list_maps
@@ -209,11 +209,12 @@ def _logged[**P, R](tool: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]
     async def call(*args: P.args, **kwargs: P.kwargs) -> R:
         began = time.perf_counter()
         outcome = "failed"
+        why = ""
         answering.begin(tool.__name__, kwargs)
         try:
             text = await _to_its_end(tool, *args, **kwargs)
         except GameError as exc:
-            outcome = "refused"
+            outcome, why = "refused", f" why={reason_for(exc)}"
             raise ToolError(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001  # the SDK would log its message
             _LOGGER.error("tool=%s crashed: %s", tool.__name__, where(exc))  # noqa: TRY400  # the message stays out
@@ -227,10 +228,11 @@ def _logged[**P, R](tool: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]
         finally:
             code = kwargs.get("campaign")
             _LOGGER.info(
-                "tool=%s outcome=%s ms=%d campaign=%s",
+                "tool=%s outcome=%s ms=%d%s campaign=%s",
                 tool.__name__,
                 outcome,
                 (time.perf_counter() - began) * 1000,
+                why,
                 code_key(code)[:8] if isinstance(code, str) else "-",
             )
 
@@ -883,7 +885,9 @@ class _Tools:
         subclass: Annotated[_NAME | None, Field(description="At class level 3.")] = None,
         choices: Annotated[
             list[Annotated[str, Field(max_length=200)]] | None,
-            Field(description="The new picks, written as the refusal shows them.", max_length=40),
+            Field(
+                description="The new picks, written as the first reply shows them.", max_length=40
+            ),
         ] = None,
         spells: Annotated[
             list[_NAME] | None,
@@ -918,23 +922,26 @@ class _Tools:
         ] = None,
     ) -> str:
         """Raise a character by one level. Belongings, money, wounds, spent slots and uses stay as
-        they are. When the level brings choices, the first call is refused and lists each one with
-        its options for the player, and what they may swap. The next call gives them all. Not
+        they are. When the level brings choices, the first call changes nothing and lists each one
+        with its options for the player, and what they may swap. The next call gives them all. Not
         during a fight."""
         row = self._open(campaign)
-        text = levels.level_up(
-            row.campaign,
-            character,
-            class_name=class_name,
-            subclass=subclass,
-            choices=choices or [],
-            spells=spells or [],
-            book=spellbook or [],
-            swaps=swaps or {},
-            hit_points=hit_points,
-            house_rule=house_rule,
-            rng=new_rng(),
-        )
+        try:
+            text = levels.level_up(
+                row.campaign,
+                character,
+                class_name=class_name,
+                subclass=subclass,
+                choices=choices or [],
+                spells=spells or [],
+                book=spellbook or [],
+                swaps=swaps or {},
+                hit_points=hit_points,
+                house_rule=house_rule,
+                rng=new_rng(),
+            )
+        except levels.AskFirst as asked:
+            return str(asked)
         self._store.save(row)
         return text
 
@@ -1065,15 +1072,23 @@ class _Tools:
     async def roll_dice(
         self,
         dice: Annotated[
-            _DICE, Field(description="Such as 2d6+3, d20 or 4d6kh3 (keep the 3 highest).")
+            _DICE,
+            Field(
+                description="Such as 2d6+3, d20 or 4d6kh3 (keep the 3 highest). Several rolls: "
+                "`d20+5, 1d8+3`."
+            ),
         ],
+        times: Annotated[
+            int, Field(description="Make the roll so many times, such as 6.", ge=1, le=20)
+        ] = 1,
         reason: Annotated[str | None, Field(max_length=120)] = None,
     ) -> str:
         """Roll dice for what the other tools don't roll: a random table, ability scores, a check
         with a tool."""
-        rolled = roll(dice, new_rng())
+        rolls = roll_each(dice, times, new_rng())
         label = f"{sanitize_name(reason, 120)}: " if reason else ""
-        return f"{label}{rolled.total} = {rolled.working}"
+        said = "\n".join(f"{rolled.total} = {rolled.working}" for rolled in rolls)
+        return f"{label.rstrip()}\n{said}" if label and len(rolls) > 1 else f"{label}{said}"
 
     # ── between fights ───────────────────────────────────────────────────────
 
