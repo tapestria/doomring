@@ -39,7 +39,6 @@ async def no_cast(player: Player, spell: str, *targets: str, **rest: Any) -> str
 @pytest.mark.parametrize(
     ("spell", "targets", "option", "left_to_do"),
     [
-        ("mirror-image", [], None, "Duplicate A, Duplicate B and Duplicate C do"),
         ("darkvision", ["Mira"], None, "what Darkvision does to the senses"),
         ("hex", ["Ogre"], "Strength", "what Hexed Strength does to ability checks"),
         ("call-lightning", ["Ogre"], None, "what it does after this turn"),
@@ -67,7 +66,15 @@ async def test_what_a_spell_leaves_to_the_table_is_told(
 
 @pytest.mark.parametrize(
     ("spell", "targets"),
-    [("hunters-mark", ["Ogre"]), ("bless", ["Mira"]), ("scorching-ray", ["Ogre"])],
+    [
+        ("hunters-mark", ["Ogre"]),
+        ("bless", ["Mira"]),
+        ("scorching-ray", ["Ogre"]),
+        ("blur", []),
+        ("mirror-image", []),
+        ("vicious-mockery", ["Ogre"]),
+        ("protection-from-evil-and-good", ["Mira"]),
+    ],
 )
 async def test_a_spell_the_engine_plays_whole_needs_no_notice(
     player: Player, dice: Dice, spell: str, targets: list[str]

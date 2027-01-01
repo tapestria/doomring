@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Over HTTP, a call that was saved before the server was killed, but whose reply never went out, no
   longer counts twice when the assistant makes it again: an attack, a payment, a used potion. The next
   call for the campaign does nothing and says which one counted.
+- Fights play Blur, Mirror Image, Vicious Mockery and Protection from Evil and Good, and no longer
+  leave them to the table.
 
 ## [0.18.0]
 

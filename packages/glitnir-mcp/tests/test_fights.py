@@ -215,24 +215,20 @@ async def test_a_long_casting_is_refused_and_a_silent_spell_gives_its_text(
 async def test_an_effect_the_engine_only_names_comes_with_its_text(
     player: Player, dice: Dice
 ) -> None:
-    bard = MIRA | {
-        "class_levels": {"bard": 5},
-        "subclass": "lore",
-        "spells": ["vicious mockery", "sleep"],
-    }
-    await player.begin(bard)
+    await player.begin(MIRA | {"spells": ["chill touch"]})
     for seed in range(5, 30):
         dice(seed)
-        await player.play("start_fight", monsters=["zombie"], distance_ft=30, map="open-field")
+        await player.play("start_fight", monsters=["zombie"], distance_ft=5, map="open-field")
         text = await player.play(
-            "fight_action", action="cast_spell", spell="vicious mockery", targets=["zombie"]
+            "fight_action", action="cast_spell", spell="chill touch", targets=["zombie"]
         )
         await player.play("end_fight")
-        assert ("Mocked takes effect" in text) == ("doesn't work out what Mocked does" in text)
-        if "Mocked" in text:
-            assert "Disadvantage on the next attack roll" in text
+        named = "doesn't work out what Blocked Healing does" in text
+        assert ("Blocked Healing takes effect" in text) == named
+        if named:
+            assert "can't regain Hit Points" in text
             return
-    raise AssertionError("the zombie never failed its save")
+    raise AssertionError("the spell never hit the zombie")
 
 
 async def test_what_must_be_aimed_is_not_spent_on_nobody(player: Player, dice: Dice) -> None:

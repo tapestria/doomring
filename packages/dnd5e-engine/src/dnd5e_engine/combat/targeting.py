@@ -944,8 +944,12 @@ def _pierces_invisibility(live: _LiveCombat, viewer: Combatant, target: Combatan
     visibility maps). Anybody pierces the condition of a creature that a spell
     outlines (``_is_outlined``).
     """
-    if _is_outlined(live, target):
-        return True
+    return _is_outlined(live, target) or _perceives_beyond_sight(live, viewer, target)
+
+
+def _perceives_beyond_sight(live: _LiveCombat, viewer: Combatant, target: Combatant) -> bool:
+    """Whether ``viewer`` perceives ``target`` with Blindsight or Truesight, which neither the
+    Invisible condition nor Blur deceives."""
     target_zone = live.actor_zone.get(target.entity_id)
     if target_zone is None:
         return False

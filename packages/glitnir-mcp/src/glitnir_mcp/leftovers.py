@@ -9,7 +9,11 @@ from typing import Any
 
 from dnd5e_engine import CombatEvent, PlayerIntent, later_activities, unread_changes
 from dnd5e_engine.activities.conjuration import CONSTRUCTS
-from dnd5e_engine.activities.effects import opens_to_attack, takes_invisibility_away
+from dnd5e_engine.activities.effects import (
+    opens_to_attack,
+    spoils_next_attack,
+    takes_invisibility_away,
+)
 from dnd5e_engine.activities.teleport import TELEPORT_SPELLS
 from dnd5e_engine.events import (
     ConditionApplied,
@@ -318,15 +322,20 @@ def _changes_nothing(event: CombatEvent) -> bool:
     return event.type in NO_EFFECT
 
 
+# What the engine plays by the spell alone: nothing in its effect says what it does.
+_KNOWN_BY_SPELL = frozenset({"blur", "death-ward", "protection-from-evil-and-good"})
+
+
 def _only_a_name(effect: ActiveEffect) -> bool:
     real = srd.library().list_conditions()
     spell = effect.source.id if effect.source and effect.source.kind == "spell" else ""
     return (
         not effect.changes
-        and spell != "death-ward"
+        and spell not in _KNOWN_BY_SPELL
         and effect.name.lower() != BURNING
         and not _hits_harder(spell)
         and not opens_to_attack(effect)
+        and not spoils_next_attack(effect)
         and not takes_invisibility_away(effect)
         and not effect.flags.get("concentration_anchor")
         and not effect.flags.get("sacred_weapon")

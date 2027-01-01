@@ -296,6 +296,10 @@ def build_activity_context(
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] | None = None,
     hunted_ids: frozenset[str] = frozenset(),
     shown_up_by: dict[str, str] | None = None,
+    blurred_ids: frozenset[str] = frozenset(),
+    warded_ids: frozenset[str] = frozenset(),
+    duplicates: dict[str, int] | None = None,
+    next_attack_spoiled_by: tuple[str, ...] = (),
     settled_saves: dict[str, tuple[bool, str]] | None = None,
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
@@ -668,6 +672,10 @@ def build_activity_context(
         on_hit_extra_damage=on_hit_extra_damage or {},
         hunted_ids=hunted_ids,
         shown_up_by=shown_up_by or {},
+        blurred_ids=blurred_ids,
+        warded_ids=warded_ids,
+        duplicates=duplicates or {},
+        next_attack_spoiled_by=next_attack_spoiled_by,
         settled_saves=settled_saves or {},
         spell_book=spell_book,
         scale_values=scale_values or {},

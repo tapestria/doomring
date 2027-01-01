@@ -146,6 +146,36 @@ def shows_up(effect: ActiveEffect, *, seen: bool = True) -> str:
     return _SHOWS_UP.get(spell, "") if seen or spell != "faerie-fire" else ""
 
 
+#: SRD 5.2 Protection from Evil and Good: "protected against creatures that are Aberrations,
+#: Celestials, Elementals, Fey, Fiends, or Undead".
+_WARDED_FROM: Final = frozenset({"aberration", "celestial", "elemental", "fey", "fiend", "undead"})
+#: "The target also can't be possessed by or gain the Charmed or Frightened conditions from
+#: them."
+_WARDED_CONDITIONS: Final = frozenset({"charmed", "frightened"})
+
+
+def spoils_next_attack(effect: ActiveEffect) -> str:
+    """The spell of ``effect`` that gives its bearer Disadvantage on the next attack roll it
+    makes, or "". That roll ends the effect."""
+    return "Vicious Mockery" if _spell_of(effect) == "vicious-mockery" else ""
+
+
+def blurs(effect: ActiveEffect) -> bool:
+    """SRD 5.2 Blur: "any creature has Disadvantage on attack rolls against you"."""
+    return _spell_of(effect) == "blur"
+
+
+def is_duplicate(effect: ActiveEffect) -> bool:
+    """Whether ``effect`` is one of the three illusory duplicates of Mirror Image."""
+    return _spell_of(effect) == "mirror-image"
+
+
+def wards_from(effect: ActiveEffect, creature_type: str) -> bool:
+    """Whether ``effect`` protects its bearer from creatures of that type (Protection from
+    Evil and Good)."""
+    return _spell_of(effect) == "protection-from-evil-and-good" and creature_type in _WARDED_FROM
+
+
 def takes_invisibility_away(effect: ActiveEffect) -> bool:
     """Whether the bearer of ``effect`` has nothing from the Invisible condition."""
     return _spell_of(effect) in _NEVER_UNSEEN
@@ -162,7 +192,9 @@ def hides_until_it_acts(effect: ActiveEffect) -> bool:
     )
 
 
-def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[str] = ()) -> bool:
+def is_condition_immune(
+    target: Combatant, condition: str, *, imposed: Iterable[str] = (), warded: bool = False
+) -> bool:
     """SRD 5.2 §Immunity: "If you have Immunity to a damage type or a
     condition, it doesn't affect you in any way." A target immune to
     ``condition`` never has it attach.
@@ -172,7 +204,8 @@ def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[
     (``rules.conditions.granted_condition_immunities``: Petrified grants
     Poisoned). ``imposed`` names the other conditions arriving with this one
     (one effect's statuses), so an effect that both petrifies and poisons
-    leaves its target Petrified only.
+    leaves its target Petrified only. ``warded``: Protection from Evil and Good keeps the
+    target from the creature the condition comes from (``wards_from``).
 
     The one gate every action or effect that applies a condition consults: the
     effect-status riders below, ``activities/mastery.py``'s Topple, the
@@ -180,7 +213,7 @@ def is_condition_immune(target: Combatant, condition: str, *, imposed: Iterable[
     (Grapple, Shove, Hide). A save that comes first (Topple's, a grapple's)
     still rolls; only the condition is withheld.
     """
-    if condition in target.condition_immunities:
+    if condition in target.condition_immunities or (warded and condition in _WARDED_CONDITIONS):
         return True
     held = [ac.condition for ac in target.conditions]
     # A status the target is immune to never lands, so it grants nothing.
@@ -436,7 +469,8 @@ def apply_activity_effects(
                 # ``target`` is the creature as this activity began, so a
                 # Petrified an earlier rider landed doesn't shield a later
                 # rider's Poisoned; no activity carries both riders.
-                if is_condition_immune(target, status, imposed=pe.statuses):
+                warded = target.entity_id in ctx.warded_ids
+                if is_condition_immune(target, status, imposed=pe.statuses, warded=warded):
                     _LOGGER.info(
                         "condition_immune_suppressed status=%s target_id=%s",
                         status,
@@ -455,9 +489,13 @@ def apply_activity_effects(
 
 __all__ = [
     "HP_MAX_KEY",
+    "blurs",
     "hides_until_it_acts",
+    "is_duplicate",
     "opens_to_attack",
     "passive_effect_to_active_effect",
     "shows_up",
+    "spoils_next_attack",
     "takes_invisibility_away",
+    "wards_from",
 ]

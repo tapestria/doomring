@@ -281,6 +281,7 @@ def _friendly_attack_rolled(e: Any, names: dict[str, str]) -> str:
     attacker = names.get(e.attacker_id, e.attacker_id)
     target = names.get(e.target_id, e.target_id)
     result = "crit" if e.is_crit and e.is_hit else ("hit" if e.is_hit else "miss")
+    result = "hits a duplicate" if e.hit_duplicate else result
     return f"{attacker} attacks {target} — {e.roll_total} vs AC: {result}"
 
 

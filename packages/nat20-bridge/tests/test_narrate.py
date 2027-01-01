@@ -675,3 +675,18 @@ def test_damage_from_graze_says_so() -> None:
         source_id="mastery:graze",
     )  # fmt: skip
     assert narrate([grazed], NAMES) == "Goblin 1 takes 3 slashing damage from Graze."
+
+
+def test_a_hit_on_a_duplicate_is_no_miss() -> None:
+    """SRD 5.2 Mirror Image: "one of the duplicates is hit instead of you"."""
+    event = AttackRolled(
+        attacker_id="mon:gob-1",
+        target_id="char:elara",
+        roll_total=18,
+        advantage="normal",
+        is_crit=False,
+        is_hit=False,
+        duplicate_dice=[2, 5, 1],
+        hit_duplicate=True,
+    )
+    assert narrate([event], NAMES) == "Goblin 1 attacks Elara: rolls 18, hits a duplicate instead."

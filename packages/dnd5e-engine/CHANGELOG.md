@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GM makes a single roll". Those are encounter members with `initiative=None`, the same
   `monster_template_slug` and `side`, and the same way to roll. A fight with such a group rolls other
   dice than before with the same seed.
+- Four spells whose effect did nothing play by their text. Blur gives attack rolls against the caster
+  Disadvantage, but those of a creature that perceives them with Blindsight or Truesight. A hit on a
+  creature with Mirror Image rolls a d6 for each duplicate left, and one of them can take it:
+  `AttackRolled.duplicate_dice` and `hit_duplicate` tell, and `is_hit` is False then. Vicious Mockery
+  spoils the next attack roll its target makes. Protection from Evil and Good gives the six types
+  Disadvantage, and they can't charm or frighten its target. Blur needs the data of the same release.
 
 ## [0.15.0]
 

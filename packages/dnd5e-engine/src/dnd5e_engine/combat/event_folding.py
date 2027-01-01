@@ -34,8 +34,10 @@ from dnd5e_engine.activities.effects import (
     effect_id_from_name,
     hides_until_it_acts,
     is_condition_immune,
+    is_duplicate,
     opens_to_attack,
     passive_effect_to_active_effect,
+    spoils_next_attack,
 )
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
@@ -46,9 +48,11 @@ from dnd5e_engine.combat.effect_projection import (
     _avoided_with_advantage,
     _build_hydration_payload,
     _hp_max_raise,
+    _is_warded,
     _on_hit_extra_damage,
     _save_entry,
     _shown_up_by,
+    _what_wards,
 )
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat, _OpenHit, _Volley
@@ -276,6 +280,7 @@ def _attacker_context_kwargs(
         "on_hit_extra_damage": _on_hit_extra_damage(live, current),
         "hunted_ids": _marked_by(live, current.entity_id, _HUNTERS_MARK),
         "shown_up_by": _shown_up_by(live, current, target_list),
+        **_what_wards(live, current, target_list),
         "passive_damage_modifiers": payload["passive_damage_modifiers"],
         "save_modifiers": payload["save_modifiers"],
         "check_modifiers": payload["check_modifiers"],
@@ -420,7 +425,8 @@ def _impose_action_condition(
     ):
         return False
     statuses = cast(list[ConditionType], [given.condition, *given.with_it])
-    if is_condition_immune(target, given.condition, imposed=statuses):
+    warded = _is_warded(live, target, _find_combatant(live, source_id))
+    if is_condition_immune(target, given.condition, imposed=statuses, warded=warded):
         return False
     if given.condition == "grappled":
         return _hold(live, source_id, target, action, given, statuses)
@@ -454,7 +460,7 @@ def _impose_action_condition(
     ]
     _emit(live, EffectApplied(effect=effect))
     for condition in statuses:
-        if not is_condition_immune(target, condition, imposed=statuses):
+        if not is_condition_immune(target, condition, imposed=statuses, warded=warded):
             _emit(live, ConditionApplied(target_id=target_id, condition=condition))
     if given.lasts == "source_turn_start":
         live.reaction_effects_pending_expiry.setdefault(source_id, []).append(identity)
@@ -1100,9 +1106,7 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     _show_who_acted(live, event, dealer_id)
 
     if isinstance(event, (AttackRolled, SaveRolled, ConcentrationCheck)):
-        for effect in list(live.active_effects.get(event.target_id, [])):
-            if _ends_with(event, effect):
-                _expire_effect(live, effect, "expended")
+        _end_what_the_roll_ends(live, event)
         return
 
     if isinstance(event, TurnStarted):
@@ -1221,6 +1225,24 @@ def _note_what_a_roll_ends(live: _LiveCombat, target_id: str) -> None:
         sundered_by,
     ):
         _update_combatant(live, target_id, lit_by_guiding_bolt=lit, sundered_by=sundered_by)
+
+
+def _end_what_the_roll_ends(
+    live: _LiveCombat, event: AttackRolled | SaveRolled | ConcentrationCheck
+) -> None:
+    """End what was for this one roll alone, and the duplicate that an attack hit."""
+    for effect in list(live.active_effects.get(event.target_id, [])):
+        if _ends_with(event, effect):
+            _expire_effect(live, effect, "expended")
+    if not isinstance(event, AttackRolled):
+        return
+    for effect in list(live.active_effects.get(event.attacker_id, [])):
+        if spoils_next_attack(effect):
+            _expire_effect(live, effect, "expended")
+    if event.hit_duplicate:
+        for duplicate in filter(is_duplicate, list(live.active_effects.get(event.target_id, []))):
+            _expire_effect(live, duplicate, "expended")
+            break
 
 
 def _spend_attack_roll_marks(live: _LiveCombat, event: AttackRolled) -> None:
@@ -1901,6 +1923,8 @@ def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
         existing_keys = {(ac.condition, ac.source_effect_id) for ac in target_combatant.conditions}
         new_conditions = list(target_combatant.conditions)
         dirty = False
+        source = _find_combatant(live, _origin_entity(applied.origin) or "")
+        warded = _is_warded(live, target_combatant, source)
         for status in sorted(applied.statuses):
             # SRD §Condition Immunity — an immune target never acquires the
             # condition. ``activities/effects.py::apply_activity_effects``
@@ -1917,7 +1941,9 @@ def _emit_apply_effect_applied(live: _LiveCombat, event: EffectApplied) -> None:
             # NAME is already held — being already Paralyzed grants no
             # immunity to Paralyzed, so a second genuine source must still
             # clear this gate on its own.
-            if is_condition_immune(target_combatant, status, imposed=applied.statuses):
+            if is_condition_immune(
+                target_combatant, status, imposed=applied.statuses, warded=warded
+            ):
                 _LOGGER.info(
                     "condition_immune_not_folded status=%s target_id=%s",
                     status,

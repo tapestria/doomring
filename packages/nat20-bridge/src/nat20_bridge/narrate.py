@@ -166,6 +166,8 @@ def _fmt_attack_rolled(e: Any, names: dict[str, str]) -> str:
         outcome = "CRITS"
     elif e.is_hit:
         outcome = "hits"
+    elif getattr(e, "hit_duplicate", False):
+        outcome = "hits a duplicate instead"
     else:
         outcome = "misses"
         cover = _COVER.get(getattr(e, "target_cover", "none"))
