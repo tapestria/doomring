@@ -1980,7 +1980,9 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   of Useful Items and Sphere of Annihilation. Some keep a part of their table in
   activities or effects, such as the damage types of Resistance and the sizes
   of the Carpet, but not the whole. Prismatic Spray, Prismatic Wall and the Wand
-  of Wonder have rows of their own.
+  of Wonder have rows of their own. The Belt of Giant Strength has no link
+  either: only the hill and storm belts are in the dataset, and the frost,
+  stone, fire and cloud ones (Strength 23, 23, 25 and 27) are missing.
   (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/confusion.json`, `reincarnate.json`,
   `packages/dnd5e-srd-data/tools/translators/`)
 
