@@ -101,8 +101,7 @@ and at the top of the test: markup, cross-references, and values that an entry o
 has where the SRD has a table.
 
 
-That finds words too many. What is missing or has another number is found by
-`tests/test_stat_block_headers.py`, for the numbers at the head of a stat block, and by
-`packages/glitnir-mcp/tests/test_entries_against_the_srd.py`, which compares each act of a monster
-and each entry that the server shows with its whole passage in these files. The differences that
-someone has looked at are in `known_differences.json` beside it.
+That finds words too many. For the numbers at the head of a stat block,
+`tests/test_stat_block_headers.py` also finds what is missing or has another number. No test in
+this repository compares a whole passage of these files with its entry, so text that is missing or
+cut short elsewhere can pass.

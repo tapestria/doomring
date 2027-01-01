@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes dnd5e-srd-data, dnd5e-engine and nat20-bridge to PyPI via OIDC
-# Trusted Publishing (no stored tokens); glitnir-mcp is not published. Fires
+# Trusted Publishing (no stored tokens). Fires
 # when a GitHub Release is published; tag the release `v<version>` matching
 # the packages' pyproject versions.
 #

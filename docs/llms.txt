@@ -10,17 +10,16 @@
 
 The PyPI packages are `dnd5e-engine` and `dnd5e-srd-data`. The name comes from Old Norse
 domhringr, the ring of judgment of a Norse court. Glitnir (https://glitnir.tapestria.quest/)
-is a separate name: the toolkit for AI chat apps built on Doomring.
+is a separate name: the toolkit for AI chat apps built on Doomring. Its server isn't
+open source. https://glitnir.tapestria.quest/play/ says how to connect.
 
-Four packages in one uv workspace. The first three are released together:
+Three packages in one uv workspace, released together:
 
 - `dnd5e-engine` — the rules engine (combat loop, checks, effects, grid).
 - `dnd5e-srd-data` — the CC-BY-4.0 SRD 5.2 content corpus, a typed
   Foundry-aligned dataset loaded via `BundledAssetLoader`.
 - `nat20-bridge` — a localhost HTTP sidecar that puts the engine behind a
   JSON API for non-Python clients.
-- `glitnir-mcp`: the server of Glitnir, an MCP rules referee for AI chat apps.
-  Used as a hosted service: https://glitnir.tapestria.quest/play/ says how to connect.
 
 Core public API (`dnd5e_engine.__all__`):
 
