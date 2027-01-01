@@ -104,4 +104,5 @@ has where the SRD has a table.
 That finds words too many. For the numbers at the head of a stat block,
 `tests/test_stat_block_headers.py` also finds what is missing or has another number. No test in
 this repository compares a whole passage of these files with its entry, so text that is missing or
-cut short elsewhere can pass.
+cut short elsewhere can pass. Some of what is missing is known: BACKLOG.md, "Shipped prose
+quality", names the entries that hold a table of the SRD only as a link.

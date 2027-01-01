@@ -53,7 +53,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
   without Trace), a Fly, Climb or Swim Speed, senses,
   immunity to conditions.
-  Haste's additional action has no change at all.
+  Haste's additional action has no change at all. Nor has Foresight's effect one
+  for attack rolls or Death Saving Throws: neither the target's Advantage on them
+  nor the Disadvantage on attacks against it is played.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
 - **Repelling Blast pushes once all beams are rolled, and the whole 10 feet (2026-12-27).**
   SRD 5.2: "When you hit a Large or smaller creature with that cantrip, you can push the
@@ -1968,6 +1970,19 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   effective block but leaves `type` as shipped. Resolving it changes bytes on
   every inheriting activity — do it as its own regen PR.
   (`packages/dnd5e-srd-data/tools/translators/foundry.py::_effective_activation`)
+- **Some entries hold a table of the SRD only as a link (2027-01-01).** The
+  description has an `@Embed[…]` where the table stands, and the dataset has no
+  such table: Confusion, Reincarnate, Ammunition of Slaying, Amulet of the
+  Planes, Apparatus of the Crab, the Armor, Potion and Ring of Resistance, Bag
+  of Beans, Bag of Tricks, Candle of Invocation, Carpet of Flying, Deck of
+  Illusions, Efreeti Bottle, Feather Token, Hat of Many Spells, Horn of
+  Valhalla, Manual of Golems, Mysterious Deck, Necklace of Prayer Beads, Robe
+  of Useful Items and Sphere of Annihilation. Some keep a part of their table in
+  activities or effects, such as the damage types of Resistance and the sizes
+  of the Carpet, but not the whole. Prismatic Spray, Prismatic Wall and the Wand
+  of Wonder have rows of their own.
+  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/confusion.json`, `reincarnate.json`,
+  `packages/dnd5e-srd-data/tools/translators/`)
 
 ## What the head of a stat block has no field for (2026-12-24)
 
