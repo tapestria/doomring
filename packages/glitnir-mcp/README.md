@@ -982,6 +982,15 @@ changed entries again. The first time it downloads that model, 436 MB.
 The workflow "MCP Registry", started by hand, publishes it. A published version can't be changed, so set
 its `version` to the one the hosted server runs, and start the workflow after that server is updated.
 
+### Test server
+
+For the maintainers: push a branch to `test`, and it runs on a test server a few minutes later, to try
+in a chat app before players get it. It has campaigns of its own.
+
+```bash
+git push -f origin my-branch:test
+```
+
 ### Search model
 
 ```bash
