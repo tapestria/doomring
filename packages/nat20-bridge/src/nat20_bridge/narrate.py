@@ -121,6 +121,9 @@ def _fmt_intent_submitted(e: Any, names: dict[str, str]) -> str:
         return f"{who} takes the Help action on {_who(e.target_id, names)}."
     if e.intent_type == "pass":
         return f"{who} passes the turn."
+    if e.intent_type in ("don_shield", "doff_shield"):
+        verb = "puts on" if e.intent_type == "don_shield" else "takes off"
+        return f"{who} {verb} {_title(e.item_id, names)}."
     said = _INTENTS.get(e.intent_type)
     return f"{who} {said}." if said else f"{who} attempts {_label(e.intent_type)}."
 

@@ -316,6 +316,15 @@ def _as_now(hero: Character, campaign: Campaign, battle: Battle | None) -> Creat
     return _hero(hero)
 
 
+def bonuses(character: Character) -> tuple[dict[str, int], dict[str, int]]:
+    """What is added to each saving throw, by the ability's full name, and to each skill check."""
+    who = _hero(character)
+    return (
+        {name: _modifier(who, _asked("saving_throw", name)) for name in ABILITY_ALIASES.values()},
+        {skill: _modifier(who, _asked("skill", skill)) for skill in SKILL_ABILITIES},
+    )
+
+
 def _hero(character: Character) -> Creature:
     sheet = sheet_of(character)
     share = {

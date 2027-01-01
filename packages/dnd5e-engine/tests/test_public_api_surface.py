@@ -37,6 +37,7 @@ TOP_LEVEL = {
     "LootDrop",
     "PartyMemberSpec",
     "CastOption",
+    "Defenses",
     "PlayerIntent",
     "ReactionOffer",
     "RecoveryPeriod",

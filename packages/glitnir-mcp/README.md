@@ -48,6 +48,8 @@ Notes on working on the code are under [Development](#development).
 | `end_fight` | Closes a fight that the foes flee or give up |
 | `make_ruling` | Changes a creature by the assistant's own decision. A last resort: see [Rulings](#rulings) |
 
+One more, `show_table`, is for [the card in the chat](#the-card-in-the-chat) alone.
+
 Six more are for battle maps. The hosted service doesn't offer them yet:
 
 | Tool | What it does |
@@ -524,6 +526,21 @@ Whoever watches sees what the page shows and nothing else: no Armor Class, no Hi
 stat blocks, secrets, rulings, campaign code or account. The link can't be used to play. It ends when
 the campaign or the account is deleted.
 
+### The card in the chat
+
+An app that shows [MCP Apps](https://modelcontextprotocol.io/extensions/apps) has the fight in the chat
+itself: a card with the map, and a tab with the sheet of each hero. Other apps show the text and the link
+alone.
+
+- It opens when a fight starts, when a turn has ended and with `get_campaign`. After any other
+  `fight_action` it is one line, which opens when it is pressed. In a chat that is opened again, only the
+  newest opens by itself.
+- It tells what the page tells: no foe that the heroes can't see, and nothing of the game master's.
+- It is to look at. What a hero does is said in the chat.
+- It is one HTML file, the resource `ui://glitnir/table.html`. It gets what it shows from the tool
+  `show_table`, which is marked for the card alone, and loads nothing but the maps' pictures from this
+  server's own address.
+
 ## Places in a fight
 
 `fight_action` takes a `cell`, column and row, for what goes to a place:
@@ -572,7 +589,8 @@ or an Unarmed Strike. The reply names the weapon. The server makes it at once, a
 Reaction: until their next turn there is none for Shield or Deflect Attacks.
 
 Nobody with a Shield on attacks with a weapon that takes both hands, other than with an Animated
-Shield. The sheet names the ones they carry.
+Shield. The sheet names the ones they carry. `use_item` with the Shield takes it off or puts it on, for an
+action. The turn goes on.
 
 ## Making a character
 
@@ -963,6 +981,15 @@ changed entries again. The first time it downloads that model, 436 MB.
 `server.json` is Glitnir's entry in the public [MCP Registry](https://registry.modelcontextprotocol.io/).
 The workflow "MCP Registry", started by hand, publishes it. A published version can't be changed, so set
 its `version` to the one the hosted server runs, and start the workflow after that server is updated.
+
+### Test server
+
+For the maintainers: push a branch to `test`, and it runs on a test server a few minutes later, to try
+in a chat app before players get it. It has campaigns of its own.
+
+```bash
+git push -f origin my-branch:test
+```
 
 ### Search model
 

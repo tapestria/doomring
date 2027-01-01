@@ -43,6 +43,7 @@ _OPEN = {"search_srd", "get_srd_entry", "roll_dice"}
 # A call to each tool that needs an account, complete but for the campaign's code. A new
 # tool goes here, or in _OPEN when it touches no campaign.
 _LOCKED: dict[str, dict[str, Any]] = {
+    "show_table": {},
     "start_campaign": {"name": "Mine"},
     "get_campaign": {},
     "plan_story": {"premise": "Fog."},
@@ -239,7 +240,7 @@ def _takes_a_code(tool: Any) -> bool:
 async def test_only_rules_and_dice_are_open(glitnir: Glitnir, newest: bool) -> None:
     async with Client(glitnir.url) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}
-    assert len(tools) == 26
+    assert len(tools) == 27
     answers = {tool: await glitnir.post(tool, newest=newest) for tool in tools | {"no_such_tool"}}
     assert {tool for tool, answer in answers.items() if answer.status_code != 401} == _OPEN
     host = glitnir.url.removesuffix("/mcp")
@@ -310,17 +311,19 @@ async def test_each_tool_says_whether_it_needs_sign_in(glitnir: Glitnir, databas
         expected = (
             {"type": "noauth"} if tool.name in _OPEN else {"type": "oauth2", "scopes": ["openid"]}
         )
-        assert tool.meta == {"securitySchemes": [expected]}, tool.name
+        assert (tool.meta or {})["securitySchemes"] == [expected], tool.name
     # Without accounts there is no sign-in to speak of.
     async with Client(create_server(Store(database))) as client:
-        assert not any(tool.meta for tool in (await client.list_tools()).tools)
+        assert not any(
+            "securitySchemes" in (tool.meta or {}) for tool in (await client.list_tools()).tools
+        )
 
 
 async def test_every_reading_tool_says_it_destroys_nothing(glitnir: Glitnir) -> None:
     async with Client(glitnir.url) as client:
         tools = (await client.list_tools()).tools
     reading = [tool for tool in tools if tool.annotations and tool.annotations.read_only_hint]
-    assert len(reading) == 9
+    assert len(reading) == 10
     assert all(tool.annotations.destructive_hint is False for tool in reading if tool.annotations)
 
 

@@ -1453,9 +1453,10 @@ zone + apply logic:
   Aura of Life holds for the creatures it is cast on, foes among them, and not for its caster. A
   Chromatic Orb doesn't leap. `glitnir-mcp` says each when it comes up (`leftovers.py`).
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py`)
-- **A Two-Handed weapon goes with a Shield (2026-12-27).** An attack with one is resolved and the
-  Armor Class keeps the Shield, as nothing says what a character has in its hands. Refusing it would
-  forbid the bow of everybody who carries a Shield.
+- **A Two-Handed weapon goes with a Shield (2026-12-27).** The engine resolves an attack with one and the
+  Armor Class keeps the Shield, as nothing says what a character has in its hands. `glitnir-mcp` refuses
+  it, and lets the Shield come off (`doff_shield`). What a magic Shield adds to rolls, such as a Sentinel
+  Shield's Advantage, stays for the fight: those effects are given when it starts.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
 - **Two copies of an item share one count of uses (2026-12-27).** `item_use:<slug>` counts by the
   item, so a second Wand of Magic Missiles adds no charges.
@@ -1567,7 +1568,7 @@ now calls the engine rather than standing in for it. Residual gaps:
   feature groups above). None of these has an approved scenario.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`,
   `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/paladins-smite.json`)
-- **Equipment:** ammunition decrement, shield don/doff and encumbrance are
+- **Equipment:** ammunition decrement and encumbrance are
   absent (C19 validates `attuned_items` against the attunement limit and
   `requires_attunement`; C15 picks versatile damage from
   `PlayerIntent.two_handed`). Magic-item charges are the one other equipment

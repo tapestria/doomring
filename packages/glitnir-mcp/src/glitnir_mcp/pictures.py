@@ -62,6 +62,8 @@ class Pictures:
 
 
 NONE = Pictures({})
+# Where the pages serve them, below their own address.
+MAPS = "map/"
 # For the page that is being drawn.
 IN_USE: ContextVar[Pictures] = ContextVar("pictures", default=NONE)
 
@@ -187,4 +189,4 @@ def _webp(content: bytes) -> tuple[int, int, bool] | None:
     return None
 
 
-__all__ = ["IN_USE", "NONE", "Picture", "PictureError", "Pictures", "load"]
+__all__ = ["IN_USE", "MAPS", "NONE", "Picture", "PictureError", "Pictures", "load"]

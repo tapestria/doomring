@@ -539,8 +539,8 @@ def _check_hands(weapon: str, scene: Scene, *, both: bool) -> None:
         free = [slug for slug in weapons_of(scene.equipment) if not gear.takes_both_hands(slug)]
         raise GameError(
             f"{name} takes both hands, and {who} has a Shield on. Nothing was spent. They can "
-            f"attack with: {_listed(map(srd.marked, [*free, UNARMED]))}. After the fight, "
-            "change_inventory takes the Shield off."
+            f"attack with: {_listed(map(srd.marked, [*free, UNARMED]))}. Taking the Shield off "
+            "is an action: use_item with it as `item` and `option` 'take off'."
         )
     if both:
         raise GameError(

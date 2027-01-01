@@ -1,5 +1,5 @@
-"""The MCP server: twenty-four tools over the campaign store and the rules, two more
-for a server with accounts, and those of a map server beside it."""
+"""The MCP server: twenty-four tools over the campaign store and the rules, one for the card in
+the chat, two more for a server with accounts, and those of a map server beside it."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args
+from urllib.parse import urlsplit
 
 from dnd5e_engine.events import ConditionType
 from dnd5e_srd_data import CreatureType
 from mcp.server import MCPServer
+from mcp.server.apps import Apps, ResourceCsp
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -38,6 +40,7 @@ from glitnir_mcp import (
     answering,
     asking,
     browsing,
+    card,
     casting,
     checks,
     creation,
@@ -50,6 +53,7 @@ from glitnir_mcp import (
     monsters,
     npcs,
     picks,
+    pictures,
     roster,
     rulings,
     search,
@@ -65,6 +69,7 @@ from glitnir_mcp.errors import GameError, reason_for, where
 from glitnir_mcp.limits import Limits
 from glitnir_mcp.map_server import MAP_TOOLS, MapRefusedError, MapServer
 from glitnir_mcp.maps import MapName, list_maps
+from glitnir_mcp.pictures import NONE, Pictures
 from glitnir_mcp.sheets import belongings, full_sheet
 from glitnir_mcp.signin import security_schemes
 from glitnir_mcp.store import (
@@ -322,6 +327,12 @@ def _begun(title: str, room: int | None) -> tuple[Campaign, str]:
     return campaign, adventures.ask()
 
 
+def _for_the_card(text: str, version: int) -> CallToolResult:
+    """A reply after which the card shows the campaign as of ``version``."""
+    meta = {card.VERSION: version}
+    return CallToolResult(content=[TextContent(type="text", text=text)], _meta=meta)
+
+
 class _Tools:
     """The tools. A method's docstring is the description the assistant reads."""
 
@@ -334,9 +345,11 @@ class _Tools:
         meaning: Meaning | None,
         allowance: Allowance,
         pages: str | None,
+        grounds: Pictures,
     ) -> None:
         self._store = store
         self._pages = pages
+        self._grounds = grounds
         self._limits = limits
         self._allowance = allowance
         self._meaning = meaning
@@ -392,18 +405,19 @@ class _Tools:
 
     async def _in_the_fight(
         self, code: str, play: Callable[[Campaign], Awaitable[str]], *, shown: bool = False
-    ) -> str:
+    ) -> CallToolResult:
         """Open a campaign, let ``play`` change its fight, and save both. ``shown``: with a page
         that shows the fight, where this server has pages, and its link in the reply."""
         account = self._caller(code)
 
-        async def played() -> str:
+        async def played() -> CallToolResult:
             row = self._load(code, account)
             text = await play(row.campaign)
             if shown and self._pages is not None:
                 row.page = row.page or new_page()
             saved = self._store.save(row)
-            return f"{text}{_brought(saved)}{self._link(row) if shown else ''}"
+            told = f"{text}{_brought(saved)}{self._link(row) if shown else ''}"
+            return _for_the_card(told, row.version + 1)
 
         return await self._aside(account or code_key(code), played)
 
@@ -474,7 +488,7 @@ class _Tools:
             _NAME | None,
             Field(description="One NPC in full, the game master's part included."),
         ] = None,
-    ) -> str:
+    ) -> str | CallToolResult:
         """Show a campaign: each character's full sheet with current Hit Points, spell slots and
         uses, the NPCs, the homebrew, the rulings, and where a running fight stands. With `npc`:
         that NPC alone, with the secrets."""
@@ -504,7 +518,21 @@ class _Tools:
         if state.fight is not None:
             shown = await self._aside(row.owner or row.key, functools.partial(fights.show, state))
             parts.append(f"A fight is running.\n{shown}")
-        return "\n\n".join(parts) + self._link(row)
+        return _for_the_card("\n\n".join(parts) + self._link(row), row.version)
+
+    async def show_table(self, campaign: _CODE) -> CallToolResult:
+        """For the card in the chat alone. get_campaign tells the same."""
+        account = self._caller(campaign)
+        # Not ``_load``: a card is no reader of what that says of a lost reply.
+        row = self._store.load(campaign, account)
+
+        async def drawn() -> str:
+            homebrew.use(row.campaign, row.library)
+            pictures.IN_USE.set(self._grounds)
+            return await card.table(row.campaign, f"{self._pages}{pictures.MAPS}")
+
+        html = await self._aside(account or row.key, drawn)
+        return CallToolResult(content=[], structured_content={"html": html, "version": row.version})
 
     async def plan_story(
         self,
@@ -1736,7 +1764,7 @@ class _Tools:
         ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
-    ) -> str:
+    ) -> str | CallToolResult:
         """Start a fight against monsters or NPCs, with allies at the party's side if there are
         any. Rolls Initiative and plays any monster that acts first.
         The reply says whose turn it is and where everyone stands."""
@@ -1754,7 +1782,7 @@ class _Tools:
         distance: int,
         surprised: Literal["party", "foes"] | None,
         map_file: Any = None,
-    ) -> str:
+    ) -> str | CallToolResult:
         if map_name is None:
             # Opened and not saved: asking for a map changes nothing.
             fights.check_no_fight(self._open(campaign).campaign)
@@ -1816,7 +1844,10 @@ class _Tools:
                 le=9,
             ),
         ] = None,
-        item: Annotated[_NAME | None, Field(description="For use_item.")] = None,
+        item: Annotated[
+            _NAME | None,
+            Field(description="For use_item. A Shield goes on or off."),
+        ] = None,
         feature: Annotated[
             _NAME | None, Field(description="For use_feature, such as second-wind or rage.")
         ] = None,
@@ -1886,7 +1917,7 @@ class _Tools:
                 max_length=20,
             ),
         ] = None,
-    ) -> str:
+    ) -> CallToolResult:
         """Do one thing on the current character's turn, then play every monster until a character
         must choose again. The main action usually ends the turn, after its last attack: a move, a
         Bonus Action and free actions come before it. end_turn passes. A refused action costs
@@ -1918,7 +1949,7 @@ class _Tools:
             campaign, functools.partial(fights.act, character=character, request=request)
         )
 
-    async def end_fight(self, campaign: _CODE) -> str:
+    async def end_fight(self, campaign: _CODE) -> CallToolResult:
         """Close a fight early: the foes flee or surrender, or the party escapes. A fight one
         side wins closes by itself. Characters keep the Hit Points and slots they have left."""
         return await self._in_the_fight(campaign, fights.end)
@@ -1955,7 +1986,7 @@ class _Tools:
         condition: Annotated[
             rulings.Condition | None, Field(description="For condition and end_condition.")
         ] = None,
-    ) -> str:
+    ) -> CallToolResult:
         """Change a creature in a fight by the game master's own decision: for a rule the server
         says it doesn't apply, or an event no rule covers. Never for damage, healing or a condition
         that a reply has told: that is applied. The server rolls the dice. A fight takes
@@ -2084,8 +2115,9 @@ class _MapTools(_AccountTools):
         meaning: Meaning | None,
         allowance: Allowance,
         pages: str | None,
+        grounds: Pictures,
     ) -> None:
-        super().__init__(store, limits, meaning, allowance, pages)
+        super().__init__(store, limits, meaning, allowance, pages, grounds)
         self._maps = maps
 
     async def listed(self) -> list[Tool]:
@@ -2126,7 +2158,7 @@ class _MapTools(_AccountTools):
         ] = None,
         distance_ft: _DISTANCE = 30,
         surprised: _SURPRISED = None,
-    ) -> str:
+    ) -> str | CallToolResult:
         file = None
         if map is not None and map not in get_args(MapName):
             # Before the campaign is opened: a slow answer leaves no save waiting on it.
@@ -2180,6 +2212,14 @@ _TOOLS: tuple[tuple[str, str, ToolAnnotations], ...] = (
     ("end_fight", "End a fight", _CHANGE_ONCE),
     ("make_ruling", "Make a ruling", _CHANGE),
 )
+_CARD_TOOL = ("show_table", "Show the table", _LOOK)
+_WITH_A_CARD = {"ui": {"resourceUri": card.URI}}
+_CARD_META: dict[str, dict[str, Any]] = {
+    "get_campaign": _WITH_A_CARD,
+    "start_fight": _WITH_A_CARD,
+    "fight_action": _WITH_A_CARD,
+    "show_table": {"ui": {"visibility": ["app"]}},
+}
 _ACCOUNT_TOOLS = (
     ("list_campaigns", "List the campaigns", _LOOK),
     ("delete_campaign", "Delete a campaign", _CHANGE_ONCE),
@@ -2253,6 +2293,19 @@ def _short(schema: Any) -> Any:
     return plain
 
 
+def _cards(pages: str | None) -> Apps:
+    """The card in the chat, for the apps that show one. Maps are all it loads by itself."""
+    apps = Apps()
+    csp = None
+    if pages is not None:
+        site = urlsplit(pages)
+        csp = ResourceCsp(resource_domains=[f"{site.scheme}://{site.netloc}"])
+    apps.add_html_resource(
+        card.URI, card.document(), name="table", title="The table", csp=csp, prefers_border=True
+    )
+    return apps
+
+
 def create_server(
     store: Store,
     limits: Limits | None = None,
@@ -2262,6 +2315,7 @@ def create_server(
     allowance: Allowance | None = None,
     maps: MapServer | None = None,
     pages: str | None = None,
+    grounds: Pictures = NONE,
 ) -> MCPServer:
     """The server over ``store``. Without ``limits`` calls are not counted, as
     suits one player's own machine. With ``accounts`` a campaign opens only for the
@@ -2269,8 +2323,8 @@ def create_server(
     ``meaning`` the searches go by words alone. ``allowance`` limits what an account can
     keep, so it does nothing without ``accounts``. ``maps`` is told whose call it is, so it
     needs ``accounts``. ``pages`` is what the link to the page of a fight begins with, where
-    ``pages.add_pages`` serves them."""
-    parts = (store, limits or Limits.none(), meaning, allowance or Allowance(), pages)
+    ``pages.add_pages`` serves them, and the ``grounds``, for the card in the chat."""
+    parts = (store, limits or Limits.none(), meaning, allowance or Allowance(), pages, grounds)
     map_tools = None if maps is None else _MapTools(maps, *parts)
     tools = map_tools or (_AccountTools if accounts else _Tools)(*parts)
     server = _Server(
@@ -2282,18 +2336,19 @@ def create_server(
             start=_START_WITH_AN_ACCOUNT if accounts else _START_WITH_A_CODE,
             maps="" if maps is None else _WITH_MAPS,
         ),
+        extensions=[_cards(pages)],
         website_url="https://glitnir.tapestria.quest/",
         version=__version__,
         log_level=None,
     )
-    for name, title, hints in (*_TOOLS, *(_ACCOUNT_TOOLS if accounts else ())):
+    for name, title, hints in (*_TOOLS, _CARD_TOOL, *(_ACCOUNT_TOOLS if accounts else ())):
         method = getattr(tools, name)
         server.tool(
             name=name,
             title=title,
             description=" ".join((inspect.getdoc(method) or "").split()),
             annotations=hints,
-            meta=_sign_in_meta(name) if accounts else None,
+            meta=(_sign_in_meta(name) if accounts else {}) | _CARD_META.get(name, {}) or None,
             structured_output=False,
         )(_logged(method))
     return server

@@ -231,6 +231,9 @@ IntentType = Literal[
     "shove",
     "stand_up",
     "escape_grapple",
+    # SRD 5.2 Armor: a Shield is donned or doffed with the Utilize action.
+    "don_shield",
+    "doff_shield",
 ]
 
 

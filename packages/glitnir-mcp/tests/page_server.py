@@ -48,7 +48,7 @@ def page_server(
     here = service.audience.removesuffix("/mcp")
     public = origin or here
     store = Store(database)
-    server = create_server(store, accounts=True, pages=f"{public}{PATH}")
+    server = create_server(store, accounts=True, pages=f"{public}{PATH}", grounds=grounds)
     app = server.streamable_http_app(stateless_http=True, json_response=True)
     issuer = Issuer(address(service.url))
     door = Door(issuer, CLIENT_ID, public, SIGNED_IN)

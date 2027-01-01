@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from dnd5e_engine.events import DamageType, IntentType
 
@@ -71,6 +71,17 @@ GrantedDie = Literal["feature_grant:bardic-inspiration"]
 
 # SRD 5.2 Brutal Strike and Improved Brutal Strike: "Brutal Strike effect of your choice".
 BrutalStrikeEffect = Literal["forceful-blow", "hamstring-blow", "staggering-blow", "sundering-blow"]
+
+
+class Defenses(BaseModel):
+    """What a character's sheet says once a Shield is on, or off: the same numbers as in
+    ``PartyMemberSpec``, which ``derive_sheet`` gives for the equipment it then wears."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ac: int
+    ac_on_top: int | None = None
+    base_speed: int
 
 
 class PlayerIntent(BaseModel):
@@ -250,6 +261,11 @@ class PlayerIntent(BaseModel):
     # the attacker then moves "up to half your Speed straight toward the target without
     # provoking Opportunity Attacks"; it stays where it is when that isn't such a place.
     brutal_strike: tuple[BrutalStrikeEffect, ...] = ()
+    # SRD 5.2 Armor: a Shield takes the Utilize action to don or doff. Required on a
+    # ``don_shield`` or ``doff_shield``, whose ``item_id`` is the Shield. The host derives it,
+    # as it does the Armor Class a character enters combat with: what a Shield adds hangs on
+    # training, attunement and the features that a Shield rules out.
+    defenses: Defenses | None = None
 
     @field_validator("brutal_strike")
     @classmethod
@@ -257,6 +273,14 @@ class PlayerIntent(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("brutal_strike must name different effects")
         return value
+
+    @model_validator(mode="after")
+    def _shield_named(self) -> Self:
+        if self.intent_type in ("don_shield", "doff_shield") and not (
+            self.item_id and self.defenses
+        ):
+            raise ValueError(f"{self.intent_type} needs item_id and defenses")
+        return self
 
     @field_validator("direction")
     @classmethod
@@ -339,6 +363,9 @@ class IntentRejectedError(CombatSeamError):
         # ``attack`` that is not a melee attack (a ranged weapon, a Thrown
         # weapon beyond its reach, or a spell's own attack).
         "knock_out_not_melee",
+        # A ``don_shield`` or ``doff_shield`` that can't be: no Shield of that slug is on,
+        # one is on already, or the creature is in another form.
+        "shield_unavailable",
     ]
 
     def __init__(self, reason: RejectionReason, detail: str) -> None:
