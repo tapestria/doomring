@@ -6,17 +6,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Literal
 
 from dnd5e_srd_data.schema.common import Activity
 from dnd5e_srd_data.schema.item import Weapon
 from dnd5e_srd_data.schema.monster import MonsterAction
 
 from dnd5e_engine.areas import AreaAim
-from dnd5e_engine.combat.intents import OfferTrigger, PlayerIntent
+from dnd5e_engine.combat.intents import (
+    BrutalStrikeEffect,
+    GrantedDie,
+    OfferTrigger,
+    PlayerIntent,
+)
+from dnd5e_engine.combat.live_state import LastingArea
 from dnd5e_engine.combat.roster import Hold
 from dnd5e_engine.creature.resources import SlotPool
-from dnd5e_engine.events import ConditionType
+from dnd5e_engine.events import ConditionType, DamageType
 
 # ── Refusals ────────────────────────────────────────────────────────────────
 
@@ -96,7 +102,7 @@ class Prerequisite(StrEnum):
 
 @dataclass(frozen=True)
 class Pool:
-    pool: str
+    pool: SlotPool | str  # a string is the slug of the feature, item or spell with the uses
     needed: int
     left: int
 
@@ -138,7 +144,7 @@ class NeedsFirst:
 
 @dataclass(frozen=True)
 class UsedThisTurn:
-    used: str  # the slug of the feature or weapon
+    used: TurnMark | str  # a string is the slug of a feature or weapon that has no mark
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,7 @@ class ItemSource:
 class FeatureSource:
     feature_id: str
     activity_id: str | None = None
+    slot_level: int | None = None  # the slot that Font of Magic makes or converts
 
 
 @dataclass(frozen=True)
@@ -199,8 +206,20 @@ class ConstructSource:
     slot_level: int
 
 
+@dataclass(frozen=True)
+class AreaSource:
+    # The fight's own object: two areas of one spell and one caster can differ in the DC.
+    area: LastingArea
+
+
 type Source = (
-    WeaponSource | SpellSource | ItemSource | FeatureSource | StatBlockSource | ConstructSource
+    WeaponSource
+    | SpellSource
+    | ItemSource
+    | FeatureSource
+    | StatBlockSource
+    | ConstructSource
+    | AreaSource
 )
 
 
@@ -225,6 +244,26 @@ class Targets:
     excluded_ids: tuple[str, ...] | None = None
     willing_ids: tuple[str, ...] = ()
     aim: AreaAim | None = None  # an area the engine has already placed
+
+
+@dataclass(frozen=True)
+class Choices:
+    """What the actor chose that the source, the targets and the cost don't say. An act that
+    the engine makes has the defaults."""
+
+    rider: str | None = None  # the feature that rides an attack or a cast
+    weapon_id: str | None = None  # the weapon that a spell or a feature is used with
+    two_handed: bool = False
+    knock_out: bool = False
+    brutal_strike: tuple[BrutalStrikeEffect, ...] = ()
+    redeem_granted_die: GrantedDie | None = None
+    damage_type: DamageType | None = None
+    spell_option_id: str | None = None  # of ``cast_options``, for a cast and an item's cast
+    as_ritual: bool = False
+    form_id: str | None = None
+    # As asked, before it is judged; the cost says what is paid.
+    charges_to_spend: int | None = None
+    pool_points: int | None = None
 
 
 # ── What it costs ───────────────────────────────────────────────────────────
@@ -278,6 +317,8 @@ class Cost:
     slot: SlotPayment | None = None
     uses: tuple[UsePayment, ...] = ()
     marks: tuple[TurnMark, ...] = ()
+    # The slug of the feature or item that takes the place of the attack paid for.
+    replaces_attack: str | None = None
     # The uses that stay spent when the cast is countered.
     lost_if_countered: tuple[UsePayment, ...] = ()
 
@@ -287,26 +328,31 @@ class Cost:
 
 class ResolutionPath(StrEnum):
     PLAYER_ACT = "player_act"
-    ITEM_CAST = "item_cast"
+    ITEM_CAST = "item_cast"  # any use of an item
     BEAST_FORM_ACTION = "beast_form_action"
     CONSTRUCT_ATTACK = "construct_attack"
     MONSTER_ATTACK = "monster_attack"
     MONSTER_CAST = "monster_cast"
     WEAPON_OPPORTUNITY_ATTACK = "weapon_opportunity_attack"
-    REACTION_CAST = "reaction_cast"
-    READIED_CAST = "readied_cast"
+    REACTION_CAST = "reaction_cast"  # Counterspell, readied or chosen
+    READIED_CAST = "readied_cast"  # a Reaction spell on its caster (Shield), readied or chosen
     FOLD_AREA_HARM = "fold_area_harm"
     FOLD_THROW_BACK = "fold_throw_back"
     FOLD_REPEATED_HURT = "fold_repeated_hurt"
     OUTSIDE = "outside"
 
 
+#: Besides what a host is asked about: a creature leaves the actor's reach (an Opportunity
+#: Attack), or the actor itself has hit (Divine Smite).
+AnsweredTrigger = OfferTrigger | Literal["leaves_reach", "own_hit"]
+
+
 @dataclass(frozen=True)
 class Answered:
-    """What a Reaction answers."""
+    """What an act answers."""
 
-    trigger: OfferTrigger
-    by_id: str
+    trigger: AnsweredTrigger
+    by_id: str  # the other creature: the attacker, the caster, who leaves or was hit
     use: str | None  # slug of the answered spell or action
     attack_total: int | None
     critical: bool
@@ -321,9 +367,10 @@ class Act:
     targets: Targets
     cost: Cost
     path: ResolutionPath  # read only to look up ``PATH_DIFFERENCES``
-    trigger: Answered | None = None  # set when the act is a Reaction
-    # The host's intent, with the choices made in it; None for an act the engine makes.
-    intent: PlayerIntent | None = None
+    choices: Choices = Choices()
+    # Whether the act is a Reaction is told by ``cost.action``: Divine Smite answers a hit with
+    # a Bonus Action, and a Reaction spell can be cast on its caster's turn to answer nothing.
+    trigger: Answered | None = None
 
 
 class SimpleKind(StrEnum):
@@ -364,7 +411,10 @@ class Difference(StrEnum):
     """What one path does, or leaves out, that the others don't."""
 
     SPELLCAST_BEFORE_SHIELD = "spellcast_before_shield"
+    NO_SPELLCAST_EVENT = "no_spellcast_event"
     NO_SUNLIGHT_SENSITIVITY = "no_sunlight_sensitivity"
+    # The effects on the attacker give its attack rolls no Advantage or Disadvantage.
+    NO_OWN_EFFECTS = "no_own_effects"
     NO_PUSH_OR_DRAIN = "no_push_or_drain"
     SHIELD_IGNORED_BY_MISSILES = "shield_ignored_by_missiles"
     NO_RECHARGE_GATE = "no_recharge_gate"
@@ -372,14 +422,20 @@ class Difference(StrEnum):
     NO_STAT_BLOCK_EXTRAS = "no_stat_block_extras"
     NO_CHOSEN_SHIELD = "no_chosen_shield"
     NO_FOLD = "no_fold"
+    # The fold learns of no spell but one with a lasting area: no Concentration on a spell that
+    # gave no effect, and no timed end for any.
+    FOLD_WITHOUT_THE_SPELL = "fold_without_the_spell"
     HIDE_BREAKS_IN_THE_WRAPPER = "hide_breaks_in_the_wrapper"
     # The fold records the effects' lifecycle links and nothing else.
     LINKS_ONLY_FOLD = "links_only_fold"
     ONE_DART = "one_dart"
+    # A readied Shield isn't asked about the attack roll of a spell or an item.
     NO_READIED_SHIELD = "no_readied_shield"
     # A Concentration it starts has no timed end.
     NO_TIME_LIMIT = "no_time_limit"
     NO_HIDE_BREAK = "no_hide_break"
+    # Also for an act without an attack roll.
+    HIDE_ALWAYS_BREAKS = "hide_always_breaks"
     # The events the followers and the fold read include its own ``SpellCast``.
     SLICE_HOLDS_THE_CAST = "slice_holds_the_cast"
     NO_CLEAVE_LIGHT_LOADING_DIE = "no_cleave_light_loading_die"
@@ -390,17 +446,34 @@ class Difference(StrEnum):
 
 
 #: Each cell is behaviour kept until a change of play ends it, or it is found right by the rules;
-#: the table is to end empty and go.
+#: the table is to end empty and go. A path has all of its cells here, and none by way of another.
 PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = MappingProxyType(
     {
         ResolutionPath.PLAYER_ACT: frozenset(
-            {Difference.SPELLCAST_BEFORE_SHIELD, Difference.NO_SUNLIGHT_SENSITIVITY}
+            {
+                Difference.SPELLCAST_BEFORE_SHIELD,
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_READIED_SHIELD,
+            }
         ),
         ResolutionPath.ITEM_CAST: frozenset(
-            {Difference.NO_PUSH_OR_DRAIN, Difference.SHIELD_IGNORED_BY_MISSILES}
+            {
+                Difference.NO_SPELLCAST_EVENT,
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_PUSH_OR_DRAIN,
+                Difference.SHIELD_IGNORED_BY_MISSILES,
+                Difference.NO_READIED_SHIELD,
+                Difference.NO_COUNTERSPELL_WINDOW,
+                Difference.NO_HIDE_BREAK,
+                Difference.FOLD_WITHOUT_THE_SPELL,
+            }
         ),
         ResolutionPath.BEAST_FORM_ACTION: frozenset(
-            {Difference.NO_RECHARGE_GATE, Difference.NO_STAT_BLOCK_EXTRAS}
+            {
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_RECHARGE_GATE,
+                Difference.NO_STAT_BLOCK_EXTRAS,
+            }
         ),
         ResolutionPath.CONSTRUCT_ATTACK: frozenset(
             {
@@ -409,9 +482,16 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.HIDE_BREAKS_IN_THE_WRAPPER,
             }
         ),
-        ResolutionPath.MONSTER_ATTACK: frozenset({Difference.LINKS_ONLY_FOLD}),
+        ResolutionPath.MONSTER_ATTACK: frozenset(
+            {
+                Difference.NO_OWN_EFFECTS,
+                Difference.HIDE_ALWAYS_BREAKS,
+                Difference.LINKS_ONLY_FOLD,
+            }
+        ),
         ResolutionPath.MONSTER_CAST: frozenset(
             {
+                Difference.NO_OWN_EFFECTS,
                 Difference.ONE_DART,
                 Difference.NO_PUSH_OR_DRAIN,
                 Difference.NO_READIED_SHIELD,
@@ -421,10 +501,16 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
             }
         ),
         ResolutionPath.WEAPON_OPPORTUNITY_ATTACK: frozenset(
-            {Difference.NO_CHOSEN_SHIELD, Difference.NO_CLEAVE_LIGHT_LOADING_DIE}
+            {
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_CHOSEN_SHIELD,
+                Difference.NO_CLEAVE_LIGHT_LOADING_DIE,
+            }
         ),
         ResolutionPath.REACTION_CAST: frozenset(
             {
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_OWN_EFFECTS,
                 Difference.HIDE_BREAKS_BEFORE_THE_RESOLUTION,
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,
@@ -433,6 +519,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
         ),
         ResolutionPath.READIED_CAST: frozenset(
             {
+                Difference.NO_SUNLIGHT_SENSITIVITY,
+                Difference.NO_OWN_EFFECTS,
                 Difference.HIDE_BREAKS_BEFORE_THE_RESOLUTION,
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,

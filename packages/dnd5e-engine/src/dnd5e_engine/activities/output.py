@@ -13,7 +13,7 @@ ProcKind = Literal["vex", "sap", "slow", "push", "cleave", "studied-attacks"]
 
 
 class Proc(NamedTuple):
-    mastery: ProcKind
+    kind: ProcKind
     target_id: str
 
 

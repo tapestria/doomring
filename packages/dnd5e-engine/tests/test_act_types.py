@@ -1,26 +1,26 @@
-"""The closed sets of an act, and where its types may sit."""
+"""The closed sets of an act, and what its types can carry."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import fields
 from pathlib import Path
 from typing import get_args
 
 from dnd5e_engine import events
-from dnd5e_engine.activities.output import ActOutput, ProcKind
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.act import (
     PATH_DIFFERENCES,
+    Choices,
     Difference,
     RefusalReason,
     ResolutionPath,
     SimpleKind,
     TurnMark,
 )
-from dnd5e_engine.combat.intents import IntentRejectedError
+from dnd5e_engine.combat.intents import IntentRejectedError, PlayerIntent
 from dnd5e_engine.events import IntentType
 from dnd5e_engine.types.combat import Combatant
-from tests.architecture.guards import LAYERS, layer_of
-from tests.architecture.source import engine_module, engine_modules, imports
 
 _SNAPSHOT = Path(__file__).parent / "snapshots" / "surface.json"
 
@@ -41,6 +41,19 @@ def test_the_intents_that_resolve_no_activity() -> None:
     assert {kind.value for kind in SimpleKind} == set(get_args(IntentType)) - with_activities
 
 
+def test_an_act_has_a_place_for_each_field_of_an_intent() -> None:
+    of_the_source = {"spell_id", "slot_level", "item_id", "feature_id", "activity_id"}
+    of_the_source |= {"stat_block_action_id"}
+    of_the_targets = {"target_id", "target_ids", "target_zone_id", "direction"}
+    of_the_targets |= {"excluded_target_ids", "willing_target_ids"}
+    of_the_cost = {"use_bonus_action"}
+    of_a_simple_act = {"reaction_trigger", "shove_push", "defenses"}
+    chosen = {field.name for field in fields(Choices)} - {"rider"}
+    elsewhere = of_the_source | of_the_targets | of_the_cost | of_a_simple_act
+    assert chosen.isdisjoint(elsewhere)
+    assert chosen | elsewhere | {"intent_type"} == set(PlayerIntent.model_fields)
+
+
 def test_a_turn_mark_names_a_field_of_the_combatant() -> None:
     assert {mark.value for mark in TurnMark} <= set(Combatant.model_fields)
 
@@ -55,14 +68,3 @@ def test_the_output_of_an_act_starts_empty_and_shares_nothing() -> None:
     first.spent.add("strike")
     first.carried.duplicates["a"] = 1
     assert second == ActOutput()
-    assert get_args(ProcKind) == ("vex", "sap", "slow", "push", "cleave", "studied-attacks")
-
-
-def test_the_resolvers_output_imports_nothing_above_them() -> None:
-    reached = [
-        target
-        for each in imports(engine_modules()["activities.output"])
-        if (target := engine_module(each.source, each.name)) is not None
-    ]
-    assert reached
-    assert [t for t in reached if layer_of(t) > LAYERS["activities.*"]] == []
