@@ -1,8 +1,6 @@
 {
-  "get_class": 1,
-  "get_feature": 1,
-  "get_lib_loader": 7,
-  "get_monster": 3,
+  "get_lib_loader": 3,
+  "get_monster": 1,
   "get_weapon": 2,
   "list_slugs": 1
 }

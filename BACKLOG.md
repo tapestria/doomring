@@ -259,7 +259,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `start_combat(active_effects=...)` leaves a seeded Rage, concentration or
   grapple in place, where the same effect applied during the combat ends
   them (C20).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_seed_active_effects`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/opening.py::_seed_active_effects`)
 - **Half cover from creatures in the way can differ between the two ends (2026-12-25).** The line
   is walked from the attacker's cell, so A can have cover from B and B none from A. Total Cover is the
   same both ways.
@@ -469,7 +469,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `test_loading_property.py`, `e2e/test_c21_summons.py`,
   `test_c21_polymorph.py`, `test_c21_wild_shape.py`); refusing a shared
   start cell means re-seating them first.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_topology`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/opening.py::_resolve_topology`)
 
 ## Event stream observability (2026-08-22)
 
@@ -1123,7 +1123,7 @@ zone + apply logic:
   flagged `transform_form` passed to `start_combat(active_effects=...)` sits
   on the creature without swapping its statistics, so a Wild Shape or
   Polymorph begun before the combat is lost.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_seed_active_effects`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/opening.py::_seed_active_effects`)
 - **Temporary Hit Points are one bucket (2026-09-25, C21a).** SRD 5.2: "If
   you have Temporary Hit Points and receive more of them, you decide whether
   to keep the ones you have or to gain the new ones." The engine keeps the
@@ -1807,7 +1807,7 @@ cluster owns.
   only Surprise and a seeded Incapacitated status, set before any immunity
   check (`_seeded_incapacitated_ids`) — so a Ghost seeded Paralyzed still
   rolls Initiative at Disadvantage.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_initiative`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/opening.py::_resolve_initiative`)
 - **A condition immunity an active effect grants is not honoured (2026-10-06,
   C27).** The `system.traits.ci.value` change is read only from a character's
   always-on features when it is built (Nature's Ward), so Heroes' Feast
