@@ -596,7 +596,7 @@ def test_forced_movement_registry_is_typed_and_names_thunderwave():
 
 
 def test_push_combatant_emits_combatant_moved_without_spending_budget():
-    from dnd5e_engine.orchestrator import push_combatant
+    from dnd5e_engine.combat.pushes import push_combatant
 
     live = run_async(
         _move(
@@ -621,7 +621,7 @@ def test_push_combatant_emits_combatant_moved_without_spending_budget():
 
 
 def test_push_combatant_into_a_wall_moves_as_far_as_possible_and_no_event_when_stuck():
-    from dnd5e_engine.orchestrator import push_combatant
+    from dnd5e_engine.combat.pushes import push_combatant
 
     scene = GridScene(width=10, height=10, wall_segments=[{"x1": 3, "y1": 0, "x2": 3, "y2": 1}])
     live = run_async(_move(scene, [_mover(cell(0, 0))], [_foe("mon:foe", cell(1, 0))], cell(0, 0)))

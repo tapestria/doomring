@@ -17,6 +17,7 @@ from dnd5e_engine import (
     preview_area,
     thaw_combat,
 )
+from dnd5e_engine.combat.pushes import push_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
@@ -29,7 +30,6 @@ from dnd5e_engine.events import (
     TurnEnded,
     TurnStarted,
 )
-from dnd5e_engine.orchestrator import push_combatant
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
 from dnd5e_engine.testing import LiveCombat, registry

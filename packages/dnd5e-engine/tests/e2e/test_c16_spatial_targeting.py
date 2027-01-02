@@ -660,7 +660,7 @@ def test_c16_s07_thunderwave_pushes_failed_save_target_10ft_away():
     phbsplThunderwav). Authored against a886f77, where no push/forced-movement
     primitive existed anywhere in ``orchestrator.py`` and ``events.py`` had no
     ``CombatantMoved`` event, so the save/damage resolved but the target never
-    moved. C16 ships both (``orchestrator.push_combatant`` +
+    moved. C16 ships both (``pushes.push_combatant`` +
     ``events.CombatantMoved``); this scenario now passes unchanged.
 
     Seed choice: rng_seed=1 — verified on main a886f77: 2d8 drawn first,

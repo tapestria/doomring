@@ -167,6 +167,8 @@
   "combat.names._TURN_UNDEAD": 1,
   "combat.names._UNARMED_STRIKE": 1,
   "combat.names._WILD_SHAPE_FEATURE": 1,
+  "combat.pushes._push_large_or_smaller": 1,
+  "combat.pushes._repel": 1,
   "combat.resources._MAX_SPELL_LEVEL": 1,
   "combat.resources._carried_charge_cap": 1,
   "combat.resources._cast_payable": 1,

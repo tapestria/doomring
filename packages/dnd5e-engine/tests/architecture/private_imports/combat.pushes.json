@@ -1,0 +1,9 @@
+{
+  "combat.aiming._repels": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.roster._find_combatant": 1,
+  "combat.roster._size_of": 1,
+  "combat.targeting._occupied_cells": 1,
+  "combat.targeting._step_is_told": 1
+}

@@ -66,7 +66,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   creature up to 10 feet". A creature beside the caster still gives the second beam its
   Disadvantage, nobody chooses 5 feet, and a readied Eldritch Blast pushes nobody. It goes
   with Eldritch Blast alone, as the cantrip that was chosen isn't kept.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_repel`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/pushes.py::_repel`)
 - **Enchantments other than Magic Weapon, and shape-shifts other than Wild
   Shape and Polymorph, stay narrative (2026-09-25, C21a).** `enchant_weapon`
   reads two item-change keys (`system.magicalBonus`, `system.properties`);
