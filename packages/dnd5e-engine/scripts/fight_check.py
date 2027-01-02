@@ -4,6 +4,7 @@ Plays 120 seeded fights with the public API and prints a fingerprint of each. In
 heroes of every class, all spells of their lists and all monsters come up by chance, with refused
 intents, Reactions and rulings among them. From 200 on the heroes use what their class and species
 teach them, cast the spells that stay on the ground, and meet Undead and spellcasters more often.
+The scripted scenes of ``fight_scenes.py`` follow: paths that chance rarely or never reaches.
 
 A fingerprint has four parts, each taken act by act:
 
