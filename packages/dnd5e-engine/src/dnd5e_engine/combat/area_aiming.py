@@ -24,12 +24,11 @@ from dnd5e_engine.combat.intents import PlayerIntent
 from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.roster import feature_slugs_of
 from dnd5e_engine.combat.targeting import allied_ids, are_enemies, combatant_can_see, range_block_ft
-from dnd5e_engine.events import IntentType
+from dnd5e_engine.events import AreaShape, IntentType
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.spatial import cell_id, parse_cell
 from dnd5e_engine.spellcasting import lasting_emanation, lasting_ground
 from dnd5e_engine.types.combat import Combatant
-from dnd5e_engine.views import AreaPreview
 
 
 def spell_harms_later(spell: Spell) -> bool:
@@ -52,6 +51,28 @@ def spell_harms_later(spell: Spell) -> bool:
 AREA_INTENTS: Final[frozenset[IntentType]] = frozenset(
     {"attack", "cast_spell", "use_item", "use_feature"}
 )
+
+
+@dataclass(frozen=True)
+class AreaPreview:
+    """What an intent's area of effect would cover and whom it would affect,
+    before anyone submits it (``preview_area``).
+
+    ``shape``, ``size_ft``, ``origin`` (a cell id) and ``direction`` (the aim of
+    a Cone, Cube or Line, else ``None``) are the ``AreaTargeted`` event's.
+    ``cells`` are the cells the area covers, by column then row: a cell its
+    point of origin has no line of effect to is left out, and so is the origin
+    where the shape excludes it. ``affected_ids`` are the creatures it affects
+    and ``spared_ids`` those standing in it that it spares (the event's
+    ``excluded_ids``), both in initiative order."""
+
+    shape: AreaShape
+    size_ft: int
+    origin: str
+    direction: tuple[int, int] | None
+    cells: tuple[str, ...]
+    affected_ids: tuple[str, ...]
+    spared_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)

@@ -422,10 +422,6 @@ GUARDS: dict[Guard, Callable[[Module], Findings]] = {
 #: Breaches that are known and why they stand: ``(guard, module, what)``. Each is
 #: also written down in the module's file; an entry goes with its breach.
 KNOWN_EXCEPTIONS: dict[tuple[Guard, str, str], str] = {
-    (Guard.LAYERING, "combat.area_aiming", "views.AreaPreview"): (
-        "AreaPreview is a view class that the aiming of areas builds; it is to move "
-        "to combat.area_aiming, with views taking it from there"
-    ),
     (
         Guard.LAYERING,
         "activities.cast",

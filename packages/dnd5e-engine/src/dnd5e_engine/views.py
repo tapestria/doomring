@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from dnd5e_engine.activities.conjuration import TransformSource
+from dnd5e_engine.combat.area_aiming import AreaPreview
 from dnd5e_engine.combat.live_state import LastingArea, LiveCombat
 from dnd5e_engine.combat.roster import (
     BURNING,
@@ -112,28 +113,6 @@ class SummonView:
     spell_id: str
     stat_block_slug: str
     slot_level: int
-
-
-@dataclass(frozen=True)
-class AreaPreview:
-    """What an intent's area of effect would cover and whom it would affect,
-    before anyone submits it (``preview_area``).
-
-    ``shape``, ``size_ft``, ``origin`` (a cell id) and ``direction`` (the aim of
-    a Cone, Cube or Line, else ``None``) are the ``AreaTargeted`` event's.
-    ``cells`` are the cells the area covers, by column then row: a cell its
-    point of origin has no line of effect to is left out, and so is the origin
-    where the shape excludes it. ``affected_ids`` are the creatures it affects
-    and ``spared_ids`` those standing in it that it spares (the event's
-    ``excluded_ids``), both in initiative order."""
-
-    shape: AreaShape
-    size_ft: int
-    origin: str
-    direction: tuple[int, int] | None
-    cells: tuple[str, ...]
-    affected_ids: tuple[str, ...]
-    spared_ids: tuple[str, ...]
 
 
 # Which attack outside the Attack action's own swings a ``BonusAttack`` is.

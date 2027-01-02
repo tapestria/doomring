@@ -7,9 +7,9 @@ only from the ones before it:
 4. ``feature_damage``
 5. ``brutal_strike``
 6. ``targeting``
-7. ``dnd5e_engine.views``, which is outside this package because hosts import from it
-8. ``effect_projection``
-9. ``area_aiming``
+7. ``effect_projection``
+8. ``area_aiming``
+9. ``dnd5e_engine.views``, which is outside this package because hosts import from it
 10. ``names``
 11. ``turn_log``
 12. ``event_folding``

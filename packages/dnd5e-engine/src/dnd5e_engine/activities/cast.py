@@ -56,7 +56,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def resolve_cast(activity: CastActivity, ctx: ActivityResolutionContext) -> None:
     """Delegate a ``cast`` activity to its referenced spell's activities."""
-    from .resolver import resolve_activity  # function-local: breaks the resolver↔cast import cycle
+    from .resolver import resolve_activity  # cycle: the resolver imports this module
 
     delegated = delegate_cast(activity, ctx)
     if delegated is None:
