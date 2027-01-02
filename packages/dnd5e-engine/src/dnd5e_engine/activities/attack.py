@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -270,7 +269,7 @@ def resolve_attack(
             # hinders "the next attack roll" is spent on the first of them.
             ctx.target_help_advantage.pop(target.entity_id, None)
             ctx.attacker_vex_advantage.pop(target.entity_id, None)
-            ctx = replace(ctx, attacker_sapped=False)
+            ctx = ctx.sap_spent()
 
         # SRD 5.2 Bardic Inspiration: "Once within the next hour when the
         # creature fails a D20 Test, the creature can roll the Bardic
@@ -364,7 +363,7 @@ def resolve_attack(
                 _resolve_cleave_chain(
                     activity,
                     # A Brutal Strike was the roll against the creature that was named.
-                    replace(ctx, brutal_dice=None),
+                    ctx.without_brutal_dice(),
                     weapon,
                     ctx.cleave_candidate,
                     governing_ability,
@@ -432,8 +431,7 @@ def _resolve_cleave_chain(
       attack roll against that creature"). The ``active_condition_names``
       fallback only covers a hand-built context that omitted the candidate.
     * Damage reuses ``_apply_on_hit_damage`` under a LOCAL
-      ``dataclasses.replace`` of the context with
-      ``suppress_positive_ability_damage_mod=True`` (the Light-property
+      copy of the context ``without_ability_damage`` (the Light-property
       mechanic, same wording) — the shared ``ctx`` is never flipped. The
       shallow copy shares ``rng`` / ``variables`` / ``mastery_procs`` /
       ``event_emitter``, so the seeded stream and the writeback channel are
@@ -515,7 +513,7 @@ def _resolve_cleave_chain(
     ctx.mastery_procs.append(("cleave", cid))
     if not is_hit:
         return
-    chain_ctx = replace(ctx, suppress_positive_ability_damage_mod=True)
+    chain_ctx = ctx.without_ability_damage()
     _apply_on_hit_damage(
         activity,
         chain_ctx,

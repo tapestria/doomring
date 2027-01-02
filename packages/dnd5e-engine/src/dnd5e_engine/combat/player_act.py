@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import replace
 
 from dnd5e_srd_data.schema.item import WeaponProperty
 
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.aiming import (
     as_wielded,
@@ -725,6 +724,27 @@ async def resolve_player_intent(
         )
         casting = spell_and_level(intent, activities, cast_spell)
         source = cast_spell or spell_from_item(intent)
+        followed = hit_followed(live, actor_id, intent, cast_spell)
+        act = ActFacts(
+            hit_reaction=shield_reaction(live, current),
+            willing_ids=ids_choosing_to_fail(intent, current, activities),
+            spell_option_id=spell_option_of(intent),
+            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
+            healing_bonus=(
+                LIFE_HEALING + slot_spent
+                if slot_spent and DISCIPLE_OF_LIFE in feature_slugs_of(current)
+                else 0
+            ),
+            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
+            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
+            affinity=affinity(live, current, cast_spell),
+            strike=strike(live, current, intent, fetched_weapon),
+            brutal_dice=brutal_strike_dice(current, intent),
+            healing_is_shared=intent.spell_id in SHARED_HEALING,
+            heals_at_most=healing_is_maximized(current, cast_spell, slot_spent, intent.feature_id),
+            variables={"in_crit": 1} if followed is not None and followed.is_crit else {},
+            attack_die_floor=die_floor_of(live, followed),
+        )
         actx = context_for(
             live,
             path_of(intent),
@@ -822,32 +842,7 @@ async def resolve_player_intent(
                 granted_die=redeemed_die(live, current, intent),
             ),
             payload=payload,
-        )
-        followed = hit_followed(live, actor_id, intent, cast_spell)
-        actx = replace(
-            actx,
-            hit_reaction=shield_reaction(live, current),
-            willing_ids=ids_choosing_to_fail(intent, current, activities),
-            spell_option_id=spell_option_of(intent),
-            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
-            healing_bonus=(
-                LIFE_HEALING + slot_spent
-                if slot_spent and DISCIPLE_OF_LIFE in feature_slugs_of(current)
-                else 0
-            ),
-            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
-            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
-            affinity=affinity(live, current, cast_spell),
-            strike=strike(live, current, intent, fetched_weapon),
-            brutal_dice=brutal_strike_dice(current, intent),
-            healing_is_shared=intent.spell_id in SHARED_HEALING,
-            heals_at_most=healing_is_maximized(current, cast_spell, slot_spent, intent.feature_id),
-            variables=(
-                actx.variables | {"in_crit": 1}
-                if followed is not None and followed.is_crit
-                else actx.variables
-            ),
-            attack_die_floor=die_floor_of(live, followed),
+            act=act,
         )
         with simultaneous_volley(
             live, simultaneous=strikes_simultaneously(intent, activities, cast_spell)

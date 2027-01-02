@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import replace
 from typing import Any
 
 from dnd5e_srd_data.schema.common import Activity, SaveActivity
@@ -376,10 +375,9 @@ def _resolve_area_harm(
             effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
             text_slug=spell.slug,
             damage_type_choices=area.damage_type_choices,
+            save_dc=area.save_dc,
         ),
     )
-    if area.save_dc is not None:
-        ctx = replace(ctx, save_dc_override=area.save_dc)
     resolve_activity(harm, ctx)
     if area.ground is not None:
         record_effect_lifecycle_links(live, owner, pre_event_count, actx=ctx, goes_on=True)

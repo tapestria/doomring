@@ -27,7 +27,7 @@ from dnd5e_engine.activities.conjuration import (
     SummonRollData,
     enchant_weapon,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext, DamageReaction
+from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.combat.act import PATH_DIFFERENCES, Difference, ResolutionPath
 from dnd5e_engine.combat.aiming import martial_arts_active
@@ -128,6 +128,8 @@ class SourceFacts:
     scaling_value: int | None = None
     conjuration: ConjurationCarrier | None = None
     potent_cantrip: bool = False
+    # A DC that is fixed whoever the caster is now: a lasting area's, as it was cast.
+    save_dc: int | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +279,7 @@ def context_for(
     source: SourceFacts = _NO_SPELL,
     swing: Swing = _NO_SWING,
     payload: Hydration | None = None,
+    act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
     """The context of one resolution on ``path``. ``payload`` is everybody's modifiers,
     which ``hydration_payload`` gives: for a caller that changes them, or that shares them
@@ -335,7 +338,9 @@ def context_for(
         cleave_candidate=scene.cleave_candidate,
         granted_die=swing.granted_die,
         settled_saves=settled_saves,
+        fixed_save_dc=source.save_dc,
         **facts,
+        **(act or {}),
     )
 
 

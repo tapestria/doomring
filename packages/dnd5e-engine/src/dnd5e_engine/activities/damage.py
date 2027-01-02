@@ -35,7 +35,6 @@ vuln/resist/immune + the ``DamageApplied`` emission run through ``apply.py``.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.apply import apply_damage
@@ -69,7 +68,7 @@ def _without_those_who_die(ctx: ActivityResolutionContext) -> ActivityResolution
     dying = [t for t in ctx.targets if t.hp_current <= _DIES_AT[spell]]
     for target in dying:
         ctx.event_emitter(Death(target_id=target.entity_id, reason="instant_kill"))
-    return replace(ctx, targets=[t for t in ctx.targets if t not in dying])
+    return ctx.on_targets([t for t in ctx.targets if t not in dying])
 
 
 def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> None:

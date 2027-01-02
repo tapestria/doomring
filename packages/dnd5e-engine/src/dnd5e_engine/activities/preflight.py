@@ -20,7 +20,6 @@ engine plays: what an act is worth to it, or that it can't be evaluated.
 
 from __future__ import annotations
 
-import dataclasses
 import random
 from collections import defaultdict
 from collections.abc import Sequence
@@ -87,12 +86,8 @@ def unresolvable_formula(
     A ``MissingSpellcastingAbilityError`` when what is missing is the caster's
     spellcasting ability; any other ``ValueError`` when the engine doesn't
     evaluate the formula, whoever the caster is."""
-    scratch = dataclasses.replace(
-        ctx,
-        rng=random.Random(0),  # nosec B311
-        # Rolling a weapon's dice marks Savage Attacker used.
-        savage_attacker_spent=dict(ctx.savage_attacker_spent),
-    )
+    # Rolling a weapon's dice marks Savage Attacker used.
+    scratch = ctx.trial(random.Random(0))  # nosec B311
     try:
         for activity in activities:
             _evaluate(activity, scratch, weapon)
@@ -115,7 +110,7 @@ def average_damage(activity: Any, ctx: ActivityResolutionContext) -> int:
     """The damage ``activity`` rolls in ``ctx`` with middling dice, before a hit or
     a save is asked for, without a type that none of its targets takes damage of. Raises
     the ``ValueError`` ``unresolvable_formula`` returns."""
-    return _evaluate(activity, dataclasses.replace(ctx, rng=_MiddlingDice()))
+    return _evaluate(activity, ctx.trial(_MiddlingDice()))
 
 
 def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | None = None) -> int:

@@ -6,7 +6,6 @@ import itertools
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import Any, Final
 
 from dnd5e_srd_data.schema.common import AttackActivity, CastActivity, HealActivity
@@ -422,8 +421,8 @@ def _resolve_monster_cast(
         rng=live.rng,
         event_emitter=resolution_emitter(live, current),
         cover_origin=cover_origin,
+        act={"hit_reaction": shield_reaction(live, current)},
     )
-    actx = replace(actx, hit_reaction=shield_reaction(live, current))
     for child_activity in cast_activities(spell):
         resolve_activity(child_activity, actx)
 
@@ -578,19 +577,9 @@ def resolve_monster_attack_activities(
         )
     pre_event_count = len(live.event_log)
 
-    def context(targets: list[Combatant]) -> ActivityResolutionContext:
-        actx = monster_attack_context(
-            live,
-            actor,
-            targets,
-            rng=live.rng,
-            event_emitter=resolution_emitter(live, actor),
-            is_opportunity_attack=is_opportunity_attack,
-            cover_origin=cover_origin,
-        )
-        return replace(actx, hit_reaction=shield_reaction(live, actor))
-
-    actx = context(target_list)
+    targets = target_list
+    # ``None`` until a part is resolved.
+    actx: ActivityResolutionContext | None = None
     taken = 0
     for action, activity in parts:
         taken += 1
@@ -599,19 +588,28 @@ def resolve_monster_attack_activities(
         ):
             continue
         since = len(live.event_log)
-        source = replace(
-            actx,
+        actx = monster_attack_context(
+            live,
+            actor,
+            targets,
+            rng=live.rng,
+            event_emitter=resolution_emitter(live, actor),
+            is_opportunity_attack=is_opportunity_attack,
+            cover_origin=cover_origin,
             activity_source_id=action.slug if action else None,
-            save_conditions=conditions_at_stake(action),
-            spared_failure_damage=too_frail_for_damage(live, action, target_list),
-            other_damage=_other_damage(live, actor, target_list, action),
-            favored_by_text=_favored_by_text(live, actor, target_list, action),
+            act={
+                "hit_reaction": shield_reaction(live, actor),
+                "save_conditions": conditions_at_stake(action),
+                "spared_failure_damage": too_frail_for_damage(live, action, target_list),
+                "other_damage": _other_damage(live, actor, target_list, action),
+                "favored_by_text": _favored_by_text(live, actor, target_list, action),
+            },
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
-        resolve_activity(activity, source, weapon=None)
+        resolve_activity(activity, actx, weapon=None)
         if action is not None:
-            apply_action_outcome(live, actor, action, source, since)
+            apply_action_outcome(live, actor, action, actx, since)
         # What helps or hinders "the next attack roll" is spent on this one, before
         # the next attack of a Multiattack.
         consume_attack_roll_grants(live, actor, target_list, since)
@@ -630,7 +628,7 @@ def resolve_monster_attack_activities(
         # So does the attacker: what held it can end with the hit that breaks the
         # Concentration on it.
         actor = find_combatant(live, actor.entity_id) or actor
-        actx = context([target for target in now if target is not None and target.is_alive])
+        targets = [target for target in now if target is not None and target.is_alive]
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
     # moment IT makes an attack roll (no monster gambit currently

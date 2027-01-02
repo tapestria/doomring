@@ -25,7 +25,7 @@ from dnd5e_srd_data.schema.item import Weapon
 from dnd5e_srd_data.schema.monster import ActionSave, Monster, MonsterAction, MonsterActionKind
 from dnd5e_srd_data.schema.spell import Spell, SpellRangeUnits
 
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext
 from dnd5e_engine.activities.effects import WARDED_CONDITIONS, is_condition_immune
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
@@ -1083,6 +1083,8 @@ def monster_attack_context(
     event_emitter: Callable[[CombatEvent], None],
     is_opportunity_attack: bool = False,
     cover_origin: str | None = None,
+    activity_source_id: str | None = None,
+    act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
     """The context a stat-block action's activities resolve in.
 
@@ -1098,9 +1100,10 @@ def monster_attack_context(
         Scene(target_list, cover_origin=cover_origin),
         rng=rng,
         event_emitter=event_emitter,
-        source=SourceFacts(own_numbers=True),
+        source=SourceFacts(own_numbers=True, activity_source_id=activity_source_id),
         swing=Swing(opportunity=is_opportunity_attack),
         payload=payload,
+        act=act,
     )
 
 
@@ -1138,6 +1141,7 @@ def monster_cast_context(
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
     cover_origin: str | None = None,
+    act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
     """The context a stat-block spellcast's activities resolve in
     (``_resolve_monster_cast``)."""
@@ -1160,6 +1164,7 @@ def monster_cast_context(
             damage_type_choices=damage_by_alignment(spell, evil=_is_evil(live, current)),
         ),
         payload=payload,
+        act=act,
     )
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import Final
 
 from dnd5e_srd_data.schema.common import AttackActivity, SaveActivity
@@ -265,9 +264,7 @@ def apply_action_outcome(
         for target in [find_combatant(live, target_id) for target_id in hit]:
             if target is not None and target.is_alive and is_subject(target, outcome.save):
                 at_stake = conditions_at_stake(action)
-                resolve_activity(
-                    forced, replace(actx, targets=[target], save_conditions=at_stake), weapon=None
-                )
+                resolve_activity(forced, actx.forced_save(target, at_stake), weapon=None)
         hit = []
         results = live.event_log[since:]
     failed = {

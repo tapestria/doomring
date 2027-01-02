@@ -3254,9 +3254,16 @@
  "members": {
   "ActivityResolutionContext": [
    "ability_mod",
+   "for_cast_spell",
+   "forced_save",
    "has_feature",
+   "on_targets",
+   "sap_spent",
    "save_source_id",
-   "ungoverned_spell_modifier"
+   "trial",
+   "ungoverned_spell_modifier",
+   "without_ability_damage",
+   "without_brutal_dice"
   ],
   "AreaTemplate": [
    "directional"

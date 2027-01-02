@@ -38,12 +38,10 @@ instead of clearing (``_unfixed_challenge``).
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 from typing import TYPE_CHECKING
 
 from dnd5e_engine.spellcasting import cast_activities
-from dnd5e_engine.types.effects import EffectSource
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import CastActivity
@@ -117,24 +115,15 @@ def delegate_cast(
     #    takes the user's spell DC and spell attack bonus (``_unfixed_challenge``).
     challenge = activity.spell.challenge
     save_dc, attack_bonus = _unfixed_challenge(activity, ctx)
-    child_ctx = dataclasses.replace(
-        ctx,
-        spellcasting_ability=activity.spell.ability or ctx.spellcasting_ability,
-        slot_level=cast_level,
-        base_spell_level=spell.level,
+    child_ctx = ctx.for_cast_spell(
+        spell,
+        casting_ability=activity.spell.ability,
+        cast_level=cast_level,
         # What the item spares its user: "no Concentration required".
         concentration=spell.concentration and "concentration" not in activity.spell.properties,
-        source_passive_effects=spell.passive_effects,
-        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        save_dc_override=challenge.save if challenge.override else save_dc,
-        attack_bonus_override=challenge.attack if challenge.override else attack_bonus,
-        # M1: a nested cast must never inherit the item wrapper's forced cast
-        # level (``use_item`` charges_to_spend upcast) — only the wrapper's own
-        # ``CastActivity`` consumes it; the referenced spell's own activities
-        # cast at ``cast_level`` computed above, not the raw override again.
-        cast_level_override=None,
-        spell_option_id=None,
-        parent_chain=(*ctx.parent_chain, uuid),
+        save_dc=challenge.save if challenge.override else save_dc,
+        attack_bonus=challenge.attack if challenge.override else attack_bonus,
+        cast_uuid=uuid,
     )
     return spell, child_ctx
 

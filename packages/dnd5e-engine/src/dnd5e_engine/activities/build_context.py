@@ -14,14 +14,14 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Unpack, cast
 
 from dnd5e_engine.activities.actor_stats import (
     ability_modifier_of,
     ability_scores_of,
     proficiency_bonus_of,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext, DamageReaction
+from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import Ability, CombatEvent
 from dnd5e_engine.rules.conditions import active_condition_names
@@ -301,6 +301,8 @@ def build_activity_context(
     duplicates: dict[str, int] | None = None,
     next_attack_spoiled_by: tuple[str, ...] = (),
     settled_saves: dict[str, tuple[bool, str]] | None = None,
+    fixed_save_dc: int | None = None,
+    **act: Unpack[ActFacts],
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
     ``ActivityResolutionContext`` the new resolver consumes.
@@ -564,7 +566,11 @@ def build_activity_context(
         concentration=concentration,
         slot_level=slot_level,
         base_spell_level=base_spell_level,
-        save_dc_override=None if activities_state_own_dc else spell_save_dc,
+        save_dc_override=(
+            fixed_save_dc
+            if fixed_save_dc is not None
+            else (None if activities_state_own_dc else spell_save_dc)
+        ),
         spell_save_dc=spell_save_dc,
         spell_save_dc_bonus=spell_save_dc_bonus,
         spell_attack_bonus=item_cast[1] if item_cast is not None else None,
@@ -745,4 +751,5 @@ def build_activity_context(
         knock_out=knock_out,
         knock_out_exempt_ids=knock_out_exempt_ids,
         knock_out_ids=knock_out_ids,
+        **act,
     )

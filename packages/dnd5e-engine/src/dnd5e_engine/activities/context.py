@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
+from dnd5e_engine.types.effects import EffectSource
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import AttackActivity, DamagePartBlock, PassiveEffect
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
         TransformRequest,
     )
     from dnd5e_engine.spatial import CoverDegree
-    from dnd5e_engine.types.effects import ActiveEffect, EffectSource
+    from dnd5e_engine.types.effects import ActiveEffect
 
 
 #: Whether the damage of an attack roll that hit is a melee or a ranged attack's.
@@ -42,6 +43,30 @@ class DamageReduction(NamedTuple):
 type DamageReaction = Callable[
     [Combatant, Mapping[str, int], frozenset[str], AttackKind | None], DamageReduction | None
 ]
+
+
+class ActFacts(TypedDict, total=False):
+    """What only the act that is resolved knows. The builder hands it to the context
+    as it is; ``ActivityResolutionContext`` says what each one means."""
+
+    hit_reaction: Callable[[Combatant, int, int, Callable[[int], bool]], int] | None
+    willing_ids: frozenset[str]
+    spell_option_id: str | None
+    caster_checks: bool
+    healing_bonus: int
+    spell_damage_bonus: int
+    spell_damage_bonus_once: int
+    affinity: tuple[str, int] | None
+    strike: tuple[str, str] | None
+    brutal_dice: str | None
+    healing_is_shared: bool
+    heals_at_most: bool
+    variables: dict[str, int]
+    attack_die_floor: int | None
+    save_conditions: frozenset[str]
+    spared_failure_damage: frozenset[str]
+    other_damage: tuple[AttackActivity, bool] | None
+    favored_by_text: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -787,6 +812,60 @@ class ActivityResolutionContext:
     def ungoverned_spell_modifier(self) -> int | None:
         """``item_spell_modifier`` inside the spell an item casts, else ``None``."""
         return self.item_spell_modifier if self.parent_chain else None
+
+    # A resolution goes on with a context that differs from its own in these ways only.
+
+    def on_targets(self, targets: list[Combatant]) -> ActivityResolutionContext:
+        return replace(self, targets=targets)
+
+    def forced_save(
+        self, target: Combatant, save_conditions: frozenset[str]
+    ) -> ActivityResolutionContext:
+        """For the save that a hit forces on ``target``."""
+        return replace(self, targets=[target], save_conditions=save_conditions)
+
+    def sap_spent(self) -> ActivityResolutionContext:
+        return replace(self, attacker_sapped=False)
+
+    def without_brutal_dice(self) -> ActivityResolutionContext:
+        return replace(self, brutal_dice=None)
+
+    def without_ability_damage(self) -> ActivityResolutionContext:
+        """For an extra attack that adds no positive ability modifier to its damage."""
+        return replace(self, suppress_positive_ability_damage_mod=True)
+
+    def trial(self, rng: random.Random) -> ActivityResolutionContext:
+        """For weighing an act before it is taken: other dice, and marks of its own."""
+        return replace(self, rng=rng, savage_attacker_spent=dict(self.savage_attacker_spent))
+
+    def for_cast_spell(
+        self,
+        spell: Spell,
+        *,
+        casting_ability: str,
+        cast_level: int,
+        concentration: bool,
+        save_dc: int | None,
+        attack_bonus: int | None,
+        cast_uuid: str,
+    ) -> ActivityResolutionContext:
+        """For the spell that a ``cast`` activity casts. An empty ``casting_ability``
+        keeps the caster's own."""
+        return replace(
+            self,
+            spellcasting_ability=casting_ability or self.spellcasting_ability,
+            slot_level=cast_level,
+            base_spell_level=spell.level,
+            concentration=concentration,
+            source_passive_effects=spell.passive_effects,
+            effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+            save_dc_override=save_dc,
+            attack_bonus_override=attack_bonus,
+            # A nested cast never takes the item wrapper's forced cast level.
+            cast_level_override=None,
+            spell_option_id=None,
+            parent_chain=(*self.parent_chain, cast_uuid),
+        )
 
     def has_feature(self, creature: Combatant, slug: str) -> bool:
         return slug in self.features.get(creature.entity_id, frozenset())
