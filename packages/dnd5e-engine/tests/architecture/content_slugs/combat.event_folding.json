@@ -1,8 +1,6 @@
 {
   "barbarian": 1,
   "death-ward": 1,
-  "deflect-attacks": 1,
-  "deflect-energy": 1,
   "eldritch-mind": 1,
   "hunters-mark": 1,
   "invisibility": 1,
@@ -11,8 +9,5 @@
   "relentless-endurance": 1,
   "relentless-hunter": 1,
   "relentless-rage": 1,
-  "stones-endurance": 1,
-  "superior-hunters-defense": 1,
-  "uncanny-dodge": 1,
   "web": 2
 }

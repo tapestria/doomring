@@ -917,7 +917,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   host without `choose_reaction` never sees these features used, and the monsters
   that have such a Reaction (Parry) don't take it. Of an attack with several types,
   Superior Hunter's Defense is offered for the one that deals the most.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_damage_reaction`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/reactions.py::_damage_reaction`)
 - **Activities that regain or convert a resource (2026-12-03).** Uncanny
   Metabolism ("When you roll Initiative, you can regain all expended Focus
   Points"), Persistent Rage, Archdruid, Font of Inspiration's recharge, Intimidating Presence's, Holy Nimbus's, Dragon

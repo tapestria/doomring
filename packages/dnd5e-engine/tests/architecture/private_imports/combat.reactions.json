@@ -1,0 +1,20 @@
+{
+  "combat.effect_projection._build_hydration_payload": 1,
+  "combat.event_folding._MONKS_FOCUS": 1,
+  "combat.event_folding._NO_SPELL": 1,
+  "combat.event_folding._emit": 1,
+  "combat.event_folding._monster_context_kwargs": 1,
+  "combat.event_folding._resolution_emitter": 1,
+  "combat.event_folding._sync_legendary_resistance": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.roster._can_take_a_reaction": 1,
+  "combat.roster._class_levels": 1,
+  "combat.roster._feature_uses_left": 1,
+  "combat.roster._find_combatant": 1,
+  "combat.roster._granted_feature_slugs": 1,
+  "combat.roster._increment_feature_use": 1,
+  "combat.roster._scale_values_of": 1,
+  "combat.roster._update_combatant": 1,
+  "combat.targeting._combatant_can_see": 1,
+  "combat.targeting._may_be_thrown_at": 1
+}

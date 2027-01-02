@@ -20,12 +20,16 @@ MODULES = [
 
 
 def _imported(module: str) -> set[str]:
-    """Every module ``module`` imports from, inside functions too."""
+    """Every module ``module`` imports from, inside functions too. A line marked ``# cycle``
+    does not count: it is a call back up the order, imported inside its function, so that
+    neither module needs the other while it loads."""
     file = Path(importlib.import_module(module).__file__ or "")
-    tree = ast.walk(ast.parse(file.read_text()))
+    source = file.read_text()
+    lines = source.splitlines()
     return {
         name
-        for node in tree
+        for node in ast.walk(ast.parse(source))
+        if not (isinstance(node, ast.ImportFrom) and lines[node.lineno - 1].endswith("# cycle"))
         for name in (
             [node.module or "", *(f"{node.module}.{alias.name}" for alias in node.names)]
             if isinstance(node, ast.ImportFrom)

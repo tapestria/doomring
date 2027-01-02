@@ -131,14 +131,10 @@ from dnd5e_engine.activities.conjuration import (
     uses_summon_roll_data,
     wild_shape_tier,
 )
-from dnd5e_engine.activities.context import (
-    ActivityResolutionContext,
-)
+from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d20_test
 from dnd5e_engine.activities.dice import roll_damage_part, roll_expr
-from dnd5e_engine.activities.effects import (
-    is_condition_immune,
-)
+from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
@@ -146,11 +142,7 @@ from dnd5e_engine.activities.monster_actions import (
     other_damage,
     resolved_activities,
 )
-from dnd5e_engine.activities.monster_choice import (
-    Act,
-    best_act,
-    turn_damage,
-)
+from dnd5e_engine.activities.monster_choice import Act, best_act, turn_damage
 from dnd5e_engine.activities.passive_stats import (
     CombatantMovementModes,
     CombatantSenses,
@@ -159,11 +151,7 @@ from dnd5e_engine.activities.passive_stats import (
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.activities.scale import feature_owners
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS, Teleport
-from dnd5e_engine.areas import (
-    AreaAim,
-    AreaTemplate,
-    is_choice,
-)
+from dnd5e_engine.areas import AreaAim, AreaTemplate, is_choice
 from dnd5e_engine.combat.area_aiming import (
     _AREA_INTENTS,
     _activities_affect_self,
@@ -203,7 +191,6 @@ from dnd5e_engine.combat.event_folding import (
     _MONKS_FOCUS,
     _NO_SPELL,
     _SIZES,
-    REACTION_FEATURES,
     _anchor_identity,
     _attacker_context_kwargs,
     _begins_concentration,
@@ -302,6 +289,7 @@ from dnd5e_engine.combat.monster_planning import (
     _walks_into_reach,
     _ward_stops,
 )
+from dnd5e_engine.combat.reactions import REACTION_FEATURES
 from dnd5e_engine.combat.roster import (
     _SACRED_WEAPON_EFFECT_ID,
     _SACRED_WEAPON_FLAG,
@@ -420,9 +408,7 @@ from dnd5e_engine.events import (
     TurnStarted,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.outcome import (
-    CombatOutcome,
-)
+from dnd5e_engine.outcome import CombatOutcome
 from dnd5e_engine.rest import (
     FEATURE_USE_COUNTER_PREFIX,  # noqa: F401
     ITEM_USE_COUNTER_PREFIX,
@@ -444,12 +430,7 @@ from dnd5e_engine.rules.conditions import (
 )
 from dnd5e_engine.rules.dice import ability_modifier, proficiency_bonus
 from dnd5e_engine.spatial import GridTopology, SpatialTopology, cell_id, parse_cell
-from dnd5e_engine.specs import (
-    Adjudication,
-    EncounterMemberSpec,
-    GridScene,
-    PartyMemberSpec,
-)
+from dnd5e_engine.specs import Adjudication, EncounterMemberSpec, GridScene, PartyMemberSpec
 from dnd5e_engine.spell_clauses import (
     ITEMS_THAT_BIND,
     NOT_ON_THE_UNWILLING,
@@ -472,11 +453,7 @@ from dnd5e_engine.spellcasting import (
     resistance_choices,
     spell_component_metadata,
 )
-from dnd5e_engine.turn_lifecycle import (
-    run_round_start,
-    run_turn_end,
-    run_turn_start,
-)
+from dnd5e_engine.turn_lifecycle import run_round_start, run_turn_end, run_turn_start
 from dnd5e_engine.types.combat import Combatant, MonsterActionUses, WornArmor
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import (
@@ -493,7 +470,8 @@ from dnd5e_engine.views import (
     LiveCombatView,
 )
 
-_LOGGER = logging.getLogger(__name__)
+# The name hosts know these messages by, whichever module of the combat loop logs them.
+_LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
 
 
 def _recharge_threshold(notation: str) -> int:
@@ -1920,14 +1898,6 @@ def _resolve_monster_attack_activities(
     return taken
 
 
-# ── What a stat-block action does beyond its damage ─────────────────────────
-#
-# ``MonsterAction.outcome`` is what the dataset reads out of the action's own
-# text: the conditions a hit or a failed save gives with their limits, the save a
-# hit forces, and the sentences no field states. The first two are resolved here;
-# the last are handed to the host at that moment (``ActionOutcomeText``).
-
-
 def _other_damage(
     live: _LiveCombat, actor: Combatant, targets: Sequence[Combatant], action: MonsterAction | None
 ) -> tuple[AttackActivity, bool] | None:
@@ -1990,6 +1960,14 @@ def _favored_by_text(
         elif "first round" in said and live.round_number == 1:
             favored[target.entity_id] = "first round"
     return favored
+
+
+# ── What a stat-block action does beyond its damage ─────────────────────────
+#
+# ``MonsterAction.outcome`` is what the dataset reads out of the action's own
+# text: the conditions a hit or a failed save gives with their limits, the save a
+# hit forces, and the sentences no field states. The first two are resolved here;
+# the last are handed to the host at that moment (``ActionOutcomeText``).
 
 
 def _apply_action_outcome(
@@ -2490,7 +2468,6 @@ def _reject_invalid_unarmed_option_target(
 #: (Speed is governed separately — see ``_handle_move``'s speed gate).
 _INCAPACITATED_ALLOWED_INTENTS: frozenset[str] = frozenset({"pass", "move", "drop_concentration"})
 
-
 # SRD 5.2 armor categories a creature can wear; a Shield is tracked
 # separately (``Combatant.shield_equipped``). Keyed off the dataset's
 # ``ArmorCategory`` so an unhandled category surfaces as a KeyError rather
@@ -2866,7 +2843,6 @@ def _dispatch_simple_turn_ending_intent(
 
 _CUNNING_ACTION: Final = "cunning-action"
 
-
 # SRD 5.2 Monk's Focus, the two forms that cost a Focus Point, and the free
 # Patient Defense (Foundry ids). The data has no activity for the free Dash of
 # Step of the Wind: that is the ``dash`` intent with ``use_bonus_action``.
@@ -2882,7 +2858,6 @@ _OPEN_HAND: Final = "open-hand-technique"
 _ADDLE: Final = (_OPEN_HAND, "1jdSaWanuRrdkVs3")
 _PUSH: Final = (_OPEN_HAND, "XoaS0RtDCGAqrQsf")
 _TOPPLE: Final = (_OPEN_HAND, "5Qgc0K3TfuonkPIG")
-
 
 # What Addle leaves: no Opportunity Attacks until the start of the creature's next turn.
 _ADDLED_EFFECT_ID: Final = "effect:addled"
@@ -3985,7 +3960,6 @@ def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
 
 _RAGE_FEATURE: Final = "rage"
 
-
 _WILD_SHAPE_FEATURE: Final = "wild-shape"
 # The effect a Wild Shape form rides (C21): not concentration; it ends through
 # ``_end_wild_shape``.
@@ -4362,9 +4336,6 @@ def _repeats_now(live: _LiveCombat, identity: tuple[str, str, str], spec: dict[s
             return False
         return not live.topology.has_line_of_sight(here, caster)
     return "turn_end" in when
-
-
-# ── Public seam ─────────────────────────────────────────────────────────────
 
 
 def _pc_condition_immunities(pc: PartyMemberSpec) -> list[str]:
@@ -4838,7 +4809,6 @@ def _with_group_initiative(
 #: SRD 5.2 Feral Instinct, Remarkable Athlete: "you have Advantage on Initiative rolls".
 _QUICK_TO_ACT: Final = frozenset({"feral-instinct", "remarkable-athlete"})
 
-
 # SRD 5.2 feat slugs this module applies (``PartyMemberSpec.feats``).
 _ALERT: Final = "alert"
 
@@ -4860,6 +4830,9 @@ def _initiative_modifier(spec: PartyMemberSpec | EncounterMemberSpec) -> int:
     if monster.initiative_bonus is None:
         return ability_modifier(monster.ability_scores.dex)
     return monster.initiative_bonus
+
+
+# ── Public seam ─────────────────────────────────────────────────────────────
 
 
 async def start_combat(
@@ -5146,10 +5119,8 @@ def _bonus_unarmed_strike_open(
 
 _POTENT_CANTRIP: Final = "potent-cantrip"
 
-
 _DISCIPLE_OF_LIFE: Final = "disciple-of-life"
 _BLESSED_HEALER: Final = "blessed-healer"
-
 
 # The kinds of a ``special``-activation activity that costs nothing: it only
 # marks or grants (Action Surge's extra action, Sacred Weapon's enchantment).
@@ -5770,7 +5741,6 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("wild-shape", "FsDnynyqno8XNHgf"),
     }
 )
-
 
 # The feature activities whose whole effect the orchestrator carries out
 # (``_apply_feature_resources``), so none reaches the activity resolver.
@@ -6970,9 +6940,6 @@ def _resolve_construct_attack_intent(
     _break_hide_on_attack_or_verbal_cast(live, current, intent, None)
 
 
-# ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────
-
-
 def _grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int) -> list[str]:
     """Every valid cell within ``radius_ft`` of ``origin`` (Chebyshev), nearest
     first, ties broken by row, then column: a fixed scan order, so the same
@@ -6987,6 +6954,9 @@ def _grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int)
         and (distance := topology.distance_ft(origin, cid) or 0) <= radius_ft
     )
     return [cell_id(c, r) for _, r, c in ranked]
+
+
+# ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────
 
 
 def _is_free_cell(live: _LiveCombat, cell: str) -> bool:
@@ -7976,7 +7946,6 @@ _ATTACK_REPLACING_ITEMS: Final[Mapping[str, str]] = {
     "net": "3u15g2fvhp6MyN5O",
     "oil": "FoeoumkYcnAsGCRo",
 }
-
 
 _UNARMED_OPTIONS: Final[frozenset[IntentType]] = frozenset({"grapple", "shove"})
 
