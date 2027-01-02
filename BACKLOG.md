@@ -181,7 +181,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   advantage is granted; C18 wired Legendary Resistance's *conversion* onto
   all three via `_consume_armed_legendary_resistance`, but Magic Resistance's
   advantage grant was not threaded onto the same three paths.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/unarmed.py`)
 - **Recharge state does not persist across combats** (2026-09-03, C18).
   `MonsterActionUses` (recharge_spent, uses_remaining) lives on
   `_LiveCombat`, discarded at `end_combat` like every other combat-scoped
@@ -275,7 +277,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (2026-09-01). SRD 5.2 Grapple/Shove require "a hand free" (Grapple only) and
   cap the actor at one size larger than the target. `_size_of` reads a creature's
   size since 2026-12-24, and neither asks it.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_grapple`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/unarmed.py::_handle_grapple`,
   `::_handle_shove`)
 - **Ritual casting is out-of-combat only (2026-09-03, C17).** `spellcasting.
   resolve_ritual_cast(spell, *, prepared, ritual_adept=False)` is the host
@@ -794,8 +796,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   intents always take an attack of the Attack action, even with
   `use_bonus_action=True` or Flurry strikes owed; the flag is silently ignored
   rather than refused.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_grapple`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_shove`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/unarmed.py::_handle_grapple`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/unarmed.py::_handle_shove`)
 - **Action Surge: the extra action funds no feature or item (2026-09-24, C20
   scope cut).** SRD 5.2 bars only the Magic
   action ("On your turn, you can take one additional action, except the Magic
@@ -1833,7 +1835,7 @@ cluster owns.
   grappler can drag or carry you when it moves, but every foot of movement
   costs it 1 extra foot unless you are Tiny or two or more sizes smaller than
   it." A grappler's move leaves the creature it grapples where it stands.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_grapple`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/unarmed.py::_handle_grapple`)
 - **Only one source of a condition is enforced (2026-12-21).** SRD 5.2
   Frightened: "You can't willingly move closer to the source of fear." A
   creature two others Frighten may still approach the second, even once the

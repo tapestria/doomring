@@ -467,7 +467,7 @@ def _apply_monster_flee_stance(
     Returns the (possibly replaced, per ``model_copy``) ``Combatant`` so the
     caller's ``current`` stays in sync with ``live.initiative``.
     """
-    from dnd5e_engine.orchestrator import _escape_hold  # cycle
+    from dnd5e_engine.combat.unarmed import _escape_hold  # cycle
 
     if not (current.is_alive and current.hp_current > 0):
         return current

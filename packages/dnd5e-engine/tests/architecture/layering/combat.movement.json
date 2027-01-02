@@ -1,4 +1,4 @@
 {
   "circle: combat.monster_acts._resolve_monster_attack_activities": 1,
-  "orchestrator._escape_hold": 1
+  "circle: combat.unarmed._escape_hold": 1
 }

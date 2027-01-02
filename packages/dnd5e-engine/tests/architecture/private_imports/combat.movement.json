@@ -51,5 +51,5 @@
   "combat.targeting._step_is_told": 1,
   "combat.targeting._walks_all": 1,
   "combat.targeting._weapon_melee_reach_ft": 1,
-  "orchestrator._escape_hold": 1
+  "combat.unarmed._escape_hold": 1
 }
