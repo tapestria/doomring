@@ -44,12 +44,20 @@ class HpGate(NamedTuple):
     hp_to: int | None = None
 
 
+#: The pinch for an Elemental. "Composed mostly of water" is not in the field, nor does the
+#: engine ask for it: any Elemental passes.
+_DUST_ON_AN_ELEMENTAL: Final = (
+    "you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself that is "
+    "composed mostly of water (such as a Water Elemental).",
+)
+
 #: ``target.affects`` of the activity.
 TARGETS: Final[dict[Key, Row[Affects]]] = {
     ("spells", "animal-friendship", "dnd5eactivity000"): Row(
         Affects(only_types=(CreatureType.BEAST,)),
         ("Target a Beast that you can see within range.",),
     ),
+    # Neither the field nor the engine asks that the Beast is Tiny.
     ("spells", "animal-messenger", "dnd5eactivity000"): Row(
         Affects(only_types=(CreatureType.BEAST,)),
         (
@@ -146,15 +154,15 @@ TARGETS: Final[dict[Key, Row[Affects]]] = {
     # names a creature is answered as the table answers it.
     ("items", "dust-of-dryness", "69ftMGLi7i4hv93j"): Row(
         Affects(only_types=(CreatureType.ELEMENTAL,)),
-        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+        _DUST_ON_AN_ELEMENTAL,
     ),
     ("items", "dust-of-dryness", "yn0MmiDeHO2dYgFE"): Row(
         Affects(only_types=(CreatureType.ELEMENTAL,)),
-        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+        _DUST_ON_AN_ELEMENTAL,
     ),
     ("items", "dust-of-dryness", "keqZVIzoCF0jud8i"): Row(
         Affects(only_types=(CreatureType.ELEMENTAL,)),
-        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+        _DUST_ON_AN_ELEMENTAL,
     ),
     ("items", "healers-kit", "bsWqOT06BB3Vb2hg"): Row(
         Affects(at_zero_hp=True),
@@ -164,11 +172,15 @@ TARGETS: Final[dict[Key, Row[Affects]]] = {
         Affects(only_types=(CreatureType.FIEND, CreatureType.UNDEAD)),
         ("take 2d8 Radiant damage if it is a Fiend or an Undead.",),
     ),
+    # Neither the field nor the engine has the 25 Hit Points: the engine has every Fiend and
+    # Undead that the mace hits make the save.
     ("items", "mace-of-disruption", "sUoIpd68kJWIxRaU"): Row(
         Affects(only_types=(CreatureType.FIEND, CreatureType.UNDEAD)),
         (
-            "When you hit a Fiend or an Undead with this magic weapon",
-            "it must succeed on a DC 15 Wisdom saving throw or be destroyed.",
+            "When you hit a Fiend or an Undead with this magic weapon, that creature takes an "
+            "extra 2d6 Radiant damage.",
+            "If the target has 25 Hit Points or fewer after taking this damage, it must succeed "
+            "on a DC 15 Wisdom saving throw or be destroyed.",
         ),
     ),
     # The attack that takes the other's place against a Construct.
@@ -176,6 +188,7 @@ TARGETS: Final[dict[Key, Row[Affects]]] = {
         Affects(only_types=(CreatureType.CONSTRUCT,)),
         ("The bonus increases to +3 when you use the weapon to attack a Construct.",),
     ),
+    # Neither the field nor the engine asks that the creature is Small or Medium.
     ("items", "manacles", "LPW3NsIFCn3pYMjY"): Row(
         Affects(has_any=("grappled", "incapacitated", "restrained")),
         (
@@ -267,7 +280,26 @@ HP_GATES: Final[dict[Key, Row[HpGate]]] = {
     ),
 }
 
-#: ``ends`` of the effect.
+#: ``ends`` of the effect. These effects of one round or turn have no row, though their entry's
+#: text names the turn, because the engine reads none from the data for them.
+#:
+#: It goes by their ``duration`` alone:
+#:
+#: - Acid Arrow: "at the end of its next turn"
+#: - Guiding Bolt: "before the end of your next turn"
+#: - Devious Strikes, Dazed: "on its next turn"
+#: - Frost's Chill: "until the start of your next turn"
+#: - Nature's Veil: "until the end of your next turn"
+#:
+#: Or the feature's own code times what it does:
+#:
+#: - Reckless Attack: "until the start of your next turn"
+#: - Brutal Strike, Hamstrung: "until the start of your next turn"
+#: - Improved Brutal Strike, Staggered: "until the start of your next turn"
+#: - Improved Brutal Strike, Sundered: "Before the start of your next turn"
+#:
+#: Superior Hunter's Defense ("until the end of the current turn") and Defensive Tactics,
+#: Multiattack Defense ("this turn") name the turn at hand, which ``EffectEnd`` can't.
 ENDS: Final[dict[Key, Row[EffectEnd]]] = {
     ("spells", "blink", "La5ofK0TnPSTL3iq"): Row(
         EffectEnd(edge="start", whose="caster"),
@@ -419,9 +451,13 @@ ENDS: Final[dict[Key, Row[EffectEnd]]] = {
 
 #: ``ends_on_damage`` of the effect.
 ENDS_ON_DAMAGE: Final[dict[Key, Row[bool]]] = {
+    # The field has the damage alone, and not what ends it on the cleric's side.
     ("features", "channel-divinity-cleric", "iUeSbfduM7K8XrCF"): Row(
         True,
-        ("This effect ends early on the creature if it takes any damage",),
+        (
+            "This effect ends early on the creature if it takes any damage, if you have the "
+            "Incapacitated condition, or if you die.",
+        ),
     ),
 }
 

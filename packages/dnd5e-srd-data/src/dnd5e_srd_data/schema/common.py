@@ -920,8 +920,8 @@ class PassiveEffect(BaseModel):
     disabled: bool = False
     transfer: bool = True
     ends: EffectEnd | None = None
-    """For an effect of one round or turn, which turn that is. Left out of the JSON when no
-    text says."""
+    """For an effect of one round or turn, which turn that is. ``None``, and left out of the
+    JSON, where the data has its ``duration`` alone, even if the entry's text names a turn."""
     ends_on_damage: bool = False
     """The effect ends if its bearer takes any damage. Left out of the JSON when false."""
 
