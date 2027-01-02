@@ -454,7 +454,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Large summoned Draconic Spirit included: its placement needs one free cell.
   An area in a monster's own space can catch no one else: the Water
   Elemental's Whelm ("each creature in the elemental's space") is never used.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_summon_placement`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_summon_placement`,
   `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_aim`)
 - **`start_combat` seats two combatants on one cell (2026-10-03, C25).** It
   checks that each start cell is in bounds and unblocked, not that it is free,
@@ -835,7 +835,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   slug and the enchantment binds to that slug, so for a character with two
   Shortswords the bonus reaches both, the Light extra attack's included.
   Telling them apart needs an intent that names one copy.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_conjuration_carrier`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_conjuration_carrier`)
 - **A Staggering Blow doesn't touch a Death Saving Throw (2026-12-27).** SRD 5.2
   Improved Brutal Strike: "The target has Disadvantage on the next saving throw
   it makes". The engine gives it on the next save with an ability and on the next
@@ -1180,7 +1180,7 @@ zone + apply logic:
   keeps concentrating. Polymorphing an already-polymorphed creature ends the
   first form with `remove_ieffect`, which drops the first caster's
   concentration.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_transform`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_apply_transform`)
 - **A form's skill modifiers lose its stat block's Expertise (2026-09-26,
   C21a).** SRD 5.2 Polymorph: "The target's game statistics are replaced by
   the stat block of the chosen Beast"; Wild Shape: "If a skill or saving throw
@@ -1189,7 +1189,7 @@ zone + apply logic:
   Beast skills printed above the ability modifier plus the Proficiency Bonus
   come out low: a polymorphed Wolf's Perception is +3 against the printed +5,
   a Giant Spider's Stealth +5 (+6 wild-shaped at Druid 8) against +7.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_form_stat_fields`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_form_stat_fields`)
 
 ## Roster summons (2026-09-26, C21b)
 
@@ -1227,7 +1227,7 @@ zone + apply logic:
   "DC equals your spell save DC") is not carried either; it lands with the
   first commandable save action (see "Only attack-roll actions of a stat
   block can be commanded").
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_seat_summon`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_seat_summon`)
 - **Summons end with the combat (2026-09-26, C21b).** Summon Dragon lasts up
   to an hour, but `EndCombatResult` and `CombatOutcome` report no surviving
   summon, and
@@ -1258,7 +1258,7 @@ zone + apply logic:
   Blinded caster (with its Blindsight), but not the light or
   obscurement at the space against the caster's senses: a caster without
   Darkvision can place the spirit in Darkness or a Heavily Obscured cell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_summon_placement`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_summon_placement`)
 
 ## Rest & recovery
 

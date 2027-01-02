@@ -1,4 +1,5 @@
 {
+  "combat.conjurations._apply_transform": 1,
   "combat.conjurations._end_transform": 1,
   "combat.effect_projection._build_hydration_payload": 1,
   "combat.effects._drop_concentration": 1,
@@ -10,7 +11,6 @@
   "combat.saves._sync_legendary_resistance": 1,
   "orchestrator._ENDED_COMBATS_KEPT": 1,
   "orchestrator._REGISTRY": 1,
-  "orchestrator._apply_transform": 1,
   "orchestrator._end_action": 1,
   "orchestrator._fire_opportunity_attacks_on_step": 1,
   "orchestrator._opportunity_attackers": 1,

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from dnd5e_engine import orchestrator
-from dnd5e_engine.combat.conjurations import _end_transform
+from dnd5e_engine.combat.conjurations import _apply_transform, _end_transform
 from dnd5e_engine.combat.effect_projection import _build_hydration_payload
 from dnd5e_engine.combat.effects import (
     _drop_concentration,
@@ -40,7 +40,6 @@ from dnd5e_engine.events import EffectApplied
 from dnd5e_engine.orchestrator import (
     _REGISTRY,
     CombatHandle,
-    _apply_transform,
     _end_action,
     _fire_opportunity_attacks_on_step,
     _opportunity_attackers,

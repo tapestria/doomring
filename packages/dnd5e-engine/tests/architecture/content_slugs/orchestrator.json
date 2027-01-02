@@ -9,7 +9,7 @@
   "clouds-jaunt": 1,
   "counterspell": 2,
   "disciple-of-life": 1,
-  "druid": 2,
+  "druid": 1,
   "false-life": 1,
   "fast-hands": 1,
   "feral-instinct": 1,
@@ -26,7 +26,7 @@
   "monks-focus": 1,
   "net": 1,
   "oil": 1,
-  "polymorph": 3,
+  "polymorph": 1,
   "potent-cantrip": 1,
   "rage": 1,
   "remarkable-athlete": 1,
@@ -39,5 +39,5 @@
   "unarmed-strike": 3,
   "vampiric-touch": 1,
   "wholeness-of-body": 2,
-  "wild-shape": 2
+  "wild-shape": 1
 }

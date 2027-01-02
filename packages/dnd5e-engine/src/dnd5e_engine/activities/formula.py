@@ -277,7 +277,7 @@ def _resolve_skill_passive(code: str, ctx: ActivityResolutionContext, token: str
     ``ctx.caster_proficiency_bonus`` already read the acting stat block (the
     caster's own, or its form's under a transform, C21), and
     ``ctx.caster.skill_proficiencies``/``.skill_expertise`` are kept in step
-    with it the same way (``orchestrator._apply_transform``).
+    with it the same way (``conjurations._apply_transform``).
     """
     slug = SKILL_CODE_TO_SLUG.get(code)
     ability = skill_ability(slug) if slug is not None else None

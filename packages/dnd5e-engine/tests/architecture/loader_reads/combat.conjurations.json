@@ -1,4 +1,5 @@
 {
-  "get_lib_loader": 2,
-  "get_spell": 2
+  "get_lib_loader": 6,
+  "get_monster": 3,
+  "get_spell": 3
 }
