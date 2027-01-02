@@ -297,6 +297,7 @@
     "quickened_this_turn",
     "ritual_in_combat",
     "slot_spent_this_turn",
+    "spell_not_prepared",
     "target_invalid",
     "target_is_charmer",
     "unknown_content",
@@ -1043,6 +1044,13 @@
     "reaction_triggered"
    ]
   },
+  "ReadiedReaction": {
+   "trigger": [
+    "cast_spell",
+    "hit_by_attack",
+    "targeted_by_magic_missile"
+   ]
+  },
   "RechargeRolled": {
    "type": [
     "recharge_rolled"
@@ -1575,6 +1583,7 @@
    "pact_slots": "optional",
    "spell_slots": "optional",
    "spells_known": "optional",
+   "spells_prepared": "optional or None",
    "zone_id": "optional"
   },
   "CombatOutcome": {
@@ -2103,6 +2112,7 @@
    "sacred_weapons": "optional",
    "spell_slots_by_entity": "required",
    "spells_known_by_entity": "required",
+   "spells_prepared_by_entity": "required",
    "summons": "optional",
    "tracked_hp": "required",
    "tracked_temp_hp": "required",
@@ -2196,6 +2206,7 @@
    "spell_abilities": "optional",
    "spell_slots": "optional",
    "spells_known": "optional",
+   "spells_prepared": "optional or None",
    "strength": "optional",
    "subclass_slug": "optional or None",
    "weapon_masteries": "optional or None",
@@ -2233,6 +2244,30 @@
    "weapon_id": "optional or None",
    "willing_target_ids": "optional"
   },
+  "PrivateState": {
+   "active_effects": "required",
+   "attacks_replaced": "required",
+   "concentration_rounds": "required",
+   "conditions_by_effect": "required",
+   "dashes_this_turn": "required",
+   "expended_resources": "required",
+   "fell_this_turn": "required",
+   "help_grants": "required",
+   "hidden": "required",
+   "knock_outs": "required",
+   "legendary_resistance_armed": "required",
+   "movement_overrun": "required",
+   "movement_withheld": "required",
+   "rage_extended": "required",
+   "reaction_ends": "required",
+   "readied": "required",
+   "repeat_saves": "required",
+   "rng_state": "required",
+   "sap_marks": "required",
+   "slow_marks": "required",
+   "study_grants": "required",
+   "vex_grants": "required"
+  },
   "ProficiencyGrants": {
    "armor": "required",
    "saves": "required",
@@ -2258,6 +2293,12 @@
    "reaction_name": "required",
    "trigger_event_uuid": "required",
    "type": "optional"
+  },
+  "ReadiedReaction": {
+   "owner_id": "required",
+   "slot_level": "required or None",
+   "spell_id": "required or None",
+   "trigger": "required"
   },
   "RechargeRolled": {
    "action_slug": "required",
@@ -2567,6 +2608,7 @@
    "quickened_this_turn",
    "ritual_in_combat",
    "slot_spent_this_turn",
+   "spell_not_prepared",
    "target_invalid",
    "target_is_charmer",
    "unknown_content",
@@ -2958,6 +3000,7 @@
    "advance_monster_turn",
    "brutal_strike_choice",
    "build_party_member",
+   "can_cast_prepared",
    "can_use_mastery",
    "cast_options",
    "cell_id",
@@ -2978,6 +3021,7 @@
    "narration_events",
    "open_bonus_attacks",
    "parse_cell",
+   "prepared_spell_limit",
    "preview_area",
    "recover_feature_uses",
    "recover_item_uses",
@@ -3104,7 +3148,8 @@
    "derive_multiclass_slots",
    "derive_sheet",
    "derive_spell_slots",
-   "make_build_spec"
+   "make_build_spec",
+   "prepared_spell_limit"
   ],
   "dnd5e_engine.check": [
    "CheckKind",
@@ -3439,6 +3484,7 @@
    "SPELL_SLOT_TABLE",
    "SpellcastingProgression",
    "attack_count",
+   "can_cast_prepared",
    "cast_activities",
    "cast_options",
    "count_scales_with_cast_level",
@@ -3464,8 +3510,11 @@
    "spell_component_metadata"
   ],
   "dnd5e_engine.testing": [
+   "PrivateState",
+   "ReadiedReaction",
    "build_hydration_payload",
    "emit",
+   "private_state",
    "registry",
    "reset_registry",
    "rng_factory"
@@ -3579,6 +3628,7 @@
   "shield_unavailable",
   "slot_spent_this_turn",
   "speed_zero",
+  "spell_not_prepared",
   "target_invalid",
   "target_is_charmer",
   "trigger_invalid",
@@ -3634,6 +3684,7 @@
    "quickened_this_turn",
    "ritual_in_combat",
    "slot_spent_this_turn",
+   "spell_not_prepared",
    "target_invalid",
    "target_is_charmer",
    "unknown_content",

@@ -56,8 +56,9 @@ that the public API actually runs.
 #### Did a fight change?
 
 A refactor or a speed-up of the engine must leave every fight as it was. `scripts/fight_check.py`
-plays 120 seeded fights in half a minute and takes a fingerprint of each: its events, where everybody
-ends up, and the state of its dice.
+plays 120 seeded fights and a set of scripted scenes in half a minute. After every act it takes four
+fingerprints: the events as they are written (`events`), the events in a normal form that an added
+field does not move (`norm`), where the fight stands (`state`), and the dice (`dice`).
 
 ```bash
 cd packages/dnd5e-engine
@@ -66,7 +67,8 @@ uv run python scripts/fight_check.py --against /tmp/before.json   # on your bran
 ```
 
 It names the fights that differ. A rule fix may change some, and you should be able to say why:
-`--show 12` prints fight 12 in full, so that you can compare the two texts.
+`--show 12` prints fight 12 in full, and `--show` with a scene's name that scene, so that you can
+compare the two texts. It also fails when a scene no longer shows what it is there for.
 
 ### Dataset (`packages/dnd5e-srd-data`)
 

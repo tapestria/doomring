@@ -63,6 +63,7 @@ PER_CREATURE: dict[str, Purged] = {
     "spell_slots_by_entity": _BY_CREATURE,
     "pact_slots_by_entity": _BY_CREATURE,
     "spells_known_by_entity": _BY_CREATURE,
+    "spells_prepared_by_entity": _BY_CREATURE,
     "custom_counters_by_entity": _BY_CREATURE,
     # A Concentration goes on when its target vanishes: the SRD is silent on it.
     "concentration_chain": Purged(
