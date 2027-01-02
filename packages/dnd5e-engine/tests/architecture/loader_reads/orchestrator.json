@@ -2,9 +2,9 @@
   "get_armor": 1,
   "get_class": 1,
   "get_feature": 1,
-  "get_lib_loader": 21,
+  "get_lib_loader": 16,
   "get_monster": 7,
-  "get_spell": 6,
+  "get_spell": 1,
   "get_weapon": 5,
   "list_slugs": 1
 }

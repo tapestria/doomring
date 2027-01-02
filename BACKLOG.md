@@ -587,7 +587,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 
 ## Architecture (2026-08-22)
 
-- **Reactions are not data-driven.** `orchestrator.py` recognizes reactions
+- **Reactions are not data-driven.** `combat/reactions.py` recognizes reactions
   through a closed `ReactionTrigger` literal that names a specific spell
   (`"targeted_by_magic_missile"`), plus per-spell branches
   (`_apply_magic_missile_shield_carveout`, `_hellish_rebuke_target_invalid`,
@@ -603,7 +603,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `activation.type == "reaction"` until the inheritance regen lands; also, an
   empty `reaction_conditions` does not mean "not a reaction" (only the four
   SRD spell phrasings plus exact shape matches are typed).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/reactions.py`)
 - **Engine does not yet read `canonical/conditions/`.** The dataset category
   exists (C22, `AssetLoader.get_condition`), mirroring `rules/conditions.py`;
   the engine should prefer the data when present and
@@ -1530,7 +1530,7 @@ zone + apply logic:
   the sole target and ignores the `ready` intent's `target_id`, so a readied
   Sunbeam or Wall of Ice hits its own caster; only a self-targeted spell
   (Shield) resolves as written.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_readied_spell_cast`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/reactions.py::_resolve_readied_spell_cast`)
 
 ## Audit 2026-08-26 — character derivation
 

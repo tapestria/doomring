@@ -136,7 +136,7 @@ CastFailedReason = Literal[
     "no_qualifying_hit",
     # SRD 5.2 Counterspell — "On a failed save, the spell dissipates with no
     # effect, and the action, Bonus Action, or Reaction used to cast it is
-    # wasted." Emitted by the pre-armed reaction queue (orchestrator.py,
+    # wasted." Emitted by the pre-armed reaction queue (combat/reactions.py,
     # when a queued Counterspell's Constitution save fails.
     "countered",
     # SRD 5.2 §Limited-Use Features — a capped, rest-recharged

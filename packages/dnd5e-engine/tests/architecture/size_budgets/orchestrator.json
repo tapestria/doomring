@@ -5,5 +5,5 @@
   "function _resolve_player_intent": 635,
   "function advance_monster_turn": 258,
   "function start_combat": 216,
-  "module lines": 6772
+  "module lines": 6300
 }
