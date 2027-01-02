@@ -20,7 +20,7 @@ from dnd5e_engine.creature.checks import (
     roll_save,
 )
 from dnd5e_engine.creature.numbers import CreatureNumbers
-from dnd5e_engine.events import Ability
+from dnd5e_engine.events import Ability, AdvantageMode
 from dnd5e_engine.rules.character import ABILITY_NAME_BY_CODE
 from dnd5e_engine.rules.skills import SKILL_ABILITIES, Skill
 from dnd5e_engine.types.effects import (
@@ -197,6 +197,10 @@ def test_random_rolls() -> None:
         assert ours.getstate() == theirs.getstate(), spec
 
 
+ADVANTAGE = _effect("flags.advantage.check", "override", True)
+DISADVANTAGE = _effect("flags.disadvantage.check.strength", "override", True)
+
+
 def _trained(**stated: bool) -> CreatureNumbers:
     return CreatureNumbers(
         ability_scores={"str": 16, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 8},
@@ -205,7 +209,7 @@ def _trained(**stated: bool) -> CreatureNumbers:
         skill_proficiencies=frozenset({"intimidation"}),
         skill_expertise=frozenset(),
         jack_of_all_trades=stated.get("jack_of_all_trades", False),
-        reliable_talent=False,
+        reliable_talent=stated.get("reliable_talent", False),
     )
 
 
@@ -225,3 +229,32 @@ def test_a_skill_with_another_ability(
     assert (rolled.modifier, rolled.proficient) == (modifier, proficient)
     assert rolled.total == rolled.natural + modifier
     assert (rolled.mode, rolled.dice, rolled.succeeded) == ("normal", (rolled.natural,), None)
+
+
+@pytest.mark.parametrize(
+    ("request_", "mode", "dice", "natural"),
+    [
+        (CheckRequest("str"), "normal", (2,), 2),
+        (CheckRequest("str", advantage=True), "advantage", (2, 3), 3),
+        (CheckRequest("str", disadvantage=True), "disadvantage", (2, 3), 2),
+        (CheckRequest("str", advantage=True, disadvantage=True), "normal", (2,), 2),
+        (CheckRequest("str", active_effects=(ADVANTAGE,)), "advantage", (2, 3), 3),
+        (CheckRequest("str", active_effects=(DISADVANTAGE,)), "disadvantage", (2, 3), 2),
+        (CheckRequest("str", advantage=True, active_effects=(DISADVANTAGE,)), "normal", (2,), 2),
+        # Reliable Talent raises what counts, and the dice stay those rolled.
+        (CheckRequest("str", skill="intimidation"), "normal", (2,), 10),
+        (CheckRequest("str", advantage=True, skill="intimidation"), "advantage", (2, 3), 10),
+    ],
+)
+def test_the_mode_and_the_dice_rolled(
+    request_: CheckRequest, mode: AdvantageMode, dice: tuple[int, ...], natural: int
+) -> None:
+    """``resolve_check`` states neither, so the comparisons above can't hold them.
+    This generator's first two d20s are 2 and 3."""
+    rolled = roll_check(_trained(reliable_talent=True), request_, rng=random.Random(2))
+    assert (rolled.mode, rolled.dice, rolled.natural) == (mode, dice, natural)
+
+
+def test_a_save_states_its_mode_and_dice() -> None:
+    rolled = roll_save(_trained(), SaveRequest("str", advantage=True), rng=random.Random(2))
+    assert (rolled.mode, rolled.dice, rolled.natural) == ("advantage", (2, 3), 3)

@@ -12,8 +12,13 @@ applies it to these rolls too. Named differences:
   throws."
 * Halfling Luck: "When you roll a 1 on the d20 of a D20 Test, you can reroll the
   die, and you must use the new roll."
-* Tools: Reliable Talent covers "one of your skill or tool proficiencies", and a
-  request names skills only.
+* Tools: "If you have proficiency with a tool, you can add your Proficiency Bonus
+  to any ability check you make that uses the tool", and Reliable Talent covers
+  "one of your skill or tool proficiencies". A request names skills only, so a
+  check with a tool gets neither.
+
+``resolve_check`` leaves out the first three as well, but not the tools: it takes
+any name as a skill, and adds both to one that is among the proficiencies.
 """
 
 from __future__ import annotations
