@@ -324,6 +324,43 @@
     "rolled"
    ]
   },
+  "CheckOutcome": {
+   "mode": [
+    "advantage",
+    "disadvantage",
+    "normal"
+   ]
+  },
+  "CheckRequest": {
+   "ability": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ],
+   "skill": [
+    "acrobatics",
+    "animal_handling",
+    "arcana",
+    "athletics",
+    "deception",
+    "history",
+    "insight",
+    "intimidation",
+    "investigation",
+    "medicine",
+    "nature",
+    "perception",
+    "performance",
+    "persuasion",
+    "religion",
+    "sleight_of_hand",
+    "stealth",
+    "survival"
+   ]
+  },
   "CheckResult": {
    "kind": [
     "ability",
@@ -1091,6 +1128,16 @@
     "round_started"
    ]
   },
+  "SaveRequest": {
+   "ability": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ]
+  },
   "SaveRolled": {
    "ability": [
     "cha",
@@ -1536,6 +1583,24 @@
    "selected_choices": "optional",
    "species_slug": "required",
    "subclass_slug": "optional or None"
+  },
+  "CheckOutcome": {
+   "dice": "required",
+   "effect_breakdown": "required",
+   "mode": "required",
+   "modifier": "required",
+   "natural": "required",
+   "proficient": "required",
+   "succeeded": "required or None",
+   "total": "required"
+  },
+  "CheckRequest": {
+   "ability": "required",
+   "active_effects": "optional",
+   "advantage": "optional",
+   "dc": "optional or None",
+   "disadvantage": "optional",
+   "skill": "optional or None"
   },
   "CheckResult": {
    "ability": "required",
@@ -2394,6 +2459,13 @@
    "round_number": "required",
    "type": "optional"
   },
+  "SaveRequest": {
+   "ability": "required",
+   "active_effects": "optional",
+   "advantage": "optional",
+   "dc": "optional or None",
+   "disadvantage": "optional"
+  },
   "SaveRolled": {
    "ability": "required",
    "advantage": "optional",
@@ -3236,6 +3308,13 @@
    "spell_damage_bonus",
    "spell_damage_bonus_once",
    "strike"
+  ],
+  "dnd5e_engine.creature.checks": [
+   "CheckOutcome",
+   "CheckRequest",
+   "SaveRequest",
+   "roll_check",
+   "roll_save"
   ],
   "dnd5e_engine.creature.numbers": [
    "CreatureNumbers"
