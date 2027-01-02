@@ -148,7 +148,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `out_of_range`, where SRD 5.2 lets the area begin "on the near side of the
   obstruction": aim at the cell in front of it. "A point you can see" is checked
   for a clear path, not for a Blinded caster.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_target_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/target_gates.py::_area_target_failure`)
 - **The Lich's Deathly Teleport bursts on an enemy, not on the space it leaves
   (2026-10-04, C26b).** SRD 5.2: "The lich teleports up to 60 feet to an
   unoccupied space it can see, and each creature within 10 feet of the space it
@@ -228,7 +228,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   is range-gated at the Unarmed Strike's 5 ft (SRD 5.2 Unarmed Strike: "a
   target within 5 feet of you"), so a host that sets `reach_ft=10` sees a
   10-ft opportunity attack its on-turn attack can't match.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_pc_attack_out_of_range`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/target_gates.py::_pc_attack_out_of_range`)
 - **What a weapon's power adds to a hit is never offered (2026-10-04, C26a; narrowed
   2026-12-27).** An `attack` makes one attack and deals its damage, and no longer fires what
   costs a charge or a daily use, nor the follow-ups of an activated ability. So the riders
@@ -398,7 +398,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   none of the three resolves an area, so `PlayerIntent.excluded_target_ids`
   sent with any of them is refused with `target_invalid`.
   (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::is_choice`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_target_failure`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/target_gates.py::_area_target_failure`)
 - **Some areas that last still end with the cast (2026-12-26).** `_LastingArea` plays two
   Emanations (Spirit Guardians, Conjure Woodland Beings) and the ten grounds of
   `_LASTING_GROUNDS`: Web, Entangle, Grease, Ice Storm, Sleet Storm, Spike Growth, Moonbeam,
@@ -1565,7 +1565,7 @@ now calls the engine rather than standing in for it. Residual gaps:
   target, and their dice double after a Critical Hit. The damage is still its
   own event, so a Resistance rounds it apart from the weapon's, and a foe that
   the weapon's own damage kills leaves nothing to smite.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_lacks_its_hit`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/target_gates.py::_lacks_its_hit`)
 - **Paladin's Smite is prose-only in the corpus (amended 2026-12-25).** Its
   free cast ("you can cast it without expending a spell
   slot, but you must finish a Long Rest before you can cast it in this way
@@ -1774,7 +1774,7 @@ damage types one failure.
   Grasp that drops a creature to 0 Hit Points kills it, though the rule covers
   any melee attack. An `attack` naming a `spell_id` (a Spiritual Weapon's
   repeat) is refused with `knock_out_not_melee`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_reject_knock_out_not_melee`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/target_gates.py::_reject_knock_out_not_melee`)
 - **A monster-driven turn pulls a blow in one case only.** A melee attack for the party's side,
   and a character's opportunity attack, knock out a hostile seated with `like_a_character`.
   Otherwise neither has a choice, and they kill at 0 Hit Points. A

@@ -24,6 +24,7 @@ only from the ones before it:
 21. ``pushes``
 22. ``economy``
 23. ``features``
-24. ``reactions``
+24. ``target_gates``
+25. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""
