@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 
 import pytest
-from dnd5e_srd_data import BundledAssetLoader
+from dnd5e_srd_data import BundledAssetLoader, MemoryAssetLoader
 from dnd5e_srd_data.schema.common import (
     Activity,
     AttackActivity,
@@ -45,7 +45,7 @@ from dnd5e_engine.creature.homebrew import (
 )
 from dnd5e_engine.events import AttackRolled, CheckRolled, CombatEvent, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live
+from dnd5e_engine.orchestrator import _get_live, _resolve_monster_cast
 from dnd5e_engine.types.combat import Combatant
 
 LOADER = BundledAssetLoader()
@@ -161,11 +161,8 @@ def _check_cast(
         rng=random.Random(0),
         event_emitter=lambda _: None,
     )
-    challenge = activity.spell.challenge
-    fixed_attack = challenge.attack if challenge.override else None
-    fixed_save = challenge.save if challenge.override else None
-    assert numbers.to_hit == (fixed_attack or context.attack_bonus_override)
-    assert numbers.save_dc == (fixed_save or context.spell_save_dc)
+    assert numbers.to_hit == context.attack_bonus_override
+    assert (numbers.save_dc, numbers.check_dc) == (context.spell_save_dc, None)
 
 
 def _check_activity(
@@ -184,7 +181,7 @@ def _check_activity(
             events = _attack_events(live, actor, target, activity, d20=d20, high=high)
         except MissingSpellcastingAbilityError:
             # The DC is a summoner's, and nobody summoned this creature.
-            assert numbers.save_dc is None
+            assert (numbers.save_dc, numbers.check_dc) == (None, None)
             return
         if isinstance(activity, AttackActivity):
             [rolled] = [e for e in events if isinstance(e, AttackRolled)]
@@ -194,7 +191,7 @@ def _check_activity(
             assert (numbers.save_dc, save.succeeded) == (save.dc, False)
         if isinstance(activity, CheckActivity):
             [check] = [e for e in events if isinstance(e, CheckRolled)]
-            assert numbers.save_dc == check.dc
+            assert numbers.check_dc == check.dc
         assert _stated(numbers.damage, high=high) == _dealt(events)
 
 
@@ -239,6 +236,47 @@ def test_escape_dcs_are_the_ones_the_fight_sets() -> None:
     assert grapplers > 20
 
 
+@pytest.mark.parametrize("printed", [None, 3, 4, 5, 6])
+def test_a_made_grapplers_escape_dc_is_the_one_the_fight_sets(printed: int | None) -> None:
+    """Strength 15 and a Proficiency Bonus of 2 make 2, 4 or 6; a made block may
+    print any total."""
+    crocodile = LOADER.get_monster("crocodile")
+    assert crocodile is not None
+    skills = crocodile.skills.model_copy(update={"athletics": printed})
+    made = crocodile.model_copy(update={"skills": skills})
+    set_lib_loader_for_tests(MemoryAssetLoader(monsters=[made]))
+    live, actor, _ = _seat(made)
+    assert stat_block_numbers(made).escape_dcs == {"bite": 10 + _stat_block_athletics(live, actor)}
+
+
+def test_a_stat_blocks_own_cast_keeps_the_casters_numbers() -> None:
+    """A named difference between a stat block's cast and an item's: the fight does not
+    read a fixed DC or attack bonus on the block's own (``spell.challenge``)."""
+    mage = LOADER.get_monster("mage")
+    fireball = LOADER.get_spell("fireball")
+    assert mage is not None
+    assert fireball is not None
+    [(action, cast)] = [
+        (action, activity)
+        for action in mage.actions
+        for activity in action.activities
+        if isinstance(activity, CastActivity)
+        and LOADER.get_spell_by_uuid(activity.spell.uuid) == fireball
+    ]
+    challenge = cast.spell.challenge.model_copy(update={"override": True, "attack": 12, "save": 20})
+    fixed = cast.model_copy(
+        update={"spell": cast.spell.model_copy(update={"challenge": challenge})}
+    )
+    made_action = action.model_copy(update={"activities": [fixed]})
+    made = mage.model_copy(update={"actions": [made_action]})
+    set_lib_loader_for_tests(MemoryAssetLoader(monsters=[made], spells=[fireball]))
+    [stated] = [n for n in stat_block_numbers(made).activities if n.activity_id == fixed.id]
+    live, actor, target = _seat(made)
+    _resolve_monster_cast(live, actor, target, made_action, fixed, fireball)
+    [save] = [event for event in live.event_log if isinstance(event, SaveRolled)]
+    assert stated.save_dc == save.dc == 14
+
+
 def test_a_stat_block_reads_as_it_prints() -> None:
     # SRD 5.2 Ogre, Greatclub: "Melee Attack Roll: +6 ... Hit: 13 (2d8 + 4) Bludgeoning damage."
     ogre = LOADER.get_monster("ogre")
@@ -247,6 +285,32 @@ def test_a_stat_block_reads_as_it_prints() -> None:
     assert (club.to_hit, club.save_dc) == (6, None)
     assert club.damage == (DamageNumbers(("bludgeoning",), (DiceTerm(2, 8),), 4),)
     assert club.damage[0].average == 13
+
+
+def test_the_printed_numbers_that_are_not_what_the_creature_rolls() -> None:
+    """A named difference between the SRD 5.2 text and the engine:
+
+    - Adult Bronze Dragon, Spellcasting: "spell save DC 17, +10 to hit with spell
+      attacks", though 8 plus that bonus is 18.
+    - Giant Frog, Bite: "5 (1d6 + 2) Piercing damage", with Strength and Dexterity +1.
+    - Aboleth, Tentacle: "escape DC 14", where the dataset's check has 10 plus
+      Athletics. The grapple itself has the printed DC.
+    """
+    dragon, frog, aboleth = (
+        stat_block_numbers(monster)
+        for slug in ("adult-bronze-dragon", "giant-frog", "aboleth")
+        if (monster := LOADER.get_monster(slug)) is not None
+    )
+    spells = {
+        (n.to_hit, n.save_dc)
+        for n in dragon.activities
+        if n.action in ("spellcasting", "guiding-light")
+    }
+    assert spells == {(10, 18)}
+    [bite] = [n for n in frog.activities if n.action == "bite" and n.to_hit is not None]
+    assert [(part.bonus, part.average) for part in bite.damage] == [(1, 4)]
+    checks = [n.check_dc for n in aboleth.activities if n.check_dc is not None]
+    assert (checks, aboleth.escape_dcs) == ([15], {"tentacle": 14})
 
 
 def test_a_monster_enters_a_fight_with_its_own_hit_points_and_speed() -> None:

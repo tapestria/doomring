@@ -30,6 +30,7 @@ from dnd5e_engine.activities.conjuration import SUMMONED_STAT_BLOCKS, UNSUMMONED
 from dnd5e_engine.activities.dice import RolledDice, rolled_damage_part, rolled_expr
 from dnd5e_engine.creature.numbers import CreatureNumbers
 from dnd5e_engine.events import DamageType
+from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.specs import EncounterMemberSpec, Side
 
 # -- Items --
@@ -162,19 +163,27 @@ class DamageNumbers:
 
     @property
     def average(self) -> int:
-        """The number a stat block prints: the mean, rounded down."""
+        """The mean rounded down, the way a stat block prints it. A few print another
+        number than their dice and scores make; the tests list those found."""
         doubled = sum(term.count * (term.size + 1) for term in self.dice) + 2 * self.bonus
         return max(doubled // 2, 0)
 
 
 @dataclass(frozen=True)
 class ActivityNumbers:
-    """``None``: the activity has no such roll, or the number is its summoner's."""
+    """``None``: the activity has no such roll, or the number is its summoner's.
+
+    A cast gives its caster's spell attack bonus and spell save DC both, whichever
+    of them the spell rolls: the spell is not at hand here.
+    """
 
     action: str
     activity_id: str
     to_hit: int | None
     save_dc: int | None
+    # Of an ability check against the activity. A grapple's is the ``escape_dcs`` one:
+    # the check's own ignores a DC that the action states (the Aboleth's).
+    check_dc: int | None
     damage: tuple[DamageNumbers, ...]
 
 
@@ -318,7 +327,9 @@ def _attack(action: str, activity: AttackActivity, rolls: _Rolls) -> ActivityNum
     ):
         with_mod = f"{parts[0].bonus} + @mod" if parts[0].bonus else "@mod"
         parts[0] = parts[0].model_copy(update={"bonus": with_mod})
-    return ActivityNumbers(action, activity.id, bonus, None, _all_damage(parts, rolls, ability))
+    return ActivityNumbers(
+        action, activity.id, bonus, None, None, _all_damage(parts, rolls, ability)
+    )
 
 
 def _stated_dc(dc: SaveDcBlock, rolls: _Rolls) -> int | None:
@@ -335,17 +346,14 @@ def _stated_dc(dc: SaveDcBlock, rolls: _Rolls) -> int | None:
 
 
 def _cast(action: str, activity: CastActivity, monster: Monster, rolls: _Rolls) -> ActivityNumbers:
-    """The spell attack and save DC the block casts this spell with."""
+    """The spell attack and save DC the block casts this spell with. A fight reads
+    ``spell.challenge`` for the spell of an item alone, never for a stat block's."""
     ability = activity.spell.ability or monster.spellcasting_ability
     to_hit = save_dc = None
     if ability:
         to_hit = rolls.proficiency_bonus + rolls.modifiers[ability]
         save_dc = 8 + to_hit
-    challenge = activity.spell.challenge
-    if challenge.override:
-        to_hit = to_hit if challenge.attack is None else challenge.attack
-        save_dc = save_dc if challenge.save is None else challenge.save
-    return ActivityNumbers(action, activity.id, to_hit, save_dc, ())
+    return ActivityNumbers(action, activity.id, to_hit, save_dc, None, ())
 
 
 def _activity_numbers(
@@ -362,21 +370,25 @@ def _activity_numbers(
         ability = calculation if calculation in ABILITY_CODES else None
         save_dc = rolls.summoned_save_dc or _stated_dc(activity.save.dc, rolls)
         damage = _all_damage(activity.damage.parts, rolls, ability)
-        return ActivityNumbers(action.slug, activity.id, None, save_dc, damage)
+        return ActivityNumbers(action.slug, activity.id, None, save_dc, None, damage)
     if isinstance(activity, CheckActivity):
-        dc = _stated_dc(activity.check.dc, rolls)
-        return ActivityNumbers(action.slug, activity.id, None, dc, ())
+        check_dc = _stated_dc(activity.check.dc, rolls)
+        return ActivityNumbers(action.slug, activity.id, None, None, check_dc, ())
     if isinstance(activity, DamageActivity):
         damage = _all_damage(activity.damage.parts, rolls, None)
-        return ActivityNumbers(action.slug, activity.id, None, None, damage)
+        return ActivityNumbers(action.slug, activity.id, None, None, None, damage)
     return None
 
 
-def _escape_dcs(actions: list[MonsterAction], rolls: _Rolls) -> dict[str, int]:
+def _escape_dcs(monster: Monster, actions: list[MonsterAction]) -> dict[str, int]:
     """SRD 5.2 prints the DC to escape: 10 plus the Athletics modifier, unless the
-    action states another."""
+    action states another. The fight adds the Athletics total as the block prints it,
+    which for a made monster need not be the one that its training makes."""
+    athletics = monster.skills.athletics
+    if athletics is None:
+        athletics = ability_modifier(monster.ability_scores.str)
     return {
-        action.slug: given.escape_dc or rolls.passive_athletics
+        action.slug: given.escape_dc or 10 + athletics
         for action in actions
         if action.outcome is not None
         for given in action.outcome.conditions
@@ -404,7 +416,7 @@ def stat_block_numbers(monster: Monster) -> StatBlockNumbers:
             for activity in action.activities
             if (numbers := _activity_numbers(action, activity, monster, rolls)) is not None
         ),
-        escape_dcs=_escape_dcs(actions, rolls),
+        escape_dcs=_escape_dcs(monster, actions),
     )
 
 

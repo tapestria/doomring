@@ -1426,6 +1426,7 @@
   "ActivityNumbers": {
    "action": "required",
    "activity_id": "required",
+   "check_dc": "required or None",
    "damage": "required",
    "save_dc": "required or None",
    "to_hit": "required or None"
