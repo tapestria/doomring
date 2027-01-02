@@ -287,6 +287,11 @@ def resolve_attack(
                 natural, total, effective_ac, threshold, auto_crit_on_hit=auto_crit
             )
 
+        duplicate_dice = _duplicate_dice(ctx, target) if is_hit else []
+        hit_duplicate = _takes_the_hit(duplicate_dice)
+        if hit_duplicate:
+            is_crit = is_hit = False
+
         if is_hit and ctx.hit_reaction is not None:
 
             def hits(ac: int, natural: int = natural, total: int = total) -> bool:
@@ -322,9 +327,13 @@ def resolve_attack(
                 advantage_sources=list(sources.advantage),
                 disadvantage_sources=list(sources.disadvantage),
                 causes=list(roll.causes),
+                duplicate_dice=duplicate_dice,
+                hit_duplicate=hit_duplicate,
             )
         )
 
+        if hit_duplicate:
+            continue
         if is_hit:
             damage_dealt = _apply_on_hit_damage(
                 _with_its_damage(activity, ctx, mode),
@@ -476,6 +485,10 @@ def _resolve_cleave_chain(
         _critical_threshold(activity, ctx, weapon),
         auto_crit_on_hit=auto_crit,
     )
+    duplicate_dice = _duplicate_dice(ctx, candidate) if is_hit else []
+    hit_duplicate = _takes_the_hit(duplicate_dice)
+    if hit_duplicate:
+        is_crit = is_hit = False
     ctx.event_emitter(
         AttackRolled(
             attacker_id=ctx.caster.entity_id,
@@ -495,6 +508,8 @@ def _resolve_cleave_chain(
             advantage_sources=list(sources.advantage),
             disadvantage_sources=list(sources.disadvantage),
             causes=list(roll.causes),
+            duplicate_dice=duplicate_dice,
+            hit_duplicate=hit_duplicate,
         )
     )
     ctx.mastery_procs.append(("cleave", cid))
@@ -511,6 +526,22 @@ def _resolve_cleave_chain(
         mode=roll.mode,
         source_id_override="mastery:cleave",
     )
+
+
+def _duplicate_dice(ctx: ActivityResolutionContext, target: Combatant) -> list[int]:
+    """SRD 5.2 Mirror Image: "Each time a creature hits you with an attack roll ..., roll a d6
+    for each of your remaining duplicates." """
+    left = ctx.duplicates.get(target.entity_id, 0)
+    dice = [ctx.rng.randint(1, 6) for _ in range(left)]
+    if _takes_the_hit(dice):
+        ctx.duplicates[target.entity_id] = left - 1
+    return dice
+
+
+def _takes_the_hit(dice: list[int]) -> bool:
+    """ "If any of the d6s rolls a 3 or higher, one of the duplicates is hit instead of you, and
+    the duplicate is destroyed." """
+    return max(dice, default=0) >= 3
 
 
 def _attack_roll_sources(
@@ -680,6 +711,9 @@ def _attack_roll_sources(
     if ctx.attacker_sapped:
         dis_sources.append("trait")
         causes.append("Sap")
+    hinders = _what_hinders(target, ctx)
+    dis_sources += ["trait"] * len(hinders)
+    causes += hinders
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Pack
     # Tactics": "Advantage on an attack roll against a creature if at
     # least one of the [monster]'s allies is within 5 feet of the
@@ -788,6 +822,18 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     ]
     ctx.spent_once.update(opened)
     return now
+
+
+def _what_hinders(target: Combatant, ctx: ActivityResolutionContext) -> list[str]:
+    """The spells that give this attack roll Disadvantage, by name. The roll that follows uses
+    up what is for "the next attack roll" alone."""
+    hinders = [] if "spoiled" in ctx.spent_once else [*ctx.next_attack_spoiled_by]
+    ctx.spent_once.add("spoiled")
+    if target.entity_id in ctx.blurred_ids:
+        hinders.append("Blur")
+    if target.entity_id in ctx.warded_ids:
+        hinders.append("Protection from Evil and Good")
+    return hinders
 
 
 def _sundered_bonus(target: Combatant, ctx: ActivityResolutionContext) -> int:

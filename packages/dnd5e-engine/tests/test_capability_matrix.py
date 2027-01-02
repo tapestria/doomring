@@ -1,6 +1,6 @@
 """Keeps ``docs/capabilities.md`` honest.
 
-The capability matrix publishes hard counts ("105 of 339 spells resolve to
+The capability matrix publishes hard counts ("104 of 339 spells resolve to
 nothing"). A published number that drifts is worse than no number, so the counts
 are recomputed from the shipped corpus here and compared against what the page
 claims. Change the behaviour, and this test tells you which sentence to update.
@@ -105,7 +105,6 @@ def test_published_spell_counts_match_the_corpus(
 def test_named_inert_concentration_spells_really_are_inert(canonical_dir: Path) -> None:
     """The page names specific staples as inert; verify each actually is."""
     for slug in (
-        "blur",
         "darkness",
         "fog-cloud",
         "wall-of-force",

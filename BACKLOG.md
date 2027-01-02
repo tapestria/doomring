@@ -32,21 +32,25 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   orchestrator hands the resolution a conjuration carrier for an allowlisted
   source: Spiritual Weapon, Magic Weapon, Wild Shape and Polymorph resolve
   (C21a), and Summon Dragon seats its Draconic Spirit (C21b; the other
-  summons are under "Roster summons"). The measured consequence: **105 of 339
-  SRD spells (31%) load correctly and emit no events**, 30 of them
-  concentration spells — *Blur, Darkness, Fog Cloud,
+  summons are under "Roster summons"). The measured consequence: **104 of 339
+  SRD spells (31%) load correctly and emit no events**, 29 of them
+  concentration spells — *Darkness, Fog Cloud,
   Wall of Force, Silent Image, Globe of Invulnerability, Expeditious
   Retreat* — which at least concentrate now. Several are combat staples a host
   will reach for immediately.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/resolver.py`)
 - **About 65 spell effects are only a name (2026-12-22).** Their
   `passive_effects` entry has no `changes` and no condition, so
-  `EffectApplied` lands and nothing reads it: Vicious Mockery's Disadvantage,
-  Chill Touch's stopped healing, Shocking Grasp's lost Opportunity Attacks. The
-  effect ends on time but never acts. A host can spot one by its empty `changes`
+  `EffectApplied` lands and nothing reads it: Chill Touch's stopped healing,
+  Shocking Grasp's lost Opportunity Attacks. The effect ends on time but never acts. A host can spot one by its empty `changes`
   and `statuses`, but for those that the engine knows by their spell: Hunter's
-  Mark, Death Ward, Guiding Bolt, Faerie Fire and Starry Wisp (2026-12-27). The
-  Dim or Bright Light that the last two and Shining Smite shed lights no cell.
+  Mark, Death Ward, Guiding Bolt, Faerie Fire and Starry Wisp (2026-12-27), Blur,
+  Mirror Image, Vicious Mockery and Protection from Evil and Good (2027-01-01). The
+  last gives no Advantage on a new save against what already holds its target, and the
+  text of the Lamia's Corrupting Touch and the Sphinx of Valor's Roar still names the
+  Charmed or Frightened condition next to others that it doesn't stop. It knows a foe's
+  type from `EncounterMemberSpec.creature_type` alone, not from the stat block. The
+  Dim or Bright Light that Faerie Fire, Starry Wisp and Shining Smite shed lights no cell.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::passive_effect_to_active_effect`)
 - **Some changes a spell's effect makes are never read (2026-12-24).**
   `unread_changes` lists them for a host: Advantage or Disadvantage on ability

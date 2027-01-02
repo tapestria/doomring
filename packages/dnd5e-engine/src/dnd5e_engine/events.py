@@ -385,6 +385,10 @@ class AttackRolled(BaseModel):
     # "Pack Tactics". Several tokens of ``sources`` stand for more than one thing.
     # Not empty with ``advantage`` "normal": the two cancelled each other out.
     causes: list[str] = Field(default_factory=list)
+    # SRD 5.2 Mirror Image: the d6 of each remaining duplicate, rolled when the attack would
+    # hit, and whether one of them was hit instead of the target. ``is_hit`` is then False.
+    duplicate_dice: list[int] = Field(default_factory=list)
+    hit_duplicate: bool = False
 
 
 class SaveRolled(BaseModel):

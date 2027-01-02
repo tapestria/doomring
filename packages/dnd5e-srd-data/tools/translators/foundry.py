@@ -2848,6 +2848,20 @@ def _apply_condition_corrections(spell: Spell) -> Spell:
     return spell.model_copy(update={"activities": [attack], "passive_effects": [poisoned]})
 
 
+def _apply_blur_correction(spell: Spell) -> Spell:
+    """Blur ships its effect and an activity that names none, so a cast gave nothing. If a
+    future Foundry pin names it, upstream wins. The pin lives in
+    ``tests/test_spell_condition_corrections.py``."""
+    if spell.slug != "blur":
+        return spell
+    [cast] = spell.activities
+    assert isinstance(cast, UtilityActivity)
+    if cast.effects:
+        return spell
+    refs = [AppliedEffectRef(id=effect.id) for effect in spell.passive_effects]
+    return spell.model_copy(update={"activities": [cast.model_copy(update={"effects": refs})]})
+
+
 def translate_spell_yaml(
     yaml_path: Path,
     *,
@@ -2898,7 +2912,8 @@ def translate_spell_yaml(
         review=ReviewState(),
         foundry_uuid=_spell_foundry_uuid(yaml_path, doc),
     )
-    return _with_ending(_apply_condition_corrections(_apply_web_correction(spell)))
+    spell = _apply_condition_corrections(_apply_web_correction(spell))
+    return _with_ending(_apply_blur_correction(spell))
 
 
 # --- advancement (shared by class/subclass/race) ---

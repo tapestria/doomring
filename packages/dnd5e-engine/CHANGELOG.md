@@ -20,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GM makes a single roll". Those are encounter members with `initiative=None`, the same
   `monster_template_slug` and `side`, and the same way to roll. A fight with such a group rolls other
   dice than before with the same seed.
+- Four spells whose effect did nothing play by their text. Blur gives attack rolls against the caster
+  Disadvantage, but those of a creature that perceives them with Blindsight or Truesight. A hit on a
+  creature with Mirror Image rolls a d6 for each duplicate left, and one of them can take it:
+  `AttackRolled.duplicate_dice` and `hit_duplicate` tell, and `is_hit` is False then. Vicious Mockery
+  spoils the next attack roll its target makes. Protection from Evil and Good gives the six types
+  Disadvantage, and they can't charm, frighten or possess its target, also where a stat block says
+  so only as text. Blur needs the data of the same release.
+- A Concentration spell cast again on the same creature ends with the Concentration. A copy of its effect
+  stayed for the rest of the fight: the bonus of Bless, the penalty of Bane, the die of Hunter's Mark.
+- A creature that can't be Charmed gets nothing of Hypnotic Pattern and Modify Memory. It was still
+  Incapacitated.
 
 ## [0.15.0]
 
