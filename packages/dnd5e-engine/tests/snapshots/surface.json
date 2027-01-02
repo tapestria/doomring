@@ -515,6 +515,24 @@
     "thunder"
    ]
   },
+  "CreatureNumbers": {
+   "ability_scores": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ],
+   "save_proficiencies": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ]
+  },
   "DamageApplied": {
    "adjustments": [
     "evasion",
@@ -1792,6 +1810,15 @@
    "spell_id": "required",
    "zone_id": "required"
   },
+  "CreatureNumbers": {
+   "ability_scores": "required",
+   "jack_of_all_trades": "required",
+   "proficiency_bonus": "required",
+   "reliable_talent": "required",
+   "save_proficiencies": "required",
+   "skill_expertise": "required",
+   "skill_proficiencies": "required"
+  },
   "DamageApplied": {
    "adjustments": "optional",
    "amount": "required",
@@ -2893,6 +2920,14 @@
   "Combatant": [
    "migrate_string_conditions"
   ],
+  "CreatureNumbers": [
+   "ability_modifier",
+   "check_modifier",
+   "from_combatant",
+   "from_sheet",
+   "from_stat_block",
+   "save_modifier"
+  ],
   "DeathSaveState": [
    "apply_damage_while_unconscious",
    "apply_save",
@@ -3175,6 +3210,9 @@
    "spell_damage_bonus",
    "spell_damage_bonus_once",
    "strike"
+  ],
+  "dnd5e_engine.creature.numbers": [
+   "CreatureNumbers"
   ],
   "dnd5e_engine.death_saves": [
    "DeathSaveOutcome",
