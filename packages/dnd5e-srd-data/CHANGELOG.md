@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Typed fields for rules the text states and that had no field: `save_clause` on spells and items,
-  `lasting_ground`, `teleport` and `forced_movement` on spells, and `teleport` on features. Their
-  types are `SaveClause`, `LastingGround`, `Teleport` and `ForcedMovementRider` in
-  `dnd5e_srd_data.schema`.
-
 ### Fixed
 
 - Casting Blur gives its effect: the spell's activity named none.

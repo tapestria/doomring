@@ -46,6 +46,8 @@ SPELL_SAVE_CLAUSES: Final[dict[str, Row[SaveClause]]] = {
         SaveClause(outcome="succeeds", types=(CreatureType.CONSTRUCT,)),
         ("Constructs automatically succeed on the save.",),
     ),
+    # The text names the caster alone ("you"), where the Charm and Dominate spells say "you or
+    # your allies". The record counts the caster's whole side, as the engine does.
     "modify-memory": Row(
         _FIGHTING, ("If you are fighting the creature, it has Advantage on the save.",)
     ),
@@ -87,6 +89,7 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
         LastingGround(caught=_WHENEVER_THERE, difficult=True, once_a_turn=True),
         (
             "For the duration, these tentacles turn the ground in that area into DifficultTerrain.",
+            "Each creature in that area makes a Strength saving throw.",
             "A creature also makes that save if it enters the area or ends it turn there.",
             "A creature makes that save only once per turn.",
         ),
@@ -94,6 +97,7 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
     "cloudkill": Row(
         LastingGround(caught=_WHENEVER_THERE, once_a_turn=True, drifts_ft=10),
         (
+            "Each creature in the Sphere makes a Constitution saving throw",
             "A creature must also make this save when the Sphere moves into its space and when it "
             "enters the Sphere or ends its turn there.",
             "A creature makes this save only once per turn.",
@@ -113,6 +117,8 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
         LastingGround(caught=_WHENEVER_THERE, difficult=True, knocks_prone=True, turns=10),
         (
             "turns it into difficultterrain for the duration.",
+            "When the grease appears, each creature standing in its area must succeed on a "
+            "Dexterity saving throw",
             "A creature that enters the area or ends its turn there must also succeed on that save "
             "or fall Prone.",
         ),
@@ -120,6 +126,7 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
     "ice-storm": Row(
         LastingGround(caught=frozenset({"cast"}), difficult=True, crossed_with="ice-walk", turns=1),
         (
+            "Each creature in the Cylinder makes a Dexterity saving throw.",
             "Hailstones turn ground in the Cylinder into DifficultTerrain until the end of your "
             "next turn.",
         ),
@@ -128,6 +135,7 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
         LastingGround(caught=_WHENEVER_THERE, difficult=True, once_a_turn=True),
         (
             "its area is LightlyObscured and DifficultTerrain.",
+            "When the swarm appears, each creature in it makes a Constitution saving throw",
             "A creature also makes this save when it enters the spell's area for the first time on "
             "a turn or ends its turn there.",
             "A creature makes this save only once per turn.",
@@ -136,6 +144,7 @@ LASTING_GROUNDS: Final[dict[str, Row[LastingGround]]] = {
     "moonbeam": Row(
         LastingGround(caught=_WHENEVER_THERE, once_a_turn=True),
         (
+            "When the Cylinder appears, each creature in it makes a Constitution saving throw.",
             "A creature also makes this save when the spell's area moves into its space and when "
             "it enters the spell's area or ends its turn there.",
             "A creature makes this save only once per turn.",
