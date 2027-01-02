@@ -94,6 +94,7 @@ async def _cast(
     encounter: list[EncounterMemberSpec],
     intent: PlayerIntent,
     seed: int = 3,
+    logged: tuple[Any, ...] = (),
 ) -> Any:
     start = await start_combat(
         session_id="c16-aoe",
@@ -103,6 +104,7 @@ async def _cast(
         rng_seed=seed,
     )
     live = registry[start.handle.handle_id]
+    live.event_log.extend(logged)
     await submit_player_intent(start.handle, actor_id="char:wiz", intent=intent)
     return live
 
@@ -671,8 +673,9 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved(
             sources=[],
         )
 
-    def _thunderwave(*saves: bool) -> tuple[Any, list[Any]]:
-        """Thunderwave, resolved to ``saves`` of the one foe, and its pushes."""
+    def _thunderwave(*saves: bool, earlier: tuple[bool, ...] = ()) -> tuple[Any, list[Any]]:
+        """Thunderwave, resolved to ``saves`` of the one foe, and its pushes. ``earlier``
+        are saves of the foe that the log holds from before the casting."""
         patch_resolve_activity(
             monkeypatch, lambda _, actx, **__: [actx.event_emitter(_save(each)) for each in saves]
         )
@@ -682,9 +685,11 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved(
                 [_wiz(["thunderwave"], {1: 1}, cell(0, 0), level=3)],
                 [_foe("mon:foe", cell(1, 0))],
                 PlayerIntent(intent_type="cast_spell", spell_id="thunderwave", target_id="mon:foe"),
+                logged=tuple(_save(each) for each in earlier),
             )
         )
-        assert [e.succeeded for e in events_of(live, events_module.SaveRolled)] == [*saves]
+        made = [e.succeeded for e in events_of(live, events_module.SaveRolled)]
+        assert made == [*earlier, *saves]
         return live, events_of(live, events_module.CombatantMoved)
 
     # Spell save SUCCEEDED, then a later save (Undead Fortitude's) FAILED.
@@ -696,6 +701,10 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved(
     _, pushes = _thunderwave(False, False)
     assert len(pushes) == 1
     assert pushes[0].to_zone == cell(3, 0)
+
+    # A save that succeeded before the casting decides nothing about its push.
+    _, pushes = _thunderwave(False, earlier=(True,))
+    assert len(pushes) == 1
 
 
 # ── Task 10: grid-scene construction ─────────────────────────────────────

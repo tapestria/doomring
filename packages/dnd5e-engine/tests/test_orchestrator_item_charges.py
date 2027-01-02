@@ -473,10 +473,10 @@ def test_eval_consumption_max_grammar():
     assert _most_charges_at_once("", remaining=5) == 5
     assert _most_charges_at_once("3", remaining=5) == 3
     assert _most_charges_at_once("@item.uses.value", remaining=5) == 5
-    assert _most_charges_at_once("@item.uses.max", remaining=7) == 7
+    assert _most_charges_at_once("min(@item.uses.max,3)", remaining=5) == 3
     assert _most_charges_at_once("min(@item.uses.value,3)", remaining=5) == 3
     assert _most_charges_at_once("min(@item.uses.value,3)", remaining=2) == 2
-    assert _most_charges_at_once("min(5, @item.uses.value)", remaining=3) == 3
+    assert _most_charges_at_once("min(3, @item.uses.value)", remaining=5) == 3
     assert _most_charges_at_once("@scale.rogue.sneak", remaining=5) == 5
 
 

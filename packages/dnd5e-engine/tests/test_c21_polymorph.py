@@ -129,13 +129,23 @@ def test_a_polymorphed_monster_keeps_its_own_challenge_rating() -> None:
     """SRD 5.2 Polymorph measures the form against "the target's" Challenge
     Rating: the Tough's own 1/2, not the 1/4 of the Giant Badger it already
     is (seed 1: the save fails). So a Black Bear (1/2) is a legal next form and
-    a Brown Bear (1) is none."""
+    a Brown Bear (1) is none. A second wizard casts it, so that the form still
+    stands: no monster acts to break the first one's Concentration."""
+    second = "char:wiz-2"
     for form_id, refusals in (("black-bear", []), ("brown-bear", ["invalid_form"])):
-        handle, live = start([wizard(spell_slots={4: 2})], seed=1, encounter=[_tough()])
+        party = [wizard(), wizard(second, initiative=19, zone_id=cell_id(0, 1))]
+        handle, live = start(party, seed=1, encounter=[_tough()])
         _polymorph(handle)
         assert live.monster_slug_by_entity[FOE] == "giant-badger"
-        monster_turn(handle)
-        _polymorph(handle, form_id=form_id)
+        act(
+            handle,
+            second,
+            intent_type="cast_spell",
+            spell_id="polymorph",
+            target_id=FOE,
+            form_id=form_id,
+            slot_level=4,
+        )
         assert [e.reason for e in events(live, CastFailed)] == refusals
 
 

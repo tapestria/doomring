@@ -761,11 +761,20 @@ class TestTwfWindowOpen:
         )
 
     def test_window_closed_once_offhand_attack_spent(self):
-        assert not _bonus_action_offhand_open(
-            light_weapon_swing_slug="shortsword",
-            offhand_attack_spent=True,
-            bonus_action_available=True,
-        )
+        """Nick makes the extra attack with the dagger part of the Attack action, so
+        the Bonus Action is still there when the handaxe asks for a second one. Played,
+        since the listing alone is empty before it asks about the Bonus Action."""
+
+        async def _run():
+            start = await _start_duelist_combat("sess-t2-nick-spent")
+            live = registry[start.handle.handle_id]
+            for intent in (_shortsword_intent(), _dagger_intent(), _handaxe_intent()):
+                await submit_player_intent(start.handle, actor_id="char:duelist", intent=intent)
+            return live
+
+        live = asyncio.run(_run())
+        failed = [e.reason for e in live.event_log if isinstance(e, AttackFailed)]
+        assert failed == ["no_action_economy"]
 
     def test_window_closed_once_bonus_action_spent(self):
         assert not _bonus_action_offhand_open(

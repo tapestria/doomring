@@ -38,7 +38,7 @@ from pydantic import BaseModel
 
 import dnd5e_engine
 from dnd5e_engine import IntentRejectedError, events
-from dnd5e_engine.testing import LiveCombat
+from dnd5e_engine.testing import LiveCombat, Summon
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 SURFACE = SNAPSHOTS / "surface.json"
@@ -190,7 +190,7 @@ def surface() -> dict:
             if values := _literal_values(value):
                 literals[name] = sorted(values)
         elif value.__module__.startswith("dnd5e_engine") and not (
-            value.__name__.startswith("_") or value is LiveCombat
+            value.__name__.startswith("_") or value in (LiveCombat, Summon)
         ):
             if issubclass(value, Enum):
                 literals[name] = {m.name: m.value for m in value}

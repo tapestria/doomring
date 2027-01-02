@@ -49,21 +49,11 @@ def test_action_surge_costs_no_action_and_keeps_the_turn() -> None:
     _surge(handle)
     hero = combatant(live)
     assert (hero.action_available, hero.extra_actions_remaining) == (True, 1)
+    assert (hero.bonus_action_available, hero.reaction_available) == (True, True)
     assert hero.action_surge_used_this_turn
     assert live.current_actor_id == "char:hero"
     assert _surges_spent(live) == 1
     assert get_live(handle).turn.extra_actions_remaining == 1
-
-
-def test_action_surge_is_a_free_special_activation() -> None:
-    """Action Surge's ``special`` activation resolves no roll or damage of its
-    own, so it takes no Action, Bonus Action or Reaction."""
-    handle, live = _fighter()
-    _surge(handle)
-    hero = combatant(live)
-    assert hero.action_available
-    assert hero.bonus_action_available
-    assert hero.reaction_available
 
 
 @pytest.mark.parametrize(

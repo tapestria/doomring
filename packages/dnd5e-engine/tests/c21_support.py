@@ -4,7 +4,6 @@ Magic Weapon, Spiritual Weapon, Wild Shape, Polymorph and Summon Dragon."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from typing import Any
 
 from dnd5e_engine import (
@@ -20,7 +19,7 @@ from dnd5e_engine.combat.roster import insert_into_roster
 from dnd5e_engine.events import CombatantJoined
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
-from dnd5e_engine.testing import LiveCombat, registry
+from dnd5e_engine.testing import LiveCombat, Summon, registry
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -197,27 +196,17 @@ def seat_summon(
     index = [c.entity_id for c in live.initiative].index(owner_id) + 1
     insert_into_roster(live, spirit, index, zone_id=zone_id)
     live.monster_slug_by_entity[entity_id] = "draconic-spirit"
-    live.summons[entity_id] = replace(
-        _a_cast_spirit(),
+    live.summons[entity_id] = Summon(
         entity_id=entity_id,
         owner_id=owner_id,
+        spell_id="summon-dragon",
+        stat_block_slug="draconic-spirit",
+        slot_level=5,
         anchor=anchor_identity("summon-dragon", owner_id),
         magnitudes=StatBlockMagnitudes(
             ability_scores={"str": 19, "dex": 14, "con": 17, "int": 10, "wis": 14, "cha": 14},
             proficiency_bonus=4,
         ),
+        attacks_per_action=2,  # half a level of 5, rounded down
     )
     return entity_id
-
-
-def _a_cast_spirit() -> Any:
-    """What the engine keeps of a Draconic Spirit of a level-5 cast."""
-    handle, live = start([summoner()], seed=20_000)  # no other combat here has its handle
-    act(handle, "char:summoner", intent_type="cast_spell", spell_id="summon-dragon", slot_level=5)
-    [spirit] = live.summons.values()
-    assert (spirit.stat_block_slug, spirit.slot_level, spirit.attacks_per_action) == (
-        "draconic-spirit",
-        5,
-        2,
-    )
-    return spirit

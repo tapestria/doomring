@@ -13,10 +13,11 @@ per-effect Foundry ``duration.rounds`` is display-only and unreliable
 from __future__ import annotations
 
 import random
-from typing import Any
 
 from dnd5e_engine import CombatHandle
+from dnd5e_engine.combat.effects import max_concentration_rounds
 from dnd5e_engine.events import ConcentrationDropped, EffectExpired
+from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.testing import (
     LiveCombat,
     apply_cast_effects,
@@ -30,21 +31,17 @@ from tests.c20_support import act, combatant, pc, start
 CASTER, OTHER = "char:a", "mon:foe"
 
 
-def _rounds_after(**intent: Any) -> int | None:
-    """The rounds that ``char:a``'s Concentration has left once it did ``intent``, its
+def _rounds_of(spell_id: str, target_id: str = CASTER) -> int | None:
+    """The rounds that ``char:a``'s Concentration has left once it cast ``spell_id``, its
     turn still open."""
-    spells = ["bless", "shield-of-faith", "hunters-mark", "cure-wounds"]
+    spells = ["bless", "shield-of-faith", "hunters-mark"]
     handle, live = start(
         [pc(CASTER, class_slug="cleric", spells_known=spells, spell_slots={1: 1})], seed=1
     )
     combatant(live, CASTER).extra_actions_remaining = 1  # a second Action holds the turn
-    act(handle, CASTER, **intent)
+    act(handle, CASTER, intent_type="cast_spell", spell_id=spell_id, target_id=target_id)
     assert live.current_actor_id == CASTER
     return private_state(handle).concentration_rounds.get(CASTER)
-
-
-def _rounds_of(spell_id: str, target_id: str = CASTER) -> int | None:
-    return _rounds_after(intent_type="cast_spell", spell_id=spell_id, target_id=target_id)
 
 
 def test_concentration_max_rounds_from_typed_spell_duration() -> None:
@@ -52,8 +49,10 @@ def test_concentration_max_rounds_from_typed_spell_duration() -> None:
     assert _rounds_of("shield-of-faith") == 100  # 10 min
     assert _rounds_of("hunters-mark", OTHER) == 600  # 1 hour
     # Non-concentration and absent spells carry no engine cap.
-    assert _rounds_of("cure-wounds") is None
-    assert _rounds_after(intent_type="dodge") is None
+    # Read off the cap itself: an act that puts on no Concentration effect starts no
+    # counter, whatever the cap says.
+    assert max_concentration_rounds(get_lib_loader().get_spell("cure-wounds")) is None
+    assert max_concentration_rounds(None) is None
 
 
 def _with_counter(rounds: int) -> tuple[CombatHandle, LiveCombat]:

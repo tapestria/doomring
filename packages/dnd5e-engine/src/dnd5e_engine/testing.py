@@ -1,13 +1,13 @@
 """Test-support seam for host suites driving and inspecting live combat.
 
-The orchestrator keeps its live-combat registry and event-emission helpers
-private (underscore-prefixed) because they are not part of the combat seam's
-narrative contract. Host test suites legitimately need a few of these internals
-to drive and inspect live combat without re-implementing the registry. This
-module is the single sanctioned access point for them, so test code never
-reaches into the engine's private attributes across the package boundary, and
-only this module follows when the engine moves or renames one. A test that can
-say the same through the public API does; a name is added here when it cannot.
+The registry of running combats and the single steps of a fight are no part of
+the public API, which is the combat seam's narrative contract. Host test suites
+legitimately need a few of these internals to drive and inspect live combat
+without re-implementing them. This module is the single sanctioned access point
+for them, so test code never reaches into the engine's internals across the
+package boundary, and only this module follows when the engine moves or renames
+one. A test that can say the same through the public API does; a name is added
+here when it cannot.
 
 Names here are test-support only and must not be used by production. The
 read-only live-combat accessor that production host code may use is public on
@@ -34,9 +34,10 @@ from dnd5e_engine.combat.effects import (
 from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
 
-# The type of a running combat, for annotations. Its fields are the engine's own and change
-# without notice: ``private_state`` names the facts that stay.
-from dnd5e_engine.combat.live_state import LiveCombat
+# The type of a running combat, for annotations, and the type of what it keeps of a summoned
+# creature, for a test that seats one without a casting. Their fields are the engine's own and
+# change without notice: ``private_state`` names the facts that stay.
+from dnd5e_engine.combat.live_state import LiveCombat, Summon
 from dnd5e_engine.combat.monster_acts import run_monster_turn_start
 from dnd5e_engine.combat.movement import (
     _fire_opportunity_attacks_on_step,
@@ -59,6 +60,7 @@ __all__ = [
     "LiveCombat",
     "PrivateState",
     "ReadiedReaction",
+    "Summon",
     "apply_cast_effects",
     "apply_transform",
     "build_hydration_payload",

@@ -3513,6 +3513,7 @@
    "LiveCombat",
    "PrivateState",
    "ReadiedReaction",
+   "Summon",
    "apply_cast_effects",
    "apply_transform",
    "build_hydration_payload",

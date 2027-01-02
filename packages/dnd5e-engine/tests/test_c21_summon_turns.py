@@ -358,6 +358,9 @@ def test_the_actions_open_to_every_creature_stay_open(intent: dict[str, Any]) ->
     act(handle, SPIRIT, **intent)
     refused = {e.reason for e in (*events(live, CastFailed), *events(live, AttackFailed))}
     assert refused.isdisjoint({"no_spellcasting", "action_unavailable"})
+    # One ``IntentSubmitted`` for each accepted intent, none for a refused one.
+    submitted = [(e.actor_id, e.intent_type) for e in events(live, IntentSubmitted)]
+    assert (SPIRIT, intent["intent_type"]) in submitted
 
 
 # ── Dismissal end to end ─────────────────────────────────────────────────────
