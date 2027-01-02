@@ -195,14 +195,11 @@ from dnd5e_engine.combat.brutal_strike import (
 from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
-    _fold_active_effect_changes,  # noqa: F401
-    _project_target_modifiers,  # noqa: F401
     _save_entry,
     _settled_saves,
     unread_changes,
 )
 from dnd5e_engine.combat.event_folding import (
-    _ANCHOR_FLAG,  # noqa: F401
     _MONKS_FOCUS,
     _NO_SPELL,
     _SIZES,
@@ -213,7 +210,6 @@ from dnd5e_engine.combat.event_folding import (
     _drop_concentration,
     _emit,
     _emit_anchor,
-    _emit_apply_damage,  # noqa: F401
     _emit_condition_applied,
     _emit_expiry,
     _emit_outcome_text,
@@ -233,10 +229,8 @@ from dnd5e_engine.combat.event_folding import (
     _impose_grapple,
     _is_own_unconscious_entry,
     _lay_ground,
-    _leave_roster,  # noqa: F401
     _monster_context_kwargs,
     _raise_emanation,
-    _record_death,  # noqa: F401
     _record_effect_lifecycle_links,
     _repeat_save,
     _resolution_emitter,
@@ -343,10 +337,8 @@ from dnd5e_engine.combat.roster import (
     _own_attack_magnitudes_of,
     _own_attacks_per_action,
     _rage_effect,
-    _remove_from_roster,  # noqa: F401
     _scale_values_of,
     _size_of,
-    _stat_block_magnitudes_of,  # noqa: F401
     _target_kind_for,
     _transform_of,
     _turned_by,
@@ -366,7 +358,6 @@ from dnd5e_engine.combat.targeting import (
     _combatant_can_see,
     _condition_check_sources,
     _condition_source_entity,
-    _fear_source_in_sight,  # noqa: F401
     _grappled_by_map,
     _hostile_adjacent_to_attacker,
     _id_reaches,
@@ -376,10 +367,7 @@ from dnd5e_engine.combat.targeting import (
     _monster_attack_range_ft,
     _movement_by_cell,
     _occupied_cells,
-    _pack_tactics_map,  # noqa: F401
-    _pierces_invisibility,  # noqa: F401
     _range_ft,
-    _side_of,  # noqa: F401
     _sneak_ally_adjacent_map,
     _spaces_in_the_way,
     _spares_turned,
@@ -387,8 +375,6 @@ from dnd5e_engine.combat.targeting import (
     _target_beyond_normal_range_map,
     _target_cover_map,
     _target_distance_map,
-    _target_help_advantage_map,  # noqa: F401
-    _target_visibility_maps,  # noqa: F401
     _versatile_grip_applies,
     _walks_all,
     _weapon_attack_range_ft,
