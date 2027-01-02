@@ -34,5 +34,6 @@ only from the ones before it:
 31. ``turn_hooks``
 32. ``turn``
 33. ``unarmed``
+34. ``simple_acts``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

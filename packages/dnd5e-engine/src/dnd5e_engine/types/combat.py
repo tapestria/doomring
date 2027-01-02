@@ -266,7 +266,7 @@ class Combatant(BaseModel):
     last_damaged_by: str | None = None
     # SRD §Actions in Combat, Disengage — "Your movement doesn't provoke
     # Opportunity Attacks for the rest of the turn." Set True by
-    # ``_handle_disengage`` (orchestrator.py); ``_opportunity_attackers`` then
+    # ``_handle_disengage`` (combat/simple_acts.py); ``_opportunity_attackers`` then
     # lets no one, on either side, make an opportunity attack against this
     # creature for the remainder of the turn. Reset to False at the actor's own TurnStarted,
     # alongside action_available/bonus_action_available/reaction_available.

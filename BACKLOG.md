@@ -578,14 +578,14 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
 - **In-combat consumers of several C19-derived sheet fields don't exist yet
   (2026-09-23, C19 scope cut).** `DerivedSheet.stealth_disadvantage`,
   `jack_of_all_trades` and `reliable_talent` are computed but never read
-  in combat — `orchestrator.py`'s Hide handler applies no Stealth
+  in combat — `combat/simple_acts.py`'s Hide handler applies no Stealth
   disadvantage for a hidden PC in noisy armor, and no in-combat skill/
   ability check applies Jack of All Trades or Reliable Talent (the
   standalone `check.py::resolve_check` is the only consumer today). A Mage
   Armor cast does not flip a target's derived `ac_calc_mode`. Feature-
   driven skill bonuses (Divine Order Thaumaturge, Primal Order Magician,
   Primal Knowledge) are similarly unread anywhere.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/simple_acts.py`)
 
 ## Architecture (2026-08-22)
 
@@ -1323,7 +1323,7 @@ zone + apply logic:
   Medicine check that stabilizes it; Help's ability-check flavor is still open, no
   check-advantage producer exists). Deliberately deferred from C14 in full:
   none of the four has an agreed intent shape or acceptance scenario yet.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/simple_acts.py`)
 - **Help's ability-check flavor is unimplemented.** No check-advantage
   producer exists on the check-resolution path, so a helper cannot grant
   Advantage on an ally's upcoming ability check (only the attack-roll
@@ -1364,7 +1364,7 @@ zone + apply logic:
   cost, jumping; `Combatant.movement_modes` is hydrated and never read.
   Standing from Prone (half Speed, rounded down) closed in C14
   (2026-09-01) via the `stand_up` `IntentType`
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_stand_up`).
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/simple_acts.py::_handle_stand_up`).
   An enemy's space can be passed, as Difficult Terrain, only while that enemy is
   Incapacitated (2026-12-24): the SRD's Tiny and two-sizes pass-through needs creature
   size, which the grid doesn't model.
@@ -1407,7 +1407,7 @@ zone + apply logic:
   natural weapons can't be used. Flame Blade and Dragon's Breath resolve their
   first use with the cast, a turn's action early. The mark `move_mark` lands
   also lacks the `marked` status the cast's carries.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_handle_move_mark`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/simple_acts.py::_handle_move_mark`)
 - **What a spell deals at a turn boundary never happens (2026-10-04, C26a;
   narrowed 2026-12-24).** A cast no longer resolves the activities Foundry fires
   on a later turn, and nothing fires them on that turn: Acid Arrow's lingering
