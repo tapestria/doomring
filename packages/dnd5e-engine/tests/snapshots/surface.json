@@ -1014,6 +1014,14 @@
     "move_failed"
    ]
   },
+  "PaidCast": {
+   "by": [
+    "at_will",
+    "pact_slot",
+    "slotless",
+    "spellcasting_slot"
+   ]
+  },
   "ParsedChoices": {
    "background": [
     "charisma",
@@ -1278,6 +1286,12 @@
   "Stabilized": {
    "type": [
     "stabilized"
+   ]
+  },
+  "TakenSlot": {
+   "pool": [
+    "pact",
+    "spellcasting"
    ]
   },
   "TempHpApplied": {
@@ -2271,6 +2285,10 @@
    "dice_total": "required",
    "hit_die_size": "required"
   },
+  "HitDieRoll": {
+   "regained": "required",
+   "size": "required"
+  },
   "Holds": {
    "death_ward": "optional",
    "relentless_endurance": "optional",
@@ -2391,6 +2409,11 @@
    "actor_id": "required",
    "reason": "required",
    "type": "optional"
+  },
+  "PaidCast": {
+   "by": "required",
+   "pools": "required",
+   "uses_spent": "required"
   },
   "ParsedChoices": {
    "asis": "optional",
@@ -2567,6 +2590,25 @@
    "rolls": "required",
    "spell_slots": "optional or None"
   },
+  "Rested": {
+   "exhaustion": "required",
+   "hit_dice": "required",
+   "hp": "required",
+   "rolls": "required",
+   "slots": "required",
+   "uses_spent": "required"
+  },
+  "Resting": {
+   "constitution_modifier": "required",
+   "exhaustion": "required",
+   "hit_dice": "required",
+   "hit_dice_max": "required",
+   "hp": "required",
+   "hp_max": "required",
+   "slots": "required",
+   "slots_max": "required",
+   "uses_spent": "required"
+  },
   "RitualCast": {
    "casting_time_minutes": "required",
    "components": "required",
@@ -2624,6 +2666,10 @@
    "success": "required or None",
    "total_modifier": "required"
   },
+  "SlotPools": {
+   "pact": "required",
+   "spellcasting": "required"
+  },
   "SpellCast": {
    "actor_id": "required",
    "components": "required",
@@ -2670,6 +2716,10 @@
    "slot_level": "required",
    "spell_id": "required",
    "stat_block_slug": "required"
+  },
+  "TakenSlot": {
+   "pool": "required",
+   "pools": "required"
   },
   "Teleport": {
    "range_ft": "required",
@@ -2876,6 +2926,12 @@
    "unknown_content",
    "unsupported_activity"
   ],
+  "CastPayment": {
+   "AT_WILL": "at_will",
+   "PACT_SLOT": "pact_slot",
+   "SLOTLESS": "slotless",
+   "SPELLCASTING_SLOT": "spellcasting_slot"
+  },
   "CaughtWhen": [
    "cast",
    "end",
@@ -3098,6 +3154,10 @@
    "lr",
    "sr"
   ],
+  "RestKind": {
+   "LONG": "long",
+   "SHORT": "short"
+  },
   "SaveCause": [
    "activity",
    "contest",
@@ -3135,6 +3195,10 @@
    "stealth",
    "survival"
   ],
+  "SlotPool": {
+   "PACT": "pact",
+   "SPELLCASTING": "spellcasting"
+  },
   "SpellcastingAbility": [
    "cha",
    "int",
@@ -3156,6 +3220,9 @@
    "round_start",
    "turn_end",
    "turn_start"
+  ],
+  "UntilFull": [
+   "until_full"
   ],
   "WakeCause": {
    "HEALING": "healing",
@@ -3499,6 +3566,38 @@
   ],
   "dnd5e_engine.creature.numbers": [
    "CreatureNumbers"
+  ],
+  "dnd5e_engine.creature.resources": [
+   "CastPayment",
+   "PaidCast",
+   "Recovery",
+   "SlotPool",
+   "SlotPools",
+   "TakenSlot",
+   "activity_charge_cost",
+   "activity_own_uses",
+   "charged_activity",
+   "feature_use_cap",
+   "feature_use_key",
+   "fits",
+   "item_charge_cap",
+   "item_charge_cost",
+   "item_use_key",
+   "left",
+   "pay_for_cast",
+   "recover",
+   "slotless_cast_key",
+   "spendable_charges",
+   "take_slot"
+  ],
+  "dnd5e_engine.creature.rest": [
+   "HitDieRoll",
+   "RestKind",
+   "Rested",
+   "Resting",
+   "UntilFull",
+   "long_rest",
+   "short_rest"
   ],
   "dnd5e_engine.creature.state": [
    "CreatureState",
