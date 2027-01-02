@@ -24,21 +24,24 @@ from dnd5e_engine import (
     build_party_member,
     cell_id,
     derive_sheet,
-    get_live,
     make_build_spec,
     start_combat,
 )
 from dnd5e_engine.activities.actor_stats import (
     ABILITY_CODES,
+    D20Modifier,
     ability_modifier_of,
     ability_scores_of,
     check_modifier,
     proficiency_bonus_of,
     save_modifier,
 )
+from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.creature.numbers import CreatureNumbers
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
+from dnd5e_engine.orchestrator import _get_live
 from dnd5e_engine.rules.skills import SKILL_ABILITIES
+from dnd5e_engine.testing import build_hydration_payload
 from dnd5e_engine.types.combat import Combatant
 from scripts import fight_check
 
@@ -70,9 +73,9 @@ def _foe(monster: Monster) -> EncounterMemberSpec:
     )
 
 
-def _seated(
+def _fight(
     party: Sequence[PartyMemberSpec], encounter: Sequence[EncounterMemberSpec] = ()
-) -> dict[str, Combatant]:
+) -> _LiveCombat:
     """A fight of these, against one more monster when no foe is named."""
     encounter = encounter or [_foe(MONSTERS[0])]
     height = (len(party) + len(encounter)) // WIDTH + 1
@@ -86,7 +89,26 @@ def _seated(
             rng_seed=1,
         )
     )
-    return {c.entity_id: c for c in get_live(result.handle).initiative}
+    return _get_live(result.handle)
+
+
+def _seated(
+    party: Sequence[PartyMemberSpec], encounter: Sequence[EncounterMemberSpec] = ()
+) -> dict[str, Combatant]:
+    return {c.entity_id: c for c in _fight(party, encounter).initiative}
+
+
+def _hero(**stated: Any) -> PartyMemberSpec:
+    return PartyMemberSpec(
+        entity_id="char:hero",
+        name="Hero",
+        initiative=1,
+        hp_current=10,
+        hp_max=10,
+        ac=10,
+        zone_id=cell_id(0, 0),
+        **stated,
+    )
 
 
 def _assert_rolls_like(numbers: CreatureNumbers, combatant: Combatant) -> None:
@@ -103,16 +125,7 @@ def _assert_rolls_like(numbers: CreatureNumbers, combatant: Combatant) -> None:
 
 
 def test_every_stat_block_has_the_numbers_it_fights_with() -> None:
-    hero = PartyMemberSpec(
-        entity_id="char:hero",
-        name="Hero",
-        initiative=1,
-        hp_current=10,
-        hp_max=10,
-        ac=10,
-        zone_id=cell_id(0, 0),
-    )
-    seated = _seated([hero], [_foe(monster) for monster in MONSTERS])
+    seated = _seated([_hero()], [_foe(monster) for monster in MONSTERS])
     assert MONSTERS
     for monster in MONSTERS:
         combatant = seated[f"foe:{monster.slug}"]
@@ -213,3 +226,29 @@ def test_a_sheet_with_skills(
     # A Combatant records neither.
     seen = CreatureNumbers.from_combatant(combatant)
     assert (seen.jack_of_all_trades, seen.reliable_talent) == (False, False)
+
+
+def test_expertise_without_proficiency_adds_nothing() -> None:
+    """A host may state the one without the other."""
+    hero = _hero(
+        character_level=5, intelligence=14, skill_proficiencies=(), skill_expertise=("arcana",)
+    )
+    combatant = _seated([hero])["char:hero"]
+    numbers = CreatureNumbers.from_combatant(combatant)
+    _assert_rolls_like(numbers, combatant)
+    assert numbers.check_modifier("int", "arcana") == D20Modifier("int", 2, 0, False, 2)
+
+
+def test_a_tool_adds_its_proficiency_but_not_to_a_check_activity() -> None:
+    """A named difference inside the engine: ``check_modifier`` adds the Proficiency
+    Bonus for a tool, as the SRD does, and what a check activity is told of the
+    creature leaves the tool out, so that it adds the ability modifier alone."""
+    hero = _hero(character_level=5, dexterity=14, skill_proficiencies=("stealth", "thief"))
+    live = _fight([hero])
+    combatant = next(c for c in live.initiative if c.entity_id == "char:hero")
+    numbers = CreatureNumbers.from_combatant(combatant)
+    _assert_rolls_like(numbers, combatant)
+    assert numbers.check_modifier("dex", "thief") == D20Modifier("dex", 2, 3, False, 5)
+    told = build_hydration_payload(live)["check_modifiers"]["char:hero"]
+    assert told["skills"] == {"stealth": 5}
+    assert told["ability_mods"]["dex"] == 2

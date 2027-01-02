@@ -2,9 +2,9 @@
 
 A sheet, a ``Combatant`` and a stat block state the same things under different
 names; ``CreatureNumbers`` is the one form of them. Its modifiers are those of
-``activities/actor_stats``, which a fight rolls with, and the tests hold the two
-equal. Conditions and effects are the creature's state, not its numbers, and
-Initiative is not here: Alert and a stat block's printed bonus change it.
+``activities/actor_stats``, and the tests hold the two equal. Conditions and
+effects are the creature's state, not its numbers, and Initiative is not here:
+Alert and a stat block's printed bonus change it.
 """
 
 from __future__ import annotations
@@ -34,8 +34,12 @@ class CreatureNumbers:
     ability_scores: Mapping[Ability, int]
     proficiency_bonus: int
     save_proficiencies: frozenset[Ability]
-    # Plain strings: a host's combatant may name a tool among them, and a check
-    # that asks for it by that name gets the proficiency.
+    # Plain strings: a host's combatant may name a tool among them, and
+    # ``check_modifier`` adds the proficiency for it. SRD 5.2 Proficiency: "If you
+    # have proficiency with a tool, you can add your Proficiency Bonus to any ability
+    # check you make that uses the tool." A check activity in a fight differs: its
+    # modifiers come from ``combat/effect_projection``, which leaves out every name
+    # that is not an SRD skill, so a check with a tool gets the ability modifier alone.
     skill_proficiencies: frozenset[str]
     skill_expertise: frozenset[str]
     # Facts for whoever rolls; no modifier below includes them.
