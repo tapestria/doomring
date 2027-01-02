@@ -1,0 +1,7 @@
+{
+  "combat.effect_projection._save_entry": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.roster._features_in_force": 1,
+  "combat.roster._find_combatant": 1
+}

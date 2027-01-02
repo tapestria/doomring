@@ -224,9 +224,7 @@ from dnd5e_engine.combat.event_folding import (
     _emit,
     _monster_context_kwargs,
     _resolution_emitter,
-    _roll_plain_save,
     _simultaneous_volley,
-    _sync_legendary_resistance,
 )
 from dnd5e_engine.combat.feature_damage import (
     CANTRIP_OF_THE_INVOCATIONS,
@@ -339,6 +337,7 @@ from dnd5e_engine.combat.roster import (
     _ways_out,
     can_use_mastery,
 )
+from dnd5e_engine.combat.saves import _roll_plain_save, _sync_legendary_resistance
 from dnd5e_engine.combat.targeting import (
     _affordable_prefix,
     _allied_ids,

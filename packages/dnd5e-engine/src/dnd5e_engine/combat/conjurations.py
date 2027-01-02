@@ -22,11 +22,7 @@ from dnd5e_engine.combat.effects import (
     _emit_expiry,
     _record_effect_lifecycle_links,
 )
-from dnd5e_engine.combat.event_folding import (
-    _monster_context_kwargs,
-    _resolution_emitter,
-    _sync_legendary_resistance,
-)
+from dnd5e_engine.combat.event_folding import _monster_context_kwargs, _resolution_emitter
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
     _clamp_movement_budget,
@@ -38,6 +34,7 @@ from dnd5e_engine.combat.roster import (
     _transform_of,
     _update_combatant,
 )
+from dnd5e_engine.combat.saves import _sync_legendary_resistance
 from dnd5e_engine.combat.targeting import (
     _allied_ids,
     _caught_in,

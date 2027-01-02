@@ -1,7 +1,6 @@
 {
   "combat.conjurations._follow_areas": 1,
   "combat.effect_projection._on_hit_extra_damage": 1,
-  "combat.effect_projection._save_entry": 1,
   "combat.effect_projection._shown_up_by": 1,
   "combat.effect_projection._what_wards": 1,
   "combat.effects._LASTS_THIS_TURN": 1,
@@ -30,7 +29,6 @@
   "combat.roster._current_stat_block_slug": 1,
   "combat.roster._dodge_benefit_active": 1,
   "combat.roster._effective_speed": 1,
-  "combat.roster._features_in_force": 1,
   "combat.roster._find_combatant": 1,
   "combat.roster._restore_withheld_movement": 1,
   "combat.roster._stat_block_magnitudes_of": 1,

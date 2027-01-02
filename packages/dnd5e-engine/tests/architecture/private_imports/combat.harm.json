@@ -12,12 +12,9 @@
   "combat.effects._release_grapple_victims_of": 1,
   "combat.effects._repeat_save": 1,
   "combat.event_folding._HUNTERS_MARK": 1,
-  "combat.event_folding._consume_armed_legendary_resistance": 1,
   "combat.event_folding._dropping_to_zero_hp": 1,
   "combat.event_folding._emit": 1,
-  "combat.event_folding._emit_legendary_resistance_used": 1,
   "combat.event_folding._publish": 1,
-  "combat.event_folding._roll_save_d20": 1,
   "combat.live_state._LiveCombat": 1,
   "combat.live_state._OpenHit": 1,
   "combat.roster._class_levels": 1,
@@ -32,6 +29,9 @@
   "combat.roster._rage_effect": 1,
   "combat.roster._target_kind_for": 1,
   "combat.roster._update_combatant": 1,
+  "combat.saves._consume_armed_legendary_resistance": 1,
+  "combat.saves._emit_legendary_resistance_used": 1,
+  "combat.saves._roll_save_d20": 1,
   "combat.targeting._allied_ids": 1,
   "combat.targeting._marked_by": 1
 }

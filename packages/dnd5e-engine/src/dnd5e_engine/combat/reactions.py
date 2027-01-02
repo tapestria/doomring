@@ -25,7 +25,6 @@ from dnd5e_engine.combat.event_folding import (
     _emit,
     _monster_context_kwargs,
     _resolution_emitter,
-    _sync_legendary_resistance,
 )
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LiveCombat
@@ -39,6 +38,7 @@ from dnd5e_engine.combat.roster import (
     _scale_values_of,
     _update_combatant,
 )
+from dnd5e_engine.combat.saves import _sync_legendary_resistance
 from dnd5e_engine.combat.targeting import _combatant_can_see, _may_be_thrown_at
 from dnd5e_engine.events import DamageReduced, EffectApplied, ReactionTriggered
 from dnd5e_engine.lib_loader import get_lib_loader

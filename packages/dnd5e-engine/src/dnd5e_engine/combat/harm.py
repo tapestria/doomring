@@ -20,15 +20,7 @@ from dnd5e_engine.combat.effects import (
     _release_grapple_victims_of,
     _repeat_save,
 )
-from dnd5e_engine.combat.event_folding import (
-    _HUNTERS_MARK,
-    _consume_armed_legendary_resistance,
-    _dropping_to_zero_hp,
-    _emit,
-    _emit_legendary_resistance_used,
-    _publish,
-    _roll_save_d20,
-)
+from dnd5e_engine.combat.event_folding import _HUNTERS_MARK, _dropping_to_zero_hp, _emit, _publish
 from dnd5e_engine.combat.live_state import _LiveCombat, _OpenHit
 from dnd5e_engine.combat.roster import (
     _class_levels,
@@ -43,6 +35,11 @@ from dnd5e_engine.combat.roster import (
     _rage_effect,
     _target_kind_for,
     _update_combatant,
+)
+from dnd5e_engine.combat.saves import (
+    _consume_armed_legendary_resistance,
+    _emit_legendary_resistance_used,
+    _roll_save_d20,
 )
 from dnd5e_engine.combat.targeting import _allied_ids, _marked_by
 from dnd5e_engine.death_saves import DeathSaveState

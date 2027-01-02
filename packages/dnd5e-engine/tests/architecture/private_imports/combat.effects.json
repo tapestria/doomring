@@ -8,7 +8,6 @@
   "combat.event_folding._emit": 1,
   "combat.event_folding._known_effect": 1,
   "combat.event_folding._resolution_emitter": 1,
-  "combat.event_folding._roll_plain_save": 1,
   "combat.live_state._LiveCombat": 1,
   "combat.reactions._damage_reaction": 1,
   "combat.roster._TURNED_EFFECT_ID": 1,
@@ -25,6 +24,7 @@
   "combat.roster._size_of": 1,
   "combat.roster._stat_block_athletics": 1,
   "combat.roster._update_combatant": 1,
+  "combat.saves._roll_plain_save": 1,
   "combat.targeting._condition_source_entity": 1,
   "combat.targeting._covered_cells": 1,
   "combat.targeting._monster_attack_range_ft": 1

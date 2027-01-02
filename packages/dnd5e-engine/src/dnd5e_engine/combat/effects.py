@@ -29,12 +29,7 @@ from dnd5e_engine.combat.effect_projection import (
     _hp_max_raise,
     _is_warded,
 )
-from dnd5e_engine.combat.event_folding import (
-    _emit,
-    _known_effect,
-    _resolution_emitter,
-    _roll_plain_save,
-)
+from dnd5e_engine.combat.event_folding import _emit, _known_effect, _resolution_emitter
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
     _TURNED_EFFECT_ID,
@@ -52,6 +47,7 @@ from dnd5e_engine.combat.roster import (
     _stat_block_athletics,
     _update_combatant,
 )
+from dnd5e_engine.combat.saves import _roll_plain_save
 from dnd5e_engine.combat.targeting import (
     _condition_source_entity,
     _covered_cells,

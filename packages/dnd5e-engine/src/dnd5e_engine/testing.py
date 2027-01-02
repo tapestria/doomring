@@ -31,9 +31,10 @@ from dnd5e_engine.combat.effects import (
     _leave_roster,
     _record_effect_lifecycle_links,
 )
-from dnd5e_engine.combat.event_folding import _emit, _sync_legendary_resistance
+from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
 from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.saves import _sync_legendary_resistance
 from dnd5e_engine.events import EffectApplied
 from dnd5e_engine.orchestrator import (
     _REGISTRY,
