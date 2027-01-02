@@ -1423,6 +1423,13 @@
    "start_turn": "optional or None",
    "turns": "optional or None"
   },
+  "ActivityNumbers": {
+   "action": "required",
+   "activity_id": "required",
+   "damage": "required",
+   "save_dc": "required or None",
+   "to_hit": "required or None"
+  },
   "ActivityResolutionContext": {
    "active_effects": "optional",
    "activity_source_id": "optional or None",
@@ -2024,6 +2031,11 @@
    "resistances": "optional",
    "vulnerabilities": "optional"
   },
+  "DamageNumbers": {
+   "bonus": "required",
+   "damage_types": "required",
+   "dice": "required"
+  },
   "DamageReduced": {
    "amount": "required",
    "damage_before": "required",
@@ -2147,6 +2159,10 @@
    "minimum": "optional",
    "multiplier": "optional",
    "role": "optional"
+  },
+  "DiceTerm": {
+   "count": "required",
+   "size": "required"
   },
   "EffectApplied": {
    "effect": "required",
@@ -2694,6 +2710,10 @@
    "attack_bonus": "optional or None",
    "attack_damage_bonus": "optional",
    "proficiency_bonus": "required"
+  },
+  "StatBlockNumbers": {
+   "activities": "required",
+   "escape_dcs": "required"
   },
   "SummonRequest": {
    "bonuses": "required",
@@ -3251,6 +3271,9 @@
    "from_stat_block",
    "save_modifier"
   ],
+  "DamageNumbers": [
+   "average"
+  ],
   "DeathSaveState": [
    "apply_damage_while_unconscious",
    "apply_save",
@@ -3559,6 +3582,17 @@
    "regain_on_natural_20",
    "take_damage",
    "wakes"
+  ],
+  "dnd5e_engine.creature.homebrew": [
+   "ActivityNumbers",
+   "DamageNumbers",
+   "DiceTerm",
+   "ForgeError",
+   "StatBlockNumbers",
+   "forge_item",
+   "forge_monster",
+   "stat_block_numbers",
+   "value_of"
   ],
   "dnd5e_engine.creature.numbers": [
    "CreatureNumbers"
