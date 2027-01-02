@@ -234,6 +234,8 @@ class LiveCombatView:
     spell_slots_by_entity: dict[str, dict[int, int]]
     pact_slots_by_entity: dict[str, dict[int, int]]
     spells_known_by_entity: dict[str, list[str]]
+    # ``PartyMemberSpec.spells_prepared``, for the casters whose host gave one.
+    spells_prepared_by_entity: dict[str, list[str]]
     custom_counters_by_entity: dict[str, dict[str, dict[str, int]]]
     current_turn_index: int
     round_number: int
@@ -326,6 +328,9 @@ class LiveCombatView:
             spell_slots_by_entity={k: dict(v) for k, v in live.spell_slots_by_entity.items()},
             pact_slots_by_entity={k: dict(v) for k, v in live.pact_slots_by_entity.items()},
             spells_known_by_entity={k: list(v) for k, v in live.spells_known_by_entity.items()},
+            spells_prepared_by_entity={
+                k: list(v) for k, v in live.spells_prepared_by_entity.items()
+            },
             custom_counters_by_entity={
                 entity_id: {key: dict(counter) for key, counter in counters.items()}
                 for entity_id, counters in live.custom_counters_by_entity.items()

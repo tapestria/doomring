@@ -543,7 +543,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   ability and the free cast for a species' spells, but
   `DerivedSheet.spell_abilities` and `slotless_casts` hold Magic Initiate's
   only: a Life Cleric 3 has no Cure Wounds and an Infernal Tiefling no Fire
-  Bolt until the host adds them to `spells_known` and `spell_abilities`. The
+  Bolt until the host adds them to `spells_known` (and `spells_prepared`, where it
+  passes one) and `spell_abilities`. The
   same goes for the casts a class feature gives (Favored Enemy, Armor of
   Shadows): `slotless_casts` and `at_will_casts` play them, and nothing in the
   dataset says which spell or how often. The Circle of the Land's spells are

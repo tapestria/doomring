@@ -83,6 +83,23 @@ slot before it spends one. That use is tallied in `custom_counters` under
 feature counters, and restore it after a Long Rest with
 `recover_slotless_casts(counters, "lr")`.
 
+### Prepared spells
+
+By default the engine casts whatever the intent names. A host that tracks what is prepared
+apart from what is known passes `spells_prepared` (on `CombatInstance` or
+`PartyMemberSpec`); `None`, the default, keeps the one list. With a list, even an empty one,
+a spell of level 1+ that is not in it is refused `CastFailed(reason="spell_not_prepared")`
+for `cast_spell` and `ready`, with nothing spent, and is not offered as a Reaction. These
+need no entry: cantrips, spells cast from items, and the casts without a slot that
+`at_will_casts` and `slotless_casts` give. With a slot, a spell named there must be in the
+list like any other: SRD 5.2 Gift of the Depths gives its free cast alone, while Magic
+Initiate, Favored Enemy and Paladin's Smite say that the spell is always prepared. Put in the
+list what a class, subclass, species or feat always prepares; `build_party_member` adds Magic
+Initiate's itself. Those don't count toward the limit, which the engine doesn't check:
+`prepared_spell_limit(class_slug, level, loader=loader)` reads it from the class table, and
+a multiclass character has the sum over its classes. `spellcasting.can_cast_prepared(spell,
+prepared)` is the rule by itself, for casts outside a fight.
+
 ## What `derive_sheet` does not apply
 
 Magic items' own passive effects (pass them as `active_effects`), languages,

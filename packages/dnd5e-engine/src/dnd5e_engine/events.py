@@ -159,6 +159,9 @@ CastFailedReason = Literal[
     # host it, hosts resolve rituals between combats via
     # ``spellcasting.resolve_ritual_cast``.
     "ritual_in_combat",
+    # SRD 5.2 Preparing Spells — a cast or a readied spell of level 1+ that is not in
+    # the caster's ``PartyMemberSpec.spells_prepared``, which nothing else allows.
+    "spell_not_prepared",
     # SRD 5.2 Wild Shape and Polymorph — the named Beast form is missing, not a
     # Beast, or beyond the Druid level's or the target's Challenge Rating
     # limit: "That form can be any Beast you choose that has a Challenge Rating

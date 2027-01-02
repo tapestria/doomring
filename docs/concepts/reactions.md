@@ -30,7 +30,8 @@ started = await start_combat(..., choose_reaction=choose)
 The first three offer a spell (`spell_id`), the others a feature (`feature_id`). An
 answer to `"attack_deflected"` can be one of its `target_ids`; a plain yes means the first.
 
-For a spell, the creature must have it in `spells_known`, `slotless_casts` or
+For a spell, the creature must have it in `spells_known` (or `spells_prepared`, which then
+takes its place), `slotless_casts` or
 `at_will_casts`, be able to pay for it (`slot_level` is the lowest slot that does, `None`
 for a cast without one), not rage and not be in another shape. For every offer but
 `"attack_deflected"` it must have its Reaction and not be Incapacitated. The call is synchronous and the rest of the resolution waits for it. Without

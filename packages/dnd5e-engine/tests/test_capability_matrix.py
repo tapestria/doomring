@@ -957,6 +957,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
         ),
         "✅",
     ),
+    "Prepared spells": (lambda: 'reason = "spell_not_prepared"' in _combat_src(), "✅"),
     # A readied reaction fires only on one of the engine's named triggers.
     "Ready an action with a custom trigger": (
         lambda: (
