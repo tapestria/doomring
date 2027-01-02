@@ -27,6 +27,7 @@ from dnd5e_engine.activities.conjuration import (
     TRANSFORM_RIDERS,
     TransformRider,
 )
+from dnd5e_engine.combat.conjurations import challenge_rating_of
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -137,6 +138,7 @@ def test_a_polymorphed_monster_keeps_its_own_challenge_rating() -> None:
         handle, live = start(party, seed=1, encounter=[_tough()])
         _polymorph(handle)
         assert live.monster_slug_by_entity[FOE] == "giant-badger"
+        assert challenge_rating_of(live, FOE) == 0.5
         act(
             handle,
             second,
