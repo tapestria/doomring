@@ -124,6 +124,16 @@ from dnd5e_srd_data.schema.monster import (
     SavingThrowProficiencies,
     SkillProficiencies,
 )
+from dnd5e_srd_data.schema.records import (
+    CaughtWhen,
+    ForcedMovementDirection,
+    ForcedMovementRider,
+    ForcedMovementTrigger,
+    LastingGround,
+    SaveClause,
+    SaveOutcome,
+    Teleport,
+)
 from dnd5e_srd_data.schema.refs import ChoiceLevel, FeatureChoice, GrantRef, GrantRefType
 from dnd5e_srd_data.schema.rule import Rule
 from dnd5e_srd_data.schema.species import CreatureKind, CreatureTypeRef, Species
@@ -171,6 +181,7 @@ __all__ = [
     "CastSpellBlock",
     "CastingTime",
     "CastingTimeUnit",
+    "CaughtWhen",
     "CheckActivity",
     "CheckBlock",
     "ChoiceLevel",
@@ -208,6 +219,9 @@ __all__ = [
     "FeatureType",
     "FeatureUses",
     "FeatureVariant",
+    "ForcedMovementDirection",
+    "ForcedMovementRider",
+    "ForcedMovementTrigger",
     "GrantRef",
     "GrantRefType",
     "HealActivity",
@@ -215,6 +229,7 @@ __all__ = [
     "Item",
     "ItemRarity",
     "ItemUses",
+    "LastingGround",
     "MagicItem",
     "Monster",
     "MonsterAction",
@@ -238,9 +253,11 @@ __all__ = [
     "Rule",
     "SaveActivity",
     "SaveBlock",
+    "SaveClause",
     "SaveDamageBlock",
     "SaveDamageCriticalBlock",
     "SaveDcBlock",
+    "SaveOutcome",
     "SavingThrowProficiencies",
     "ScalingBlock",
     "Senses",
@@ -270,6 +287,7 @@ __all__ = [
     "TargetTemplate",
     "TargetTemplateBlock",
     "TargetTemplateShape",
+    "Teleport",
     "TransformActivity",
     "TransformBlock",
     "TransformProfile",

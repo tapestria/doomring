@@ -138,6 +138,21 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplWeb0000000",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "enter",
+      "start"
+    ],
+    "crossed_with": "web-walker",
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": "web-walker",
+    "once_a_turn": false,
+    "once_entering": true,
+    "turns": null
+  },
   "level": 2,
   "materials": {
     "consumed": false,

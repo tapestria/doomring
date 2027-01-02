@@ -116,6 +116,11 @@
   },
   "slug": "clouds-jaunt",
   "source_slug": "goliath",
+  "teleport": {
+    "range_ft": 30,
+    "seen": true,
+    "takes_a_companion": false
+  },
   "uses": {
     "max": "@prof",
     "recovery": [

@@ -155,6 +155,22 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplEvardsBlac",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "cast",
+      "end",
+      "enter"
+    ],
+    "crossed_with": null,
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": null,
+    "once_a_turn": true,
+    "once_entering": false,
+    "turns": null
+  },
   "level": 4,
   "materials": {
     "consumed": false,

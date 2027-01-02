@@ -94,6 +94,15 @@ from dnd5e_srd_data import (
 from dnd5e_srd_data.schema.common import ReactionCondition, ReactionTriggerKind
 from tools.translators.action_outcome import action_outcome, action_target
 from tools.translators.prose_cleanup import cleanup_prose
+from tools.translators.records import (
+    FEATURE_TELEPORTS,
+    FORCED_MOVEMENTS,
+    ITEM_SAVE_CLAUSES,
+    LASTING_GROUNDS,
+    SPELL_SAVE_CLAUSES,
+    SPELL_TELEPORTS,
+    record_of,
+)
 from tools.translators.spell_ending import spell_ending
 from tools.translators.srd_gate import ONLY_IN_5_2_1, document_name
 from tools.translators.srd_text import srd_document
@@ -2451,6 +2460,7 @@ def translate_generic_item_yaml(
         requires_attunement=requires_attunement,
         attunement_constraint=attunement_constraint,
         uses=_USES_CORRECTIONS.get(slug, _item_uses(system)),
+        save_clause=record_of(ITEM_SAVE_CLAUSES, slug),
     )
 
     subdir = _pack_subdir(yaml_path)
@@ -2785,6 +2795,17 @@ def _with_ending(spell: Spell) -> Spell:
     return spell.model_copy(update={"ending": ending})
 
 
+def _with_records(spell: Spell) -> Spell:
+    return spell.model_copy(
+        update={
+            "save_clause": record_of(SPELL_SAVE_CLAUSES, spell.slug),
+            "lasting_ground": record_of(LASTING_GROUNDS, spell.slug),
+            "teleport": record_of(SPELL_TELEPORTS, spell.slug),
+            "forced_movement": record_of(FORCED_MOVEMENTS, spell.slug),
+        }
+    )
+
+
 def _apply_web_correction(spell: Spell) -> Spell:
     """Web's one activity ships the damage of burning webs ("dealing 2d4 Fire damage to
     any creature that starts its turn in the fire") on the save against being caught,
@@ -2913,7 +2934,7 @@ def translate_spell_yaml(
         foundry_uuid=_spell_foundry_uuid(yaml_path, doc),
     )
     spell = _apply_condition_corrections(_apply_web_correction(spell))
-    return _with_ending(_apply_blur_correction(spell))
+    return _with_records(_with_ending(_apply_blur_correction(spell)))
 
 
 # --- advancement (shared by class/subclass/race) ---
@@ -3682,6 +3703,7 @@ def translate_feature_yaml(
         passive_effects=_passive_effects(doc),
         advancement=_advancement(system),
         uses=_feature_uses(system),
+        teleport=record_of(FEATURE_TELEPORTS, slug),
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )

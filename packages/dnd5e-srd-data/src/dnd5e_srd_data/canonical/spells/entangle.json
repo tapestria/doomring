@@ -137,6 +137,20 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplEntangle00",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "cast"
+    ],
+    "crossed_with": null,
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": null,
+    "once_a_turn": false,
+    "once_entering": false,
+    "turns": null
+  },
   "level": 1,
   "materials": {
     "consumed": false,

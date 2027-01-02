@@ -27,6 +27,12 @@ from dnd5e_srd_data.schema.common import (
     Provenance,
     ReviewState,
 )
+from dnd5e_srd_data.schema.records import (
+    ForcedMovementRider,
+    LastingGround,
+    SaveClause,
+    Teleport,
+)
 
 
 class SpellSchool(StrEnum):
@@ -215,6 +221,11 @@ class Spell(BaseModel):
     spells but preserved structurally so future packs round-trip."""
     ending: SpellEnding | None = None
     """``None``, and left out of the JSON, when the text gives no such way."""
+    save_clause: SaveClause | None = None
+    lasting_ground: LastingGround | None = None
+    """What the area goes on doing where it was put."""
+    teleport: Teleport | None = None
+    forced_movement: ForcedMovementRider | None = None
     provenance: Provenance
     review: ReviewState
 
@@ -235,6 +246,7 @@ class Spell(BaseModel):
     @model_serializer(mode="wrap")
     def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
         data = handler(self)
-        if self.ending is None:
-            data.pop("ending", None)
+        for name in ("ending", "save_clause", "lasting_ground", "teleport", "forced_movement"):
+            if getattr(self, name) is None:
+                data.pop(name, None)
         return data

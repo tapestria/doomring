@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_seri
 
 from dnd5e_srd_data.schema.advancement import AdvancementEntry
 from dnd5e_srd_data.schema.common import Activity, PassiveEffect, Provenance, ReviewState
+from dnd5e_srd_data.schema.records import Teleport
 
 FeatureType = Literal["class_feature", "subclass_feature", "species_trait"]
 
@@ -97,6 +98,8 @@ class Feature(BaseModel):
     # no meaningful cap (no ``max`` and no ``recovery``). Mirrors the ``advancement``
     # precedent: additive, populated by the translator, byte-stable regen.
     uses: FeatureUses | None = None
+    teleport: Teleport | None = None
+    """``None``, and left out of the JSON, for a feature that teleports nobody."""
     provenance: Provenance
     review: ReviewState = Field(default_factory=ReviewState)
 
@@ -109,4 +112,6 @@ class Feature(BaseModel):
         data = handler(self)
         if not self.variants:
             data.pop("variants", None)
+        if self.teleport is None:
+            data.pop("teleport", None)
         return data

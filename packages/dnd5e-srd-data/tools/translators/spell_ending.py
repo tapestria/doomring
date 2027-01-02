@@ -79,7 +79,7 @@ _FIRST_SUCCESS_ENDS = re.compile(r"On a successful save, [^.]+, and the spell en
 _ON_A_SUCCESS: Final = {"yril8uhQgO1dR507"}  # Ray of Enfeeblement: Brief Enfeeblement
 
 
-def _plain(raw: str) -> str:
+def plain_text(raw: str) -> str:
     def said(match: re.Match[str]) -> str:
         if match["roll"] == "damage":
             return match["how"].split()[0]
@@ -183,7 +183,7 @@ def spell_ending(
     if not effects:
         return None
     found: dict[str, Any] = {}
-    for paragraph in _plain(description).split("\n\n"):
+    for paragraph in plain_text(description).split("\n\n"):
         sentences = ["", *re.split(r"(?<=\.)\s+", paragraph.strip()), ""]
         for before, said, after in zip(sentences, sentences[1:], sentences[2:], strict=False):
             read = {
@@ -199,5 +199,5 @@ def spell_ending(
                 found["spell_goes_on"] = concentration and not _SPELL_ENDS.search(paragraph)
     if not found:
         return None
-    first = _FIRST_SUCCESS_ENDS.search(_plain(description)) is not None
+    first = _FIRST_SUCCESS_ENDS.search(plain_text(description)) is not None
     return SpellEnding(**found, first_success_ends_spell=first)

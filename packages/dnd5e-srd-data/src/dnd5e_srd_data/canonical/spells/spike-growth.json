@@ -124,6 +124,20 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplSpikeGrowt",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "step"
+    ],
+    "crossed_with": null,
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": null,
+    "once_a_turn": false,
+    "once_entering": false,
+    "turns": null
+  },
   "level": 2,
   "materials": {
     "consumed": false,

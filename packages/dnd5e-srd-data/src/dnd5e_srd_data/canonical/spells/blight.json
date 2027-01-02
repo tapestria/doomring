@@ -165,6 +165,14 @@
     "requires_user_decision": false
   },
   "ritual": false,
+  "save_clause": {
+    "fought": false,
+    "outcome": "fails",
+    "sleepless": false,
+    "types": [
+      "plant"
+    ]
+  },
   "school": "nec",
   "slug": "blight"
 }

@@ -192,6 +192,12 @@
     "requires_user_decision": false
   },
   "ritual": false,
+  "save_clause": {
+    "fought": false,
+    "outcome": "succeeds",
+    "sleepless": true,
+    "types": []
+  },
   "school": "enc",
   "slug": "sleep"
 }

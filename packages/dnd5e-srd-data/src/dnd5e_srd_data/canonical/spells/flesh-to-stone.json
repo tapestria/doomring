@@ -247,6 +247,14 @@
     "requires_user_decision": false
   },
   "ritual": false,
+  "save_clause": {
+    "fought": false,
+    "outcome": "succeeds",
+    "sleepless": false,
+    "types": [
+      "construct"
+    ]
+  },
   "school": "trs",
   "slug": "flesh-to-stone"
 }

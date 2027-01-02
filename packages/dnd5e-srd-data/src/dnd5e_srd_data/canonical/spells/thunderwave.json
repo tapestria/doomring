@@ -131,6 +131,11 @@
     "value": null
   },
   "entry_kind": "spell",
+  "forced_movement": {
+    "direction": "away_from_caster",
+    "distance_ft": 10,
+    "trigger": "failed_save"
+  },
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplThunderwav",
   "level": 1,
   "materials": {

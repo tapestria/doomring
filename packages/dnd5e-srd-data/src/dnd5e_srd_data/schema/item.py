@@ -11,7 +11,9 @@ from pydantic import (
     NonNegativeFloat,
     NonNegativeInt,
     PositiveInt,
+    SerializerFunctionWrapHandler,
     field_serializer,
+    model_serializer,
 )
 
 from dnd5e_srd_data.schema.common import (
@@ -23,6 +25,7 @@ from dnd5e_srd_data.schema.common import (
     ReviewState,
 )
 from dnd5e_srd_data.schema.feature import RecoveryRule
+from dnd5e_srd_data.schema.records import SaveClause
 
 
 class ItemRarity(StrEnum):
@@ -99,6 +102,17 @@ class Item(BaseModel):
     passive ActiveEffect modifiers the resolver applies while the item is
     equipped/attuned (Cloak of Protection AC+1, Ring of Protection saves+1,
     Gauntlets of Ogre Power Str=19, etc.). Empty for mundane gear."""
+    save_clause: SaveClause | None = None
+    """``None``, and left out of the JSON, when every creature saves alike."""
+
+    # No return annotation: one would replace the model's serialization JSON
+    # schema with a bare object.
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if self.save_clause is None:
+            data.pop("save_clause", None)
+        return data
 
 
 class Weapon(Item):

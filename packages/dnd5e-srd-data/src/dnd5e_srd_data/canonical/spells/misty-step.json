@@ -138,5 +138,10 @@
   },
   "ritual": false,
   "school": "con",
-  "slug": "misty-step"
+  "slug": "misty-step",
+  "teleport": {
+    "range_ft": 30,
+    "seen": true,
+    "takes_a_companion": false
+  }
 }

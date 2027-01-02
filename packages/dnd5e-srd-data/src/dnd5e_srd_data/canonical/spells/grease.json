@@ -113,6 +113,22 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplGrease0000",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "cast",
+      "end",
+      "enter"
+    ],
+    "crossed_with": null,
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": true,
+    "no_hold_with": null,
+    "once_a_turn": false,
+    "once_entering": false,
+    "turns": 10
+  },
   "level": 1,
   "materials": {
     "consumed": false,

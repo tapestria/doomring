@@ -10,7 +10,7 @@ from typing import Any
 import dnd5e_srd_data
 from dnd5e_srd_data import Spell
 from tools.translators.foundry import _CONCENTRATION_CORRECTIONS
-from tools.translators.spell_ending import _plain, spell_ending
+from tools.translators.spell_ending import plain_text, spell_ending
 
 SPELLS = {
     path.stem: Spell.model_validate_json(path.read_text(encoding="utf-8"))
@@ -198,7 +198,7 @@ def test_every_other_later_save_or_check_is_known() -> None:
         and slug not in ENDINGS
         and any(
             _LATER.search(sentence)
-            for sentence in re.split(r"(?<=\.)\s+", _plain(spell.description))
+            for sentence in re.split(r"(?<=\.)\s+", plain_text(spell.description))
         )
     }
     assert left == set(UNSTATED)

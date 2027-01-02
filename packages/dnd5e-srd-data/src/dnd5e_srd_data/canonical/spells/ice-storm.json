@@ -149,6 +149,20 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplIceStorm00",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "cast"
+    ],
+    "crossed_with": "ice-walk",
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": null,
+    "once_a_turn": false,
+    "once_entering": false,
+    "turns": 1
+  },
   "level": 4,
   "materials": {
     "consumed": false,

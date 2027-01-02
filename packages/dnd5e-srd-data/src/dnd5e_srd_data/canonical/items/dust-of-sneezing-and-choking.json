@@ -149,6 +149,18 @@
     "known_divergence": null,
     "requires_user_decision": false
   },
+  "save_clause": {
+    "fought": false,
+    "outcome": "succeeds",
+    "sleepless": false,
+    "types": [
+      "construct",
+      "elemental",
+      "ooze",
+      "plant",
+      "undead"
+    ]
+  },
   "slug": "dust-of-sneezing-and-choking",
   "uses": {
     "auto_destroy": true,

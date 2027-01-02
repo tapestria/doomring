@@ -165,6 +165,14 @@
     "requires_user_decision": false
   },
   "ritual": false,
+  "save_clause": {
+    "fought": false,
+    "outcome": "disadvantage",
+    "sleepless": false,
+    "types": [
+      "construct"
+    ]
+  },
   "school": "evo",
   "slug": "shatter"
 }

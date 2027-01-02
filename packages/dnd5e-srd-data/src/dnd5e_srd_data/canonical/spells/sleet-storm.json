@@ -114,6 +114,21 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplSleetStorm",
+  "lasting_ground": {
+    "breaks_concentration": true,
+    "caught": [
+      "enter",
+      "start"
+    ],
+    "crossed_with": "ice-walk",
+    "difficult": true,
+    "drifts_ft": 0,
+    "knocks_prone": true,
+    "no_hold_with": null,
+    "once_a_turn": false,
+    "once_entering": true,
+    "turns": null
+  },
   "level": 3,
   "materials": {
     "consumed": false,

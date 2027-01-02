@@ -184,6 +184,12 @@
     "requires_user_decision": false
   },
   "ritual": false,
+  "save_clause": {
+    "fought": true,
+    "outcome": "advantage",
+    "sleepless": false,
+    "types": []
+  },
   "school": "enc",
   "slug": "charm-monster"
 }

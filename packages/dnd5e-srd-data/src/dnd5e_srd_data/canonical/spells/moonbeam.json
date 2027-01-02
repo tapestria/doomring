@@ -130,6 +130,22 @@
   },
   "entry_kind": "spell",
   "foundry_uuid": "Compendium.dnd5e.spells24.Item.phbsplMoonbeam00",
+  "lasting_ground": {
+    "breaks_concentration": false,
+    "caught": [
+      "cast",
+      "end",
+      "enter"
+    ],
+    "crossed_with": null,
+    "difficult": false,
+    "drifts_ft": 0,
+    "knocks_prone": false,
+    "no_hold_with": null,
+    "once_a_turn": true,
+    "once_entering": false,
+    "turns": null
+  },
   "level": 2,
   "materials": {
     "consumed": false,
