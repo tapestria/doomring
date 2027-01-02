@@ -22,19 +22,9 @@ LOADER = BundledAssetLoader()
 CLASSES = LOADER.list_slugs("classes")
 
 
-def _sheet(
-    classes: Mapping[str, int],
-    *,
-    constitution: int = 14,
-    equipment: tuple[str, ...] = (),
-    attuned: tuple[str, ...] = (),
-) -> DerivedSheet:
+def _sheet(classes: Mapping[str, int], *, constitution: int = 14) -> DerivedSheet:
     build: CharacterBuildSpec = make_build_spec(
-        species_slug="human",
-        classes=classes,
-        ability_scores={"con": constitution},
-        equipment=equipment,
-        attuned_items=attuned,
+        species_slug="human", classes=classes, ability_scores={"con": constitution}
     )
     return derive_sheet(build, loader=LOADER)
 
@@ -96,14 +86,19 @@ _ON_SOMEBODY = (
 )
 
 
-def test_a_state_with_everything_in_it_comes_back_the_same() -> None:
+@pytest.mark.parametrize(
+    "fallen",
+    [
+        {"hp": 0, "death_saves": DeathSaves(successes=2, failures=1, stable=True)},
+        {"hp": 0, "dead": True},
+        {"hp": 1, "knocked_out": True},
+    ],
+)
+def test_a_state_with_everything_in_it_comes_back_the_same(fallen: dict[str, Any]) -> None:
     state = _state(
-        hp=0,
+        **fallen,
         temp_hp=7,
         exhaustion=2,
-        dead=False,
-        knocked_out=True,
-        death_saves=DeathSaves(successes=2, failures=1, stable=True),
         spell_slots={1: 0, 3: 2},
         pact_slots={5: 1},
         hit_dice={10: 4},
@@ -198,36 +193,64 @@ def test_a_pool_that_shrinks_never_goes_below_nothing() -> None:
     assert (carried.spell_slots, carried.hit_dice) == ({1: 0}, {6: 0})
 
 
+def test_a_level_taken_away_and_given_back_comes_full() -> None:
+    """The state has no place for what was spent of a pool that is gone."""
+    five, one = _sheet({"wizard": 5}), _sheet({"wizard": 1})
+    spent = _state(spell_slots={1: 0, 2: 0, 3: 0}, hit_dice={6: 0})
+    back = carry_state(carry_state(spent, five, one), one, five)
+    assert (back.spell_slots, back.hit_dice) == ({1: 2, 2: 3, 3: 2}, {6: 4})
+
+
 @pytest.mark.parametrize(
     ("hp", "carried"),
     [
-        (44, 59),  # full stays full
-        (20, 35),
+        (44, 52),  # full stays full
+        (20, 28),
         (0, 0),  # a level brings nobody up
-        (49, 64),  # what a spell holds above the maximum stays above it
+        (49, 57),  # what a spell holds above the maximum stays above it
     ],
 )
-def test_hit_points_follow_the_maximum_up(hp: int, carried: int) -> None:
-    before = _sheet({"fighter": 5}, constitution=14)
-    after = _sheet({"fighter": 5}, constitution=20)
-    assert (before.hp_max, after.hp_max) == (44, 59)
+def test_hit_points_rise_with_a_level(hp: int, carried: int) -> None:
+    before, after = _sheet({"fighter": 5}), _sheet({"fighter": 6})
+    assert (before.hp_max, after.hp_max) == (44, 52)
     assert carry_state(_state(hp=hp), before, after).hp == carried
 
 
-@pytest.mark.parametrize(("hp", "carried"), [(59, 44), (30, 15), (3, 1), (0, 0)])
-def test_hit_points_follow_the_maximum_down(hp: int, carried: int) -> None:
-    """A named difference between the engine and a host that only cuts the Hit Points
-    off at the new maximum when an item is taken off: it keeps 30 of 59 as 30 of 44
-    and this makes them 15. Neither downs a creature."""
+@pytest.mark.parametrize(
+    ("hp", "lowered"),
+    [
+        (59, 44),
+        (50, 44),
+        (30, 30),
+        (3, 3),
+        (1, 1),
+        (0, 0),
+        (64, 49),  # what a spell holds above the maximum stays above it
+    ],
+)
+def test_a_maximum_that_falls_and_rises_again_heals_nobody(hp: int, lowered: int) -> None:
+    """As with an item that is taken off and put on again. A named difference between the
+    engine and a host that raises the current Hit Points with a Constitution score
+    corrected at the same level: it makes 20 of 44 into 35 of 59, and here they stay 20."""
+    high, low = (_sheet({"fighter": 5}, constitution=score) for score in (20, 14))
+    assert (high.hp_max, low.hp_max) == (59, 44)
+    off = carry_state(_state(hp=hp), high, low)
+    assert off.hp == lowered
+    assert carry_state(off, low, high).hp == lowered
+
+
+def test_a_level_with_a_lower_maximum_downs_nobody() -> None:
+    """A level gained while an item that held the maximum up comes off."""
     before = _sheet({"fighter": 5}, constitution=20)
-    after = _sheet({"fighter": 5}, constitution=14)
-    assert carry_state(_state(hp=hp), before, after).hp == carried
+    after = _sheet({"fighter": 6}, constitution=10)
+    assert after.hp_max < before.hp_max
+    assert carry_state(_state(hp=3), before, after).hp == 3
 
 
 def test_carrying_changes_nothing_else_and_leaves_the_old_state() -> None:
     before, after = _sheet({"bard": 1}), _sheet({"bard": 2})
     state = _state(
-        hp=4,
+        hp=1,
         temp_hp=5,
         exhaustion=1,
         knocked_out=True,

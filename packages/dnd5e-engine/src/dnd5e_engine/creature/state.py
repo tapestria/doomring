@@ -59,7 +59,8 @@ class CreatureState(BaseModel):
     temp_hp: int = 0
     exhaustion: int = 0
     dead: bool = False
-    # At 1 Hit Point and Unconscious.
+    # Unconscious from a knock-out. That left it at 1 Hit Point; a level gained since
+    # may have raised them without waking it.
     knocked_out: bool = False
     # ``None`` for a creature that is not at 0 Hit Points, or whose throws nobody kept.
     death_saves: DeathSaves | None = None
@@ -97,25 +98,27 @@ def fresh_state(creature: DerivedSheet | Monster) -> CreatureState:
 
 def carry_state(state: CreatureState, before: DerivedSheet, after: DerivedSheet) -> CreatureState:
     """``state`` of a creature whose sheet changes from ``before`` to ``after``, as
-    with a new level or another item: wounds and spent things stay, and only what is
-    new comes on top. Derive both sheets the same way, so that a difference between
-    them is a change of the creature.
+    with a new level or another item. Derive both sheets the same way, so that a
+    difference between them is a change of the creature.
 
-    Hit Points follow the maximum up and down, which keeps the points lost. SRD 5.2
-    Gaining a Level: "When your Constitution modifier increases by 1, your Hit Point
-    maximum increases by 1 for each level you have attained"; it does not say what
-    becomes of the current Hit Points, so this is the engine's reading. A change of
-    sheet neither downs a creature nor raises one: above 0 stays above 0, and 0
-    stays 0.
+    A higher maximum raises the current Hit Points only with a level, which keeps the
+    points lost. Without one it leaves them alone, so that an item taken off and put
+    on again heals nobody: SRD 5.2 says of such an item "your Hit Point maximum
+    increases" (Berserker Axe), and where the current ones rise too it says so ("Hit
+    Point maximum and current Hit Points increase", Aid). For a level it says nothing
+    of the current ones, so that half is the engine's reading. A lower maximum cuts
+    them off. No change downs a creature or brings one up from 0.
 
-    ``uses_spent`` stays whole, also for a feature or an item that ``after`` lacks.
+    Spent slots and dice stay spent, and new ones come on top. A pool that shrinks
+    forgets what was spent of the part it loses, so a level taken away and given back
+    comes with its slots and dice full. ``uses_spent`` stays whole, also for a feature
+    or an item that ``after`` lacks.
     """
-    hp = max(1, state.hp + after.hp_max - before.hp_max) if state.hp > 0 else state.hp
     # Pact Magic slots all change their level together, the spent ones too.
     pact_spent = sum(before.pact_slots.values()) - sum(state.pact_slots.values())
     return state.model_copy(
         update={
-            "hp": hp,
+            "hp": _carried_hp(state.hp, before, after),
             "spell_slots": _carried(state.spell_slots, before.spell_slots, after.spell_slots),
             "pact_slots": {
                 level: max(0, total - pact_spent) for level, total in after.pact_slots.items()
@@ -124,6 +127,17 @@ def carry_state(state: CreatureState, before: DerivedSheet, after: DerivedSheet)
             "uses_spent": dict(state.uses_spent),
         }
     )
+
+
+def _carried_hp(hp: int, before: DerivedSheet, after: DerivedSheet) -> int:
+    change = after.hp_max - before.hp_max
+    # A creature has one Hit Point Die for each of its levels.
+    gained_level = sum(after.hit_dice.values()) > sum(before.hit_dice.values())
+    if hp > 0 and gained_level and change > 0:
+        return hp + change
+    # Hit Points above the old maximum come from a spell that the sheets leave out, so
+    # they stay above the new one.
+    return min(hp, max(after.hp_max, hp + change))
 
 
 def _carried(
