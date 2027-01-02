@@ -581,7 +581,7 @@ def _apply_construct_requests(
     Runs after the concentration anchor, so the construct records a live
     identity, and a same-spell recast's drop has already ended the old
     construct. A living named target is attacked; with none, the force waits."""
-    from dnd5e_engine.orchestrator import _resolve_construct_attack  # cycle
+    from dnd5e_engine.combat.monster_acts import _resolve_construct_attack  # cycle
 
     if actx is None:
         return

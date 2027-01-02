@@ -47,7 +47,7 @@ class MonsterActionUses:
     """Per-action limited-use state for one monster (combat-scoped).
 
     ``recharge_spent`` tracks a SRD 5.2 "Recharge X–Y" action that has been
-    used and not yet rolled back in (``_roll_recharges`` in orchestrator.py).
+    used and not yet rolled back in (``_roll_recharges`` in combat/monster_acts.py).
     ``uses_remaining`` tracks a "N/Day"-style limited-use activity, keyed
     ``f"{action.slug}:{activity.id}"`` so two activities sharing one action
     entry (rare, but the schema allows it) track independently.
@@ -389,7 +389,7 @@ class Combatant(BaseModel):
     # SRD 5.2 §Legendary Actions — Legendary Action Uses pool ("it regains
     # all expended uses at the start of each of its turns"): reset to
     # ``legendary_actions_max`` at the start of the monster's OWN turn
-    # (``_run_monster_turn_start``, orchestrator.py) — a per-turn pool, not a
+    # (``_run_monster_turn_start``, combat/monster_acts.py) — a per-turn pool, not a
     # per-day one. Hydrated at ``start_combat`` from the typed
     # ``Monster.legendary_action_uses`` (3 when a template with legendary
     # actions leaves it untyped); 0/0 for PCs and template-less foes.

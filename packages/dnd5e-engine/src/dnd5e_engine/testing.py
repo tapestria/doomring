@@ -34,6 +34,7 @@ from dnd5e_engine.combat.effects import (
 from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
 from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.monster_acts import _run_monster_turn_start
 from dnd5e_engine.combat.movement import (
     _fire_opportunity_attacks_on_step,
     _opportunity_attackers,
@@ -50,7 +51,6 @@ from dnd5e_engine.orchestrator import (
     CombatHandle,
     _end_action,
     _reset_registry_for_tests,
-    _run_monster_turn_start,
 )
 from dnd5e_engine.outcome import KnockOutRecord
 from dnd5e_engine.types.combat import Combatant

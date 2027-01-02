@@ -123,7 +123,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Acid, back up at its turn's start. One seated with
   `EncounterMemberSpec.like_a_character` does lie there, and only makes death saves.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_emit_apply_damage`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_regeneration`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_apply_regeneration`)
 - **Every behaviour profile aims an area the same way (2026-10-04, C26b).**
   The AI always takes the placement that affects the most enemies minus
   allies and never catches itself, trading allies for enemies one for one, and
@@ -156,10 +156,10 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   with the teleport's 60-foot range, so the AI centres the burst on a foe up to
   60 feet away; the teleport itself is not modelled (nor the Solar's Radiant
   Teleport).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_legendary_action`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_take_legendary_action`)
 - **A legendary action with a cost above 1 is never selected by the built-in
   AI** (amended 2026-12-24). No bundled one has such a cost.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_legendary_action`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_take_legendary_action`)
 - **Legendary Resistance is host-armed only — no AI policy decides when to
   spend it** (2026-09-03, C18). `resolve_legendary_resistance` is a pure
   seam a host calls before submitting the intent that will force a save;
@@ -189,7 +189,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   convention) — a monster that used its recharge ability in one encounter
   always starts its next encounter fully recharged, with no cross-combat
   "still on cooldown" model.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py`)
 - **Neither PC nor monster cast path drains a readied Shield reaction on a
   spell ATTACK** (2026-09-03). One chosen through `choose_reaction` does answer it. Both `hit_by_attack`-trigger drain sites gate
   on an ATTACK activity, not any attack roll: the PC's
@@ -337,7 +337,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   cast without `concentration_max_rounds`, so a monster's concentration, an
   anchored one included, outlives the spell's duration and ends only by
   damage, the Incapacitated condition, death or a new concentration spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_monster_cast`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_resolve_monster_cast`)
 - **A concentration spell cast from an item concentrates only through an
   effect of its own (2026-09-26, C21a).** SRD 5.2 Staff of Frost: "you can
   cast one of the spells on the following table from it" — a cast, so its Fog
@@ -692,7 +692,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   area it places), and never expands a count-bearing activity: the Night Hag's
   level 4 Magic Missile deals one dart's damage, not six. A player's cast and
   an item's cast split their darts (`_count_scaled_targets`).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_monster_cast`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_resolve_monster_cast`)
 - **Monster-cast AoE applies no forced-movement rider** (2026-08-27). Only the
   player-intent cast path calls `activities/forced_movement.py`, so a monster
   casting Thunderwave deals damage but pushes nobody.
@@ -1785,7 +1785,7 @@ damage types one failure.
   Both read `encounter_ids` only, so a legendary monster seated with
   `side="party"` never spends a legendary action, and
   `resolve_legendary_resistance` refuses it with `no_legendary_resistance`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_eligible_legendary_actor`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_eligible_legendary_actor`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::resolve_legendary_resistance`)
 - **Two sides only.** `Side` is `"party"` or `"encounter"`: a third faction, or
   a creature hostile to everyone, cannot be seated.
@@ -2143,7 +2143,7 @@ pool entries.
 - **Damage from a stat block's attack doesn't name the action (2026-12-24).** `DamageApplied`
   and `AttackRolled` say who and how much, not whether it was the Claw or the Bite, so a host
   can't tell its table.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_monster_attack_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py::_resolve_monster_attack_activities`)
 - **What a monster's action does besides damage is only partly typed (2026-12-24).**
   `MonsterAction.outcome` is read from the text (the effect data upstream disagrees with it), and
   a sentence that isn't wholly understood stays in `outcome.text`. 43 attack and save actions

@@ -11,6 +11,7 @@
   "combat.event_folding._emit": 1,
   "combat.event_folding._resolution_emitter": 1,
   "combat.live_state._LiveCombat": 1,
+  "combat.monster_acts._resolve_monster_attack_activities": 1,
   "combat.monster_planning._formula_error": 1,
   "combat.monster_planning._knocked_out_unasked": 1,
   "combat.monster_planning._monster_act_refused": 1,
@@ -50,6 +51,5 @@
   "combat.targeting._step_is_told": 1,
   "combat.targeting._walks_all": 1,
   "combat.targeting._weapon_melee_reach_ft": 1,
-  "orchestrator._escape_hold": 1,
-  "orchestrator._resolve_monster_attack_activities": 1
+  "orchestrator._escape_hold": 1
 }

@@ -30,5 +30,6 @@ only from the ones before it:
 27. ``run``
 28. ``reactions``
 29. ``movement``
+30. ``monster_acts``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

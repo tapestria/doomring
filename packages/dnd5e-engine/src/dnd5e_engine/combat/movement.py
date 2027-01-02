@@ -1064,7 +1064,7 @@ def _resolve_opportunity_attack(
     ``is_opportunity_attack``. It is a Reaction, not the Attack action, so
     none of that action's own bookkeeping applies: no Cleave, no Light
     property extra attack, no Loading mark, no Bardic Inspiration die."""
-    from dnd5e_engine.orchestrator import _resolve_monster_attack_activities  # cycle
+    from dnd5e_engine.combat.monster_acts import _resolve_monster_attack_activities  # cycle
 
     if attack.weapon is None:
         _resolve_monster_attack_activities(

@@ -18,6 +18,7 @@
   "combat.live_state._LiveCombat": 1,
   "combat.live_state._Summon": 1,
   "combat.live_state._Transform": 1,
+  "combat.monster_acts._resolve_construct_attack": 1,
   "combat.names._WILD_SHAPE_EFFECT_ID": 1,
   "combat.names._WILD_SHAPE_FEATURE": 1,
   "combat.resources._hydrate_monster_action_uses": 1,
@@ -44,6 +45,5 @@
   "combat.targeting._range_ft": 1,
   "combat.targeting._ruled_by": 1,
   "combat.targeting._strongest_first": 1,
-  "combat.targeting._walked_through": 1,
-  "orchestrator._resolve_construct_attack": 1
+  "combat.targeting._walked_through": 1
 }
