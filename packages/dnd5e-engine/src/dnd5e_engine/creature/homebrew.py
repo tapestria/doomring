@@ -411,7 +411,6 @@ def stat_block_numbers(monster: Monster) -> StatBlockNumbers:
         *monster.special_abilities,
         *monster.actions,
         *monster.legendary_actions,
-        *monster.lair_actions,
     ]
     return StatBlockNumbers(
         activities=tuple(

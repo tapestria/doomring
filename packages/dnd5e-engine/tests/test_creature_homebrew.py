@@ -29,10 +29,11 @@ from dnd5e_srd_data.schema.monster import Monster
 from dnd5e_engine import GridScene, PartyMemberSpec, cell_id, start_combat
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.resolver import resolve_activity
-from dnd5e_engine.combat.event_folding import _build_hydration_payload
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.monster_planning import _monster_attack_context, _monster_cast_context
-from dnd5e_engine.combat.roster import _stat_block_athletics
+from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.monster_acts import _resolve_monster_cast
+from dnd5e_engine.combat.monster_planning import monster_attack_context, monster_cast_context
+from dnd5e_engine.combat.roster import stat_block_athletics
 from dnd5e_engine.creature.homebrew import (
     ActivityNumbers,
     DamageNumbers,
@@ -45,7 +46,7 @@ from dnd5e_engine.creature.homebrew import (
 )
 from dnd5e_engine.events import AttackRolled, CheckRolled, CombatEvent, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live, _resolve_monster_cast
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 
 LOADER = BundledAssetLoader()
@@ -75,7 +76,7 @@ class _Loaded(random.Random):
         return b if self._high else a
 
 
-def _seat(monster: Monster) -> tuple[_LiveCombat, Combatant, Combatant]:
+def _seat(monster: Monster) -> tuple[LiveCombat, Combatant, Combatant]:
     hero = PartyMemberSpec(
         entity_id="char:hero",
         name="Hero",
@@ -94,7 +95,7 @@ def _seat(monster: Monster) -> tuple[_LiveCombat, Combatant, Combatant]:
             rng_seed=1,
         )
     ).handle
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     by_id = {c.entity_id: c for c in live.initiative}
     # An AC that every d20 of 10 meets, and scores that fail every save on a 1.
     target = by_id["char:hero"].model_copy(
@@ -105,7 +106,7 @@ def _seat(monster: Monster) -> tuple[_LiveCombat, Combatant, Combatant]:
 
 
 def _attack_events(
-    live: _LiveCombat,
+    live: LiveCombat,
     actor: Combatant,
     target: Combatant,
     activity: Activity,
@@ -114,11 +115,11 @@ def _attack_events(
     high: bool,
 ) -> list[CombatEvent]:
     seen: list[CombatEvent] = []
-    context = _monster_attack_context(
+    context = monster_attack_context(
         live,
         actor,
         [target],
-        _build_hydration_payload(live),
+        hydration_payload(live),
         rng=_Loaded(d20=d20, high=high),
         event_emitter=seen.append,
     )
@@ -143,7 +144,7 @@ def _stated(damage: tuple[DamageNumbers, ...], *, high: bool) -> dict[str, int]:
 
 
 def _check_cast(
-    live: _LiveCombat,
+    live: LiveCombat,
     actor: Combatant,
     target: Combatant,
     activity: CastActivity,
@@ -151,13 +152,13 @@ def _check_cast(
 ) -> None:
     spell = LOADER.get_spell_by_uuid(activity.spell.uuid)
     assert spell is not None, activity.spell.uuid
-    context = _monster_cast_context(
+    context = monster_cast_context(
         live,
         actor,
         [target],
         activity,
         spell,
-        _build_hydration_payload(live),
+        hydration_payload(live),
         rng=random.Random(0),
         event_emitter=lambda _: None,
     )
@@ -166,7 +167,7 @@ def _check_cast(
 
 
 def _check_activity(
-    live: _LiveCombat,
+    live: LiveCombat,
     actor: Combatant,
     target: Combatant,
     activity: Activity,
@@ -208,7 +209,6 @@ def test_the_numbers_are_the_ones_the_fight_rolls_with(monster: Monster) -> None
             monster.special_abilities,
             monster.actions,
             monster.legendary_actions,
-            monster.lair_actions,
         )
         for action in actions
         for activity in action.activities
@@ -231,7 +231,7 @@ def test_escape_dcs_are_the_ones_the_fight_sets() -> None:
             if action.slug not in stated or action.outcome is None:
                 continue
             [given] = [c for c in action.outcome.conditions if c.condition == "grappled"]
-            expected = given.escape_dc or 10 + _stat_block_athletics(live, actor)
+            expected = given.escape_dc or 10 + stat_block_athletics(live, actor)
             assert stated[action.slug] == expected, (monster.slug, action.slug)
     assert grapplers > 20
 
@@ -246,7 +246,7 @@ def test_a_made_grapplers_escape_dc_is_the_one_the_fight_sets(printed: int | Non
     made = crocodile.model_copy(update={"skills": skills})
     set_lib_loader_for_tests(MemoryAssetLoader(monsters=[made]))
     live, actor, _ = _seat(made)
-    assert stat_block_numbers(made).escape_dcs == {"bite": 10 + _stat_block_athletics(live, actor)}
+    assert stat_block_numbers(made).escape_dcs == {"bite": 10 + stat_block_athletics(live, actor)}
 
 
 def test_a_stat_blocks_own_cast_keeps_the_casters_numbers() -> None:

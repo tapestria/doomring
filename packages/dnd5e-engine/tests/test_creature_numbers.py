@@ -36,12 +36,11 @@ from dnd5e_engine.activities.actor_stats import (
     proficiency_bonus_of,
     save_modifier,
 )
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.creature.numbers import CreatureNumbers
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live
 from dnd5e_engine.rules.skills import SKILL_ABILITIES
-from dnd5e_engine.testing import build_hydration_payload
+from dnd5e_engine.testing import build_hydration_payload, registry
 from dnd5e_engine.types.combat import Combatant
 from scripts import fight_check
 
@@ -75,7 +74,7 @@ def _foe(monster: Monster) -> EncounterMemberSpec:
 
 def _fight(
     party: Sequence[PartyMemberSpec], encounter: Sequence[EncounterMemberSpec] = ()
-) -> _LiveCombat:
+) -> LiveCombat:
     """A fight of these, against one more monster when no foe is named."""
     encounter = encounter or [_foe(MONSTERS[0])]
     height = (len(party) + len(encounter)) // WIDTH + 1
@@ -89,7 +88,7 @@ def _fight(
             rng_seed=1,
         )
     )
-    return _get_live(result.handle)
+    return registry[result.handle.handle_id]
 
 
 def _seated(

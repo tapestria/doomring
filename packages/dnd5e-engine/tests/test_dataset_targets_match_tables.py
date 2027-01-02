@@ -14,14 +14,9 @@ from dnd5e_engine.activities.attack import _CRITICAL_ON
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.damage import _DIES_AT
 from dnd5e_engine.activities.effects import _ENDS_ON_DAMAGE, _ONLY_WITH_HP, _ends_on_a_turn
+from dnd5e_engine.combat.aiming import _ATTACK_ON_A_CONSTRUCT, _RIDES_ON_ONLY, stabilizes
+from dnd5e_engine.combat.economy import _ATTACK_REPLACING_ITEMS, ATTACK_REPLACING_ACTIVITIES
 from dnd5e_engine.combat.intents import PlayerIntent
-from dnd5e_engine.orchestrator import (
-    _ATTACK_ON_A_CONSTRUCT,
-    _ATTACK_REPLACING_ACTIVITIES,
-    _ATTACK_REPLACING_ITEMS,
-    _RIDES_ON_ONLY,
-    _stabilizes,
-)
 from dnd5e_engine.rules.conditions import Condition, is_condition_active
 from dnd5e_engine.spell_clauses import (
     ITEMS_THAT_BIND,
@@ -119,11 +114,11 @@ def test_the_willing_the_bound_and_the_dying() -> None:
     stabilizing = {
         ("spells", slug)
         for slug in SRD.list_slugs("spells")
-        if _stabilizes(PlayerIntent(intent_type="cast_spell", spell_id=slug))
+        if stabilizes(PlayerIntent(intent_type="cast_spell", spell_id=slug))
     } | {
         ("items", slug)
         for slug in SRD.list_slugs("items")
-        if _stabilizes(PlayerIntent(intent_type="use_item", item_id=slug))
+        if stabilizes(PlayerIntent(intent_type="use_item", item_id=slug))
     }
     assert dying == stabilizing
 
@@ -161,7 +156,7 @@ def test_what_replaces_an_attack() -> None:
         for category, slug, a in _activities()
         if a.activation.replaces_attack
     }
-    assert found == {("features", *pair) for pair in _ATTACK_REPLACING_ACTIVITIES} | {
+    assert found == {("features", *pair) for pair in ATTACK_REPLACING_ACTIVITIES} | {
         ("items", *pair) for pair in _ATTACK_REPLACING_ITEMS.items()
     }
 

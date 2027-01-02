@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import ActiveEffect, CombatHandle
-from dnd5e_engine.combat.event_folding import _emit
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.roster import _feature_use_spent, _update_combatant
+from dnd5e_engine.combat.event_folding import emit_event
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.roster import feature_use_spent, update_combatant
 from dnd5e_engine.creature.damage import (
     Body,
     Fate,
@@ -187,7 +187,7 @@ def test_harm(case: Case) -> None:
     assert harm.before.death_saves == DeathSaveState(*case.saves)
 
 
-def _landed(live: _LiveCombat, target_id: str, spell: str) -> None:
+def _landed(live: LiveCombat, target_id: str, spell: str) -> None:
     live.active_effects.setdefault(target_id, []).append(
         ActiveEffect(
             id=f"effect:{spell}",
@@ -199,14 +199,14 @@ def _landed(live: _LiveCombat, target_id: str, spell: str) -> None:
     )
 
 
-def _put(live: _LiveCombat, target_id: str, hp: int, temp: int, hp_max: int, **fields: Any) -> None:
+def _put(live: LiveCombat, target_id: str, hp: int, temp: int, hp_max: int, **fields: Any) -> None:
     live.tracked_hp[target_id] = hp
     live.tracked_temp_hp[target_id] = temp
-    _update_combatant(live, target_id, hp_current=hp, temp_hp=temp, hp_max=hp_max, **fields)
+    update_combatant(live, target_id, hp_current=hp, temp_hp=temp, hp_max=hp_max, **fields)
 
 
-def _damage(live: _LiveCombat, target_id: str, amount: int, **fields: Any) -> None:
-    _emit(
+def _damage(live: LiveCombat, target_id: str, amount: int, **fields: Any) -> None:
+    emit_event(
         live,
         DamageApplied(
             target_id=target_id,
@@ -223,7 +223,7 @@ _DEATHS = {"damage": Fate.DIES, "instant_kill": Fate.DIES_OUTRIGHT,
            "death_saves": Fate.DIES_OF_DEATH_SAVES}  # fmt: skip
 
 
-def _folded_fate(live: _LiveCombat, target_id: str, before: DeathSaveState) -> Fate | None:
+def _folded_fate(live: LiveCombat, target_id: str, before: DeathSaveState) -> Fate | None:
     if deaths := events(live, Death):
         return _DEATHS[deaths[-1].reason]
     if events(live, KnockedOut):
@@ -376,7 +376,7 @@ def test_when_no_feature_is_used(hp: int, amount: int, ward: bool, knock_out: bo
     assert harm.held_by is (HeldBy.DEATH_WARD if ward else None)
 
 
-def _felt(live: _LiveCombat) -> None:
+def _felt(live: LiveCombat) -> None:
     _damage(live, HERO, combatant(live, HERO).hp_current + 3)
 
 
@@ -403,7 +403,7 @@ def test_an_orc_holds_on_as_in_the_fight(hp: int, temp: int, amount: int, left: 
     assert live.tracked_hp[HERO] == harm.after.hp == left
     assert harm.fate is (None if held else Fate.DIES_OUTRIGHT)
     assert [event.hp for event in events(live, HeldOn)] == ([1] if held else [])
-    assert _feature_use_spent(live, HERO, "relentless-endurance") == int(held)
+    assert feature_use_spent(live, HERO, "relentless-endurance") == int(held)
 
 
 def test_a_raging_barbarian_holds_on_as_in_the_fight() -> None:
@@ -517,7 +517,7 @@ def test_the_fight_heals_the_same(case: Heal) -> None:
     if case.knocked_out:
         live.knocked_out_ids.add(HERO)
 
-    _emit(live, HealingApplied(target_id=HERO, amount=case.amount))
+    emit_event(live, HealingApplied(target_id=HERO, amount=case.amount))
 
     healed = heal(_hurt(case), 20, case.amount, unconscious_by_effect=case.asleep)
     after = combatant(live, HERO)
@@ -556,6 +556,6 @@ def test_temporary_hit_points_do_not_add_up() -> None:
     vitals = Vitals(hp=0)
     for amount in (5, 3, 8):
         vitals = gain_temp_hp(vitals, amount)
-        _emit(live, TempHpApplied(target_id=HERO, amount=amount))
+        emit_event(live, TempHpApplied(target_id=HERO, amount=amount))
         assert live.tracked_temp_hp[HERO] == vitals.temp_hp
     assert (vitals.hp, vitals.temp_hp) == (0, 8)

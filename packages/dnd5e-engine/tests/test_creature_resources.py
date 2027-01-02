@@ -14,7 +14,8 @@ from types import SimpleNamespace
 import pytest
 from dnd5e_srd_data import BundledAssetLoader
 
-from dnd5e_engine.combat.roster import _feature_use_cap
+from dnd5e_engine.combat import aiming, roster
+from dnd5e_engine.combat import resources as fight
 from dnd5e_engine.creature.resources import (
     CastPayment,
     SlotPool,
@@ -36,18 +37,6 @@ from dnd5e_engine.creature.resources import (
     take_slot,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _activity_item_use_cost,
-    _carried_charge_cap,
-    _cast_payable,
-    _eval_consumption_max,
-    _item_charge_activity,
-    _item_charge_cap,
-    _item_charge_cost,
-    _own_uses,
-    _pay_for_cast,
-    _take_spell_slot,
-)
 from dnd5e_engine.rest import (
     RecoveryPeriod,
     recover_feature_uses,
@@ -79,7 +68,7 @@ def test_a_slot_is_taken_as_the_fight_takes_it(spellcasting: int, pact: int) -> 
 
     taken = take_slot(pools, 3)
 
-    assert (taken is not None) == _take_spell_slot(live, "c", 3)
+    assert (taken is not None) == fight.take_spell_slot(live, "c", 3)
     if taken is not None:
         assert taken.pools.spellcasting == live.spell_slots_by_entity["c"]
         assert taken.pools.pact == live.pact_slots_by_entity["c"]
@@ -145,8 +134,8 @@ def test_a_cast_is_paid_for_as_the_fight_pays(
     spell_level: int, slot_level: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # What only a fight knows: a mark that moves, and the slot already spent this turn.
-    monkeypatch.setattr("dnd5e_engine.orchestrator._marks_to_move", lambda *_: frozenset())
-    monkeypatch.setattr("dnd5e_engine.orchestrator._update_combatant", lambda *_, **__: None)
+    monkeypatch.setattr("dnd5e_engine.combat.resources.movable_marks", lambda *_: frozenset())
+    monkeypatch.setattr("dnd5e_engine.combat.resources.update_combatant", lambda *_, **__: None)
     spell = SimpleNamespace(slug="bless", level=spell_level)
     key = slotless_cast_key("bless")
     for spellcasting, pact, at_will, slotless, spent in itertools.product(
@@ -168,7 +157,7 @@ def test_a_cast_is_paid_for_as_the_fight_pays(
             pact_slots_by_entity={"c": dict(pact)},
             custom_counters_by_entity={"c": {k: {"spent": n} for k, n in uses_spent.items()}},
         )
-        old_pays = _cast_payable(live, caster, spell, slot_level) and _pay_for_cast(
+        old_pays = fight.cast_payable(live, caster, spell, slot_level) and fight.pay_for_cast(
             live, caster, spell, slot_level
         )
 
@@ -208,7 +197,7 @@ def test_the_cap_of_a_feature_is_the_one_the_fight_counts_against() -> None:
         scale_values={"barbarian.rages": 4, "monk.focus": 6},
     )
     caps = {f.slug: feature_use_cap(f.uses, roll_data) for f in FEATURES}
-    assert caps == {f.slug: _feature_use_cap(f, roll_data) for f in FEATURES}
+    assert caps == {f.slug: roster.feature_use_cap(f, roll_data) for f in FEATURES}
     assert {3, 30, 1, None} <= set(caps.values())
 
 
@@ -219,7 +208,7 @@ def test_fits_and_left() -> None:
 
 def test_every_item_costs_and_holds_what_the_fight_says() -> None:
     for item in ITEMS:
-        cap = _item_charge_cap(item)
+        cap = fight._item_charge_cap(item)
         assert item_charge_cap(item.uses, copies=1) == cap, item.slug
         live = SimpleNamespace()
         if cap is not None and item.uses is not None:
@@ -227,15 +216,19 @@ def test_every_item_costs_and_holds_what_the_fight_says() -> None:
                 actor = SimpleNamespace(equipment=[item.slug] * copies)
                 with pytest.MonkeyPatch.context() as patch:
                     patch.setattr(
-                        "dnd5e_engine.orchestrator._find_combatant", lambda *_, a=actor: a
+                        "dnd5e_engine.combat.resources.find_combatant", lambda *_, a=actor: a
                     )
-                    held = _carried_charge_cap(live, "c", item)
+                    held = fight.carried_charge_cap(live, "c", item)
                 assert item_charge_cap(item.uses, copies=copies) == held, item.slug
         for activity_id in (None, "no-such-activity", *(a.id for a in item.activities)):
-            assert charged_activity(item, activity_id) == _item_charge_activity(item, activity_id)
-            assert item_charge_cost(item, activity_id) == _item_charge_cost(item, activity_id)
+            assert charged_activity(item, activity_id) == aiming.item_charge_activity(
+                item, activity_id
+            )
+            assert item_charge_cost(item, activity_id) == fight.item_charge_cost(item, activity_id)
         for activity in item.activities:
-            assert activity_charge_cost(activity) == _activity_item_use_cost(item.slug, activity)
+            assert activity_charge_cost(activity) == aiming.activity_item_use_cost(
+                item.slug, activity
+            )
 
 
 def test_the_price_of_every_use_an_item_has_is_read_as_no_cost() -> None:
@@ -265,7 +258,7 @@ def test_charges_the_user_chooses_are_bounded_as_the_fight_bounds_them() -> None
                 if activity.kind != "cast" or not scaling.allowed:
                     assert most is None
                     continue
-                ceiling = _eval_consumption_max(scaling.max, remaining=charges_left, cap=cap)
+                ceiling = fight._eval_consumption_max(scaling.max, remaining=charges_left, cap=cap)
                 assert most == (charges_left if ceiling is None else min(ceiling, charges_left))
                 seen.add(scaling.max)
     assert "min(@item.uses.value,3)" in seen
@@ -278,7 +271,7 @@ def test_an_activitys_own_uses_and_their_key_are_the_ones_the_fight_counts() -> 
             own = activity_own_uses(activity)
             new = None if own is None else (item_use_key(item.slug, activity.id), own)
             intent = SimpleNamespace(item_id=item.slug, activity_id=activity.id)
-            assert new == _own_uses(intent), (item.slug, activity.id)
+            assert new == fight.own_uses(intent), (item.slug, activity.id)
             caps.add(own)
     assert {None, 1, 2, 5, 7, 15, 30} <= caps
 
