@@ -8,23 +8,25 @@ from dnd5e_srd_data.schema.spell import SpellEnding
 
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.combat.conjurations import _end_polymorph_on_depletion, _end_wild_shape
-from dnd5e_engine.combat.event_folding import (
+from dnd5e_engine.combat.effects import (
     _ENDS_ON_DAMAGE_FLAG,
-    _HUNTERS_MARK,
-    _consume_armed_legendary_resistance,
     _death_ward_on,
     _drop_concentration,
-    _dropping_to_zero_hp,
-    _emit,
-    _emit_legendary_resistance_used,
     _end_hold,
     _end_turning_by,
     _expire_effect,
     _is_own_unconscious_entry,
     _leave_roster,
-    _publish,
     _release_grapple_victims_of,
     _repeat_save,
+)
+from dnd5e_engine.combat.event_folding import (
+    _HUNTERS_MARK,
+    _consume_armed_legendary_resistance,
+    _dropping_to_zero_hp,
+    _emit,
+    _emit_legendary_resistance_used,
+    _publish,
     _roll_save_d20,
 )
 from dnd5e_engine.combat.live_state import _LiveCombat, _OpenHit

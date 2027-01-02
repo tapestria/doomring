@@ -1,10 +1,5 @@
 {
-  "active_conditions": 4,
-  "concentration_effect_id": 3,
-  "conditions_by_effect": 5,
-  "knocked_out_ids": 1,
+  "active_conditions": 1,
   "legendary_resistance_applied_event_indices": 3,
-  "lit_by_guiding_bolt": 2,
-  "sundered_by": 2,
-  "tracked_hp": 6
+  "tracked_hp": 1
 }

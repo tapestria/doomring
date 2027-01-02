@@ -13,7 +13,7 @@ seam end-to-end against a ``MemoryAssetLoader`` and lock three contracts:
     governing-ability mod from the uniform-``caster_abilities`` reproduction);
 (c) a hold-person-style cast emits ``EffectApplied`` immediately before its
     ``ConditionApplied`` in ``live.event_log[pre_event_count:]`` AND the
-    orchestrator's ``_record_effect_lifecycle_links`` populates
+    combat loop's ``_record_effect_lifecycle_links`` populates
     ``conditions_by_effect`` — so a future emit-reorder fails here, not in prod.
 """
 

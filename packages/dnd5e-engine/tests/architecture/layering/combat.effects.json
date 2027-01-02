@@ -1,0 +1,5 @@
+{
+  "circle: combat.conjurations._end_wild_shape": 1,
+  "circle: combat.conjurations._revert_transform_on_expiry": 1,
+  "circle: combat.reactions._damage_reaction": 1
+}

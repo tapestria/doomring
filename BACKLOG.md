@@ -314,7 +314,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Weapon's immediate attack roll, and a recast of Summon Dragon places its new
   spirit while the old one still stands: the old spirit's space counts as
   occupied, though the old spirit leaves before the new one joins.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_record_effect_lifecycle_links`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_record_effect_lifecycle_links`)
 - **A cast longer than a turn resolves as an Action (2026-09-25, C21a;
   amended 2026-09-26, C21b).** `_classify_action_cost` special-cases only
   Bonus Action and Reaction casts, so a 1-minute or 1-hour cast resolves
@@ -390,7 +390,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Hold Person or Polymorph that the monster saves against is counted (the
   anchor sits on the caster), one it fails is not (the effect sits on the
   monster), and a Polymorph on a PC ally charges the ally.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_applied`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_emit_apply_effect_applied`)
 - **"Of your choice" targeting is unmodelled on a `utility` activity or a
   templateless save (2026-10-04, C26a).** Holy Aura and
   Nature's Sanctuary carry their `affects.choice` flag on a `utility`
@@ -1850,8 +1850,8 @@ cluster owns.
   no entry of its own (`_fold_condition_onto_combatant` keeps one entry per
   name), so a Shove's Prone ends with that effect, and a Grapple's escape DC
   is never stored, so `escape_grapple` is refused.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_expired`,
-  `packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_fold_condition_onto_combatant`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_emit_apply_effect_expired`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_fold_condition_onto_combatant`)
 - **`ConditionRemoved` announces an ending effect's condition even while
   another live effect keeps it (2026-10-06, C27).** `_drop_concentration`
   and the end of a repeated save or an escape (`_expire_identity`) emit it for every condition the
@@ -1859,7 +1859,7 @@ cluster owns.
   list and `active_conditions` keep the entry the other effect owns — but
   narration reading the event stream may report a removal that did not
   happen.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_drop_concentration`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_drop_concentration`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_run_end_of_turn_saves`)
 - **A non-condition status an effect brings mid-combat reaches only the typed
   condition list (2026-10-06, C27).** Foundry statuses that are not SRD
@@ -1869,7 +1869,7 @@ cluster owns.
   fold. No `ConditionApplied` follows, so `active_conditions` never lists
   them, while a seeded effect writes them to both stores. No rule reads
   them; the two stores just disagree on them.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_effect_applied`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_emit_apply_effect_applied`)
 
 ## C12 deferred minors (2026-08-27)
 
