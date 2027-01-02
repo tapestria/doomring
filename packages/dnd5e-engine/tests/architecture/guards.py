@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,15 +17,19 @@ from enum import StrEnum
 from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
+from typing import get_args
 
-from dnd5e_srd_data.loader import AssetLoader, BundledAssetLoader
+from dnd5e_srd_data.loader import AssetLoader, BundledAssetLoader, Category
 
 from tests.architecture.source import (
     Module,
+    Runs,
     called_name,
     engine_module,
     engine_modules,
+    imported_thing,
     imports,
+    is_a_module,
     local_names,
 )
 
@@ -62,7 +67,7 @@ def _counted(places: list[tuple[str, int]]) -> Findings:
     return {what: Found(len(lines), tuple(sorted(lines))) for what, lines in grouped.items()}
 
 
-# -- A module imports only from its own layer or a lower one. --
+# -- A module imports only from its own layer or a lower one, and not in a circle. --
 
 #: Advice is what the rules recommend, not what they require: only a host asks for it.
 _ADVICE = "creature.advice"
@@ -77,17 +82,38 @@ def layer_of(module: str) -> int:
     return layers[0]
 
 
+@cache
+def _loaded_with(name: str) -> frozenset[str]:
+    """The engine modules that loading this one loads too."""
+    found: set[str] = set()
+    waiting = [name]
+    while waiting:
+        for each in imports(engine_modules()[waiting.pop()]):
+            target = engine_module(each.source, each.name)
+            if each.runs is Runs.LOADING and target in engine_modules() and target not in found:
+                found.add(target)
+                waiting.append(target)
+    return frozenset(found)
+
+
 def layering(module: Module) -> Findings:
     own = layer_of(module.name)
-    places: set[tuple[str, int]] = set()
-    for source, name, line in imports(module):
-        target = engine_module(source, name)
-        if target is not None:
-            if layer_of(target) > own or (target == _ADVICE and own < HOST_LAYER):
-                places.add((target, line))
-        elif own == 0 and source.startswith("dnd5e_srd_data") and not source.startswith(_SCHEMA):
-            places.add((source, line))
-    return _counted(sorted(places))
+    places = []
+    for each in imports(module):
+        target = engine_module(each.source, each.name)
+        if target is None:
+            reads_content = each.source.startswith("dnd5e_srd_data")
+            if own == 0 and reads_content and not each.source.startswith(_SCHEMA):
+                places.append((imported_thing(each), each.line))
+        elif layer_of(target) > own or (target == _ADVICE and own < HOST_LAYER):
+            places.append((imported_thing(each), each.line))
+        elif layer_of(target) == own and (
+            # Within a layer only a circle makes an import wait for a call.
+            each.runs is Runs.CALLED
+            or (each.runs is Runs.LOADING and module.name in _loaded_with(target))
+        ):
+            places.append((f"circle: {imported_thing(each)}", each.line))
+    return _counted(places)
 
 
 # -- Engine logic names no SRD entry. --
@@ -151,6 +177,13 @@ def content_slug_strings(module: Module) -> Findings:
         for node in ast.walk(module.tree)
         if isinstance(node, ast.Call) and node.args and called_name(node) in _LOADER_METHODS
     }
+    lists_as_text = {
+        id(node.func.value)
+        for node in ast.walk(module.tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "split"
+    }
     docstrings = _docstrings(module.tree)
     places = []
     for node in ast.walk(module.tree):
@@ -160,24 +193,36 @@ def content_slug_strings(module: Module) -> Findings:
             continue
         counted = slugs if id(node) in looked_up else named
         # A counter key or an effect id carries its slug between colons.
-        places += [(part, node.lineno) for part in node.value.split(":") if part in counted]
+        separators = r"[:,\s]+" if id(node) in lists_as_text else ":"
+        parts = re.split(separators, node.value)
+        places += [(part, node.lineno) for part in parts if part in counted]
     return _counted(places)
 
 
 # -- A private name stays in its module. --
 
 
+def _private(name: str) -> bool:
+    return name.startswith("_") and not name.startswith("__")
+
+
 def private_imports(module: Module) -> Findings:
-    return _counted(
-        [
-            (f"{engine_module(source, None)}.{name}", line)
-            for source, name, line in imports(module)
-            if name is not None
-            and name.startswith("_")
-            and not name.startswith("__")
-            and engine_module(source, None) is not None
-        ]
-    )
+    places = [
+        (imported_thing(each), each.line)
+        for each in imports(module)
+        if each.name is not None
+        and _private(each.name)
+        and engine_module(each.source, None) is not None
+    ]
+    modules = {each.bound_as: imported_thing(each) for each in imports(module) if is_a_module(each)}
+    places += [
+        (f"{modules[held]}.{node.attr}", node.lineno)
+        for node in ast.walk(module.tree)
+        if isinstance(node, ast.Attribute)
+        and _private(node.attr)
+        and (held := ast.unparse(node.value)) in modules
+    ]
+    return _counted(places)
 
 
 # -- One caller builds the context of a resolution, and nobody patches it after. --
@@ -185,6 +230,7 @@ def private_imports(module: Module) -> Findings:
 _BUILDER = "build_activity_context"
 _CONTEXT_CLASS = "ActivityResolutionContext"
 _CONTEXT_MODULE = "activities.context"
+_BUILDER_MODULE = "activities.build_context"
 _ONE_BUILDER_CALL_IN = "combat.context"
 
 
@@ -200,28 +246,53 @@ def _context_fields() -> frozenset[str]:
     raise LookupError(f"{_CONTEXT_CLASS} is no longer in {_CONTEXT_MODULE}")
 
 
-def _replaces_a_context(node: ast.Call) -> bool:
-    if called_name(node) != "replace" or not node.args:
+def _replaces_a_context(node: ast.Call, replacers: set[str]) -> bool:
+    if called_name(node) not in replacers or not node.args:
         return False
     first = node.args[0]
     if isinstance(first, ast.Name) and first.id.endswith(("ctx", "context")):
         return True
+    # ``**fields`` has no name to go by, so it counts as a context's.
     keywords = [keyword.arg for keyword in node.keywords]
-    return bool(keywords) and all(keyword in _context_fields() for keyword in keywords)
+    return bool(keywords) and all(
+        keyword is None or keyword in _context_fields() for keyword in keywords
+    )
+
+
+def _lines_naming(tree: ast.AST, names: set[str]) -> list[int]:
+    """Where a name is used in any way, called or handed on, such as to ``partial``."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.Name) and node.id in names)
+        or (isinstance(node, ast.Attribute) and node.attr in names)
+    )
 
 
 def context_builds(module: Module) -> Findings:
-    builders = local_names(module, _BUILDER)
-    calls = [node for node in ast.walk(module.tree) if isinstance(node, ast.Call)]
-    built = sorted(node.lineno for node in calls if called_name(node) in builders)
+    built = _lines_naming(module.tree, local_names(module, _BUILDER))
     if module.name == _ONE_BUILDER_CALL_IN:
         built = built[1:]
     places = [(_BUILDER, line) for line in built]
+    calls = [node for node in ast.walk(module.tree) if isinstance(node, ast.Call)]
+    if module.name != _BUILDER_MODULE:
+        classes = local_names(module, _CONTEXT_CLASS)
+        makers = [
+            *(node.func for node in calls),
+            *(node.args[0] for node in calls if called_name(node) == "partial" and node.args),
+        ]
+        places += [
+            (_CONTEXT_CLASS, node.lineno)
+            for node in makers
+            if (isinstance(node, ast.Name) and node.id in classes)
+            or (isinstance(node, ast.Attribute) and node.attr in classes)
+        ]
     if module.name != _CONTEXT_MODULE:
+        replacers = local_names(module, "replace")
         places += [
             (f"replace({_CONTEXT_CLASS})", node.lineno)
             for node in calls
-            if _replaces_a_context(node)
+            if _replaces_a_context(node, replacers)
         ]
     return _counted(places)
 
@@ -236,6 +307,7 @@ _SECOND_STORES = frozenset(
         "active_conditions",
         "conditions_by_effect",
         "knocked_out_ids",
+        "legendary_resistance_applied_event_indices",
     }
 )
 #: Fields of ``Combatant`` that only the view of a fight should fill.
@@ -271,7 +343,24 @@ def second_stores(module: Module) -> Findings:
 # -- Two modules read content; every other one is handed it. --
 
 _CONTENT_READERS = frozenset({"content", "lib_loader"})
-_LOADER_SOURCES = ("get_lib_loader", "BundledAssetLoader")
+_LOADER_SOURCES = (
+    "get_lib_loader",
+    "BundledAssetLoader",
+    "MemoryAssetLoader",
+    "OverlayAssetLoader",
+)
+
+
+def _asks_whether_content_has(node: ast.AST) -> bool:
+    """``(category, slug) in loader``: no other key starts with a category."""
+    return (
+        isinstance(node, ast.Compare)
+        and isinstance(node.ops[0], ast.In | ast.NotIn)
+        and isinstance(node.left, ast.Tuple)
+        and bool(node.left.elts)
+        and isinstance(first := node.left.elts[0], ast.Constant)
+        and first.value in get_args(Category)
+    )
 
 
 def loader_reads(module: Module) -> Findings:
@@ -284,6 +373,8 @@ def loader_reads(module: Module) -> Findings:
             places.append((sources[called], node.lineno))
         elif isinstance(node, ast.Attribute) and node.attr in _LOADER_METHODS:
             places.append((node.attr, node.lineno))
+        elif _asks_whether_content_has(node):
+            places.append(("in loader", node.lineno))
     return _counted(places)
 
 
@@ -331,8 +422,13 @@ GUARDS: dict[Guard, Callable[[Module], Findings]] = {
 #: Breaches that are known and why they stand: ``(guard, module, what)``. Each is
 #: also written down in the module's file; an entry goes with its breach.
 KNOWN_EXCEPTIONS: dict[tuple[Guard, str, str], str] = {
-    (Guard.LAYERING, "combat.area_aiming", "views"): (
+    (Guard.LAYERING, "combat.area_aiming", "views.AreaPreview"): (
         "AreaPreview is a view class that the aiming of areas builds; it is to move "
         "to combat.area_aiming, with views taking it from there"
     ),
+    (
+        Guard.LAYERING,
+        "activities.cast",
+        "circle: activities.resolver.resolve_activity",
+    ): "a cast activity resolves the activities of its spell, and the resolver a cast activity",
 }

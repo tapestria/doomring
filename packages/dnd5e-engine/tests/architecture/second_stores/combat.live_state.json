@@ -2,6 +2,7 @@
   "active_conditions": 1,
   "conditions_by_effect": 1,
   "knocked_out_ids": 1,
+  "legendary_resistance_applied_event_indices": 1,
   "tracked_hp": 1,
   "tracked_temp_hp": 1
 }

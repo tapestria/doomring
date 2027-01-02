@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 
@@ -40,20 +41,66 @@ def engine_modules() -> dict[str, Module]:
     return modules
 
 
-def imports(module: Module) -> Iterator[tuple[str, str | None, int]]:
-    """Every import, wherever it stands, as ``(source, name, line)`` with the
-    source written absolute; ``name`` is None for a plain ``import``."""
-    for node in ast.walk(module.tree):
+class Runs(StrEnum):
+    """When an import statement runs."""
+
+    LOADING = "as the module loads"
+    CALLED = "inside a function"
+    NEVER = "for the type checker"
+
+
+@dataclass(frozen=True)
+class Import:
+    """One imported name; ``source`` is written absolute, and ``name`` is None
+    for a plain ``import``."""
+
+    source: str
+    name: str | None
+    bound_as: str
+    line: int
+    runs: Runs
+
+
+_TYPES_ONLY = ("TYPE_CHECKING", "typing.TYPE_CHECKING")
+
+
+def _statements(node: ast.AST, runs: Runs) -> Iterator[tuple[ast.Import | ast.ImportFrom, Runs]]:
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        yield node, runs
+    elif isinstance(node, ast.If) and ast.unparse(node.test) in _TYPES_ONLY:
+        for child in node.body:
+            yield from _statements(child, Runs.NEVER)
+        for child in node.orelse:
+            yield from _statements(child, runs)
+    else:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            runs = Runs.CALLED
+        for child in ast.iter_child_nodes(node):
+            yield from _statements(child, runs)
+
+
+@cache
+def _imports_of(tree: ast.Module, package: tuple[str, ...]) -> tuple[Import, ...]:
+    found = []
+    for node, runs in _statements(tree, Runs.LOADING):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                yield alias.name, None, node.lineno
-        elif isinstance(node, ast.ImportFrom):
-            source = node.module or ""
-            if node.level:
-                base = (PACKAGE, *module.package[: len(module.package) - node.level + 1])
-                source = ".".join((*base, source) if source else base)
-            for alias in node.names:
-                yield source, alias.name, node.lineno
+                bound_as = alias.asname or alias.name
+                found.append(Import(alias.name, None, bound_as, node.lineno, runs))
+            continue
+        source = node.module or ""
+        if node.level:
+            base = (PACKAGE, *package[: len(package) - node.level + 1])
+            source = ".".join((*base, source) if source else base)
+        for alias in node.names:
+            bound_as = alias.asname or alias.name
+            found.append(Import(source, alias.name, bound_as, node.lineno, runs))
+    return tuple(found)
+
+
+def imports(module: Module) -> tuple[Import, ...]:
+    """Every import, wherever it stands."""
+    return _imports_of(module.tree, module.package)
 
 
 def engine_module(source: str, name: str | None) -> str | None:
@@ -71,16 +118,25 @@ def engine_module(source: str, name: str | None) -> str | None:
     return ".".join(parts) or "__init__"
 
 
+def is_a_module(imported: Import) -> bool:
+    """Whether an import binds an engine module and not a name out of one."""
+    target = engine_module(imported.source, imported.name)
+    if target is None:
+        return False
+    return imported.name is None or target != engine_module(imported.source, None)
+
+
+def imported_thing(imported: Import) -> str:
+    """What an import takes: ``views.AreaPreview``, or ``views`` for all of it."""
+    target = engine_module(imported.source, imported.name) or imported.source
+    if imported.name is None or is_a_module(imported):
+        return target
+    return f"{target}.{imported.name}"
+
+
 def local_names(module: Module, wanted: str) -> set[str]:
     """``wanted`` and every name the module imports it as."""
-    renamed = {
-        alias.asname
-        for node in ast.walk(module.tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-        if alias.name == wanted and alias.asname
-    }
-    return {wanted, *renamed}
+    return {wanted, *(each.bound_as for each in imports(module) if each.name == wanted)}
 
 
 def called_name(node: ast.Call) -> str | None:
