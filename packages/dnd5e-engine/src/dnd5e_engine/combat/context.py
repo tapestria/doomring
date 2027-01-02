@@ -7,8 +7,8 @@ from typing import Any, Final
 
 from dnd5e_engine.activities.conjuration import UNSUMMONED_ROLL_DATA
 from dnd5e_engine.combat.effect_projection import _on_hit_extra_damage, _shown_up_by, _what_wards
-from dnd5e_engine.combat.event_folding import _HUNTERS_MARK
 from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.names import _HUNTERS_MARK
 from dnd5e_engine.combat.roster import (
     _current_stat_block_slug,
     _dodge_benefit_active,

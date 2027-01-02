@@ -218,12 +218,7 @@ from dnd5e_engine.combat.effects import (
     _record_effect_lifecycle_links,
     _repeat_save,
 )
-from dnd5e_engine.combat.event_folding import (
-    _MONKS_FOCUS,
-    _emit,
-    _resolution_emitter,
-    _simultaneous_volley,
-)
+from dnd5e_engine.combat.event_folding import _emit, _resolution_emitter, _simultaneous_volley
 from dnd5e_engine.combat.feature_damage import (
     CANTRIP_OF_THE_INVOCATIONS,
     affinity,
@@ -289,6 +284,7 @@ from dnd5e_engine.combat.monster_planning import (
     _walks_into_reach,
     _ward_stops,
 )
+from dnd5e_engine.combat.names import _MONKS_FOCUS
 from dnd5e_engine.combat.reactions import REACTION_FEATURES
 from dnd5e_engine.combat.roster import (
     _SACRED_WEAPON_EFFECT_ID,

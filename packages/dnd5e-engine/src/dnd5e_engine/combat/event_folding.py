@@ -1,13 +1,9 @@
-"""``_emit`` and what follows from an event: every change of the live state that an event stands
-for, and the events that come of it, such as a broken Concentration or a repeated save.
-
-One module, because all of it leads back to ``_emit``."""
+"""``_emit``: each event goes into the log, to the host, and on to what it changes."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Final
 
 from dnd5e_engine.combat.live_state import _LiveCombat, _Volley
 from dnd5e_engine.combat.roster import (
@@ -40,9 +36,6 @@ from dnd5e_engine.events import (
 )
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
-
-_MONKS_FOCUS: Final = "monks-focus"
-_HUNTERS_MARK: Final = "hunters-mark"
 
 
 def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:

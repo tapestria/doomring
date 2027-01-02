@@ -10,13 +10,14 @@ only from the ones before it:
 7. ``dnd5e_engine.views``, which is outside this package because hosts import from it
 8. ``effect_projection``
 9. ``area_aiming``
-10. ``event_folding``
-11. ``context``
-12. ``saves``
-13. ``effects``
-14. ``monster_planning``
-15. ``conjurations``
-16. ``harm``
-17. ``reactions``
+10. ``names``
+11. ``event_folding``
+12. ``context``
+13. ``saves``
+14. ``effects``
+15. ``monster_planning``
+16. ``conjurations``
+17. ``harm``
+18. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

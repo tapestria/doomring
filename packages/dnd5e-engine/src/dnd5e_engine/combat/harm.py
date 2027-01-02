@@ -20,8 +20,9 @@ from dnd5e_engine.combat.effects import (
     _release_grapple_victims_of,
     _repeat_save,
 )
-from dnd5e_engine.combat.event_folding import _HUNTERS_MARK, _dropping_to_zero_hp, _emit, _publish
+from dnd5e_engine.combat.event_folding import _dropping_to_zero_hp, _emit, _publish
 from dnd5e_engine.combat.live_state import _LiveCombat, _OpenHit
+from dnd5e_engine.combat.names import _HUNTERS_MARK
 from dnd5e_engine.combat.roster import (
     _class_levels,
     _endings_of,
