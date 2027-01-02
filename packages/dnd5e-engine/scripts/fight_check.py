@@ -1,10 +1,20 @@
 """Did a change to the engine change how a fight plays?
 
-Plays 120 seeded fights with the public API and prints a fingerprint of each: of its events, of
-where everybody ends up and of the state of its dice. In fights 0 to 59 heroes of every class, all
-spells of their lists and all monsters come up by chance, with refused intents, Reactions and
-rulings among them. From 200 on the heroes use what their class and species teach them, cast the
-spells that stay on the ground, and meet Undead and spellcasters more often.
+Plays 120 seeded fights with the public API and prints a fingerprint of each. In fights 0 to 59
+heroes of every class, all spells of their lists and all monsters come up by chance, with refused
+intents, Reactions and rulings among them. From 200 on the heroes use what their class and species
+teach them, cast the spells that stay on the ground, and meet Undead and spellcasters more often.
+
+A fingerprint has four parts, each taken act by act:
+
+- ``events``: every event and refusal as it is written, byte for byte. A change that should do
+  nothing keeps it.
+- ``norm``: the events by what they say. It holds when events gain fields, and when a refusal or
+  an effect is written another way. A change of the events' shape keeps it.
+- ``state``: every value that can change how the fight goes on, and the outcome.
+- ``dice``: the state of the generator.
+
+While the engine keeps a fact twice, each act also checks that the two copies agree.
 
     python scripts/fight_check.py --save before.json       # without the change
     python scripts/fight_check.py --against before.json    # with it: exit code 1 if a fight differs
@@ -20,8 +30,9 @@ import logging
 import os
 import random
 import sys
-from collections.abc import Callable, Iterable
-from functools import cache
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
+from enum import StrEnum
+from functools import cache, partial
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -55,6 +66,17 @@ from dnd5e_engine import (
     resolved_feature_activities,
     start_combat,
     submit_player_intent,
+)
+from dnd5e_engine.activities.effects import opens_to_attack
+from dnd5e_engine.combat.brutal_strike import SUNDERED
+from dnd5e_engine.events import (
+    ALL_COMBAT_EVENT_TYPES,
+    AttackFailed,
+    CastFailed,
+    CombatEvent,
+    ConcentrationDropped,
+    EffectApplied,
+    MoveFailed,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.outcome import CombatOutcome
@@ -406,34 +428,42 @@ def _ruling(dice: random.Random, view: LiveCombatView) -> Adjudication:
 
 
 async def _act(
-    handle: CombatHandle,
+    record: Recorder,
     dice: random.Random,
     heroes: dict[str, PartyMemberSpec],
     trained: bool,
 ) -> None:
     """One thing that whoever's turn it is does, or a ruling about somebody."""
+    handle = record.handle
     view = get_live(handle)
     actor = view.initiative[view.current_turn_index]
     who = actor.entity_id
     if dice.random() < 0.04:
+        record.doing(None, "adjudicate")
         adjudicate(handle, _ruling(dice, view))
         return
     summon = view.summons.get(who)
     played_by = heroes.get(summon.owner_id if summon else who)
     if played_by is None:
+        record.doing(who, "monster_turn")
         await advance_monster_turn(handle)
         for monster in view.legendary_actions_by_entity:
+            record.doing(monster, "legendary_action")
             await advance_monster_turn(handle, legendary=True, actor_id=monster)
         return
     can_act = actor.action_available or actor.bonus_action_available or view.turn.attacks_remaining
     helpless = view.active_conditions.get(who, set()) & HELPLESS
     if helpless or summon or not can_act or dice.random() < 0.15:
-        await submit_player_intent(handle, who, PlayerIntent(intent_type="pass"))
+        skip = PlayerIntent(intent_type="pass")
+        record.doing(who, skip)
+        await submit_player_intent(handle, who, skip)
         return
     if trained and dice.random() < 0.05:
+        record.doing(who, "hold_opportunity_attacks")
         hold_opportunity_attacks(handle, who, hold=dice.random() < 0.5)
     routine = trained and dice.random() < 0.65
     intent = (_routine if routine else _intent)(dice, view, played_by)
+    record.doing(who, intent)
     preview_area(handle, who, intent)
     await submit_player_intent(handle, who, intent)
 
@@ -775,14 +805,209 @@ def _outcome(outcome: CombatOutcome) -> str:
     return json.dumps(_tidy(told), sort_keys=True)
 
 
+# ── facts that are kept twice ───────────────────────────────────────────────
+
+
+class Copy(StrEnum):
+    """A fact that the engine keeps in two places, by its second one. The state reads each
+    once; the check of the second goes when that copy goes."""
+
+    HIT_POINTS = "tracked_hp"
+    TEMPORARY_HIT_POINTS = "tracked_temp_hp"
+    CONDITIONS = "active_conditions"
+    CONDITIONS_OF_AN_EFFECT = "conditions_by_effect"
+    CONCENTRATION = "concentration_effect_id"
+    KNOCKED_OUT = "knocked_out_ids"
+    GUIDING_BOLT = "lit_by_guiding_bolt"
+    SUNDERING_BLOW = "sundered_by"
+
+
+# Where two copies differ today. No other difference passes.
+#
+# 1. An effect's status that is no SRD condition (a mark, a curse) is folded onto
+#    ``Combatant.conditions``, but no ``ConditionApplied`` can name it, so
+#    ``active_conditions`` does not get it.
+STATUSES_OUTSIDE_THE_CONDITIONS = frozenset({"marked", "cursed"})
+# 2. ``conditions_by_effect`` is written for seeded effects and for some of the ways an effect
+#    lands, and an entry outlives an effect that ran out. So it is compared only from its own
+#    side, and only for effects that are on their target.
+# 3. An effect that gives Unconscious to a creature that is Unconscious at 0 Hit Points
+#    already adds no condition of its own: the one that no effect owns stands for both.
+
+
+class CopiesDisagreeError(AssertionError):
+    pass
+
+
+def _copies(
+    view: LiveCombatView, private: PrivateState
+) -> Iterator[tuple[Copy, str, object, object]]:
+    """Each copy of each creature: what it says, and what the store that stays says."""
+    knocked_out = {record.target_id for record in private.knock_outs}
+    yield Copy.KNOCKED_OUT, "", view.knocked_out_ids, knocked_out
+    for c in view.initiative:
+        who = c.entity_id
+        effects = private.active_effects.get(who, ())
+        names = {a.condition for a in c.conditions}
+        told = view.active_conditions.get(who, set())
+        yield Copy.HIT_POINTS, who, view.tracked_hp.get(who), c.hp_current
+        yield Copy.TEMPORARY_HIT_POINTS, who, view.tracked_temp_hp.get(who, 0), c.temp_hp
+        yield Copy.CONDITIONS, who, told, names - (STATUSES_OUTSIDE_THE_CONDITIONS - told)
+        held = [effect for _, effect, _ in view.concentration_chain.get(who, ())]
+        named = c.concentration_effect_id
+        yield Copy.CONCENTRATION, who, named, named if named in held else next(iter(held), None)
+        yield Copy.GUIDING_BOLT, who, c.lit_by_guiding_bolt, any(map(opens_to_attack, effects))
+        yield (
+            Copy.SUNDERING_BLOW,
+            who,
+            sorted(c.sundered_by),
+            sorted(str(_caster(e.origin)) for e in effects if e.id == SUNDERED),
+        )
+        on_it = {(e.id, e.origin) for e in effects}
+        for (target, effect, origin), conditions in private.conditions_by_effect.items():
+            if target != who or (effect, origin) not in on_it:
+                continue
+            given = {a.condition for a in c.conditions if a.source_effect_id == effect}
+            own = {a.condition for a in c.conditions if a.source_effect_id is None}
+            given |= own & {"unconscious"}
+            yield Copy.CONDITIONS_OF_AN_EFFECT, who, set(conditions), given & set(conditions)
+
+
+def check_copies(view: LiveCombatView, private: PrivateState) -> None:
+    for copy, who, second, first in _copies(view, private):
+        if second != first:
+            raise CopiesDisagreeError(f"{copy} of {who!r}: {second!r}, but {first!r}")
+
+
+# ── the events by what they say ─────────────────────────────────────────────
+
+Refusal = CastFailed | AttackFailed | MoveFailed
+#: The field names of each event type: what ``norm`` compares. A baseline keeps its own.
+Fields = Mapping[str, Sequence[str]]
+
+
+def event_fields() -> dict[str, list[str]]:
+    return {
+        cls.model_fields["type"].default: sorted(cls.model_fields) for cls in ALL_COMBAT_EVENT_TYPES
+    }
+
+
+def _line(value: dict[str, Any]) -> str:
+    return json.dumps(_tidy(value), sort_keys=True)
+
+
+def _refusal(actor: str | None, asked: PlayerIntent | str | None, reason: str) -> str:
+    """One line for a refusal, however the engine tells it: who, what was asked for and what
+    that names, and why. The prose is not part of it."""
+    if isinstance(asked, PlayerIntent):
+        names = asked.model_dump(mode="json", exclude_defaults=True)
+        asked = names.pop("intent_type")
+    else:
+        names = {}
+    return _line({"refused": reason, "actor": actor, "intent": asked, "names": names})
+
+
+def _normal(
+    event: CombatEvent, known: Fields, actor: str | None, asked: PlayerIntent | str | None
+) -> str:
+    told = event.model_dump(mode="json")
+    # A field that the baseline does not know is not compared; a type it does not know is.
+    said = {name: told[name] for name in known.get(event.type, told) if name in told}
+    if isinstance(event, Refusal) and event.reason != "countered":
+        # Nobody asked for what has an ``action_slug``, or for what another creature does.
+        unasked = isinstance(event, CastFailed) and event.action_slug is not None
+        if isinstance(asked, PlayerIntent) and event.actor_id == actor and not unasked:
+            return _refusal(actor, asked, event.reason)
+        names = {k: v for k, v in said.items() if k not in ("type", "actor_id", "reason")}
+        return _line({"refused": event.reason, "actor": event.actor_id, "names": names})
+    if isinstance(event, EffectApplied):
+        said["effect"] = _effect(event.effect)
+    return _line(said)
+
+
+# ── the record of a fight ───────────────────────────────────────────────────
+
+#: What a run of play leaves behind: lines by part of the fingerprint.
+Played = dict[str, list[str]]
+
+
+def _unchanged(handle: CombatHandle) -> CombatHandle:
+    return handle
+
+
+class Recorder:
+    """The record of one fight. Before an act, ``doing`` says who is asked to do what; after
+    it, ``note`` reads what came of it. ``between`` then gives the handle to go on with."""
+
+    def __init__(
+        self,
+        handle: CombatHandle,
+        known: Fields | None = None,
+        between: Callable[[CombatHandle], CombatHandle] = _unchanged,
+    ) -> None:
+        self.handle = handle
+        self.lines: Played = {"events": [], "norm": [], "state": [], "dice": []}
+        self._known = event_fields() if known is None else known
+        self._between = between
+        self._actor: str | None = None
+        self._asked: PlayerIntent | str | None = None
+
+    def doing(self, actor: str | None, asked: PlayerIntent | str | None) -> None:
+        """``asked`` is the intent that is submitted, or the name of another call."""
+        self._actor, self._asked = actor, asked
+
+    def _tell(self, events: Iterable[CombatEvent]) -> None:
+        dropped: set[str] = set()
+        for event in events:
+            self.lines["events"].append(event.model_dump_json())
+            line = _normal(event, self._known, self._actor, self._asked)
+            if isinstance(event, ConcentrationDropped):
+                # How often one act says that a Concentration ended is not compared.
+                if line in dropped:
+                    continue
+                dropped.add(line)
+            self.lines["norm"].append(line)
+
+    def note(self, refused: IntentRejectedError | None = None) -> None:
+        if refused:
+            self.lines["events"].append(f"refused: {refused.reason} {refused.detail}")
+            self.lines["norm"].append(_refusal(self._actor, self._asked, refused.reason))
+        self._tell(drain_pending_events(self.handle))
+        self.doing(None, None)
+        self.handle = self._between(self.handle)
+        view, private = get_live(self.handle), private_state(self.handle)
+        check_copies(view, private)
+        self.lines["state"].append(read_state(self.handle))
+        self.lines["dice"].append(sha256(repr(private.rng_state).encode()).hexdigest()[:16])
+
+    async def end(self) -> Played:
+        ended = await end_combat(self.handle)
+        self._tell(ended.events)
+        self.lines["state"].append(_outcome(ended.outcome))
+        return self.lines
+
+
+#: Opens the record of a fight that a scene has started: ``Recorder``, set up for this run.
+Opening = Callable[[CombatHandle], Recorder]
+#: A scripted run. One that has no fight returns its answers as ``events``.
+Scene = Callable[[Opening], Coroutine[Any, Any, Played]]
+
+
+def scenes() -> Mapping[str, Scene]:
+    """The scripted scenes by name, played after the seeded fights and compared like them."""
+    return {}
+
+
 # ── one fight ───────────────────────────────────────────────────────────────
 
 
 async def play(
-    number: int, between: Callable[[CombatHandle], CombatHandle] = lambda handle: handle
-) -> dict[str, list[str]]:
-    """Fight ``number``: its events and refusals, where everybody ends up, and the state of its
-    dice. ``between`` is called after each act and gives the handle to go on with."""
+    number: int,
+    between: Callable[[CombatHandle], CombatHandle] = _unchanged,
+    known: Fields | None = None,
+) -> Played:
+    """Fight ``number``, recorded. ``between`` is called after each act and gives the handle to
+    go on with."""
     dice, trained = random.Random(number), number in TRAINED
     level = dice.choice((1, 3, 5, 7, 9, 11, 13, 17, 20))
     party = [_hero(dice, n, level) for n in range(dice.randint(1, 4))]
@@ -803,32 +1028,26 @@ async def play(
         rng_seed=number,
         choose_reaction=takes_reaction,
     )
-    handle, heroes = started.handle, {hero.entity_id: hero for hero in party}
-    events: list[str] = []
-    state: list[str] = []
+    record = Recorder(started.handle, known, between)
+    heroes = {hero.entity_id: hero for hero in party}
     for _ in range(MOST_ACTS):
+        refused = None
         try:
-            await _act(handle, dice, heroes, trained)
+            await _act(record, dice, heroes, trained)
         except IntentRejectedError as exc:
-            events.append(f"refused: {exc.reason} {exc.detail}")
-        events += [event.model_dump_json() for event in drain_pending_events(handle)]
-        handle = between(handle)
-        state.append(read_state(handle))
-        view = get_live(handle)
+            refused = exc
+        record.note(refused)
+        view = get_live(record.handle)
         standing = {who for who, hp in view.tracked_hp.items() if hp > 0} - view.knocked_out_ids
         if not standing & view.encounter_ids:
             break
         # A party that is down goes on with its Death Saving Throws for a while.
         if not standing & view.party_ids and dice.random() < 0.1:
             break
-    rolled = [repr(private_state(handle).rng_state)]
-    ended = await end_combat(handle)
-    events += [event.model_dump_json() for event in ended.events]
-    state.append(_outcome(ended.outcome))
-    return {"events": events, "state": state, "dice": rolled}
+    return await record.end()
 
 
-def fingerprint(played: dict[str, list[str]]) -> dict[str, str]:
+def fingerprint(played: Played) -> dict[str, str]:
     return {
         part: sha256("\n".join(lines).encode()).hexdigest()[:16] for part, lines in played.items()
     }
@@ -836,38 +1055,70 @@ def fingerprint(played: dict[str, list[str]]) -> dict[str, str]:
 
 # ── the command ─────────────────────────────────────────────────────────────
 
+PARTS = ("events", "norm", "state", "dice")
+Prints = dict[str, dict[str, str]]
 
-def _compare(now: dict[str, dict[str, str]], before: dict[str, dict[str, str]]) -> int:
+
+def _in_order(name: str) -> tuple[bool, int, str]:
+    """The seeded fights by number, then the scenes by name."""
+    return (False, int(name), "") if name.isdigit() else (True, 0, name)
+
+
+def _compare(now: Prints, before: Prints) -> int:
     differ = 0
-    for number in sorted({*now, *before}, key=int):
-        ours, theirs = now.get(number, {}), before.get(number, {})
-        if parts := [
-            part for part in ("events", "state", "dice") if ours.get(part) != theirs.get(part)
-        ]:
+    for name in sorted({*now, *before}, key=_in_order):
+        ours, theirs = now.get(name, {}), before.get(name, {})
+        if parts := [part for part in PARTS if ours.get(part) != theirs.get(part)]:
             differ += 1
-            print(f"fight {number} differs in: {', '.join(parts)}")
+            print(f"fight {name} differs in: {', '.join(parts)}")
     print(f"{differ} of {len({*now, *before})} fights differ")
     return 1 if differ else 0
 
 
+def _compare_fields(known: Fields) -> int:
+    """Name each field that only one side has. A field that is gone counts as a difference
+    until a new baseline accepts it: ``norm`` can miss it."""
+    now = event_fields()
+    gone = 0
+    for kind in sorted({*now, *known}):
+        ours, theirs = set(now.get(kind, ())), set(known.get(kind, ()))
+        for name in sorted(ours - theirs):
+            print(f"new in the events, not compared: {kind}.{name}")
+        for name in sorted(theirs - ours):
+            gone = 1
+            print(f"gone from the events: {kind}.{name}")
+    return gone
+
+
 def main(arguments: Iterable[str]) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
-    parser.add_argument("--save", type=Path, metavar="FILE", help="keep the fingerprints")
-    parser.add_argument("--against", type=Path, metavar="FILE", help="compare with kept ones")
-    parser.add_argument("--show", type=int, metavar="N", help="print fight N in full and stop")
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--save", type=Path, metavar="FILE", help="keep the fingerprints")
+    what.add_argument("--against", type=Path, metavar="FILE", help="compare with kept ones")
+    what.add_argument("--show", metavar="N", help="print fight or scene N in full and stop")
     options = parser.parse_args([*arguments])
     logging.disable()  # what the engine can't resolve is part of the fights
+    baseline = json.loads(options.against.read_text()) if options.against else None
+    if baseline is not None and "event_fields" not in baseline:
+        parser.error(f"{options.against} is of an older form of this script: save a new one")
+    known = baseline["event_fields"] if baseline else event_fields()
+    runs: dict[str, Callable[[], Coroutine[Any, Any, Played]]] = {
+        str(n): partial(play, n, known=known) for n in (*range(FIGHTS), *TRAINED)
+    }
+    opening = partial(Recorder, known=known)
+    runs |= {name: partial(scene, opening) for name, scene in scenes().items()}
     if options.show is not None:
-        for part, lines in asyncio.run(play(options.show)).items():
+        for part, lines in asyncio.run(runs[options.show]()).items():
             print(f"== {part}", *lines, sep="\n")
         return 0
-    now = {str(n): fingerprint(asyncio.run(play(n))) for n in (*range(FIGHTS), *TRAINED)}
+    now = {name: fingerprint(asyncio.run(run())) for name, run in runs.items()}
     if options.save:
-        options.save.write_text(json.dumps(now, indent=1))
-    if options.against:
-        return _compare(now, json.loads(options.against.read_text()))
-    for number, parts in now.items():
-        print(number, *(f"{part}={value}" for part, value in parts.items()))
+        options.save.write_text(json.dumps({"event_fields": known, "fights": now}, indent=1))
+    if baseline:
+        gone = _compare_fields(known)
+        return _compare(now, baseline["fights"]) or gone
+    for name, parts in now.items():
+        print(name, *(f"{part}={value}" for part, value in parts.items()))
     return 0
 
 
