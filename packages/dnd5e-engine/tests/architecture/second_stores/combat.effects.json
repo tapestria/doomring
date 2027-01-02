@@ -1,7 +1,7 @@
 {
   "active_conditions": 3,
   "concentration_effect_id": 3,
-  "conditions_by_effect": 5,
+  "conditions_by_effect": 7,
   "knocked_out_ids": 1,
   "lit_by_guiding_bolt": 2,
   "sundered_by": 2,

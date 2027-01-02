@@ -9,7 +9,7 @@ from typing import Any, Final, Literal, cast
 
 from dnd5e_srd_data.schema.common import SaveActivity
 from dnd5e_srd_data.schema.monster import ActionCondition, CreatureSize, MonsterAction
-from dnd5e_srd_data.schema.spell import Spell, SpellEnding
+from dnd5e_srd_data.schema.spell import Spell, SpellDurationUnits, SpellEnding
 
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
@@ -30,6 +30,7 @@ from dnd5e_engine.combat.effect_projection import (
     _is_warded,
 )
 from dnd5e_engine.combat.event_folding import _emit, _known_effect, _resolution_emitter
+from dnd5e_engine.combat.intents import PlayerIntent
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
     _TURNED_EFFECT_ID,
@@ -38,6 +39,7 @@ from dnd5e_engine.combat.roster import (
     _fell,
     _find_combatant,
     _has_persistent_rage,
+    _Hold,
     _hp_max_for,
     _origin_entity,
     _rage_effect,
@@ -46,11 +48,13 @@ from dnd5e_engine.combat.roster import (
     _size_of,
     _stat_block_athletics,
     _update_combatant,
+    _ways_out,
 )
 from dnd5e_engine.combat.saves import _roll_plain_save
 from dnd5e_engine.combat.targeting import (
     _condition_source_entity,
     _covered_cells,
+    _is_enemy,
     _monster_attack_range_ft,
 )
 from dnd5e_engine.events import (
@@ -1354,3 +1358,112 @@ def _end_anchor_dependents(live: _LiveCombat, event: EffectExpired) -> None:
     )
     for summon_id in [sid for sid, s in live.summons.items() if s.anchor == identity]:
         _leave_roster(live, summon_id, reason)
+
+
+def _own_way_out(live: _LiveCombat, held: Combatant, spell_id: str | None = None) -> _Hold | None:
+    """What ``escape_grapple`` tries: the first of ``held``'s holds that it can end, or the
+    first by the ``spell_id`` that the intent names."""
+    return next(
+        (
+            hold
+            for hold in _ways_out(live, held)
+            if hold.way.by_itself and spell_id in (None, hold.way.spell_id)
+        ),
+        None,
+    )
+
+
+def _way_out_for_another(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> _Hold | None:
+    """What ``actor_id``'s Help frees a creature within 5 feet from, one that isn't its
+    enemy: SRD 5.2 Sleep, "someone within 5 feet of it takes an action to shake it out of
+    the spell's effect". With several, the one that ``intent.spell_id`` names."""
+    target = _find_combatant(live, intent.target_id or "")
+    if (
+        target is None
+        or target.entity_id == actor_id
+        or _is_enemy(live, actor_id, target.entity_id)
+    ):
+        return None
+    return next(
+        (
+            hold
+            for hold in _ways_out(live, target)
+            if hold.way.by_others and intent.spell_id in (None, hold.way.spell_id)
+        ),
+        None,
+    )
+
+
+def _apply_concentration_anchor(
+    live: _LiveCombat, caster: Combatant, spell: Spell | None, pre_event_count: int
+) -> None:
+    """Anchor a concentration spell whose resolution applied no concentration
+    effect (a summon, a construct, a save every target passed) on its caster.
+
+    Concentration begins only from an applied concentration effect, yet SRD 5.2
+    holds for every such spell: "You lose Concentration on an effect the moment
+    you start casting a spell that requires Concentration". The anchor carries
+    no changes and no duration of its own, so C13 governs it like any other
+    concentration effect: one at a time, the damage CON save, Incapacitated and
+    death, the spell's maximum duration and the drop intent. C13 keeps an
+    identical chain entry across resolutions, so a recast of the same spell
+    first ends the running one — otherwise its dependents would outlive it."""
+    if spell is None or not spell.concentration:
+        return
+    if any(_begins_concentration(ev) for ev in live.event_log[pre_event_count:]):
+        return
+    if _saved_off(live, spell, pre_event_count):
+        # The caster's earlier concentration ended as the cast began.
+        _drop_concentration(live, caster.entity_id)
+        return
+    if _anchor_identity(spell.slug, caster.entity_id) in live.concentration_chain.get(
+        caster.entity_id, []
+    ):
+        _drop_concentration(live, caster.entity_id)
+    _emit_anchor(live, caster.entity_id, spell)
+
+
+def _saved_off(live: _LiveCombat, spell: Spell, pre_event_count: int) -> bool:
+    """SRD 5.2 Phantasmal Killer: "On a successful save, the target takes half as much
+    damage, and the spell ends." """
+    if spell.ending is None or not spell.ending.first_success_ends_spell:
+        return False
+    return any(
+        isinstance(ev, SaveRolled) and ev.source_id == spell.slug and ev.succeeded
+        for ev in live.event_log[pre_event_count:]
+    )
+
+
+#: SRD 5.2 §Duration — "a round represents about 6 seconds in the game world".
+#: The conversion factor for ``ActiveEffectDuration.seconds`` -> rounds.
+_SECONDS_PER_ROUND = 6
+
+
+def _concentration_max_rounds(spell: Spell | None) -> int | None:
+    """SRD 5.2 §Concentration maximum duration, in rounds (6 s each, SRD
+    §Duration). ``None`` = no engine-tracked cap: non-concentration spells,
+    the monster/no-spell paths, and non-metric durations (instantaneous /
+    until-dispelled / until-destroyed / permanent / special)."""
+    if spell is None or not spell.concentration:
+        return None
+    duration = spell.duration
+    if duration.value is None:
+        return None
+    per_unit = {
+        SpellDurationUnits.ROUND: 1,
+        SpellDurationUnits.MINUTE: 10,
+        SpellDurationUnits.HOUR: 600,
+        SpellDurationUnits.DAY: 14400,
+    }.get(duration.units)
+    if per_unit is None:
+        return None
+    return duration.value * per_unit
+
+
+def _remove_condition(live: _LiveCombat, target_id: str, condition: ConditionType) -> None:
+    """End ``condition`` on ``target_id``, and unlink it from any effect that
+    imposed it, so that effect's later end does not remove it again."""
+    _emit(live, ConditionRemoved(target_id=target_id, condition=condition))
+    for identity, conditions in live.conditions_by_effect.items():
+        if identity[0] == target_id and condition in conditions:
+            live.conditions_by_effect[identity] = [c for c in conditions if c != condition]

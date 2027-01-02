@@ -329,7 +329,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   writeback and the anchor alike — without checking the caster, so a readied
   Wall of Ice that drops its own caster to 0 Hit Points (see "A readied spell
   always targets its own caster") leaves it concentrating until its death.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_concentration_anchor`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_apply_concentration_anchor`)
 - **A monster's concentration has no duration cap (2026-09-26, C21a).** SRD
   5.2 Concentration: "If the effect has a maximum duration, the effect's
   description specifies how long the creator can concentrate on it: up to 1
