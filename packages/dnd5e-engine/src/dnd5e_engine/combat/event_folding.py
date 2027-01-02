@@ -265,7 +265,7 @@ def _attacker_context_kwargs(
     target_list: list[Combatant],
     payload: dict[str, Any],
     *,
-    origin_cell: str | None = None,
+    origin_cell: str | None,
 ) -> dict[str, Any]:
     """The ``build_activity_context`` keyword block that every creature's
     resolution shares, a character's or a monster's: what depends only on the
@@ -1374,9 +1374,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
             del live.slow_marks[slowed_id]
 
 
-def _emit_apply_damage(
-    live: _LiveCombat, event: DamageApplied, *, dealer_id: str | None = None
-) -> None:
+def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: str | None) -> None:
     """Fold a ``DamageApplied`` into running state: temp-HP absorption, HP
     tracking + initiative sync, ``last_damaged_by`` attribution, and, once the
     hit's last ``DamageApplied`` is in (``hit_continues``), what the whole hit
@@ -1731,7 +1729,7 @@ def _apply_zero_hp_to_character(
     *,
     hp_before: int,
     damage_after_temp: int,
-    dealer_id: str | None = None,
+    dealer_id: str | None,
 ) -> None:
     """SRD 5.2 "Dropping to 0 Hit Points" for a Character, once per hit.
 

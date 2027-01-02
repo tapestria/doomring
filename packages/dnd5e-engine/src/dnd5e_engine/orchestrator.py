@@ -3220,7 +3220,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         live.hidden_entities.add(actor_id)
 
 
-def _handle_stand_up(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def _handle_stand_up(live: _LiveCombat, current: Combatant) -> None:
     """SRD 5.2 Prone, "Restricted Movement": *"you can spend an amount of
     movement equal to half your Speed (round down) to right yourself and
     thereby end the condition. If your Speed is 0, you can't right
@@ -3237,7 +3237,6 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant, intent: PlayerIntent
     cost and emits ``IntentSubmitted``, then ``ConditionRemoved(prone)``
     through ``_emit`` — a plain fold, since Prone (unlike Grappled) carries no
     stored ``save_dc``."""
-    del intent  # stand_up carries no target/spell/item fields.
     actor_id = current.entity_id
     if not any(ac.condition == "prone" for ac in current.conditions):
         raise IntentRejectedError(
@@ -5827,12 +5826,12 @@ def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | N
 def _resolve_feature_invocation(
     caster: Combatant,
     feature_id: str,
-    activity_id: str | None = None,
+    activity_id: str | None,
     *,
-    pool_points: int | None = None,
-    slot_level: int | None = None,
-    raging: bool = False,
-    leaving_form: bool = False,
+    pool_points: int | None,
+    slot_level: int | None,
+    raging: bool,
+    leaving_form: bool,
 ) -> _FeatureInvocation | CastFailedReason:
     """Resolve a USE_FEATURE intent to its single concrete activity, or to the
     reason it is refused.
@@ -6269,10 +6268,10 @@ def _validate_intent_preconditions(
     handle: CombatHandle,
     actor_id: str,
     *,
-    intent: PlayerIntent | None = None,
+    intent: PlayerIntent,
 ) -> Combatant:
     """Validate that combat is live, ``actor_id`` is in initiative, it is
-    currently ``actor_id``'s turn, and — when ``intent`` is given — the actor
+    currently ``actor_id``'s turn, and that for ``intent`` the actor
     is not dead (a dead creature's turn takes ``pass`` alone) and not
     Incapacitated for an action/bonus/reaction-shaped intent. Raises
     ``IntentRejectedError`` on any failure; returns the current actor's
@@ -6297,17 +6296,15 @@ def _validate_intent_preconditions(
     # A dead creature does nothing. Death leaves no condition on it (one
     # killed outright never fell Unconscious), so ``is_alive`` is what says so.
     # ``pass`` stays open: a host ends the dead creature's turn with it.
-    if intent is not None and intent.intent_type != "pass" and not current.is_alive:
+    if intent.intent_type != "pass" and not current.is_alive:
         raise IntentRejectedError(
             "actor_dead", f"actor_id={actor_id!r} is dead and cannot take {intent.intent_type!r}"
         )
 
     # SRD 5.2 Incapacitated: "You can't take any action, Bonus Action, or
     # Reaction." (implied by Paralyzed / Petrified / Stunned / Unconscious).
-    if (
-        intent is not None
-        and intent.intent_type not in _INCAPACITATED_ALLOWED_INTENTS
-        and conditions_block_actions(active_condition_names(current.conditions))
+    if intent.intent_type not in _INCAPACITATED_ALLOWED_INTENTS and conditions_block_actions(
+        active_condition_names(current.conditions)
     ):
         raise IntentRejectedError(
             "actor_incapacitated",
@@ -10594,7 +10591,7 @@ async def _dispatch_turn_nonending_intent(
         _handle_hide(live, current, intent)
         return True
     if intent.intent_type == "stand_up":
-        _handle_stand_up(live, current, intent)
+        _handle_stand_up(live, current)
         return True
     if intent.intent_type in ("don_shield", "doff_shield"):
         _handle_shield(live, current, intent)
