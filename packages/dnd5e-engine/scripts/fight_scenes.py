@@ -374,7 +374,10 @@ def _hands_full() -> Cast:
         )
         await t.until("char:pal")
         await t.cast("char:pal", "guiding-bolt", 1, target_id="foe:a")
-        await t.next_turn("char:pal")
+        # Help against an enemy: the next attack on it has Advantage.
+        await t.until("char:mate")
+        await t.act("char:mate", intent_type="help", target_id="foe:a")
+        await t.until("char:pal")
         imbue: dict[str, Any] = {
             "intent_type": "use_feature",
             "feature_id": "sacred-weapon",
@@ -833,6 +836,8 @@ def _the_ledge() -> Cast:
         creature("foe:z", "4,2", 5, "zombie", **undead),
         creature("foe:y", "5,4", 4, "zombie", **undead),
         creature("foe:s", "12,2", 3, "skeleton", hp_current=200, hp_max=200),
+        # Not Frightened, so nothing but the turning itself keeps it from stepping nearer.
+        creature("foe:w", "0,5", 2, "zombie", condition_immunities=("frightened",), **undead),
     ]
 
     async def script(t: Table) -> None:
@@ -1055,6 +1060,8 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
         shows=(
             _shown("reaction_triggered", reaction_name="counterspell"),
             _shown("cast_failed", reason="countered", spell_id="guiding-bolt"),
+            _shown("intent_submitted", actor_id="char:mate", intent_type="help"),
+            _shown("attack_rolled", attacker_id="char:pal", advantage="advantage"),
             _shown("effect_expired", name="Sacred Weapon", reason="remove_ieffect"),
             _shown("damage_applied", count=2, damage_type="radiant"),
             _shown("condition_removed", condition="poisoned"),
@@ -1172,9 +1179,11 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
     ),
     "the ledge": Scripted(
         _the_ledge,
-        seed=1,
+        seed=8,
         height=8,
         ground={
+            # The only way out of where foe:w stands leads 5 feet nearer the cleric first.
+            "blocked_cells": "0,4 0,6 1,5".split(),
             "elevation_ft": {f"{c},{r}": 10 for c in (8, 9) for r in range(8)} | {"7,2": 5},
             "stairs": [("6,2", "7,2"), ("7,2", "8,2")],
         },
@@ -1182,6 +1191,8 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
             _shown("area_targeted", excluded_ids=["foe:y"], shape="emanation"),
             _shown("condition_applied", condition="frightened", target_id="foe:z"),
             _shown("actor_moved", actor_id="foe:z"),
+            _shown("area_targeted", affected_ids=["foe:z", "foe:w"]),
+            _shown("effect_applied", count=2),
             _shown("combatant_moved", actor_id="char:a", forced=True, to_zone="8,2"),
         ),
     ),
