@@ -1461,8 +1461,8 @@ def _synthesize_attack_from_weapon(weapon: Weapon) -> AttackActivity:
     enchant. A bare ``AttackActivity`` (empty ``attack.ability`` ⇒ the
     resolver picks the weapon's SRD default ability; empty ``damage.parts``
     with ``include_base=True`` ⇒ the handler rolls ``weapon.damage_parts``)
-    reproduces the OLD ``_synthesize_weapon_attack`` behavior: one melee/ranged
-    swing dealing the weapon's own dice plus the governing-ability mod.
+    is one melee/ranged swing dealing the weapon's own dice plus the
+    governing-ability mod.
     """
     return AttackActivity(
         id=f"synth:{weapon.slug}",
@@ -1711,8 +1711,8 @@ def _resolve_monster_cast(
     if any(isinstance(a, AttackActivity) for a in spell.activities):
         _consume_attack_roll_grants(live, current, target_list, pre_event_count)
 
-    # The PC path's fold; ``concentration_max_rounds`` stays on the default
-    # here — the same recorded follow-up as the mundane monster-attack site.
+    # ``concentration_max_rounds`` is not passed: a monster's Concentration spell
+    # has no timed expiry yet.
     # An Emanation spares its caster's side, a charmer, and an Undead that side has
     # turned, wherever it stands: the caster would come near it later.
     charmer_id = _condition_source_entity(live, current, "charmed")
@@ -3339,7 +3339,7 @@ def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerInten
 # The move_mark seam must align with the effect the typed cast emits. The typed
 # Hunter's Mark PassiveEffect is named "Hunter's Mark", so the resolver
 # synthesizes ``ActiveEffect.id = effect:hunter's_mark`` (via
-# ``_effect_id_from_name``). The concentration-chain lookup matches on this id, so
+# ``effect_id_from_name``). The concentration-chain lookup matches on this id, so
 # move_mark's identity tuples must use the SAME id/name the original cast records.
 _MOVE_MARK_EFFECT_NAME = "Hunter's Mark"
 _MOVE_MARK_EFFECT_ID = "effect:hunter's_mark"
@@ -4138,8 +4138,8 @@ def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
                 continue
             # Caster-keyed, with a target-keyed fallback for item /
             # environment / non-spell origins so they still expire (see
-            # ``_duration_tick_matches_actor`` — F3b extracted this predicate
-            # verbatim so the seconds branch keys off the same owner).
+            # ``_duration_tick_matches_actor``, which the seconds branch shares
+            # so both key off the same owner).
             if not _duration_tick_matches_actor(
                 origin=eff.origin or "", target_id=target_id, actor_id=actor_id
             ):
@@ -9458,8 +9458,7 @@ def _resolve_intent_activities(
             # SRD §Weapon Attacks — most mundane weapons ship the AttackActivity
             # on ``Weapon.activities``; a handful of magic weapons whose attack
             # rides their base weapon ship empty activities. Synthesize one from
-            # the weapon's ``damage_parts`` so a swing still resolves (parity
-            # with the OLD ``_synthesize_weapon_attack``).
+            # the weapon's ``damage_parts`` so a swing still resolves.
             if not fetched_weapon.activities:
                 activities = [_synthesize_attack_from_weapon(fetched_weapon)]
     elif intent.intent_type == "attack" and intent.stat_block_action_id:
@@ -9481,8 +9480,7 @@ def _resolve_intent_activities(
             # approximation in ``build_context.py``.
             spellcasting_ability = _spellcasting_ability_for(caster, intent.spell_id)
     elif intent.intent_type == "use_item" and intent.item_id:
-        # Parity with the OLD resolver's ``use_item`` branch: an item (potion,
-        # scroll, wand) may carry its own activities — most often a
+        # An item (potion, scroll, wand) may carry its own activities — most often a
         # ``CastActivity`` that delegates to a referenced spell. Fetch the
         # typed item and resolve its activities directly. ``get_item`` spans
         # Item/Weapon/Armor/MagicItem, all of which inherit ``activities``.
