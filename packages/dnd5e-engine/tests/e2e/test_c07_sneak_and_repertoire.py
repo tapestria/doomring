@@ -241,7 +241,7 @@ def test_c07_s03_channel_divinity_repertoire_needs_activity_selection():
     packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/channel-divinity-cleric.json
     (3 activities: `UdbUwbvrWwgDuNy9` "Divine Spark: Heal", `OY9UrTXvlRL0JUoI`
     "Divine Spark: Save", `aOptL5pMaj3WtR8S` "Turn Undead"); engine:
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
+    packages/dnd5e-engine/src/dnd5e_engine/combat/features.py
     (`_resolve_feature_invocation` — the `len(feature_activities) > 1`
     branch logs `feature_multi_activity_selection_deferred` and returns
     `None` UNCONDITIONALLY, before any action-economy budget is spent) and

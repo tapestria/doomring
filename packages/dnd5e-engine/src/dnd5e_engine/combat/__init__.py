@@ -23,6 +23,7 @@ only from the ones before it:
 20. ``harm``
 21. ``pushes``
 22. ``economy``
-23. ``reactions``
+23. ``features``
+24. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

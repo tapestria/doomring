@@ -750,7 +750,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Focus: "When you expend a Focus Point to use Step of the Wind, you can choose a
   willing creature within 5 feet of yourself that is Large or smaller." The
   engine moves only the monk. The doubled jump distance isn't part of a fight.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_monks_focus`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_take_monks_focus`)
 - **Stunning Strike isn't open on an Opportunity Attack's hit (2026-12-26).** SRD
   5.2 Stunning Strike: "Once per turn when you hit a creature with a Monk weapon
   or an Unarmed Strike". A hit on another creature's turn can't be followed by
@@ -762,7 +762,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   gets the Charisma modifier and deals its normal damage type, as no choice can
   be named there. It can be imbued and another action taken instead of the Attack
   action.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_imbue_weapon`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_imbue_weapon`)
 - **A Monk's Self-Restoration is text only (2026-12-24).** SRD 5.2: "you can remove one of the
   following conditions from yourself at the end of each of your turns: Charmed, Frightened, or
   Poisoned". The engine doesn't offer it; a host ends the condition with `adjudicate`.
@@ -852,7 +852,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   you" (amended 2026-12-03), and a die whose bard isn't in the combat can't be
   redeemed (its size is read from that bard's `@scale.bard.inspiration`).
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/attack.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_redeemed_die`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_redeemed_die`)
 - **Font of Inspiration and Superior Inspiration are not modelled
   (2026-09-25).** SRD 5.2 Font of Inspiration (Bard 5): "You now regain all
   your expended uses of Bardic Inspiration when you finish a Short or Long
@@ -873,7 +873,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   group each refused activity belongs to, are pinned activity by activity in
   `packages/dnd5e-engine/tests/test_feature_activity_conformance.py`; the
   groups follow.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_RESOLVED_FEATURE_ACTIVITIES`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_RESOLVED_FEATURE_ACTIVITIES`)
 - **Features that ride a hit, a spell or another activity (2026-12-03).**
   Sneak Attack ("Once per turn, you can deal an extra 1d6 damage to one
   creature you hit with an attack roll"), Cunning Strike, Devious Strikes,
@@ -893,7 +893,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `combat/feature_damage.py`), the last with Eldritch Blast only, as no token names its
   cantrip. Quickened Spell is named with the cast in `feature_id` (2026-12-26);
   `use_feature` refuses all of them.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_feature_invocation`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_resolve_feature_invocation`)
 - **Reaction and triggered features have no trigger (2026-12-03).** Cutting
   Words, Countercharm, Slow Fall, Retaliation, Multiattack Defense,
   Tactical Mind ("When you fail an
@@ -927,7 +927,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   at Initiative or at a cost no `use_feature` field carries. They are refused,
   and no event reports a regained slot or point (see "Event stream
   observability"); Font of Magic is the one resolved conversion.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_feature_resources`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_apply_feature_resources`)
 - **Enchantments other than Magic Weapon (2026-12-03).** Martial Arts' Master
   weapons, Spell Mastery's and Signature Spells' choices,
   and the pick Eldritch Spear (a chosen cantrip) and Pact
@@ -976,7 +976,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   hour's activation in the dataset), and any other activity that takes a minute or longer or
   happens at a rest, are refused `not_in_combat`; a host applies them between
   combats.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_OUT_OF_COMBAT_ACTIVATIONS`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/features.py::_OUT_OF_COMBAT_ACTIVATIONS`)
 - **A Font of Magic slot and a regained point emit no event (2026-12-03).**
   Creating a slot or converting one into Sorcery Points changes
   `LiveCombatView.spell_slots_by_entity` and the feature's use counter, but no

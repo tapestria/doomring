@@ -1,9 +1,9 @@
 {
   "get_armor": 1,
-  "get_class": 2,
-  "get_feature": 5,
+  "get_class": 1,
+  "get_feature": 2,
   "get_item": 4,
-  "get_lib_loader": 40,
+  "get_lib_loader": 36,
   "get_monster": 7,
   "get_spell": 13,
   "get_weapon": 10,
