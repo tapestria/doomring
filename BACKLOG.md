@@ -1146,13 +1146,13 @@ zone + apply logic:
 - **A monster-turn attacker's ally-enchanted weapon grants no Magic Weapon
   bonus (2026-09-25, C21a; amended 2026-10-03, C24).** Magic Weapon's
   `enchanted_weapon` flag and `weapon_enchantment_to_hit` reach only the
-  on-turn `submit_player_intent` attack path; `monster_context_kwargs` never
-  threads either one, and a monster attack carries no `Weapon` object to
-  enchant in the first place, so an ally's Magic Weapon on a monster
+  on-turn `submit_player_intent` attack path; a monster attack carries no
+  `Weapon` object to enchant (`monster_attack_context` gives its `Swing` none),
+  so an ally's Magic Weapon on a monster
   combatant's weapon gives no bonus to hit or damage on that monster's own
   driven turn, its legendary action, or (since C24) its opportunity attack —
   all three share `resolve_monster_attack_activities`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/context.py::monster_context_kwargs`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::monster_attack_context`)
 - **A Multiattack that "uses" an action counts it as a swing (2026-09-26,
   C21a).** SRD 5.2 Giant Constrictor Snake: "The snake makes one Bite attack
   and uses Constrict." `multiattack_count` sums every item the clause names,

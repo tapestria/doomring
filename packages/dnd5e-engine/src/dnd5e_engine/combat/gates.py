@@ -50,6 +50,7 @@ from dnd5e_engine.combat.economy import (
     extra_action_funds,
     replaces_an_attack,
 )
+from dnd5e_engine.combat.effect_projection import no_hydration
 from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.features import (
     FONT_OF_MAGIC,
@@ -1082,6 +1083,8 @@ def unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
+    # Only an active effect can give a bonus that the engine can't read.
+    payload = None if any(live.active_effects.values()) else no_hydration()
     error = formula_error(
         lambda: context_for(
             live,
@@ -1101,6 +1104,7 @@ def unresolvable_formula_failure(
                 item_spell_modifier=resolved.item_spell_modifier,
                 item_uses_remaining=remaining_item_uses(live, current.entity_id, intent),
             ),
+            payload=payload,
         ),
         resolved.activities,
     )

@@ -142,7 +142,7 @@ pop_pending_reaction = _pop_pending_reaction
 def build_hydration_payload(live: LiveCombat, caster: Combatant | None = None) -> dict[str, Any]:
     """What the resolvers are told about every creature. ``caster`` changes nothing any more
     and goes with the next breaking release."""
-    return hydration_payload(live)
+    return dict(hydration_payload(live))
 
 
 @contextmanager

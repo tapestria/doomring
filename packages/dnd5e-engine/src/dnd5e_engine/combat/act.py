@@ -457,8 +457,9 @@ class Difference(StrEnum):
     NO_SUMMON_LEVEL = "no_summon_level"
     # An attack knocks a creature out only when its maker chose to.
     NO_UNASKED_KNOCK_OUT = "no_unasked_knock_out"
-    # The text of the spell settles no target's save before it is rolled.
-    NO_SETTLED_SAVES = "no_settled_saves"
+    # What the spell's text says of a target's save is not applied: neither the saves it
+    # settles nor its Advantage or Disadvantage.
+    NO_SAVE_CLAUSE = "no_save_clause"
     # No Reaction answers the damage.
     NO_DAMAGE_REACTION = "no_damage_reaction"
 
@@ -504,7 +505,6 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_CHOSEN_SHIELD,
                 Difference.NO_FOLD,
                 Difference.HIDE_BREAKS_IN_THE_WRAPPER,
-                Difference.NO_CLASS_NUMBERS,
                 Difference.NO_GRAPPLER,
                 Difference.NO_UNASKED_KNOCK_OUT,
             }
@@ -527,7 +527,6 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_TIME_LIMIT,
                 Difference.NO_HIDE_BREAK,
                 Difference.SLICE_HOLDS_THE_CAST,
-                Difference.NO_CLASS_NUMBERS,
                 Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
@@ -546,8 +545,6 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,
                 Difference.NO_FOLD,
-                Difference.NO_CLASS_NUMBERS,
-                Difference.NO_SETTLED_SAVES,
             }
         ),
         ResolutionPath.READIED_CAST: frozenset(
@@ -558,15 +555,11 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,
                 Difference.NO_ATTACK_ROLL_FACTS,
-                Difference.NO_GRAPPLER,
                 Difference.NO_CLASS_NUMBERS,
-                Difference.NO_UNASKED_KNOCK_OUT,
-                Difference.NO_SETTLED_SAVES,
+                Difference.NO_SAVE_CLAUSE,
             }
         ),
-        ResolutionPath.FOLD_AREA_HARM: frozenset(
-            {Difference.NO_CLASS_NUMBERS, Difference.NO_SETTLED_SAVES}
-        ),
+        ResolutionPath.FOLD_AREA_HARM: frozenset(),
         ResolutionPath.FOLD_THROW_BACK: frozenset(),
         ResolutionPath.FOLD_REPEATED_HURT: frozenset(
             {

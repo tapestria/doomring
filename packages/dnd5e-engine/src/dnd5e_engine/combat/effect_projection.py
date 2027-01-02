@@ -4,7 +4,7 @@ resolvers read."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Final
+from typing import Any, Final, TypedDict
 
 from dnd5e_srd_data.schema.common import DamagePartBlock
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
@@ -65,6 +65,29 @@ from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 
 
+class Hydration(TypedDict):
+    """Everybody's modifiers, each map keyed by ``entity_id`` (``hydration_payload``), by the
+    name of the argument of ``build_activity_context``."""
+
+    passive_damage_modifiers: dict[str, dict[str, Any]]
+    save_modifiers: dict[str, dict[str, Any]]
+    check_modifiers: dict[str, dict[str, Any]]
+    d20_test_penalty: dict[str, int]
+    # A resolution spends from these two, so they are copies of the fight's own.
+    legendary_resistance_armed: dict[str, int]
+    legendary_resistances_remaining_by_entity: dict[str, int]
+
+
+class Wards(TypedDict, total=False):
+    """What spells take from a creature's attack rolls (``what_wards``), by the name of the
+    argument of ``build_activity_context``."""
+
+    blurred_ids: frozenset[str]
+    warded_ids: frozenset[str]
+    duplicates: dict[str, int]
+    next_attack_spoiled_by: tuple[str, ...]
+
+
 def extra_damage_on_marked(
     live: LiveCombat, attacker: Combatant
 ) -> dict[str, tuple[DamagePartBlock, ...]]:
@@ -111,11 +134,8 @@ def shown_up_by(
     return found
 
 
-def what_wards(
-    live: LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
-) -> dict[str, Any]:
-    """What the spells on ``targets``, and on ``attacker``, take from its attack rolls: the
-    arguments of ``build_activity_context``."""
+def what_wards(live: LiveCombat, attacker: Combatant, targets: Sequence[Combatant]) -> Wards:
+    """What the spells on ``targets``, and on ``attacker``, take from its attack rolls."""
     borne = {target.entity_id: live.active_effects.get(target.entity_id, []) for target in targets}
     blurred = {target_id for target_id, effects in borne.items() if any(map(blurs, effects))}
     duplicates = {
@@ -791,7 +811,19 @@ def save_entry(live: LiveCombat, c: Combatant) -> dict[str, Any]:
     return entry
 
 
-def hydration_payload(live: LiveCombat) -> dict[str, Any]:
+def no_hydration() -> Hydration:
+    """Nobody's modifiers."""
+    return {
+        "passive_damage_modifiers": {},
+        "save_modifiers": {},
+        "check_modifiers": {},
+        "d20_test_penalty": {},
+        "legendary_resistance_armed": {},
+        "legendary_resistances_remaining_by_entity": {},
+    }
+
+
+def hydration_payload(live: LiveCombat) -> Hydration:
     """What ``build_activity_context`` needs to know of every creature in the combat, each
     map keyed by ``entity_id``: ``passive_damage_modifiers``, ``save_modifiers``,
     ``check_modifiers``, ``d20_test_penalty`` and what is left of Legendary Resistance.

@@ -65,6 +65,7 @@ from dnd5e_engine.areas import (
 from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.context import Scene, SourceFacts, Swing, context_for
 from dnd5e_engine.combat.effect_projection import (
+    Hydration,
     hydration_payload,
     is_warded,
 )
@@ -557,7 +558,6 @@ def monster_act_refused(
             live,
             actor,
             targets,
-            hydration_payload(live),
             is_opportunity_attack=is_opportunity_attack,
             **scratch_context_args(),
         ),
@@ -592,7 +592,7 @@ _When = Literal["here", "this_turn", "later", "past_enemies"]
 _Cast = tuple[CastActivity, Spell] | tuple[None, None]
 
 
-@dataclass(frozen=True)
+@dataclass
 class FromHere:
     """What is the same whichever enemy a creature means, found once as it weighs them
     from where it stands."""
@@ -602,7 +602,7 @@ class FromHere:
     #: What it can cast through each of its actions (``_castable``).
     casts: dict[str, list[_Cast]] = field(default_factory=dict)
     #: Everybody's modifiers (``hydration_payload``). To weigh an act changes none.
-    payload: dict[str, Any] = field(default_factory=dict)
+    payload: Hydration | None = None
 
 
 @dataclass(frozen=True)
@@ -802,8 +802,8 @@ def measure_uses(
     ``kind`` is the kind it takes one of; the others are there for a Multiattack
     that uses them. What the engine can't evaluate is left out and reported once a
     fight (``refuse_act``)."""
-    if not from_here.payload:
-        from_here.payload.update(hydration_payload(live))
+    if from_here.payload is None:
+        from_here.payload = hydration_payload(live)
     payload = from_here.payload
     in_close_combat = hostile_adjacent_to_attacker(live, actor)
 
@@ -1077,7 +1077,7 @@ def monster_attack_context(
     live: LiveCombat,
     actor: Combatant,
     target_list: list[Combatant],
-    payload: dict[str, Any] | None = None,
+    payload: Hydration | None = None,
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
@@ -1133,7 +1133,7 @@ def monster_cast_context(
     target_list: list[Combatant],
     activity: CastActivity,
     spell: Spell,
-    payload: dict[str, Any],
+    payload: Hydration,
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],

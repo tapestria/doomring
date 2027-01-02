@@ -12,9 +12,9 @@ import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Final, Literal, NotRequired
 
-from dnd5e_srd_data.schema.common import PassiveEffect
+from dnd5e_srd_data.schema.common import DamagePartBlock, PassiveEffect
 from dnd5e_srd_data.schema.item import Weapon
 from dnd5e_srd_data.schema.spell import Spell
 
@@ -23,13 +23,17 @@ from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import (
     UNSUMMONED_ROLL_DATA,
     ConjurationCarrier,
+    StatBlockMagnitudes,
+    SummonRollData,
     enchant_weapon,
 )
-from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.context import ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.combat.act import PATH_DIFFERENCES, Difference, ResolutionPath
 from dnd5e_engine.combat.aiming import martial_arts_active
 from dnd5e_engine.combat.effect_projection import (
+    Hydration,
+    Wards,
     extra_damage_on_marked,
     hydration_payload,
     saves_settled_by_text,
@@ -67,8 +71,9 @@ from dnd5e_engine.combat.targeting import (
     target_visibility_maps,
 )
 from dnd5e_engine.events import CombatEvent
+from dnd5e_engine.spatial import CoverDegree
 from dnd5e_engine.types.combat import Combatant
-from dnd5e_engine.types.effects import EffectSource
+from dnd5e_engine.types.effects import ActiveEffect, EffectSource
 
 
 def path_of(intent: PlayerIntent) -> ResolutionPath:
@@ -106,7 +111,8 @@ class SourceFacts:
     passive_effects: Sequence[PassiveEffect] = ()
     spell_book: Mapping[str, Spell] = field(default_factory=dict)
     effect_source: EffectSource | None = None
-    # The spell or item whose text may settle a target's save before it is rolled.
+    # The spell or item whose text may settle a target's save, or give it Advantage or
+    # Disadvantage.
     text_slug: str | None = None
     # A stat block's own action: it rolls with that block's numbers.
     own_numbers: bool = False
@@ -143,9 +149,87 @@ class Swing:
 _NO_SPELL: Final = SourceFacts()
 _NO_SWING: Final = Swing()
 
-#: The arguments of the context builder that each cell leaves at the builder's default.
-#: A cell that is not here changes what a path does, not what its context holds.
-_LEFT_OUT: Final[Mapping[Difference, tuple[str, ...]]] = MappingProxyType(
+
+# What the fight says, by the name of the builder's argument. ``NotRequired`` is what a
+# path can leave out.
+class _CreatureFacts(Hydration):
+    undead_fortitude_holds: dict[str, bool]
+    damage_reaction: NotRequired[DamageReaction | None]
+    scale_values: NotRequired[dict[str, int | str]]
+    class_levels: NotRequired[dict[str, int]]
+    martial_arts: bool
+    active_effects: NotRequired[Sequence[ActiveEffect]]
+    sneak_attack_spent: dict[str, bool]
+    savage_attacker_spent: dict[str, bool]
+    on_hit_extra_damage: NotRequired[dict[str, tuple[DamagePartBlock, ...]]]
+    hunted_ids: NotRequired[frozenset[str]]
+    attacker_grappler_id: str | None
+    attacker_fear_source_in_sight: NotRequired[bool]
+    attacker_ranged_in_melee: NotRequired[bool]
+    attacker_sapped: NotRequired[bool]
+    attacker_in_sunlight: NotRequired[bool]
+    stat_block_magnitudes: NotRequired[StatBlockMagnitudes | None]
+    summon_roll_data: NotRequired[SummonRollData | None]
+
+
+class _SceneFacts(Wards):
+    shown_up_by: NotRequired[dict[str, str]]
+    target_cover: NotRequired[dict[str, CoverDegree]]
+    target_distance_ft: dict[str, int]
+    target_dodging: NotRequired[dict[str, bool]]
+    target_help_advantage: NotRequired[dict[str, bool]]
+    target_unseen: NotRequired[dict[str, bool]]
+    attacker_unseen_by: NotRequired[dict[str, bool]]
+    attacker_invisibility_pierced_by: NotRequired[dict[str, bool]]
+    target_invisibility_pierced: NotRequired[dict[str, bool]]
+    attacker_vex_advantage: NotRequired[dict[str, str]]
+    pack_tactics_ally_adjacent: NotRequired[dict[str, bool]]
+    sneak_attack_ally_adjacent: dict[str, bool]
+    target_grappled_by_attacker: NotRequired[dict[str, bool]]
+    knock_out_ids: NotRequired[frozenset[str]]
+    is_proficient_attack: bool
+    target_beyond_normal_range: dict[str, bool]
+    weapon_enchantment_to_hit: int
+
+
+class _Facts(_CreatureFacts, _SceneFacts):
+    pass
+
+
+_LeftOut = Literal[
+    "active_effects",
+    "attacker_fear_source_in_sight",
+    "attacker_in_sunlight",
+    "attacker_invisibility_pierced_by",
+    "attacker_ranged_in_melee",
+    "attacker_sapped",
+    "attacker_unseen_by",
+    "attacker_vex_advantage",
+    "blurred_ids",
+    "class_levels",
+    "damage_reaction",
+    "duplicates",
+    "hunted_ids",
+    "knock_out_ids",
+    "next_attack_spoiled_by",
+    "on_hit_extra_damage",
+    "pack_tactics_ally_adjacent",
+    "scale_values",
+    "shown_up_by",
+    "stat_block_magnitudes",
+    "summon_roll_data",
+    "target_cover",
+    "target_dodging",
+    "target_grappled_by_attacker",
+    "target_help_advantage",
+    "target_invisibility_pierced",
+    "target_unseen",
+    "warded_ids",
+]
+
+#: The facts that each cell leaves at the builder's default. A cell that is not here changes
+#: what a path does; ``NO_SAVE_CLAUSE`` alone is read by ``context_for`` itself.
+_LEFT_OUT: Final[Mapping[Difference, tuple[_LeftOut, ...]]] = MappingProxyType(
     {
         Difference.NO_SUNLIGHT_SENSITIVITY: ("attacker_in_sunlight",),
         Difference.NO_OWN_EFFECTS: ("active_effects",),
@@ -177,7 +261,6 @@ _LEFT_OUT: Final[Mapping[Difference, tuple[str, ...]]] = MappingProxyType(
         Difference.NO_FORM_NUMBERS: ("stat_block_magnitudes",),
         Difference.NO_SUMMON_LEVEL: ("summon_roll_data",),
         Difference.NO_UNASKED_KNOCK_OUT: ("knock_out_ids",),
-        Difference.NO_SETTLED_SAVES: ("settled_saves",),
         Difference.NO_DAMAGE_REACTION: ("damage_reaction",),
     }
 )
@@ -193,20 +276,28 @@ def context_for(
     event_emitter: Callable[[CombatEvent], None],
     source: SourceFacts = _NO_SPELL,
     swing: Swing = _NO_SWING,
-    payload: dict[str, Any] | None = None,
+    payload: Hydration | None = None,
 ) -> ActivityResolutionContext:
-    """The context of one resolution on ``path``. ``payload`` is what
-    ``hydration_payload`` gave, for a caller that changed it or built it before
-    something the context must not see."""
+    """The context of one resolution on ``path``. ``payload`` is everybody's modifiers,
+    which ``hydration_payload`` gives: for a caller that changes them, or that shares them
+    between several contexts."""
     payload = payload if payload is not None else hydration_payload(live)
-    facts = _creature_facts(live, actor, payload) | _scene_facts(live, actor, scene, swing)
-    if source.text_slug is not None:
-        facts["settled_saves"] = saves_settled_by_text(
+    differences = PATH_DIFFERENCES[path]
+    facts: _Facts = {
+        **_creature_facts(live, actor, payload),
+        **_scene_facts(live, actor, scene, swing),
+    }
+    for difference in differences:
+        for name in _LEFT_OUT.get(difference, ()):
+            del facts[name]
+    settled_saves = (
+        saves_settled_by_text(
             live, actor, source.text_slug, scene.targets, payload["save_modifiers"]
         )
-    for difference in PATH_DIFFERENCES[path]:
-        for name in _LEFT_OUT.get(difference, ()):
-            facts.pop(name, None)
+        # Not dropped after the call, which also writes into the payload.
+        if source.text_slug is not None and Difference.NO_SAVE_CLAUSE not in differences
+        else {}
+    )
     if source.own_numbers:
         facts["stat_block_magnitudes"] = own_attack_magnitudes_of(live, actor)
     return build_activity_context(
@@ -243,26 +334,17 @@ def context_for(
         cleave_available=swing.cleave_available,
         cleave_candidate=scene.cleave_candidate,
         granted_die=swing.granted_die,
+        settled_saves=settled_saves,
         **facts,
     )
 
 
-def _creature_facts(live: LiveCombat, actor: Combatant, payload: dict[str, Any]) -> dict[str, Any]:
+def _creature_facts(live: LiveCombat, actor: Combatant, payload: Hydration) -> _CreatureFacts:
     """What the fight says of the creature that acts, and of everyone's modifiers."""
     from dnd5e_engine.combat.reactions import damage_reaction_for  # cycle
 
     return {
-        "passive_damage_modifiers": payload["passive_damage_modifiers"],
-        "save_modifiers": payload["save_modifiers"],
-        "check_modifiers": payload["check_modifiers"],
-        "d20_test_penalty": payload["d20_test_penalty"],
-        # C18 §Monster action economy, Legendary Resistance sidecars: any
-        # resolution can force a save on a creature holding a pre-armed
-        # conversion.
-        "legendary_resistance_armed": payload["legendary_resistance_armed"],
-        "legendary_resistances_remaining_by_entity": payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
+        **payload,
         # C18 §Monster action economy, Undead Fortitude is a TARGET-side
         # trait, so this handshake dict goes into every context. See
         # ``LiveCombat.undead_fortitude_holds`` / the ``ActivityResolutionContext``
@@ -312,7 +394,7 @@ def _creature_facts(live: LiveCombat, actor: Combatant, payload: dict[str, Any])
     }
 
 
-def _scene_facts(live: LiveCombat, actor: Combatant, scene: Scene, swing: Swing) -> dict[str, Any]:
+def _scene_facts(live: LiveCombat, actor: Combatant, scene: Scene, swing: Swing) -> _SceneFacts:
     """What holds between the actor and each creature the act is on."""
     targets = (
         scene.targets

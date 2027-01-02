@@ -708,18 +708,9 @@ async def resolve_player_intent(
             if cleave_available
             else None
         )
-        # ``Scene`` builds every PER-TARGET sidecar
-        # over the primary targets PLUS the cleave candidate, so the chained
-        # roll sees the candidate's own full SRD geometry (visibility, cover,
-        # distance, range tier, Dodge, Help, Vex) through the same
-        # ``_attack_roll_sources`` path as a main swing. ``ctx.targets``
-        # itself stays the PRIMARY list — damage / effects / turn-state
-        # writebacks never treat the candidate as a primary target. The
-        # Help/Vex one-use pops also walk this list: a chained
-        # ``AttackRolled`` against the candidate consuming a Help or Vex
-        # grant held against IT is SRD-correct ("the next attack roll
-        # against that creature").
-        geometry_targets: list[Combatant] = (
+        # Whose Help and Vex grants this act can use up: the Cleave candidate's too, since
+        # the grant is for "the next attack roll against that creature".
+        grant_targets: list[Combatant] = (
             [*targets, cleave_candidate] if cleave_candidate is not None else targets
         )
         # SRD 5.2 Versatile property — the attacker's declared
@@ -878,7 +869,7 @@ async def resolve_player_intent(
         # landed against a target the caster's Help grant was folded onto
         # (``target_help_advantage`` above), spend exactly ONE matching
         # helper's grant now that the roll has happened.
-        pop_help_grant(live, current.entity_id, geometry_targets, pre_event_count)
+        pop_help_grant(live, current.entity_id, grant_targets, pre_event_count)
 
         # SRD 5.2 §Weapon Mastery — Vex / Sap: spend the
         # one-use grants/marks that PRE-EXISTED this resolution and were
@@ -886,7 +877,7 @@ async def resolve_player_intent(
         # immediately above) BEFORE folding any NEW procs THIS resolution
         # produced — a fresh vex/sap proc from THIS hit must survive to gate
         # the attacker's/target's NEXT attack, not this one.
-        pop_vex_grants(live, current.entity_id, geometry_targets, pre_event_count)
+        pop_vex_grants(live, current.entity_id, grant_targets, pre_event_count)
         pop_sap_mark(live, current.entity_id, pre_event_count)
         fold_mastery_procs(live, current.entity_id, actx)
 

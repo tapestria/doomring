@@ -33,7 +33,7 @@ from dnd5e_engine.combat.context import (
     context_for,
     enchanted_weapon,
 )
-from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.effect_projection import Hydration, hydration_payload
 from dnd5e_engine.combat.effects import own_way_out
 from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
 from dnd5e_engine.combat.intents import PlayerIntent
@@ -999,7 +999,7 @@ def _weapon_opportunity_attack_context(
     mover: Combatant,
     attack: _OpportunityAttack,
     weapon: Weapon | None,
-    payload: dict[str, Any],
+    payload: Hydration | None = None,
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
@@ -1038,7 +1038,6 @@ def _opportunity_attack_refused(
             mover,
             attack,
             weapon,
-            hydration_payload(live),
             **scratch_context_args(),
         ),
         attack.activities,
@@ -1076,7 +1075,6 @@ def _resolve_opportunity_attack(
     drain_targeted_reactions(
         live, trigger="hit_by_attack", triggering_actor_id=reactor.entity_id, targets=targets
     )
-    payload = hydration_payload(live)
     pre_event_count = len(live.event_log)
     actx = _weapon_opportunity_attack_context(
         live,
@@ -1084,7 +1082,6 @@ def _resolve_opportunity_attack(
         mover,
         attack,
         weapon,
-        payload,
         rng=live.rng,
         event_emitter=resolution_emitter(live, reactor),
     )

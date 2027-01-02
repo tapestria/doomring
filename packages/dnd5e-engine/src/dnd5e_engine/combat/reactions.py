@@ -22,6 +22,7 @@ from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import asked_level, spellcasting_ability_for
 from dnd5e_engine.combat.context import Scene, SourceFacts, context_for
+from dnd5e_engine.combat.effect_projection import Hydration
 from dnd5e_engine.combat.effects import max_concentration_rounds
 from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
 from dnd5e_engine.combat.gates import has_prepared
@@ -404,9 +405,7 @@ def drain_pre_resolution_reactions(
     return set()
 
 
-def apply_magic_missile_shield_carveout(
-    payload: dict[str, Any], shielded_target_ids: set[str]
-) -> None:
+def apply_magic_missile_shield_carveout(payload: Hydration, shielded_target_ids: set[str]) -> None:
     """SRD Shield — *"...and you take no damage from Magic Missile."*
 
     Inject a transient ``"force"`` immunity entry into the (per-resolution,

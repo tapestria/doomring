@@ -280,7 +280,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "✅",
     ),
     # C16b: Dodge's "if you can see the attacker" conjunct is applied at every
-    # attack context build site (``combatant_can_see(live, t, current)``);
+    # attack context build site (``combatant_can_see(live, t, actor)``);
     # since C24 an opportunity attack resolves through those sites too.
     'if you can see the attacker" is now enforced (C16b': (
         lambda: _fight_has("combatant_can_see(live, t, actor)"),

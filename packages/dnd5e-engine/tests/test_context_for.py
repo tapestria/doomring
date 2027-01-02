@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import random
 from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, ActiveEffectDuration, GridScene, cell_id, start_combat
+from dnd5e_engine import (
+    ActiveEffect,
+    ActiveEffectDuration,
+    GridScene,
+    cell_id,
+    spell_clauses,
+    spellcasting,
+    start_combat,
+)
 from dnd5e_engine.activities.conjuration import StatBlockMagnitudes
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.combat import context as combat_context
@@ -91,7 +98,7 @@ def _fight() -> LiveCombat:
     return live
 
 
-_SLEEP = SourceFacts(text_slug="sleep")
+_NO_SPELL = SourceFacts()
 _BARE = Swing()
 
 
@@ -99,7 +106,7 @@ def _build(
     live: LiveCombat,
     path: ResolutionPath,
     *,
-    source: SourceFacts = _SLEEP,
+    source: SourceFacts = _NO_SPELL,
     swing: Swing = _BARE,
     scene: Scene | None = None,
 ) -> ActivityResolutionContext:
@@ -116,52 +123,46 @@ def _build(
     )
 
 
-def _default(name: str) -> Any:
-    [found] = [f for f in dataclasses.fields(ActivityResolutionContext) if f.name == name]
-    if found.default_factory is not dataclasses.MISSING:
-        return found.default_factory()
-    return found.default
-
-
-#: The fields the fight above fills, that a path can leave out.
-_FILLED = frozenset(
-    {
-        "active_effects",
-        "attacker_in_sunlight",
-        "attacker_unseen_by",
-        "class_levels",
-        "damage_reaction",
-        "knock_out_ids",
-        "scale_values",
-        "settled_saves",
-        "stat_block_magnitudes",
-        "summon_roll_data",
-        "target_cover",
-        "target_dodging",
-        "target_grappled_by_attacker",
-        "target_unseen",
-    }
-)
-
+_SIGHT = {
+    "attacker_fear_source_in_sight",
+    "attacker_invisibility_pierced_by",
+    "attacker_unseen_by",
+    "target_cover",
+    "target_invisibility_pierced",
+    "target_unseen",
+}
+_OF_AN_ATTACK_ROLL = {
+    "attacker_ranged_in_melee",
+    "attacker_sapped",
+    "attacker_vex_advantage",
+    "blurred_ids",
+    "duplicates",
+    "hunted_ids",
+    "next_attack_spoiled_by",
+    "on_hit_extra_damage",
+    "pack_tactics_ally_adjacent",
+    "shown_up_by",
+    "target_dodging",
+    "target_help_advantage",
+    "warded_ids",
+}
 _CLASS = {"class_levels", "scale_values"}
-_SIGHT = {"attacker_unseen_by", "target_cover", "target_unseen"}
 _SUN = {"attacker_in_sunlight"}
 _PLAYER = _SUN | {"stat_block_magnitudes", "knock_out_ids"}
-_REACTION = _SUN | _SIGHT | _CLASS | {"active_effects", "settled_saves"}
+_REACTION = _SUN | _SIGHT | {"active_effects"}
 
-#: Of ``_FILLED``, what each path is to go without.
+#: Of what the fight says, the arguments each path's context is built without.
 _WITHOUT: dict[ResolutionPath, set[str]] = {
     ResolutionPath.PLAYER_ACT: _PLAYER,
     ResolutionPath.ITEM_CAST: _PLAYER,
     ResolutionPath.BEAST_FORM_ACTION: _SUN | {"summon_roll_data", "knock_out_ids"},
-    ResolutionPath.CONSTRUCT_ATTACK: _CLASS | {"target_grappled_by_attacker", "knock_out_ids"},
+    ResolutionPath.CONSTRUCT_ATTACK: {"target_grappled_by_attacker", "knock_out_ids"},
     ResolutionPath.MONSTER_ATTACK: _CLASS | {"active_effects", "target_grappled_by_attacker"},
-    ResolutionPath.MONSTER_CAST: _CLASS | {"active_effects", "knock_out_ids"},
+    ResolutionPath.MONSTER_CAST: {"active_effects", "knock_out_ids"},
     ResolutionPath.WEAPON_OPPORTUNITY_ATTACK: _SUN,
     ResolutionPath.REACTION_CAST: _REACTION,
-    ResolutionPath.READIED_CAST: _REACTION
-    | {"target_dodging", "target_grappled_by_attacker", "knock_out_ids"},
-    ResolutionPath.FOLD_AREA_HARM: _CLASS | {"settled_saves"},
+    ResolutionPath.READIED_CAST: _REACTION | _OF_AN_ATTACK_ROLL | _CLASS,
+    ResolutionPath.FOLD_AREA_HARM: set(),
     ResolutionPath.FOLD_THROW_BACK: set(),
     ResolutionPath.FOLD_REPEATED_HURT: _CLASS | {"stat_block_magnitudes"},
     ResolutionPath.PLAIN_DAMAGE: {"damage_reaction", "stat_block_magnitudes"},
@@ -169,11 +170,27 @@ _WITHOUT: dict[ResolutionPath, set[str]] = {
 }
 
 
+@pytest.fixture
+def given(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The arguments that the builder was last given."""
+    found: dict[str, Any] = {}
+    build = combat_context.build_activity_context
+
+    def note(*args: Any, **kwargs: Any) -> ActivityResolutionContext:
+        found.clear()
+        found.update(kwargs)
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(combat_context, "build_activity_context", note)
+    return found
+
+
 @pytest.mark.parametrize("path", ResolutionPath)
-def test_a_path_holds_what_it_needs(path: ResolutionPath) -> None:
-    context = _build(_fight(), path)
-    left_out = {name for name in _FILLED if getattr(context, name) == _default(name)}
-    assert left_out == _WITHOUT[path]
+def test_a_path_goes_without_these_facts_and_no_other(
+    path: ResolutionPath, given: dict[str, Any]
+) -> None:
+    _build(_fight(), path)
+    assert combat_context._Facts.__annotations__.keys() - given.keys() == _WITHOUT[path]
 
 
 _CELLS = [
@@ -186,20 +203,53 @@ _CELLS = [
 
 @pytest.mark.parametrize(("path", "difference"), _CELLS)
 def test_a_cell_of_the_table_is_real(
-    path: ResolutionPath, difference: Difference, monkeypatch: pytest.MonkeyPatch
+    path: ResolutionPath,
+    difference: Difference,
+    given: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     live = _fight()
     kept_out = _build(live, path)
-    row = PATH_DIFFERENCES[path] - {difference}
-    monkeypatch.setattr(combat_context, "PATH_DIFFERENCES", {**PATH_DIFFERENCES, path: row})
+    facts = set(given)
+    _without_cell(monkeypatch, path, difference)
     let_in = _build(live, path)
-    names = combat_context._LEFT_OUT[difference]
+    names = set(combat_context._LEFT_OUT[difference])
+    assert given.keys() - facts == names
     assert any(getattr(kept_out, name) != getattr(let_in, name) for name in names)
 
 
-def test_every_left_out_name_is_a_field_of_the_context() -> None:
-    fields = {f.name for f in dataclasses.fields(ActivityResolutionContext)}
-    assert {name for names in combat_context._LEFT_OUT.values() for name in names} <= fields
+def _without_cell(
+    monkeypatch: pytest.MonkeyPatch, path: ResolutionPath, difference: Difference
+) -> None:
+    row = PATH_DIFFERENCES[path] - {difference}
+    monkeypatch.setattr(combat_context, "PATH_DIFFERENCES", {**PATH_DIFFERENCES, path: row})
+
+
+@pytest.mark.parametrize("path", ResolutionPath)
+def test_what_a_spells_text_says_of_a_save(
+    path: ResolutionPath, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sleep: a creature with Immunity to Exhaustion succeeds. Shatter: a Construct has
+    Disadvantage."""
+
+    def said() -> tuple[bool, bool]:
+        live = _fight()
+        next(c for c in live.initiative if c.entity_id == _FOE).creature_type = "construct"
+        settled = _build(live, path, source=SourceFacts(text_slug="sleep"))
+        hindered = _build(live, path, source=SourceFacts(text_slug="shatter"))
+        return _FOE in settled.settled_saves, _FOE in hindered.passive_save_dis
+
+    if path is ResolutionPath.READIED_CAST:
+        assert said() == (False, False)
+        _without_cell(monkeypatch, path, Difference.NO_SAVE_CLAUSE)
+    assert said() == (True, True)
+
+
+def test_no_lasting_area_has_a_say_in_a_save() -> None:
+    """Else ``FOLD_AREA_HARM`` would apply what it says, which no one has judged."""
+    lasting = {*spellcasting._LASTING_GROUNDS, *spellcasting._LASTING_EMANATIONS}
+    assert lasting
+    assert lasting.isdisjoint(spell_clauses._SAVES)
 
 
 def test_an_opportunity_attack_is_never_at_long_range() -> None:
