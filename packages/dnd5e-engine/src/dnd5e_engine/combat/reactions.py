@@ -8,7 +8,6 @@ from typing import Any, Final
 from dnd5e_srd_data.schema.common import HealActivity, SaveActivity
 from dnd5e_srd_data.schema.spell import Spell, SpellComponent
 
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import CONJURATION_ALLOWLIST
 from dnd5e_engine.activities.context import (
     ActivityResolutionContext,
@@ -20,9 +19,9 @@ from dnd5e_engine.activities.dice import rolled_damage_part
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import asked_level, spellcasting_ability_for
-from dnd5e_engine.combat.context import NO_SPELL, monster_context_kwargs
-from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.context import Scene, SourceFacts, context_for
 from dnd5e_engine.combat.effects import max_concentration_rounds
 from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
 from dnd5e_engine.combat.gates import has_prepared
@@ -38,13 +37,11 @@ from dnd5e_engine.combat.resources import (
 from dnd5e_engine.combat.riders import break_hide
 from dnd5e_engine.combat.roster import (
     can_take_a_reaction,
-    class_levels_of,
     feature_slugs_of,
     feature_uses_left,
     find_combatant,
     increment_feature_use,
     rage_effect,
-    scale_values_of,
     update_combatant,
 )
 from dnd5e_engine.combat.run import emit_spell_cast, fold_resolution_outcome
@@ -52,11 +49,9 @@ from dnd5e_engine.combat.saves import sync_legendary_resistance
 from dnd5e_engine.combat.targeting import (
     are_enemies,
     combatant_can_see,
-    condition_source_entity,
     id_reaches,
     may_be_thrown_at,
     range_block_ft,
-    target_distance_map,
 )
 from dnd5e_engine.events import (
     CastFailed,
@@ -328,20 +323,21 @@ def _own_feature_context(
 ) -> ActivityResolutionContext:
     """A context for what ``owner``'s feature does to ``target`` off its turn."""
     feature = get_lib_loader().get_feature(feature_id)
-    payload = hydration_payload(live)
-    return build_activity_context(
+    return context_for(
+        live,
+        ResolutionPath.FOLD_THROW_BACK,
         owner,
-        [target],
+        Scene([target]),
         rng=live.rng,
         event_emitter=resolution_emitter(live, owner),
-        **NO_SPELL,
-        effect_source=EffectSource(
-            kind="feature", id=feature_id, name=feature.name if feature is not None else feature_id
+        source=SourceFacts(
+            effect_source=EffectSource(
+                kind="feature",
+                id=feature_id,
+                name=feature.name if feature is not None else feature_id,
+            ),
+            states_own_dc=True,
         ),
-        scale_values=scale_values_of(owner),
-        class_levels=class_levels_of(owner),
-        activities_state_own_dc=True,
-        **monster_context_kwargs(live, owner, [target], payload),
     )
 
 
@@ -586,6 +582,7 @@ def _cast_as_reaction(
     spell: Spell,
     popped: PendingReaction,
     targets: list[Combatant],
+    path: ResolutionPath,
 ) -> ActivityResolutionContext:
     """Take ``reactor``'s Reaction, pay for ``spell`` (``pay_for_cast``: its
     slotless cast, else a slot) and report both; the context its activities
@@ -603,32 +600,22 @@ def _cast_as_reaction(
     emit_spell_cast(live, reactor.entity_id, spell, slot_level)
     if SpellComponent.VOCAL in spell.components:
         break_hide(live, reactor.entity_id)
-    payload = hydration_payload(live)
-    return build_activity_context(
+    return context_for(
+        live,
+        path,
         reactor,
-        targets,
+        Scene(targets),
         rng=live.rng,
         event_emitter=resolution_emitter(live, reactor),
-        slot_level=slot_level,
-        base_spell_level=spell.level,
-        spellcasting_ability=spellcasting_ability_for(reactor, spell.slug),
-        concentration=spell.concentration,
-        source_passive_effects=list(spell.passive_effects),
-        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        spell_book={},
-        passive_damage_modifiers=payload["passive_damage_modifiers"],
-        save_modifiers=payload["save_modifiers"],
-        check_modifiers=payload["check_modifiers"],
-        d20_test_penalty=payload["d20_test_penalty"],
-        # C15: is_proficient_attack left on default (True): neither Shield nor
-        # Counterspell swings a weapon.
-        target_distance_ft=target_distance_map(live, reactor.entity_id, targets),
-        attacker_grappler_id=condition_source_entity(live, reactor, "grappled"),
-        legendary_resistance_armed=payload["legendary_resistance_armed"],
-        legendary_resistances_remaining_by_entity=payload[
-            "legendary_resistances_remaining_by_entity"
-        ],
-        undead_fortitude_holds=live.undead_fortitude_holds,
+        source=SourceFacts(
+            slot_level=slot_level,
+            base_spell_level=spell.level,
+            spellcasting_ability=spellcasting_ability_for(reactor, spell.slug),
+            concentration=spell.concentration,
+            passive_effects=spell.passive_effects,
+            effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+            text_slug=spell.slug,
+        ),
     )
 
 
@@ -649,7 +636,7 @@ def _resolve_readied_spell_cast(
     if spell is None:
         return
 
-    actx = _cast_as_reaction(live, reactor, spell, popped, [reactor])
+    actx = _cast_as_reaction(live, reactor, spell, popped, [reactor], ResolutionPath.READIED_CAST)
     pre_event_count = len(live.event_log)
     if lasting_emanation(spell) is None:  # not on its caster: ``raise_emanation``
         for activity in cast_activities(spell):
@@ -795,7 +782,9 @@ def counterspelled(live: LiveCombat, current: Combatant, spell_id: str) -> bool:
 
     # Counterspell is paid for whether or not it succeeds, only the
     # INTERRUPTED spell's slot is preserved, below.
-    actx = _cast_as_reaction(live, reactor, counterspell, popped, [current])
+    actx = _cast_as_reaction(
+        live, reactor, counterspell, popped, [current], ResolutionPath.REACTION_CAST
+    )
     pre_event_count = len(live.event_log)
     resolve_activity(save_activity, actx, weapon=None)
     sync_legendary_resistance(live, pre_event_count)

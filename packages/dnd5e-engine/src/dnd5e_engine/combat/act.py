@@ -337,8 +337,9 @@ class ResolutionPath(StrEnum):
     REACTION_CAST = "reaction_cast"  # Counterspell, readied or chosen
     READIED_CAST = "readied_cast"  # a Reaction spell on its caster (Shield), readied or chosen
     FOLD_AREA_HARM = "fold_area_harm"
-    FOLD_THROW_BACK = "fold_throw_back"
+    FOLD_THROW_BACK = "fold_throw_back"  # what a feature does when its bearer is damaged
     FOLD_REPEATED_HURT = "fold_repeated_hurt"
+    PLAIN_DAMAGE = "plain_damage"  # damage that no attack, spell or activity deals
     OUTSIDE = "outside"
 
 
@@ -443,6 +444,23 @@ class Difference(StrEnum):
     NO_COUNTERSPELL_WINDOW = "no_counterspell_window"
     NO_COVER_OR_SIGHT = "no_cover_or_sight"
     NO_MAGIC_RESISTANCE = "no_magic_resistance"
+    # Nothing that only an attack roll reads of its targets and its maker: marks, wards,
+    # duplicates, Dodge, Help, Pack Tactics, Vex, Sap, a foe in reach.
+    NO_ATTACK_ROLL_FACTS = "no_attack_roll_facts"
+    # The Grappler feat gives no Advantage.
+    NO_GRAPPLER = "no_grappler"
+    # No ``@scale`` or class level for a formula to read.
+    NO_CLASS_NUMBERS = "no_class_numbers"
+    # A transformed or summoned actor keeps its own numbers, not its stat block's.
+    NO_FORM_NUMBERS = "no_form_numbers"
+    # No level for a summon stat block that was seated with no summoner.
+    NO_SUMMON_LEVEL = "no_summon_level"
+    # An attack knocks a creature out only when its maker chose to.
+    NO_UNASKED_KNOCK_OUT = "no_unasked_knock_out"
+    # The text of the spell settles no target's save before it is rolled.
+    NO_SETTLED_SAVES = "no_settled_saves"
+    # No Reaction answers the damage.
+    NO_DAMAGE_REACTION = "no_damage_reaction"
 
 
 #: Each cell is behaviour kept until a change of play ends it, or it is found right by the rules;
@@ -454,6 +472,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.SPELLCAST_BEFORE_SHIELD,
                 Difference.NO_SUNLIGHT_SENSITIVITY,
                 Difference.NO_READIED_SHIELD,
+                Difference.NO_FORM_NUMBERS,
+                Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
         ResolutionPath.ITEM_CAST: frozenset(
@@ -466,6 +486,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_HIDE_BREAK,
                 Difference.FOLD_WITHOUT_THE_SPELL,
+                Difference.NO_FORM_NUMBERS,
+                Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
         ResolutionPath.BEAST_FORM_ACTION: frozenset(
@@ -473,6 +495,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_SUNLIGHT_SENSITIVITY,
                 Difference.NO_RECHARGE_GATE,
                 Difference.NO_STAT_BLOCK_EXTRAS,
+                Difference.NO_SUMMON_LEVEL,
+                Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
         ResolutionPath.CONSTRUCT_ATTACK: frozenset(
@@ -480,6 +504,9 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_CHOSEN_SHIELD,
                 Difference.NO_FOLD,
                 Difference.HIDE_BREAKS_IN_THE_WRAPPER,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_GRAPPLER,
+                Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
         ResolutionPath.MONSTER_ATTACK: frozenset(
@@ -487,6 +514,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_OWN_EFFECTS,
                 Difference.HIDE_ALWAYS_BREAKS,
                 Difference.LINKS_ONLY_FOLD,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_GRAPPLER,
             }
         ),
         ResolutionPath.MONSTER_CAST: frozenset(
@@ -498,6 +527,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_TIME_LIMIT,
                 Difference.NO_HIDE_BREAK,
                 Difference.SLICE_HOLDS_THE_CAST,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_UNASKED_KNOCK_OUT,
             }
         ),
         ResolutionPath.WEAPON_OPPORTUNITY_ATTACK: frozenset(
@@ -515,6 +546,8 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,
                 Difference.NO_FOLD,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_SETTLED_SAVES,
             }
         ),
         ResolutionPath.READIED_CAST: frozenset(
@@ -524,11 +557,27 @@ PATH_DIFFERENCES: Final[Mapping[ResolutionPath, frozenset[Difference]]] = Mappin
                 Difference.HIDE_BREAKS_BEFORE_THE_RESOLUTION,
                 Difference.NO_COUNTERSPELL_WINDOW,
                 Difference.NO_COVER_OR_SIGHT,
+                Difference.NO_ATTACK_ROLL_FACTS,
+                Difference.NO_GRAPPLER,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_UNASKED_KNOCK_OUT,
+                Difference.NO_SETTLED_SAVES,
             }
         ),
-        ResolutionPath.FOLD_AREA_HARM: frozenset(),
+        ResolutionPath.FOLD_AREA_HARM: frozenset(
+            {Difference.NO_CLASS_NUMBERS, Difference.NO_SETTLED_SAVES}
+        ),
         ResolutionPath.FOLD_THROW_BACK: frozenset(),
-        ResolutionPath.FOLD_REPEATED_HURT: frozenset({Difference.NO_MAGIC_RESISTANCE}),
+        ResolutionPath.FOLD_REPEATED_HURT: frozenset(
+            {
+                Difference.NO_MAGIC_RESISTANCE,
+                Difference.NO_CLASS_NUMBERS,
+                Difference.NO_FORM_NUMBERS,
+            }
+        ),
+        ResolutionPath.PLAIN_DAMAGE: frozenset(
+            {Difference.NO_DAMAGE_REACTION, Difference.NO_FORM_NUMBERS}
+        ),
         ResolutionPath.OUTSIDE: frozenset(),
     }
 )

@@ -25,7 +25,6 @@ from dnd5e_srd_data.schema.item import Weapon
 from dnd5e_srd_data.schema.monster import ActionSave, Monster, MonsterAction, MonsterActionKind
 from dnd5e_srd_data.schema.spell import Spell, SpellRangeUnits
 
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.effects import WARDED_CONDITIONS, is_condition_immune
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
@@ -63,11 +62,11 @@ from dnd5e_engine.areas import (
     is_harmful,
     select_affected,
 )
-from dnd5e_engine.combat.context import NO_SPELL, monster_context_kwargs
+from dnd5e_engine.combat.act import ResolutionPath
+from dnd5e_engine.combat.context import Scene, SourceFacts, Swing, context_for
 from dnd5e_engine.combat.effect_projection import (
     hydration_payload,
     is_warded,
-    saves_settled_by_text,
 )
 from dnd5e_engine.combat.effects import SIZES, SPARED_FROM_FLAG
 from dnd5e_engine.combat.event_folding import emit_event
@@ -78,7 +77,6 @@ from dnd5e_engine.combat.roster import (
     fell,
     find_combatant,
     origin_entity,
-    own_attack_magnitudes_of,
     size_of,
 )
 from dnd5e_engine.combat.targeting import (
@@ -1079,7 +1077,7 @@ def monster_attack_context(
     live: LiveCombat,
     actor: Combatant,
     target_list: list[Combatant],
-    payload: dict[str, Any],
+    payload: dict[str, Any] | None = None,
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
@@ -1090,26 +1088,19 @@ def monster_attack_context(
 
     A creature with a stat block rolls with that block's numbers
     (``own_attack_magnitudes_of``). Without one, the uniform magnitudes (save
-    DC = 8 + attack_bonus, mod = attack_bonus) are reproduced by
-    ``build_activity_context``'s ``entity_type == "Monster"`` branch.
-    No per-call slot/spell parameters apply to a mundane monster attack. SRD
-    5.2 §Weapon Proficiency — "A monster is proficient with any weapon in its
-    stat block": left on the default (True) — a monster's
-    ``Combatant.weapon_proficiencies`` is never explicitly set (the unset
-    sentinel), so it would resolve to True via ``is_proficient_with_weapon``
-    anyway; the SRD rule makes the gate a no-op for every monster."""
-    return build_activity_context(
+    DC = 8 + attack_bonus, mod = attack_bonus) are reproduced by the builder's
+    ``entity_type == "Monster"`` branch. SRD 5.2 §Weapon Proficiency: "A
+    monster is proficient with any weapon in its stat block"."""
+    return context_for(
+        live,
+        ResolutionPath.MONSTER_ATTACK,
         actor,
-        target_list,
+        Scene(target_list, cover_origin=cover_origin),
         rng=rng,
         event_emitter=event_emitter,
-        **NO_SPELL,
-        is_opportunity_attack=is_opportunity_attack,
-        knock_out_ids=knocked_out_unasked(live, actor, target_list),
-        **(
-            monster_context_kwargs(live, actor, target_list, payload, origin_cell=cover_origin)
-            | {"stat_block_magnitudes": own_attack_magnitudes_of(live, actor)}
-        ),
+        source=SourceFacts(own_numbers=True),
+        swing=Swing(opportunity=is_opportunity_attack),
+        payload=payload,
     )
 
 
@@ -1150,23 +1141,25 @@ def monster_cast_context(
 ) -> ActivityResolutionContext:
     """The context a stat-block spellcast's activities resolve in
     (``_resolve_monster_cast``)."""
-    return build_activity_context(
+    return context_for(
+        live,
+        ResolutionPath.MONSTER_CAST,
         current,
-        target_list,
+        Scene(target_list, cover_origin=cover_origin),
         rng=rng,
         event_emitter=event_emitter,
-        slot_level=monster_cast_level(activity, spell),
-        base_spell_level=spell.level,
-        spellcasting_ability=activity.spell.ability or current.spellcasting_ability,
-        concentration=spell.concentration,
-        source_passive_effects=list(spell.passive_effects),
-        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        settled_saves=saves_settled_by_text(
-            live, current, spell.slug, target_list, payload["save_modifiers"]
+        source=SourceFacts(
+            slot_level=monster_cast_level(activity, spell),
+            base_spell_level=spell.level,
+            spellcasting_ability=activity.spell.ability or current.spellcasting_ability,
+            concentration=spell.concentration,
+            passive_effects=spell.passive_effects,
+            spell_book=build_cast_spell_book(spell.activities),
+            effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+            text_slug=spell.slug,
+            damage_type_choices=damage_by_alignment(spell, evil=_is_evil(live, current)),
         ),
-        spell_book=build_cast_spell_book(spell.activities),
-        damage_type_choices=damage_by_alignment(spell, evil=_is_evil(live, current)),
-        **monster_context_kwargs(live, current, target_list, payload, origin_cell=cover_origin),
+        payload=payload,
     )
 
 
@@ -1298,23 +1291,6 @@ def use_is_in_reach(use: Use) -> bool:
 def _multiattack_of(monster: Monster) -> Multiattack | None:
     action = next((a for a in monster.actions if a.slug == MULTIATTACK_SLUG), None)
     return read_multiattack(monster, action) if action is not None else None
-
-
-def knocked_out_unasked(
-    live: LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
-) -> frozenset[str]:
-    """Whom an attack that the engine decides by itself knocks out if it can: a hostile
-    treated like a character, attacked from the party's side. One immune to Unconscious
-    would only stay up at 1 Hit Point."""
-    if attacker.entity_id not in live.party_ids:
-        return frozenset()
-    return frozenset(
-        target.entity_id
-        for target in targets
-        if target.like_a_character
-        and target.entity_id in live.encounter_ids
-        and not is_condition_immune(target, "unconscious")
-    )
 
 
 def build_cast_spell_book(activities: Sequence[Any]) -> dict[str, Spell]:

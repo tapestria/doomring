@@ -8,7 +8,6 @@ from dataclasses import replace
 
 from dnd5e_srd_data.schema.item import WeaponProperty
 
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.aiming import (
@@ -31,7 +30,14 @@ from dnd5e_engine.combat.aiming import (
 from dnd5e_engine.combat.area_aiming import area_cover_origin
 from dnd5e_engine.combat.brutal_strike import brutal_strike_dice
 from dnd5e_engine.combat.conjurations import conjuration_carrier, repeated_construct
-from dnd5e_engine.combat.context import enchanted_weapon, pc_attack_context_kwargs
+from dnd5e_engine.combat.context import (
+    Scene,
+    SourceFacts,
+    Swing,
+    context_for,
+    enchanted_weapon,
+    path_of,
+)
 from dnd5e_engine.combat.economy import (
     ActionCost,
     attack_action_is_spent,
@@ -43,7 +49,7 @@ from dnd5e_engine.combat.economy import (
     grant_action_surge,
     grant_flurry_strikes,
 )
-from dnd5e_engine.combat.effect_projection import hydration_payload, saves_settled_by_text
+from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import (
     max_concentration_rounds,
     own_way_out,
@@ -149,7 +155,6 @@ from dnd5e_engine.combat.roster import (
     find_combatant,
     imbued_with,
     increment_feature_use,
-    own_attack_magnitudes_of,
     rage_effect,
     update_combatant,
 )
@@ -660,9 +665,6 @@ async def resolve_player_intent(
     # Magic Missile trigger — needed for the carve-out injection below.
     shielded_vs_magic_missile = drain_pre_resolution_reactions(live, current, intent, targets)
 
-    # The orchestrator already owns the per-entity passive sidecars; project
-    # them once and hand the two dicts ``build_activity_context`` needs in
-    # (it stays pure — no orchestrator import, no double-compute).
     payload = hydration_payload(live)
 
     # SRD Shield — *"...and you take no damage from Magic Missile."* Inject
@@ -706,7 +708,7 @@ async def resolve_player_intent(
             if cleave_available
             else None
         )
-        # Every PER-TARGET sidecar is built
+        # ``Scene`` builds every PER-TARGET sidecar
         # over the primary targets PLUS the cleave candidate, so the chained
         # roll sees the candidate's own full SRD geometry (visibility, cover,
         # distance, range tier, Dodge, Help, Vex) through the same
@@ -732,115 +734,103 @@ async def resolve_player_intent(
         )
         casting = spell_and_level(intent, activities, cast_spell)
         source = cast_spell or spell_from_item(intent)
-        actx = build_activity_context(
+        actx = context_for(
+            live,
+            path_of(intent),
             current,
-            targets,
-            rng=live.rng,
-            event_emitter=resolution_emitter(live, current),
-            slot_level=intent.slot_level,
-            base_spell_level=cast_spell.level if cast_spell is not None else None,
-            spellcasting_ability=spellcasting_ability,
-            concentration=cast_spell.concentration if cast_spell is not None else False,
-            source_passive_effects=resolved.source_passive_effects,
-            effect_source=resolved.effect_source,
-            settled_saves=saves_settled_by_text(
-                live,
-                current,
-                source.slug if source is not None else intent.item_id or "",
+            Scene(
                 targets,
-                payload["save_modifiers"],
-            ),
-            activity_source_id=intent.weapon_id or intent.stat_block_action_id,
-            # ``spell_book`` is the Foundry-uuid → Spell map a ``CastActivity``
-            # delegates through (scroll/wand casting a referenced spell) — the
-            # real uuid→Spell resolution over THIS invocation's own resolved
-            # activities. A miss is not silent: ``resolve_cast``
-            # (activities/cast.py) logs ``cast_spell_unresolved uuid=...`` at
-            # WARNING and returns.
-            spell_book=build_cast_spell_book(activities),
-            # SRD §Casting a Spell at a Higher Level — a charges_to_spend
-            # ``use_item`` upcast forces the delegated cast to the level the
-            # extra charges paid for; ``None`` (the common case) lets
-            # ``resolve_cast`` fall through to the wrapper's own/base level.
-            cast_level_override=item_cast_level_override(intent),
-            # SRD 5.2 Bardic Inspiration: the die THIS attack asks to redeem
-            # (``PlayerIntent.redeem_granted_die``), sized from the granting
-            # bard now — ``None`` for every non-attack intent and an attack
-            # that asks for none.
-            granted_die=redeemed_die(live, current, intent),
-            potent_cantrip=(
-                cast_spell is not None
-                and cast_spell.level == 0
-                and POTENT_CANTRIP in feature_slugs_of(current)
-            ),
-            # A feature's or an item's save activity states its own DC; the
-            # caster's spell DC is a spell's (and an item cast's) alone.
-            activities_state_own_dc=bool(intent.feature_id) or intent.intent_type == "use_item",
-            item_user_abilities=resolved.item_user_abilities,
-            item_spell_modifier=resolved.item_spell_modifier,
-            item_uses_remaining=item_uses_remaining,
-            # SRD 5.2 Light: the extra attack adds no positive ability modifier —
-            # unless Two-Weapon Fighting: "you can add your ability modifier to
-            # the damage of that attack if you aren't already adding it".
-            suppress_positive_ability_damage_mod=(
-                funding == "light_offhand" and "two-weapon-fighting" not in current.fighting_styles
-            ),
-            # SRD 5.2 Versatile property — see
-            # ``use_versatile_damage`` computation above.
-            use_versatile_damage=use_versatile_damage,
-            # SRD 5.2 §Weapon Mastery — Cleave: see the
-            # ``cleave_available`` / ``cleave_candidate`` computation above.
-            # The monster site does not thread these: a monster attack
-            # carries no ``Weapon``, so it can never cleave today.
-            cleave_available=cleave_available,
-            cleave_candidate=cleave_candidate,
-            # SRD 5.2 Lay on Hands — the ``@scaling`` token this resolution's
-            # formulas see: the pool points drawn, set only when the resolved
-            # feature activity scales its own-pool cost by amount.
-            scaling_value=(
-                feature_invocation.scaling_value if feature_invocation is not None else None
-            ),
-            conjuration=conjuration_carrier(live, current, intent),
-            # A stat-block command (C21) rolls at the stat block's
-            # own scores and Proficiency Bonus.
-            stat_block_magnitudes=(
-                own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
-            ),
-            # SRD 5.2 Knocking Out a Creature — the attacker's choice, for its
-            # own ``attack`` only (``reject_knock_out_not_melee`` vetted it).
-            knock_out=intent.knock_out and intent.intent_type == "attack",
-            knock_out_exempt_ids=frozenset(live.summons),
-            # A character has no alignment here: ``damage_type`` "necrotic" says
-            # that an evil one casts Spirit Guardians.
-            damage_type_choices=(
-                feature_damage_type_choices(current, intent, feature_invocation)
-                | chosen_spell_damage(intent)
-                | damage_by_alignment(
-                    casting[0] if casting else None, evil=intent.damage_type == "necrotic"
-                )
-            ),
-            healing_minimums=feature_healing_minimums(intent, feature_invocation),
-            # "Each time you hit with it, you cause it to deal its normal damage
-            # type or Radiant damage", chosen with the attack.
-            weapon_damage_type=(
-                "radiant"
-                if intent.damage_type == "radiant"
-                and imbued_with(live, current.entity_id, resolved.fetched_weapon)
-                else None
-            ),
-            **pc_attack_context_kwargs(
-                live,
-                current,
-                geometry_targets,
-                base_weapon=resolved.fetched_weapon,
-                weapon=fetched_weapon,
-                payload=payload,
-                # SRD 5.2 §Cover — an area of effect measures cover from its
-                # point of origin, which for a target-origin template is NOT the
-                # caster's cell. ``None`` for every non-AoE cast/attack ⇒ the
-                # caster's cell.
+                cleave_candidate=cleave_candidate,
+                # SRD 5.2 §Cover: an area of effect measures cover from its point of
+                # origin, which for a target-origin template is NOT the caster's cell.
                 cover_origin=area_cover_origin(live, current.entity_id, intent, activities),
             ),
+            rng=live.rng,
+            event_emitter=resolution_emitter(live, current),
+            source=SourceFacts(
+                slot_level=intent.slot_level,
+                base_spell_level=cast_spell.level if cast_spell is not None else None,
+                spellcasting_ability=spellcasting_ability,
+                concentration=cast_spell.concentration if cast_spell is not None else False,
+                passive_effects=resolved.source_passive_effects,
+                effect_source=resolved.effect_source,
+                text_slug=source.slug if source is not None else intent.item_id or "",
+                # A stat-block command (C21) rolls at the stat block's own numbers.
+                own_numbers=bool(intent.stat_block_action_id),
+                activity_source_id=intent.weapon_id or intent.stat_block_action_id,
+                # ``spell_book`` is the Foundry-uuid → Spell map a ``CastActivity``
+                # delegates through (scroll/wand casting a referenced spell) — the
+                # real uuid→Spell resolution over THIS invocation's own resolved
+                # activities. A miss is not silent: ``resolve_cast``
+                # (activities/cast.py) logs ``cast_spell_unresolved uuid=...`` at
+                # WARNING and returns.
+                spell_book=build_cast_spell_book(activities),
+                # SRD §Casting a Spell at a Higher Level — a charges_to_spend
+                # ``use_item`` upcast forces the delegated cast to the level the
+                # extra charges paid for; ``None`` (the common case) lets
+                # ``resolve_cast`` fall through to the wrapper's own/base level.
+                cast_level_override=item_cast_level_override(intent),
+                potent_cantrip=(
+                    cast_spell is not None
+                    and cast_spell.level == 0
+                    and POTENT_CANTRIP in feature_slugs_of(current)
+                ),
+                # A feature's or an item's save activity states its own DC; the
+                # caster's spell DC is a spell's (and an item cast's) alone.
+                states_own_dc=bool(intent.feature_id) or intent.intent_type == "use_item",
+                item_user_abilities=resolved.item_user_abilities,
+                item_spell_modifier=resolved.item_spell_modifier,
+                item_uses_remaining=item_uses_remaining,
+                # SRD 5.2 Lay on Hands — the ``@scaling`` token this resolution's
+                # formulas see: the pool points drawn, set only when the resolved
+                # feature activity scales its own-pool cost by amount.
+                scaling_value=(
+                    feature_invocation.scaling_value if feature_invocation is not None else None
+                ),
+                conjuration=conjuration_carrier(live, current, intent),
+                # A character has no alignment here: ``damage_type`` "necrotic" says
+                # that an evil one casts Spirit Guardians.
+                damage_type_choices=(
+                    feature_damage_type_choices(current, intent, feature_invocation)
+                    | chosen_spell_damage(intent)
+                    | damage_by_alignment(
+                        casting[0] if casting else None, evil=intent.damage_type == "necrotic"
+                    )
+                ),
+                healing_minimums=feature_healing_minimums(intent, feature_invocation),
+            ),
+            swing=Swing(
+                weapon=fetched_weapon,
+                base_weapon=resolved.fetched_weapon,
+                # SRD 5.2 Knocking Out a Creature — the attacker's choice, for its
+                # own ``attack`` only (``reject_knock_out_not_melee`` vetted it).
+                knock_out=intent.knock_out and intent.intent_type == "attack",
+                # "Each time you hit with it, you cause it to deal its normal damage
+                # type or Radiant damage", chosen with the attack.
+                weapon_damage_type=(
+                    "radiant"
+                    if intent.damage_type == "radiant"
+                    and imbued_with(live, current.entity_id, resolved.fetched_weapon)
+                    else None
+                ),
+                use_versatile_damage=use_versatile_damage,
+                # SRD 5.2 Light: the extra attack adds no positive ability modifier —
+                # unless Two-Weapon Fighting: "you can add your ability modifier to
+                # the damage of that attack if you aren't already adding it".
+                suppress_positive_ability_damage_mod=(
+                    funding == "light_offhand"
+                    and "two-weapon-fighting" not in current.fighting_styles
+                ),
+                # SRD 5.2 §Weapon Mastery — Cleave: see ``cleave_available`` above.
+                # A monster attack carries no ``Weapon``, so it never cleaves.
+                cleave_available=cleave_available,
+                # SRD 5.2 Bardic Inspiration: the die THIS attack asks to redeem
+                # (``PlayerIntent.redeem_granted_die``), sized from the granting
+                # bard now — ``None`` for every non-attack intent and an attack
+                # that asks for none.
+                granted_die=redeemed_die(live, current, intent),
+            ),
+            payload=payload,
         )
         followed = hit_followed(live, actor_id, intent, cast_spell)
         actx = replace(

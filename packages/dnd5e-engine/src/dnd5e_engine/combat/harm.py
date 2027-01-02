@@ -7,11 +7,10 @@ from typing import Any, Final
 from dnd5e_srd_data.schema.spell import SpellEnding
 
 from dnd5e_engine.activities.apply import apply_damage
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import is_condition_immune
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.conjurations import end_polymorph_on_depletion, end_wild_shape
-from dnd5e_engine.combat.context import NO_SPELL
-from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.context import Scene, context_for
 from dnd5e_engine.combat.effects import (
     ENDS_ON_DAMAGE_FLAG,
     death_ward_on,
@@ -618,19 +617,16 @@ def deal_plain_damage(
     live: LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
 ) -> None:
     """Damage that no attack, spell or activity deals."""
-    payload = hydration_payload(live)
     apply_damage(
         target,
         {damage_type: amount},
-        build_activity_context(
+        context_for(
+            live,
+            ResolutionPath.PLAIN_DAMAGE,
             target,
-            [target],
+            Scene([target]),
             rng=live.rng,
             event_emitter=lambda event: emit_event(live, event),
-            **NO_SPELL,
-            passive_damage_modifiers=payload["passive_damage_modifiers"],
-            save_modifiers=payload["save_modifiers"],
-            undead_fortitude_holds=live.undead_fortitude_holds,
         ),
         source_id=source_id,
     )

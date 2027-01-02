@@ -11,7 +11,6 @@ from dnd5e_srd_data.schema.common import SaveActivity
 from dnd5e_srd_data.schema.monster import ActionCondition, CreatureSize, MonsterAction
 from dnd5e_srd_data.schema.spell import Spell, SpellDurationUnits, SpellEnding
 
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.effects import (
     effect_id_from_name,
@@ -22,11 +21,12 @@ from dnd5e_engine.activities.effects import (
     spoils_next_attack,
 )
 from dnd5e_engine.activities.save import deal_failed_save_damage, spell_save_dc
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.brutal_strike import STAGGERED, SUNDERED
+from dnd5e_engine.combat.context import Scene, SourceFacts, context_for
 from dnd5e_engine.combat.effect_projection import (
     avoided_with_advantage,
     hp_max_raise,
-    hydration_payload,
     is_warded,
 )
 from dnd5e_engine.combat.event_folding import emit_event, known_effect, resolution_emitter
@@ -1192,28 +1192,18 @@ def _hurt_again(
 ) -> None:
     """The damage a repeated save deals on a failure (SRD 5.2 Weird, Phantasmal Killer),
     as strong as the slot the spell was cast with."""
-    from dnd5e_engine.combat.reactions import damage_reaction_for  # cycle
-
     caster = find_combatant(live, spec["caster_id"])
     spell = get_lib_loader().get_spell(spec["spell_id"])
     if caster is None or spell is None:  # pragma: no cover - both held as the spell began
         return
-    payload = hydration_payload(live)
-    ctx = build_activity_context(
+    ctx = context_for(
+        live,
+        ResolutionPath.FOLD_REPEATED_HURT,
         caster,
-        [target],
+        Scene([target]),
         rng=live.rng,
         event_emitter=resolution_emitter(live, caster),
-        slot_level=spec["slot_level"],
-        base_spell_level=spell.level,
-        spellcasting_ability=None,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
-        passive_damage_modifiers=payload["passive_damage_modifiers"],
-        save_modifiers=payload["save_modifiers"],
-        undead_fortitude_holds=live.undead_fortitude_holds,
-        damage_reaction=damage_reaction_for(live, caster),
+        source=SourceFacts(slot_level=spec["slot_level"], base_spell_level=spell.level),
     )
     [activity] = [a for a in spell.activities if a.id == activity_id]
     deal_failed_save_damage(cast(SaveActivity, activity), ctx)

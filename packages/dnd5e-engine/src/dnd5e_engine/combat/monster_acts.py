@@ -18,7 +18,7 @@ from dnd5e_srd_data.schema.monster import (
 )
 from dnd5e_srd_data.schema.spell import Spell
 
-from dnd5e_engine.activities.build_context import build_activity_context, spell_attack_magnitudes
+from dnd5e_engine.activities.build_context import spell_attack_magnitudes
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, construct_attack_activity
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.dice import roll_damage_part
@@ -26,10 +26,11 @@ from dnd5e_engine.activities.monster_actions import other_damage, resolved_activ
 from dnd5e_engine.activities.monster_choice import WeighedAct, best_act, turn_damage
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import AreaAim, AreaTemplate
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import is_dying
 from dnd5e_engine.combat.area_aiming import spell_harms_later
 from dnd5e_engine.combat.conjurations import construct_spellcasting_ability
-from dnd5e_engine.combat.context import monster_context_kwargs
+from dnd5e_engine.combat.context import Scene, SourceFacts, context_for
 from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import record_effect_lifecycle_links
 from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
@@ -83,7 +84,6 @@ from dnd5e_engine.combat.targeting import (
     id_reaches,
     range_block_ft,
     spares_turned,
-    target_cover_map,
 )
 from dnd5e_engine.combat.turn_log import current_turn_events
 from dnd5e_engine.events import (
@@ -545,8 +545,7 @@ def resolve_monster_attack_activities(
 ) -> int:
     """Resolve a monster's own attack/save ``Activity`` list against
     ``target_list``, until nobody of it is up, and return how many of ``parts``
-    that took: Shield drain, ``build_activity_context`` (via
-    ``monster_context_kwargs``), the ``resolve_activity`` loop,
+    that took: Shield drain, ``monster_attack_context``, the ``resolve_activity`` loop,
     Help/Vex/Sap grant consumption, the Hide break
     clause, and the effect-lifecycle links — the ONE
     resolution sequence shared by the mundane monster-attack branch of
@@ -580,15 +579,10 @@ def resolve_monster_attack_activities(
     pre_event_count = len(live.event_log)
 
     def context(targets: list[Combatant]) -> ActivityResolutionContext:
-        # The orchestrator owns the per-entity passive sidecars; project them
-        # and hand the two dicts ``build_activity_context`` needs in (it
-        # stays pure — no orchestrator import, no double-compute). Mirrors the
-        # PC site.
         actx = monster_attack_context(
             live,
             actor,
             targets,
-            hydration_payload(live),
             rng=live.rng,
             event_emitter=resolution_emitter(live, actor),
             is_opportunity_attack=is_opportunity_attack,
@@ -783,29 +777,19 @@ def resolve_construct_attack(
     target_list = [target]
     ability = construct_spellcasting_ability(owner, construct.spell_id)
     attack_bonus, modifier = spell_attack_magnitudes(owner, ability)
-    payload = hydration_payload(live)
     pre_event_count = len(live.event_log)
-    target_cell = live.actor_zone.get(target.entity_id)
-    distance = live.topology.distance_ft(construct.cell, target_cell) if target_cell else None
-    geometry = {
-        "target_cover": target_cover_map(
-            live, owner.entity_id, target_list, origin_cell=construct.cell
-        ),
-        "target_distance_ft": {} if distance is None else {target.entity_id: distance},
-    }
-    actx = build_activity_context(
+    actx = context_for(
+        live,
+        ResolutionPath.CONSTRUCT_ATTACK,
         owner,
-        target_list,
+        Scene(target_list, cover_origin=construct.cell, distance_origin=construct.cell),
         rng=live.rng,
         event_emitter=resolution_emitter(live, owner),
-        slot_level=construct.slot_level,
-        base_spell_level=spec.base_level,
-        spellcasting_ability=ability,
-        concentration=False,
-        source_passive_effects=[],
-        spell_book={},
-        active_effects=tuple(live.active_effects.get(owner.entity_id, [])),
-        **(monster_context_kwargs(live, owner, target_list, payload) | geometry),
+        source=SourceFacts(
+            slot_level=construct.slot_level,
+            base_spell_level=spec.base_level,
+            spellcasting_ability=ability,
+        ),
     )
     resolve_activity(
         construct_attack_activity(

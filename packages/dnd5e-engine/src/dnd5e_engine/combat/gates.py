@@ -11,7 +11,6 @@ from dnd5e_srd_data.schema.item import Weapon, WeaponProperty
 from dnd5e_srd_data.schema.spell import CastingTimeUnit, Spell
 
 from dnd5e_engine.activities.attack import can_take_strength, is_monk_weapon
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import CONJURATION_ALLOWLIST, CONSTRUCTS, wild_shape_tier
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.combat.aiming import (
@@ -34,7 +33,14 @@ from dnd5e_engine.combat.conjurations import (
     summon_placement,
     validated_beast_form,
 )
-from dnd5e_engine.combat.context import NO_SPELL, enchanted_weapon, pc_attack_context_kwargs
+from dnd5e_engine.combat.context import (
+    Scene,
+    SourceFacts,
+    Swing,
+    context_for,
+    enchanted_weapon,
+    path_of,
+)
 from dnd5e_engine.combat.economy import (
     ACTION_SURGE,
     UNARMED_OPTIONS,
@@ -44,7 +50,6 @@ from dnd5e_engine.combat.economy import (
     extra_action_funds,
     replaces_an_attack,
 )
-from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.features import (
     FONT_OF_MAGIC,
@@ -97,7 +102,6 @@ from dnd5e_engine.combat.roster import (
     feature_use_spent,
     find_combatant,
     is_wild_shaped,
-    own_attack_magnitudes_of,
     rage_effect,
     scale_values_of,
     transform_of,
@@ -1078,28 +1082,25 @@ def unresolvable_formula_failure(
     casts_spell = request.intent_type == "cast_spell"
     resolved = resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
-    # Only an active effect can give a bonus that the engine can't read.
-    payload = hydration_payload(live) if any(live.active_effects.values()) else {}
     error = formula_error(
-        lambda: build_activity_context(
+        lambda: context_for(
+            live,
+            path_of(request),
             current,
-            [],
+            Scene([]),
             **scratch_context_args(),
-            slot_level=intent.slot_level,
-            base_spell_level=spell.level if spell is not None else None,
-            spellcasting_ability=resolved.spellcasting_ability,
-            concentration=False,
-            source_passive_effects=resolved.source_passive_effects,
-            spell_book=build_cast_spell_book(resolved.activities),
-            passive_damage_modifiers=payload.get("passive_damage_modifiers", {}),
-            save_modifiers=payload.get("save_modifiers", {}),
-            scale_values=scale_values_of(current),
-            class_levels=class_levels_of(current),
-            cast_level_override=item_cast_level_override(intent),
-            activities_state_own_dc=not casts_spell,
-            item_user_abilities=resolved.item_user_abilities,
-            item_spell_modifier=resolved.item_spell_modifier,
-            item_uses_remaining=remaining_item_uses(live, current.entity_id, intent),
+            source=SourceFacts(
+                slot_level=intent.slot_level,
+                base_spell_level=spell.level if spell is not None else None,
+                spellcasting_ability=resolved.spellcasting_ability,
+                passive_effects=resolved.source_passive_effects,
+                spell_book=build_cast_spell_book(resolved.activities),
+                cast_level_override=item_cast_level_override(intent),
+                states_own_dc=not casts_spell,
+                item_user_abilities=resolved.item_user_abilities,
+                item_spell_modifier=resolved.item_spell_modifier,
+                item_uses_remaining=remaining_item_uses(live, current.entity_id, intent),
+            ),
         ),
         resolved.activities,
     )
@@ -1134,22 +1135,14 @@ def unreadable_bonus_failure(
     )
     weapon = enchanted_weapon(live, current, resolved.fetched_weapon)
     error = formula_error(
-        lambda: build_activity_context(
+        lambda: context_for(
+            live,
+            path_of(intent),
             current,
-            [],
+            Scene([]),
             **scratch_context_args(),
-            **NO_SPELL,
-            stat_block_magnitudes=(
-                own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
-            ),
-            **pc_attack_context_kwargs(
-                live,
-                current,
-                [],
-                base_weapon=resolved.fetched_weapon,
-                weapon=weapon,
-                payload=hydration_payload(live),
-            ),
+            source=SourceFacts(own_numbers=bool(intent.stat_block_action_id)),
+            swing=Swing(weapon=weapon, base_weapon=resolved.fetched_weapon),
         ),
         resolved.activities,
         weapon,

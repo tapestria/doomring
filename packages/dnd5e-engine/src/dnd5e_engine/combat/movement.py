@@ -14,11 +14,11 @@ from dnd5e_srd_data.schema.item import Weapon, WeaponProperty
 from dnd5e_srd_data.schema.monster import Monster, MonsterAction
 
 from dnd5e_engine.activities.attack import expected_weapon_damage
-from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.monster_actions import resolved_activities
 from dnd5e_engine.activities.resolver import resolve_activity
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import (
     as_wielded,
     companion_cell,
@@ -26,7 +26,13 @@ from dnd5e_engine.combat.aiming import (
     teleport_of,
 )
 from dnd5e_engine.combat.brutal_strike import OFF_BALANCE
-from dnd5e_engine.combat.context import NO_SPELL, enchanted_weapon, pc_attack_context_kwargs
+from dnd5e_engine.combat.context import (
+    Scene,
+    SourceFacts,
+    Swing,
+    context_for,
+    enchanted_weapon,
+)
 from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import own_way_out
 from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
@@ -34,7 +40,6 @@ from dnd5e_engine.combat.intents import PlayerIntent
 from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.monster_planning import (
     formula_error,
-    knocked_out_unasked,
     monster_act_refused,
     monster_is_fleeing,
     refuse_act,
@@ -1001,24 +1006,16 @@ def _weapon_opportunity_attack_context(
 ) -> ActivityResolutionContext:
     """The context a character's opportunity attack with ``weapon``
     (``attack.weapon``, enchanted) resolves in."""
-    targets = [mover]
-    kwargs = pc_attack_context_kwargs(
-        live, reactor, targets, base_weapon=attack.weapon, weapon=weapon, payload=payload
-    )
-    # A melee attack on a creature still inside its reach (``_opportunity_attackers``
-    # checked it) is never beyond a normal range, even an Unarmed Strike reaching
-    # ``reach_ft``.
-    kwargs["target_beyond_normal_range"] = {}
-    return build_activity_context(
+    return context_for(
+        live,
+        ResolutionPath.WEAPON_OPPORTUNITY_ATTACK,
         reactor,
-        targets,
+        Scene([mover]),
         rng=rng,
         event_emitter=event_emitter,
-        **NO_SPELL,
-        is_opportunity_attack=True,
-        activity_source_id=attack.source_id,
-        knock_out_ids=knocked_out_unasked(live, reactor, targets),
-        **kwargs,
+        source=SourceFacts(activity_source_id=attack.source_id),
+        swing=Swing(weapon=weapon, base_weapon=attack.weapon, opportunity=True),
+        payload=payload,
     )
 
 

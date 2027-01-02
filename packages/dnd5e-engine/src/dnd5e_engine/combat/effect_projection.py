@@ -12,7 +12,6 @@ from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 from dnd5e_engine.activities.actor_stats import (
     ABILITY_CODES,
     ability_modifier_of,
-    proficiency_bonus_of,
     skill_ability,
 )
 from dnd5e_engine.activities.conjuration import ENCHANTED_WEAPON_FLAG
@@ -46,6 +45,7 @@ from dnd5e_engine.combat.targeting import (
     sees_source_of_fear,
     target_visibility_maps,
 )
+from dnd5e_engine.creature.numbers import CreatureNumbers
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import (
     Condition,
@@ -641,17 +641,11 @@ def _project_target_modifiers(
         passive_damage_modifiers[c.entity_id] = dict(damage_proj)
     # Per-target ``saves`` ability-code → modifier projection. SRD 5.2
     # §Saving Throws: ``d20 + ability modifier + proficiency bonus (if
-    # proficient in that save)``. The same numbers as ``actor_stats.save_modifier``
-    # and ``check_modifier``, but the six modifiers and the proficiency bonus are
-    # worked out once: this runs for every creature on every attack. save.py reads
-    # ``entry["saves"][ability]`` on the lower-case ability key.
+    # proficient in that save)``. save.py reads ``entry["saves"][ability]`` on the
+    # lower-case ability key.
     per_target_entry: dict[str, Any] = dict(save_proj)
-    modifiers = {ab: ability_modifier_of(c, ab) for ab in ABILITY_CODES}
-    proficiency = proficiency_bonus_of(c)
-    per_target_entry["saves"] = {
-        ab: mod + proficiency if ab in c.save_proficiencies else mod
-        for ab, mod in modifiers.items()
-    }
+    numbers = CreatureNumbers.from_combatant(c)
+    per_target_entry["saves"] = {ab: numbers.save_modifier(ab).total for ab in ABILITY_CODES}
     for hindered in save_proj["passive_save_dis"]:
         # Restrained; the other conditions on this list fail the save without a roll.
         _name_save_mode(per_target_entry, hindered, "Restrained")
@@ -674,7 +668,7 @@ def _project_target_modifiers(
     # ``entry["skills"][slug]`` first, falling back to
     # ``entry["ability_mods"][ability]``.
     check_entry: dict[str, Any] = dict(check_proj)
-    check_entry["ability_mods"] = modifiers
+    check_entry["ability_mods"] = {ab: numbers.ability_modifier(ab) for ab in ABILITY_CODES}
     skills: dict[str, int] = {}
     for skill in c.skill_proficiencies:
         ability = skill_ability(skill)
@@ -683,7 +677,7 @@ def _project_target_modifiers(
             # code): no governing ability to project, so the check falls back to
             # the ability modifier rather than guessing.
             continue
-        skills[skill] = modifiers[ability] + proficiency * (2 if skill in c.skill_expertise else 1)
+        skills[skill] = numbers.check_modifier(ability, skill).total
     check_entry["skills"] = skills
     hindered_checks = bool(check_proj["passive_check_dis"])
     check_entry["disadvantage"] = hindered_checks

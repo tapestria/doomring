@@ -689,7 +689,7 @@ class ActivityResolutionContext:
     # reduces it to 0, so Undead Fortitude's save is rolled as usual.
     knock_out_exempt_ids: frozenset[str] = frozenset()
     # The creatures the engine knocks out with a melee attack that it decides by
-    # itself (``combat.monster_planning.knocked_out_unasked``), whatever ``knock_out`` says.
+    # itself (``combat.context._knocked_out_unasked``), whatever ``knock_out`` says.
     knock_out_ids: frozenset[str] = frozenset()
     # The spellcasting ability modifier of a creature using an item, which a
     # spell the item casts adds where it names no ability of its own (Cure

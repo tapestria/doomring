@@ -283,7 +283,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # attack context build site (``combatant_can_see(live, t, current)``);
     # since C24 an opportunity attack resolves through those sites too.
     'if you can see the attacker" is now enforced (C16b': (
-        lambda: _fight_has("combatant_can_see(live, t, current)"),
+        lambda: _fight_has("combatant_can_see(live, t, actor)"),
         'if you can see the attacker" is now enforced (C16b',
     ),
     # C14 Task 4: Help (assist-an-attack-roll flavor) has a live handler —

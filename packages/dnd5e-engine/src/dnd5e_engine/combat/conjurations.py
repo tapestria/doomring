@@ -11,7 +11,7 @@ from dnd5e_srd_data.schema.monster import Monster
 from dnd5e_srd_data.schema.spell import Spell
 
 from dnd5e_engine.activities.actor_stats import ABILITY_CODES, proficiency_bonus_of, skill_ability
-from dnd5e_engine.activities.build_context import build_activity_context, spell_attack_magnitudes
+from dnd5e_engine.activities.build_context import spell_attack_magnitudes
 from dnd5e_engine.activities.conjuration import (
     CONJURATION_ALLOWLIST,
     ENCHANTED_WEAPON_FLAG,
@@ -33,10 +33,10 @@ from dnd5e_engine.activities.monster_actions import multiattack_count
 from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import area_template, template_placed
+from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import grid_cells_by_distance, spellcasting_ability_for
 from dnd5e_engine.combat.area_aiming import is_map_cell
-from dnd5e_engine.combat.context import monster_context_kwargs
-from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.context import Scene, SourceFacts, context_for
 from dnd5e_engine.combat.effects import (
     ANCHOR_FLAG,
     anchor_identity,
@@ -358,23 +358,25 @@ def _resolve_area_harm(
 ) -> None:
     if not targets:
         return
-    payload = hydration_payload(live)
     pre_event_count = len(live.event_log)
-    ctx = build_activity_context(
+    ctx = context_for(
+        live,
+        ResolutionPath.FOLD_AREA_HARM,
         owner,
-        targets,
+        # As at the cast: cover counts from where the area is, wherever its caster went.
+        Scene(targets, cover_origin=area.origin),
         rng=live.rng,
         event_emitter=resolution_emitter(live, owner),
-        slot_level=area.slot_level,
-        base_spell_level=spell.level,
-        spellcasting_ability=area.spellcasting_ability,
-        concentration=area.ground is not None and spell.concentration,
-        source_passive_effects=[] if area.ground is None else spell.passive_effects,
-        effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        spell_book={},
-        damage_type_choices=area.damage_type_choices,
-        # As at the cast: cover counts from where the area is, wherever its caster went.
-        **monster_context_kwargs(live, owner, targets, payload, origin_cell=area.origin),
+        source=SourceFacts(
+            slot_level=area.slot_level,
+            base_spell_level=spell.level,
+            spellcasting_ability=area.spellcasting_ability,
+            concentration=area.ground is not None and spell.concentration,
+            passive_effects=() if area.ground is None else spell.passive_effects,
+            effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
+            text_slug=spell.slug,
+            damage_type_choices=area.damage_type_choices,
+        ),
     )
     if area.save_dc is not None:
         ctx = replace(ctx, save_dc_override=area.save_dc)
