@@ -43,8 +43,8 @@ from dnd5e_engine.activities.monster_choice import (
     CONDITION_TURNS,
     OTHER_EFFECT_TURNS,
     SAVE_FAILS,
-    Act,
     Use,
+    WeighedAct,
     best_act,
     chance,
     condition_turns,
@@ -579,9 +579,9 @@ class _MonsterPlan:
     reach_ft: int | None
     #: How near it would rather be, for an act worth more than this one.
     rather_ft: int | None = None
-    #: Whether it does the target any harm (``Act.gains``).
+    #: Whether it does the target any harm (``WeighedAct.gains``).
     gains: bool = True
-    #: Whether attacks of its Multiattack don't reach the target (``Act.leaves_out``).
+    #: Whether attacks of its Multiattack don't reach the target (``WeighedAct.leaves_out``).
     leaves_out: bool = False
 
 
@@ -688,12 +688,12 @@ def _plan_monster_act(
     )
 
 
-def _best_option(options: _Options, usable: Callable[[Use], bool]) -> Act | None:
+def _best_option(options: _Options, usable: Callable[[Use], bool]) -> WeighedAct | None:
     return best_act(options.uses, options.multiattack, options.unit, usable)
 
 
 def _rather_ft(
-    live: LiveCombat, current: Combatant, target: Combatant, options: _Options, act: Act
+    live: LiveCombat, current: Combatant, target: Combatant, options: _Options, act: WeighedAct
 ) -> int | None:
     """How near ``current`` comes to ``target`` with the movement left over from
     ``act``: for an act worth more, once it has walked there."""
@@ -725,7 +725,7 @@ def choose_monster_act(
     2. else the one with the fewest Hit Points that it can walk to in time;
     3. else the one whom only other enemies' spaces keep it from.
 
-    What would do nothing new to anybody (``Act.gains``) comes after all of them: a
+    What would do nothing new to anybody (``WeighedAct.gains``) comes after all of them: a
     spider rather walks to a hero in its webs than spins another.
 
     ``enemies`` is the one creature a host named, or its whole pool
@@ -753,7 +753,7 @@ def choose_monster_act(
     return useless or (foes[0] if foes else None, None)
 
 
-def parts_of(act: Act) -> list[MonsterPart]:
+def parts_of(act: WeighedAct) -> list[MonsterPart]:
     return [(use.action, activity) for use in act.uses for activity in use.activities]
 
 
@@ -1259,7 +1259,7 @@ def best_legendary_act(
     template: Monster,
     target: Combatant,
     from_here: FromHere,
-) -> tuple[MonsterAction, Act] | None:
+) -> tuple[MonsterAction, WeighedAct] | None:
     """The entry of ``template``'s legendary actions worth most against ``target``
     from where ``monster`` stands, and what it does with it."""
     own = [
@@ -1278,7 +1278,7 @@ def best_legendary_act(
             *turn,
         )
     ]
-    acts: list[tuple[MonsterAction, Act]] = []
+    acts: list[tuple[MonsterAction, WeighedAct]] = []
     for action in own:
         entry = (
             read_multiattack(template, action)

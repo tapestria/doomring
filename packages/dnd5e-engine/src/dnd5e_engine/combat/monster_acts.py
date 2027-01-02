@@ -23,7 +23,7 @@ from dnd5e_engine.activities.conjuration import CONSTRUCTS, construct_attack_act
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.dice import roll_damage_part
 from dnd5e_engine.activities.monster_actions import other_damage, resolved_activities
-from dnd5e_engine.activities.monster_choice import Act, best_act, turn_damage
+from dnd5e_engine.activities.monster_choice import WeighedAct, best_act, turn_damage
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import AreaAim, AreaTemplate
 from dnd5e_engine.combat.aiming import is_dying
@@ -749,7 +749,7 @@ def take_legendary_action(
             "no_legendary_action", f"actor_id={monster.entity_id!r} has no legal target"
         )
     from_here = FromHere()
-    found: tuple[Combatant, MonsterAction, Act] | None = None
+    found: tuple[Combatant, MonsterAction, WeighedAct] | None = None
     for foe in sorted(foes, key=lambda c: c.hp_current):
         best = best_legendary_act(live, monster, template, foe, from_here)
         if best is not None and (found is None or best[1].gains):

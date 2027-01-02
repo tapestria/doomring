@@ -103,7 +103,7 @@ class Use:
 
 
 @dataclass(frozen=True)
-class Act:
+class WeighedAct:
     """What the creature does with its action: its uses, in order."""
 
     uses: tuple[Use, ...]
@@ -127,16 +127,18 @@ def best_act(
     multiattack: Multiattack | None,
     turn_damage: float,
     usable: Callable[[Use], bool],
-) -> Act | None:
+) -> WeighedAct | None:
     """The act worth most among those made of ``usable`` uses, or ``None``.
     ``turn_damage`` is the creature's (``turn_damage``)."""
-    acts: list[Act] = []
+    acts: list[WeighedAct] = []
     if multiattack is not None:
         for way in multiattack.ways:
             act = _multiattack_act(way, multiattack.swaps, uses, usable, turn_damage)
             if act is not None:
                 acts.append(act)
-    acts += [Act((use,), use.worth(turn_damage)) for use in uses if use.alone and usable(use)]
+    acts += [
+        WeighedAct((use,), use.worth(turn_damage)) for use in uses if use.alone and usable(use)
+    ]
     return max(
         acts,
         key=lambda act: (round(act.worth, 6), all(use.in_reach for use in act.uses)),
@@ -180,7 +182,7 @@ def _multiattack_act(
     uses: Sequence[Use],
     usable: Callable[[Use], bool],
     turn_damage: float,
-) -> Act | None:
+) -> WeighedAct | None:
     given: set[str] = set()
     spent: set[str] = set()
 
@@ -231,7 +233,7 @@ def _multiattack_act(
     chosen = [*replacing, *((use, worth) for _, use, worth in slots if use is not None)]
     if not chosen:
         return None
-    return Act(
+    return WeighedAct(
         tuple(use for use, _ in chosen),
         sum(worth for _, worth in chosen),
         leaves_out=any(step.attack and use is None for step, use, _ in slots),
