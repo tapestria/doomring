@@ -1003,7 +1003,10 @@ Scene = Callable[[Opening], Coroutine[Any, Any, Played]]
 
 def scenes() -> Mapping[str, Scene]:
     """The scripted scenes by name, played after the seeded fights and compared like them."""
-    return {}
+    # Only a run of the command needs them, and it finds them beside this file.
+    from fight_scenes import SCENES
+
+    return SCENES
 
 
 # ── one fight ───────────────────────────────────────────────────────────────
@@ -1113,20 +1116,30 @@ def main(arguments: Iterable[str]) -> int:
         str(n): partial(play, n, known=known) for n in (*range(FIGHTS), *TRAINED)
     }
     opening = partial(Recorder, known=known)
+    from fight_scenes import MISSED
+
     runs |= {name: partial(scene, opening) for name, scene in scenes().items()}
     if options.show is not None:
         for part, lines in asyncio.run(runs[options.show]()).items():
             print(f"== {part}", *lines, sep="\n")
         return 0
-    now = {name: fingerprint(asyncio.run(run())) for name, run in runs.items()}
+    now, quiet = {}, False
+    for name, run in runs.items():
+        played = asyncio.run(run())
+        for what in played.pop(MISSED, []):
+            quiet = True
+            print(f"scene {name} no longer shows: {what}")
+        now[name] = fingerprint(played)
     if options.save:
+        if quiet:
+            return 1
         options.save.write_text(json.dumps({"event_fields": known, "fights": now}, indent=1))
     if baseline:
         gone = _compare_fields(known)
-        return _compare(now, baseline["fights"]) or gone
+        return _compare(now, baseline["fights"]) or gone or int(quiet)
     for name, parts in now.items():
         print(name, *(f"{part}={value}" for part, value in parts.items()))
-    return 0
+    return int(quiet)
 
 
 if __name__ == "__main__":
