@@ -61,11 +61,12 @@ from dnd5e_engine.specs import (
     GridScene,
     PartyMemberSpec,
 )
-from dnd5e_engine.testing import LiveCombat, anchor_identity, emit, registry
+from dnd5e_engine.testing import LiveCombat, emit, registry
 from dnd5e_engine.views import SummonView
 from tests.c21_support import (
     act,
     anchor_effect,
+    anchor_identity,
     cleric,
     combatant,
     events,

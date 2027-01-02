@@ -11,8 +11,8 @@ import asyncio
 from typing import Any, cast
 
 from dnd5e_engine.combat.effect_projection import _project_target_modifiers
-from dnd5e_engine.events import ConcentrationCheck
-from dnd5e_engine.testing import LiveCombat, emit_apply_damage
+from dnd5e_engine.events import ConcentrationCheck, DamageApplied
+from dnd5e_engine.testing import LiveCombat, emit
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -72,7 +72,6 @@ def test_projection_uses_monster_proficiency_override() -> None:
 def test_concentration_save_applies_con_modifier() -> None:
     """Same-seed A/B: a CON 18, CON-save-proficient L5 caster's concentration
     check rolls +7 above an otherwise identical CON 10, non-proficient one."""
-    from dnd5e_engine import orchestrator as orch
 
     def _roll(constitution: int, proficient: bool) -> int:
         import random
@@ -86,9 +85,9 @@ def test_concentration_save_applies_con_modifier() -> None:
         live.rng = random.Random(20260826)
         live.tracked_hp = {caster.entity_id: 40}
         live.concentration_chain = {caster.entity_id: [("mon:x", "eff:1", "spell:hold-person")]}
-        emit_apply_damage(
+        emit(
             live,
-            orch.DamageApplied(
+            DamageApplied(
                 target_id=caster.entity_id,
                 amount=10,
                 damage_type="fire",

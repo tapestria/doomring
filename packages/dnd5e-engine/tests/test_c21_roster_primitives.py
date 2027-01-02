@@ -8,6 +8,9 @@ draws a die."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any
+
 from dnd5e_engine import ActiveEffect, CombatHandle, PlayerIntent
 from dnd5e_engine.combat.roster import _current_actor, _insert_into_roster, _remove_from_roster
 from dnd5e_engine.events import (
@@ -20,18 +23,14 @@ from dnd5e_engine.events import (
 )
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.testing import (
-    Construct,
     LiveCombat,
-    PendingReaction,
-    Transform,
-    end_action,
-    end_turn_and_advance,
-    hand_off_departed_turn,
+    end_turn,
     leave_roster,
+    register_pending_reaction,
     run_monster_turn_start,
 )
 from dnd5e_engine.types.combat import Combatant
-from tests.c21_support import act, events, foe, monster_turn, pc, roster, start
+from tests.c21_support import act, cleric, druid, events, foe, monster_turn, pc, roster, start
 
 HERO = "char:hero"
 NEW = "mon:newcomer"
@@ -99,6 +98,24 @@ def _seated(index: int, seed: int = 1) -> tuple[CombatHandle, LiveCombat]:
     return handle, live
 
 
+def _a_shape_and_a_construct() -> tuple[Any, Any]:
+    """What the engine keeps of a Druid in Wild Shape and of a cast Spiritual Weapon."""
+    party = [druid(), cleric(initiative=19, zone_id=cell_id(0, 1))]
+    handle, live = start(party, seed=20_001)  # no other combat here has its handle
+    act(handle, "char:druid", intent_type="use_feature", feature_id="wild-shape", form_id="wolf")
+    act(handle, "char:druid", intent_type="pass")
+    act(
+        handle,
+        "char:cleric",
+        intent_type="cast_spell",
+        spell_id="spiritual-weapon",
+        slot_level=2,
+        target_zone_id=cell_id(2, 2),
+    )
+    [shaped], [conjured] = live.transforms.values(), live.constructs.values()
+    return shaped, conjured
+
+
 def test_insert_at_every_index_keeps_the_current_actor() -> None:
     for current in range(4):
         for index in range(5):
@@ -140,7 +157,7 @@ def test_removing_the_current_actor_ends_its_turn_after_the_resolution() -> None
     leave_roster(live, NEW, "zero_hp")
     assert live.event_log[logged:] == [CombatantLeft(entity_id=NEW, reason="zero_hp")]
     assert live.departed_actor_id == NEW
-    hand_off_departed_turn(live)
+    end_turn(live, NEW)
     assert live.event_log[logged + 1 :][:4] == [
         TurnPhase(actor_id=NEW, phase="turn_end", round_number=1),
         TurnEnded(actor_id=NEW),
@@ -161,7 +178,7 @@ def test_removing_the_last_slot_while_current_wraps_to_a_new_round() -> None:
     assert _current_actor(live).entity_id == NEW
     logged = len(live.event_log)
     leave_roster(live, NEW, "spell_ended")
-    hand_off_departed_turn(live)
+    end_turn(live, NEW)
     tail = live.event_log[logged:]
     assert tail[:6] == [
         CombatantLeft(entity_id=NEW, reason="spell_ended"),
@@ -179,12 +196,11 @@ def test_ending_a_departed_actors_turn_hands_it_on_once() -> None:
     act(handle, HERO, intent_type="pass")
     monster_turn(handle)  # A
     leave_roster(live, NEW, "zero_hp")
-    end_turn_and_advance(live, NEW)
+    end_turn(live, NEW)
     assert [e.actor_id for e in events(live, TurnEnded)][-1:] == [NEW]
     logged = len(live.event_log)
-    end_turn_and_advance(live, NEW)
-    end_action(live, NEW, PlayerIntent(intent_type="attack", target_id=HERO))
-    hand_off_departed_turn(live)
+    end_turn(live, NEW)
+    end_turn(live, NEW, PlayerIntent(intent_type="attack", target_id=HERO))
     assert len(live.event_log) == logged
     assert _current_actor(live).entity_id == "mon:b"
 
@@ -198,7 +214,7 @@ def test_a_second_departure_before_the_hand_off_skips_nobody() -> None:
     monster_turn(handle)  # A
     leave_roster(live, NEW, "zero_hp")
     leave_roster(live, "mon:b", "zero_hp")
-    hand_off_departed_turn(live)
+    end_turn(live, NEW)
     assert [e.actor_id for e in events(live, TurnEnded)][-1:] == [NEW]
     assert _current_actor(live).entity_id == "mon:c"
     assert live.current_actor_id == "mon:c"
@@ -241,12 +257,9 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     live.conditions_by_effect[held_other] = ["paralyzed"]
     live.repeat_save_on_turn_end[(NEW, "effect:hold", f"cast:hold:{HERO}")] = [{"ability": "wis"}]
     live.repeat_save_on_turn_end[held_other] = [{"ability": "wis"}]
-    live.pending_reactions.append(
-        PendingReaction(owner_id=NEW, trigger="cast_spell", spell_id=None, slot_level=None)
-    )
-    live.pending_reactions.append(
-        PendingReaction(owner_id=HERO, trigger="cast_spell", spell_id=None, slot_level=None)
-    )
+    for owner in (NEW, HERO):
+        readied = PlayerIntent(intent_type="ready", reaction_trigger="cast_spell")
+        register_pending_reaction(live, owner, readied)
     live.reaction_effects_pending_expiry[NEW] = [(NEW, "effect:shield", f"cast:shield:{NEW}")]
     live.help_grants[NEW] = [HERO]  # helped against it
     live.help_grants["mon:a"] = [NEW, HERO]  # it helped
@@ -264,29 +277,15 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     live.slow_marks["mon:b"] = {NEW}
     live.monster_action_uses_by_entity[NEW] = {}
     live.legendary_resistance_armed[NEW] = 1
-    live.transforms[NEW] = Transform(
-        entity_id=NEW,
-        form_slug="wolf",
-        source="polymorph",
-        effect_id="effect:polymorph",
-        origin=f"cast:polymorph:{HERO}",
-        stash={},
-        original_monster_slug=None,
-        original_action_uses=None,
-        form_proficiency_bonus=2,
-        attacks_per_action=1,
-        clears_temp_hp_on_end=True,
-    )
+    shaped, conjured = _a_shape_and_a_construct()
+    live.transforms[NEW] = replace(shaped, entity_id=NEW)
     for owner in (NEW, HERO):
         construct_id = f"construct:{owner}:spiritual-weapon"
-        live.constructs[construct_id] = Construct(
+        live.constructs[construct_id] = replace(
+            conjured,
             construct_id=construct_id,
             owner_id=owner,
-            spell_id="spiritual-weapon",
-            cell=cell_id(8, 8),
-            slot_level=2,
             anchor=(owner, "effect:spiritual-weapon", f"cast:spiritual-weapon:{owner}"),
-            cast_round=1,
         )
 
     leave_roster(live, NEW, "zero_hp")
@@ -333,7 +332,7 @@ def test_monster_turn_start_runs_for_each_monster_after_a_mid_round_removal() ->
     act(handle, NEW, intent_type="pass")
     run_monster_turn_start(live, _current_actor(live))  # A's turn starts
     leave_roster(live, NEW, "zero_hp")
-    end_turn_and_advance(live, "mon:a")
+    end_turn(live, "mon:a")
     mephit = _current_actor(live)
     assert mephit.entity_id == "mon:mephit"
     assert live.current_turn_index == 2  # the slot A's turn start ran for
@@ -351,8 +350,8 @@ def test_primitives_draw_nothing() -> None:
     late = _newcomer().model_copy(update={"entity_id": "mon:late"})
     _insert_into_roster(live, late, 1, zone_id=NEW_ZONE)  # before the current actor
     _remove_from_roster(live, "mon:late")
-    end_turn_and_advance(live, "mon:a")  # the newcomer's turn opens
+    end_turn(live, "mon:a")  # the newcomer's turn opens
     leave_roster(live, NEW, "zero_hp")  # the current actor leaves
-    hand_off_departed_turn(live)  # its turn ends and B's opens
+    end_turn(live, NEW)  # its turn ends and B's opens
     assert _current_actor(live).entity_id == "mon:b"
     assert live.rng.getstate() == state

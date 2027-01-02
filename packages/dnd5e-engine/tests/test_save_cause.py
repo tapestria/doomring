@@ -11,19 +11,15 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from dnd5e_srd_data.loader import BundledAssetLoader
-from dnd5e_srd_data.schema.common import SaveActivity
+from dnd5e_srd_data.loader import BundledAssetLoader, MemoryAssetLoader, OverlayAssetLoader
+from dnd5e_srd_data.schema.monster import MonsterAction, MonsterActionKind
 
 from dnd5e_engine import advance_monster_turn
 from dnd5e_engine.events import DamageApplied, EffectApplied, SaveRolled
-from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.testing import (
-    LiveCombat,
-    opportunity_attack_of,
-    resolve_monster_parts,
-    resolve_opportunity_attack,
-)
-from tests.c20_support import act, combatant, events, foe, hold_person, monster_turn, pc, start
+from dnd5e_engine.lib_loader import set_lib_loader_for_tests
+from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, fire_opportunity_attacks_on_step
+from tests.c20_support import act, events, foe, hold_person, monster_turn, pc, start
 from tests.c20_support import wizard as _wizard
 
 HERO = "char:hero"
@@ -118,17 +114,32 @@ def test_a_monster_attacks_rider_names_the_action() -> None:
 
 
 def test_each_part_of_a_monsters_turn_names_its_own_action() -> None:
-    """Parts resolved together against one target keep their own source."""
-    _, live = start([pc()], seed=1, encounter=[foe(monster_template_slug="ghoul")])
-    parts = [
-        (action, activity)
-        for monster, slug in (("ghoul", "claw"), ("ghast", "claw"), ("death-dog", "bite"))
-        for action in get_lib_loader().get_monster(monster).actions
-        if action.slug == slug
-        for activity in action.activities
-        if isinstance(activity, SaveActivity)
-    ]
-    resolve_monster_parts(live, combatant(live, FOE), combatant(live, HERO), parts)
+    """Parts resolved together against one target keep their own source: the
+    Ghoul's two Claws, then a Death Dog's Bite."""
+    srd = BundledAssetLoader()
+    ghoul, dog = srd.get_monster("ghoul"), srd.get_monster("death-dog")
+    [claw] = [action for action in ghoul.actions if action.slug == "claw"]
+    [bite] = [action for action in dog.actions if action.slug == "bite"]
+    both = MonsterAction(
+        slug="multiattack",
+        name="Multiattack",
+        description=(
+            "The pack hound makes two [[/item claw]]{Claw} attacks "
+            "and one [[/item bite]]{Bite} attack."
+        ),
+        kind=MonsterActionKind.ACTION,
+    )
+    hound = ghoul.model_copy(update={"slug": "pack-hound", "actions": [both, claw, bite]})
+    set_lib_loader_for_tests(
+        OverlayAssetLoader(base=srd, overlay=MemoryAssetLoader(monsters=[hound]))
+    )
+    handle, live = start(
+        [pc(ac=1, hp_current=300, hp_max=300)],
+        seed=1,
+        encounter=[foe(monster_template_slug="pack-hound")],
+    )
+    act(handle, HERO, intent_type="pass")
+    monster_turn(handle)
     assert [c[2] for c in _causes(live)] == ["claw", "claw", "bite"]
 
 
@@ -149,10 +160,9 @@ def test_a_legendary_actions_save_names_the_action() -> None:
 def test_an_opportunity_attacks_rider_names_the_action() -> None:
     """The Cockatrice's Petrifying Bite, made as a Reaction."""
     _, live = start([pc(ac=1)], seed=1, encounter=[foe(monster_template_slug="cockatrice")])
-    bird, hero = combatant(live, FOE), combatant(live, HERO)
-    attack = opportunity_attack_of(live, bird, hero)
-    assert attack is not None
-    resolve_opportunity_attack(live, bird, hero, attack)
+    fire_opportunity_attacks_on_step(
+        live, mover_id=HERO, from_cell=cell_id(0, 0), to_cell=cell_id(0, 2)
+    )
     assert {c[1:] for c in _causes(live)} == {("activity", "petrifying-bite", FOE)}
 
 

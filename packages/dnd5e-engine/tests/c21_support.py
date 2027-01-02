@@ -4,6 +4,7 @@ Magic Weapon, Spiritual Weapon, Wild Shape, Polymorph and Summon Dragon."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any
 
 from dnd5e_engine import (
@@ -19,7 +20,7 @@ from dnd5e_engine.combat.roster import _insert_into_roster
 from dnd5e_engine.events import CombatantJoined
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
-from dnd5e_engine.testing import LiveCombat, Summon, anchor_identity, registry
+from dnd5e_engine.testing import LiveCombat, registry
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -151,6 +152,12 @@ def roster(live: LiveCombat) -> list[str]:
     return [c.entity_id for c in live.initiative]
 
 
+def anchor_identity(spell_id: str, caster_id: str) -> tuple[str, str, str]:
+    """``(target_id, effect_id, origin)`` of the anchor that a cast of
+    ``spell_id`` leaves on ``caster_id``, as ``concentration_chain`` lists it."""
+    return (caster_id, f"effect:{spell_id}", f"cast:{spell_id}:{caster_id}")
+
+
 def anchor_effect(owner_id: str, spell_id: str = "summon-dragon") -> ActiveEffect:
     """The concentration anchor a cast of ``spell_id`` leaves on ``owner_id``,
     for seeding through ``start(..., active_effects=[...])``."""
@@ -190,17 +197,27 @@ def seat_summon(
     index = [c.entity_id for c in live.initiative].index(owner_id) + 1
     _insert_into_roster(live, spirit, index, zone_id=zone_id)
     live.monster_slug_by_entity[entity_id] = "draconic-spirit"
-    live.summons[entity_id] = Summon(
+    live.summons[entity_id] = replace(
+        _a_cast_spirit(),
         entity_id=entity_id,
         owner_id=owner_id,
-        spell_id="summon-dragon",
-        stat_block_slug="draconic-spirit",
-        slot_level=5,
         anchor=anchor_identity("summon-dragon", owner_id),
         magnitudes=StatBlockMagnitudes(
             ability_scores={"str": 19, "dex": 14, "con": 17, "int": 10, "wis": 14, "cha": 14},
             proficiency_bonus=4,
         ),
-        attacks_per_action=2,
     )
     return entity_id
+
+
+def _a_cast_spirit() -> Any:
+    """What the engine keeps of a Draconic Spirit of a level-5 cast."""
+    handle, live = start([summoner()], seed=20_000)  # no other combat here has its handle
+    act(handle, "char:summoner", intent_type="cast_spell", spell_id="summon-dragon", slot_level=5)
+    [spirit] = live.summons.values()
+    assert (spirit.stat_block_slug, spirit.slot_level, spirit.attacks_per_action) == (
+        "draconic-spirit",
+        5,
+        2,
+    )
+    return spirit

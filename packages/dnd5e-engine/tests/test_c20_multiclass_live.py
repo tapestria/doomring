@@ -15,7 +15,6 @@ from dnd5e_engine.combat.roster import _granted_feature_slugs
 from dnd5e_engine.events import HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import pc_condition_immunities
 from tests.c20_support import act, combatant, events, pc, start
 
 LOADER = BundledAssetLoader()
@@ -119,5 +118,6 @@ def test_subclass_features_follow_their_own_class_level() -> None:
         character_level=10,
     )
     whole = pc(class_slug="druid", subclass_slug="land", character_level=10)
-    assert pc_condition_immunities(split) == []
-    assert pc_condition_immunities(whole) == ["poisoned"]
+    for member, immunities in ((split, []), (whole, ["poisoned"])):
+        _, live = start([member], seed=1)
+        assert combatant(live).condition_immunities == immunities

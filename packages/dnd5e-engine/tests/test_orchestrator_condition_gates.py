@@ -537,17 +537,14 @@ def test_condition_removed_keeps_a_condition_another_live_effect_still_imposes()
 
 
 def test_nat_twenty_death_save_revive_is_event_symmetric_and_leaves_prone() -> None:
-    from dnd5e_engine.testing import maybe_roll_death_save
-
     start = _duel("c12-nat20-revive", _victim())
     live = _stab(start)
     assert "unconscious" in live.active_conditions.get("char:victim", set())
 
-    live.current_turn_index = next(
-        i for i, c in enumerate(live.initiative) if c.entity_id == "char:victim"
-    )
     live.rng = _FixedRng(20)  # type: ignore[assignment]
-    maybe_roll_death_save(live)
+    foe_waits = PlayerIntent(intent_type="pass")
+    run_async(submit_player_intent(start.handle, actor_id="mon:foe", intent=foe_waits))
+    assert live.current_actor_id == "char:victim"
 
     assert "unconscious" not in live.active_conditions.get("char:victim", set())
     names = [c.condition for c in _combatant(live, "char:victim").conditions]

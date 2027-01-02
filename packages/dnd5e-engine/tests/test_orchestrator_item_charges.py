@@ -415,19 +415,6 @@ def test_activity_id_selects_invocation_and_cost():
     assert live.custom_counters_by_entity["char:hero"][counter_key] == {"spent": target_cost}
 
 
-def test_eval_consumption_max_grammar():
-    from dnd5e_engine.testing import eval_consumption_max
-
-    assert eval_consumption_max("", remaining=5, cap=7) is None
-    assert eval_consumption_max("3", remaining=5, cap=7) == 3
-    assert eval_consumption_max("@item.uses.value", remaining=5, cap=7) == 5
-    assert eval_consumption_max("@item.uses.max", remaining=5, cap=7) == 7
-    assert eval_consumption_max("min(@item.uses.value,3)", remaining=5, cap=7) == 3
-    assert eval_consumption_max("min(@item.uses.value,3)", remaining=2, cap=7) == 2
-    assert eval_consumption_max("min(5, @item.uses.value)", remaining=3, cap=7) == 3
-    assert eval_consumption_max("@scale.rogue.sneak", remaining=5, cap=7) is None
-
-
 # wand-of-lightning-bolts: uses.max="7", single ``cast`` activity, itemUses
 # base cost "1", ``consumption.scaling`` allowed with max="min(@item.uses.
 # value,3)" — a real-corpus item whose scaling ceiling is tighter than its
@@ -450,6 +437,47 @@ def _use_wand_intent(charges_to_spend: int) -> PlayerIntent:
         target_id="mon:foe",
         charges_to_spend=charges_to_spend,
     )
+
+
+def _most_charges_at_once(scaling_max: str, *, remaining: int) -> int:
+    """The most charges that one use of the wand may spend when its data gives
+    ``scaling_max`` and ``remaining`` of its 7 are left."""
+    wand = _load_wand()
+    [cast] = wand.activities
+    consumption = cast.consumption
+    scaling = consumption.scaling.model_copy(update={"max": scaling_max})
+    consumption = consumption.model_copy(update={"scaling": scaling})
+    cast = cast.model_copy(update={"consumption": consumption})
+    _load_with_spells(wand.model_copy(update={"activities": [cast]}))
+
+    async def _accepts(charges: int) -> bool:
+        start = await start_combat(
+            session_id=f"sess-wand-ceiling-{charges}",
+            party=_party(attuned_items=(WAND_SLUG,)),
+            encounter=_encounter(),
+            grid_scene=_topology(),
+            rng_seed=1,
+        )
+        live = registry[start.handle.handle_id]
+        live.custom_counters_by_entity["char:hero"] = {WAND_COUNTER_KEY: {"spent": 7 - remaining}}
+        intent = _use_wand_intent(charges)
+        await submit_player_intent(start.handle, actor_id="char:hero", intent=intent)
+        return not _events_of(live, CastFailed)
+
+    return max(n for n in range(1, 9) if asyncio.run(_accepts(n)))
+
+
+def test_eval_consumption_max_grammar():
+    """The closed grammar of ``consumption.scaling.max``. Without a maximum, or
+    with one the engine can't read, what is left in the wand is the limit."""
+    assert _most_charges_at_once("", remaining=5) == 5
+    assert _most_charges_at_once("3", remaining=5) == 3
+    assert _most_charges_at_once("@item.uses.value", remaining=5) == 5
+    assert _most_charges_at_once("@item.uses.max", remaining=7) == 7
+    assert _most_charges_at_once("min(@item.uses.value,3)", remaining=5) == 3
+    assert _most_charges_at_once("min(@item.uses.value,3)", remaining=2) == 2
+    assert _most_charges_at_once("min(5, @item.uses.value)", remaining=3) == 3
+    assert _most_charges_at_once("@scale.rogue.sneak", remaining=5) == 5
 
 
 def test_charges_to_spend_over_scaling_max_rejected():

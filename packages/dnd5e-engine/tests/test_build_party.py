@@ -3,11 +3,10 @@ import asyncio
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import start_combat
+from dnd5e_engine import get_live, start_combat
 from dnd5e_engine.build_party import build_party_member
 from dnd5e_engine.build_spec import CombatInstance, make_build_spec
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
-from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 from tests.e2e.harness import adjacent_cells, cell, grid_scene
 
@@ -146,7 +145,7 @@ def test_start_combat_copies_abilities_and_subclass_to_combatant():
         )
 
     result = asyncio.run(_run())
-    live = registry[result.handle.handle_id]
+    live = get_live(result.handle)
     korg = next(c for c in live.initiative if c.entity_id == "char:korg")
     assert korg.strength == 16
     assert korg.constitution == 14
@@ -224,7 +223,7 @@ def test_start_combat_copies_senses_and_resistances_to_combatant():
         )
 
     result = asyncio.run(_run())
-    live = registry[result.handle.handle_id]
+    live = get_live(result.handle)
     thrain = next(c for c in live.initiative if c.entity_id == "char:dwarf")
     assert thrain.senses.darkvision == 120
     assert "poison" in thrain.damage_resistances

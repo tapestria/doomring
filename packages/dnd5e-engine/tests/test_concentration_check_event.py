@@ -17,8 +17,8 @@ from typing import Any, cast
 
 import pytest
 
-from dnd5e_engine.events import ConcentrationCheck, SaveRolled
-from dnd5e_engine.testing import LiveCombat, emit_apply_damage
+from dnd5e_engine.events import ConcentrationCheck, DamageApplied, SaveRolled
+from dnd5e_engine.testing import LiveCombat, emit
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -51,8 +51,6 @@ def _fake_live() -> LiveCombat:
 
 
 def _damage(amount: int, *, concentrating: bool = True) -> LiveCombat:
-    from dnd5e_engine import orchestrator as orch
-
     live = _fake_live()
     caster = _caster()
     live.initiative = [caster]
@@ -60,9 +58,9 @@ def _damage(amount: int, *, concentrating: bool = True) -> LiveCombat:
     live.tracked_hp = {caster.entity_id: 40}
     if concentrating:
         live.concentration_chain = {caster.entity_id: [("mon:x", "eff:1", "spell:hold-person")]}
-    emit_apply_damage(
+    emit(
         live,
-        orch.DamageApplied(
+        DamageApplied(
             target_id=caster.entity_id,
             amount=amount,
             damage_type="fire",
@@ -119,8 +117,6 @@ def test_no_concentration_means_no_check_event() -> None:
 def test_concentration_check_draws_exactly_one_d20() -> None:
     """The primitive is called with no advantage source, so the seeded stream
     is byte-identical to the pre-F2c single ``randint(1, 20)`` draw."""
-    from dnd5e_engine import orchestrator as orch
-
     live = _fake_live()
     caster = _caster()
     live.initiative = [caster]
@@ -132,9 +128,9 @@ def test_concentration_check_draws_exactly_one_d20() -> None:
     expected_natural = reference.randint(1, 20)
     expected_next = reference.randint(1, 20)
 
-    emit_apply_damage(
+    emit(
         live,
-        orch.DamageApplied(
+        DamageApplied(
             target_id=caster.entity_id,
             amount=24,
             damage_type="fire",

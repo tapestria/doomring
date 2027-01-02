@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, PlayerIntent, advance_monster_turn, end_combat, get_live
+from dnd5e_engine import CombatHandle, advance_monster_turn, end_combat, get_live
 from dnd5e_engine.activities.conjuration import TRANSFORM_FORM_FLAG
 from dnd5e_engine.combat.roster import _stat_block_magnitudes_of
 from dnd5e_engine.events import (
@@ -45,7 +45,8 @@ from dnd5e_engine.events import (
 )
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import LiveCombat, apply_transform, emit, summon_command_failure
+from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat, apply_transform, emit
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import (
     act,
@@ -71,10 +72,13 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _summoned(seed: int, *, level: int = 5, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
+def _summoned(
+    seed: int, *, level: int = 5, grid_scene: GridScene | None = None, **fields: Any
+) -> tuple[CombatHandle, LiveCombat]:
     """The summoner casts Summon Dragon at ``level``; the default foe holds 1,0,
     so the spirit manifests at 0,1, 5 feet from it, and it is the spirit's turn."""
-    handle, live = start([summoner(spell_slots={level: 1}, **fields)], seed=seed)
+    party = [summoner(spell_slots={level: 1}, **fields)]
+    handle, live = start(party, seed=seed, grid_scene=grid_scene)
     act(handle, SUMMONER, intent_type="cast_spell", spell_id="summon-dragon", slot_level=level)
     assert live.current_actor_id == SPIRIT
     return handle, live
@@ -347,10 +351,13 @@ def test_a_summon_casts_no_spell(intent: dict[str, Any]) -> None:
 def test_the_actions_open_to_every_creature_stay_open(intent: dict[str, Any]) -> None:
     """SRD 5.2 Monsters, Actions: "A monster can take the actions in this
     section or take one of the actions available to all creatures" — Dash,
-    Disengage, Dodge, Help and Hide among them, and its movement."""
-    _, live = _summoned(seed=1)
-    spirit = combatant(live, SPIRIT)
-    assert summon_command_failure(live, spirit, PlayerIntent(**intent)) is None
+    Disengage, Dodge, Help and Hide among them, and its movement. The cover is for
+    Hide, which asks for some."""
+    cover = GridScene(width=10, height=10, cover_cells={cell_id(0, 1): "three_quarters"})
+    handle, live = _summoned(seed=1, grid_scene=cover)
+    act(handle, SPIRIT, **intent)
+    refused = {e.reason for e in (*events(live, CastFailed), *events(live, AttackFailed))}
+    assert refused.isdisjoint({"no_spellcasting", "action_unavailable"})
 
 
 # ── Dismissal end to end ─────────────────────────────────────────────────────

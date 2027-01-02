@@ -13,11 +13,11 @@ import logging
 
 import pytest
 
-from dnd5e_engine import start_combat
-from dnd5e_engine.events import ConcentrationCheck, MoveFailed, SaveRolled
+from dnd5e_engine import ActiveEffect, get_live, start_combat
+from dnd5e_engine.events import CombatEvent, ConcentrationCheck, MoveFailed, SaveRolled
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.testing import extends_rage, registry
+from dnd5e_engine.testing import emit, registry
 from tests.c20_support import act, combatant, events, foe, pc, start, wizard
 
 
@@ -82,8 +82,19 @@ def test_an_enemy_concentration_check_does_not_extend_rage() -> None:
     """SRD 5.2 Rage: "Force an enemy to make a saving throw." The attack or save
     that dealt the damage already extends Rage; the concentration check the
     damage triggers does not count again."""
-    _handle, live = start([pc("char:barb")], seed=1)
     check = ConcentrationCheck(target_id="mon:foe", dc=10, roll_total=3, succeeded=False)
     save = SaveRolled(target_id="mon:foe", ability="con", dc=10, roll_total=3, succeeded=False)
-    assert not extends_rage(live, "char:barb", check)
-    assert extends_rage(live, "char:barb", save)
+
+    def _still_rages_after(event: CombatEvent) -> bool:
+        rage = ActiveEffect(
+            id="effect:rage", name="Rage", origin="cast:rage:char:barb", target_id="char:barb"
+        )
+        barbarian = pc("char:barb", class_slug="barbarian")
+        handle, live = start([barbarian], seed=1, active_effects=[rage])
+        assert get_live(handle).raging_ids == {"char:barb"}
+        emit(live, event)
+        act(handle, "char:barb", intent_type="pass")
+        return "char:barb" in get_live(handle).raging_ids
+
+    assert not _still_rages_after(check)
+    assert _still_rages_after(save)

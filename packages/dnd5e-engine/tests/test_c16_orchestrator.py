@@ -14,7 +14,7 @@ from dnd5e_engine import events as events_module
 from dnd5e_engine.events import ALL_COMBAT_EVENT_TYPES, CombatEvent, MoveFailed
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
-from dnd5e_engine.testing import registry
+from dnd5e_engine.testing import patch_resolve_activity, registry
 from tests.e2e.harness import cell, events_of, run_async
 
 
@@ -649,24 +649,14 @@ def test_thunderwave_push_skips_a_creature_that_saved():
     assert live.actor_zone["mon:foe"] == cell(1, 0)
 
 
-def test_forced_movement_ignores_a_later_save_of_a_target_that_saved():
+def test_forced_movement_ignores_a_later_save_of_a_target_that_saved(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """SRD 5.2 Thunderwave — "On a failed save … is pushed". The rule keys on
     the target's FIRST ``SaveRolled`` in the slice — the spell's own save —
     because the damage it deals can trigger a later ``SaveRolled`` (Undead
     Fortitude's Constitution save); a target that SAVED against the spell
     must not be shoved because of it."""
-    from dnd5e_engine.testing import apply_forced_movement_riders
-
-    live = run_async(
-        _move(
-            GridScene(width=10, height=10),
-            [_mover(cell(0, 0))],
-            [_foe("mon:foe", cell(1, 0))],
-            cell(0, 0),
-        )
-    )
-    caster = next(c for c in live.initiative if c.entity_id == "char:hero")
-    pre = len(live.event_log)
 
     def _save(succeeded: bool) -> events_module.SaveRolled:
         return events_module.SaveRolled(
@@ -681,20 +671,29 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved():
             sources=[],
         )
 
+    def _thunderwave(*saves: bool) -> tuple[Any, list[Any]]:
+        """Thunderwave, resolved to ``saves`` of the one foe, and its pushes."""
+        patch_resolve_activity(
+            monkeypatch, lambda _, actx, **__: [actx.event_emitter(_save(each)) for each in saves]
+        )
+        live = run_async(
+            _cast(
+                GridScene(width=10, height=10),
+                [_wiz(["thunderwave"], {1: 1}, cell(0, 0), level=3)],
+                [_foe("mon:foe", cell(1, 0))],
+                PlayerIntent(intent_type="cast_spell", spell_id="thunderwave", target_id="mon:foe"),
+            )
+        )
+        assert [e.succeeded for e in events_of(live, events_module.SaveRolled)] == [*saves]
+        return live, events_of(live, events_module.CombatantMoved)
+
     # Spell save SUCCEEDED, then a later save (Undead Fortitude's) FAILED.
-    live.event_log.append(_save(True))
-    live.event_log.append(_save(False))
-    intent = PlayerIntent(intent_type="cast_spell", spell_id="thunderwave", target_id="mon:foe")
-    apply_forced_movement_riders(live, caster, intent, pre)
-    assert not [e for e in live.event_log if isinstance(e, events_module.CombatantMoved)]
+    live, pushes = _thunderwave(True, False)
+    assert not pushes
     assert live.actor_zone["mon:foe"] == cell(1, 0)
 
     # Spell save FAILED, then a second failed save in the same slice: one push.
-    pre = len(live.event_log)
-    live.event_log.append(_save(False))
-    live.event_log.append(_save(False))
-    apply_forced_movement_riders(live, caster, intent, pre)
-    pushes = [e for e in live.event_log if isinstance(e, events_module.CombatantMoved)]
+    _, pushes = _thunderwave(False, False)
     assert len(pushes) == 1
     assert pushes[0].to_zone == cell(3, 0)
 

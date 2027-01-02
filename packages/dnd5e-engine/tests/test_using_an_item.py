@@ -22,7 +22,7 @@ from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
 from dnd5e_engine.spellcasting import cast_options, damage_choices, resistance_choices
-from dnd5e_engine.testing import emit, impose_grapple, item_reach_ft
+from dnd5e_engine.testing import emit
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -81,6 +81,18 @@ def test_a_weapon_of_several_attacks_makes_the_one_its_target_calls_for(
     assert roll.modifier - other.modifier == plain + bonus
 
 
+def _stated_reach_ft(item: Any, activity: Any) -> int | None:
+    """The feet that the data states, and 5 for what one touches with the item or
+    administers. SRD 5.2 Potions: "administer it to another creature within 5 feet"."""
+    within = activity.range
+    if within.units == "ft":
+        return int(within.value) if str(within.value or "").isdigit() else None
+    if activity.target.template is not None and activity.target.template.type:
+        return None
+    given = item.item_kind == "weapon" or (item.uses is not None and item.uses.auto_destroy)
+    return 5 if within.units == "touch" or (within.units == "self" and given) else None
+
+
 def test_no_item_reaches_beyond_its_range() -> None:
     """SRD 5.2 Acid: "Target one creature or object you can see within 20 feet"."""
     checked = 0
@@ -88,7 +100,7 @@ def test_no_item_reaches_beyond_its_range() -> None:
         for activity in item.activities:
             if activity.kind not in ("save", "damage", "heal", "attack"):
                 continue
-            reach = item_reach_ft(item, activity)
+            reach = _stated_reach_ft(item, activity)
             if (
                 reach is None
                 or reach > 150
@@ -414,9 +426,9 @@ def test_who_is_grappled_and_burning_chooses_which_to_end() -> None:
     handle, live = _friend_on_fire()
     _until(handle, live, "char:ally")
     act(handle, "char:ally", intent_type="pass")
+    combatant(live, FOE).strength = 30
+    act(handle, FOE, intent_type="grapple", target_id="char:ally")
     _until(handle, live, "char:ally")
-    ally = combatant(live, "char:ally")
-    impose_grapple(live, FOE, ally, source="claw", statuses=["grappled"], escape_dc=30, range_ft=5)
     ways = [way.spell_id for way in get_live(handle).ways_out_by_entity["char:ally"]]
     assert ways == [None, "burning"]
     act(handle, "char:ally", intent_type="escape_grapple", spell_id="burning")

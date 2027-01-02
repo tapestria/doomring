@@ -54,7 +54,7 @@ from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.orchestrator import FEATURE_USE_COUNTER_PREFIX
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec, WallSegment
-from dnd5e_engine.testing import RESOLVED_FEATURE_ACTIVITIES, LiveCombat, emit, registry
+from dnd5e_engine.testing import LiveCombat, emit, registry
 from tests.c20_support import act, pc, start
 
 LOADER = BundledAssetLoader()
@@ -910,15 +910,13 @@ def _corpus_activities() -> set[tuple[str, str]]:
 def test_every_corpus_activity_is_classified_and_the_engine_agrees() -> None:
     """The table names exactly the activities of the dataset's feature files,
     every one of them reached by a build above (a granted feature or a pick),
-    and the activities it says resolve are the engine's own list (Cunning
-    Action's three run as their standard actions before that list is read)."""
+    and the activities it says resolve are the engine's own list."""
     universe = _corpus_activities()
     assert set(EXPECTED) == universe
     listed = {(p.values[5], p.values[6]) for p in CASES}
     assert listed == universe
     resolved = {key for key, value in EXPECTED.items() if isinstance(value, Resolves)}
-    routed = {key for key in resolved if key[1] in ROUTED_ACTIONS}
-    assert resolved - routed == RESOLVED_FEATURE_ACTIVITIES
+    assert resolved == resolved_feature_activities()
 
 
 def test_the_public_list_and_the_refusal_gate_agree_for_every_feature_activity() -> None:

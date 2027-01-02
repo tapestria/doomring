@@ -8,12 +8,10 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
+from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import classify_attack_funding, unarmed_option_dc
-from dnd5e_engine.types.combat import Combatant
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
 
@@ -122,18 +120,18 @@ def test_martial_arts_lets_grapple_and_shove_use_dex() -> None:
     """ "...when you use the Grapple or Shove option of your Unarmed Strike, you
     can use your Dexterity modifier instead of your Strength modifier to
     determine the save DC." 8 + DEX 3 + PB 2 = 13; STR 10 gives 10."""
-    monk = Combatant(
-        entity_id="char:monk",
-        entity_type="Character",
-        name="Monk",
-        initiative=20,
-        hp_current=10,
-        class_slug="monk",
-        dexterity=16,
-    )
-    fighter = monk.model_copy(update={"class_slug": "fighter"})
-    armored = monk.model_copy(update={"worn_armor": "light"})
-    assert [unarmed_option_dc(c) for c in (monk, fighter, armored)] == [13, 10, 10]
+
+    def dc_of(option: str, **fields: Any) -> int:
+        handle, live = start([pc(dexterity=16, **fields)], seed=1)
+        act(handle, "char:hero", intent_type=option, target_id="mon:foe")
+        [save] = events(live, SaveRolled)
+        return save.dc
+
+    for option in ("grapple", "shove"):
+        monk = dc_of(option, class_slug="monk")
+        fighter = dc_of(option, class_slug="fighter")
+        armored = dc_of(option, class_slug="monk", equipment=("leather-armor",))
+        assert [monk, fighter, armored] == [13, 10, 10]
 
 
 def test_worn_armor_comes_from_equipment() -> None:
@@ -407,20 +405,23 @@ def test_attack_funding_priority(
 ) -> None:
     """One classifier, in priority order: the Light extra attack, then an owed
     Flurry strike, then the Bonus Unarmed Strike, else the Attack action."""
-    monk = Combatant(
-        entity_id="char:monk",
-        entity_type="Character",
-        name="Monk",
-        initiative=20,
-        hp_current=10,
-        class_slug="monk",
-        character_level=2,
-    ).model_copy(update=state)
-    intent = PlayerIntent(
+    handle, live = start([pc(class_slug="monk", character_level=2)], seed=1)
+    _update_combatant(live, "char:hero", **state)
+    before = combatant(live)
+    act(
+        handle,
+        "char:hero",
         intent_type="attack",
         weapon_id=weapon_id,
         target_id="mon:foe",
         use_bonus_action=use_bonus_action,
     )
-    weapon = BundledAssetLoader().get_weapon(weapon_id)
-    assert classify_attack_funding(monk, intent, weapon) == funding
+    assert len(events(live, AttackRolled)) == 1
+    after = combatant(live)
+    paid = {
+        "action": after.attack_action_engaged and not before.attack_action_engaged,
+        "martial_arts_bonus": not (after.bonus_action_available or after.offhand_attack_spent),
+        "flurry": after.flurry_strikes_remaining < before.flurry_strikes_remaining,
+        "light_offhand": after.offhand_attack_spent,
+    }
+    assert [what for what, spent in paid.items() if spent] == [funding]

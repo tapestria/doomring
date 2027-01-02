@@ -233,9 +233,9 @@ def test_c18_s03_legendary_resistance_converts_failed_save_and_saves_ignore_prof
                 # The choice is declared BEFORE the
                 # save it converts — the engine has no mid-resolution
                 # round-trip.
-                from dnd5e_engine import orchestrator as orchestrator_module
+                from dnd5e_engine import resolve_legendary_resistance
 
-                orchestrator_module.resolve_legendary_resistance(start.handle, "mon:dragon")
+                resolve_legendary_resistance(start.handle, "mon:dragon")
             await submit_player_intent(
                 start.handle,
                 actor_id="char:wiz",

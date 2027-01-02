@@ -12,7 +12,7 @@ from collections.abc import Iterator
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import ActiveEffect
+from dnd5e_engine import ActiveEffect, get_live
 from dnd5e_engine.events import (
     ConcentrationCheck,
     ConcentrationDropped,
@@ -23,7 +23,6 @@ from dnd5e_engine.events import (
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import ANCHOR_FLAG, anchor_identity
 from tests.c21_support import (
     act,
     cleric,
@@ -63,11 +62,15 @@ def _spiritual_weapon(handle) -> None:
 
 
 def _anchors(live) -> list[ActiveEffect]:
-    return [e.effect for e in events(live, EffectApplied) if e.effect.flags.get(ANCHOR_FLAG)]
+    return [
+        e.effect for e in events(live, EffectApplied) if e.effect.flags.get("concentration_anchor")
+    ]
 
 
 def test_the_anchor_identity_is_the_caster_held_chain_entry() -> None:
-    assert anchor_identity("spiritual-weapon", CLERIC) == SW_ANCHOR
+    handle, _ = start([cleric()], seed=3)
+    _spiritual_weapon(handle)
+    assert get_live(handle).concentration_chain == {CLERIC: [SW_ANCHOR]}
 
 
 def test_spiritual_weapon_anchors_its_concentration() -> None:
@@ -81,7 +84,7 @@ def test_spiritual_weapon_anchors_its_concentration() -> None:
     [anchor] = _anchors(live)
     assert (anchor.target_id, anchor.id, anchor.origin) == SW_ANCHOR
     assert anchor.name == "Spiritual Weapon"
-    assert anchor.flags == {"concentration": True, ANCHOR_FLAG: True}
+    assert anchor.flags == {"concentration": True, "concentration_anchor": True}
     assert (anchor.changes, anchor.statuses) == ([], set())
     assert anchor.duration.rounds is None
     assert live.concentration_chain[CLERIC] == [SW_ANCHOR]

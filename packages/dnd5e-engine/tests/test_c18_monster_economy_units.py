@@ -56,9 +56,7 @@ from dnd5e_engine.events import (
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id as cell
 from dnd5e_engine.testing import (
-    emit_apply_damage,
-    legendary_action_uses_max,
-    legendary_resistance_max,
+    emit,
     registry,
     sync_legendary_resistance,
 )
@@ -856,14 +854,12 @@ def test_concentration_check_double_decrement_is_prevented_with_two_armed_uses()
 
     handle, live = _run(go())
 
-    from dnd5e_engine import orchestrator as orch
-
     def _fail_a_concentration_check() -> list[LegendaryResistanceUsed]:
         live.concentration_chain["mon:foe"] = [("mon:foe", "eff:test", "spell:test")]
         pre = len(live.event_log)
-        emit_apply_damage(
+        emit(
             live,
-            orch.DamageApplied(
+            DamageApplied(
                 target_id="mon:foe",
                 amount=1000,
                 damage_type="fire",
@@ -1223,14 +1219,13 @@ def test_concentration_conversion_emits_legendary_resistance_used_after_the_chec
         return live
 
     live = _run(go())
-    from dnd5e_engine import orchestrator as orch
     from dnd5e_engine.events import ConcentrationCheck
 
     live.concentration_chain["mon:foe"] = [("mon:foe", "eff:test", "spell:test")]
     pre = len(live.event_log)
-    emit_apply_damage(
+    emit(
         live,
-        orch.DamageApplied(
+        DamageApplied(
             target_id="mon:foe",
             amount=1000,
             damage_type="fire",
@@ -1452,6 +1447,15 @@ def test_untyped_legendary_pools_fall_back_to_three():
     untyped = dragon.model_copy(
         update={"legendary_resistance_uses": None, "legendary_action_uses": None}
     )
-    assert legendary_resistance_max(untyped) == 3
-    assert legendary_action_uses_max(untyped) == 3
-    assert legendary_resistance_max(dragon) == 4
+
+    def _pools(template) -> tuple[int, int]:
+        set_lib_loader_for_tests(MemoryAssetLoader(monsters=[template]))
+        handle, _live = _run(_start([_hero()], [_foe(template.slug, hp=507)]))
+        view = get_live(handle)
+        return (
+            view.legendary_resistances_by_entity["mon:foe"],
+            view.legendary_actions_by_entity["mon:foe"],
+        )
+
+    assert _pools(untyped) == (3, 3)
+    assert _pools(dragon)[0] == 4

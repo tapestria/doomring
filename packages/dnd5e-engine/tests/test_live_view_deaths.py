@@ -19,11 +19,11 @@ import asyncio
 import random
 from typing import Any
 
-from dnd5e_engine import DeathRecord, PlayerIntent, advance_monster_turn, end_combat, get_live
+from dnd5e_engine import DeathRecord, advance_monster_turn, end_combat, get_live
 from dnd5e_engine.combat.roster import _current_actor
-from dnd5e_engine.events import AttackRolled, Death, DeathSaveRolled
+from dnd5e_engine.events import AttackRolled, CastFailed, Death, DeathSaveRolled, SaveRolled
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import hellish_rebuke_target_invalid, rng_factory
+from dnd5e_engine.testing import rng_factory
 from tests.c21_support import act, cleric, combatant, events, foe, monster_turn, pc, start
 
 
@@ -140,9 +140,18 @@ def test_hellish_rebuke_answers_the_opportunity_attacker_that_damaged_it() -> No
     that damaged it, the bystander is not."""
     with rng_factory(_D20Shows20):
         handle, live = start(
-            [pc(hp_current=30, hp_max=30)],
+            [
+                pc(
+                    hp_current=30,
+                    hp_max=30,
+                    class_slug="warlock",
+                    character_level=5,
+                    spells_known=["hellish-rebuke"],
+                    spell_slots={1: 2},
+                )
+            ],
             seed=1,
-            encounter=[foe(), foe(entity_id="mon:bystander", zone_id=cell_id(9, 9))],
+            encounter=[foe(), foe(entity_id="mon:bystander", zone_id=cell_id(4, 3))],
         )
     act(handle, "char:hero", intent_type="move", target_zone_id=cell_id(0, 3))
     [aoo] = [e for e in events(live, AttackRolled) if e.is_opportunity_attack]
@@ -150,13 +159,20 @@ def test_hellish_rebuke_answers_the_opportunity_attacker_that_damaged_it() -> No
     hero = combatant(live, "char:hero")
     assert hero.last_damaged_by == "mon:foe"
 
-    def rebuke(target_id: str) -> PlayerIntent:
-        return PlayerIntent(
-            intent_type="cast_spell", spell_id="hellish-rebuke", target_id=target_id
+    def rebuke(target_id: str) -> None:
+        act(
+            handle,
+            "char:hero",
+            intent_type="cast_spell",
+            spell_id="hellish-rebuke",
+            target_id=target_id,
         )
 
-    assert not hellish_rebuke_target_invalid(hero, rebuke("mon:foe"))
-    assert hellish_rebuke_target_invalid(hero, rebuke("mon:bystander"))
+    rebuke("mon:bystander")
+    assert [e.reason for e in events(live, CastFailed)] == ["target_invalid"]
+    rebuke("mon:foe")
+    assert len(events(live, CastFailed)) == 1
+    assert [e.target_id for e in events(live, SaveRolled)] == ["mon:foe"]
 
 
 def test_a_legendary_action_kill_names_the_legendary_creature() -> None:

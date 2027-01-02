@@ -28,11 +28,12 @@ from dnd5e_engine.specs import (
     GridScene,
     PartyMemberSpec,
 )
-from dnd5e_engine.testing import MOVE_MARK_EFFECT_ID, registry
+from dnd5e_engine.testing import registry
 
 _RANGER = "char:rrrrrrrrrrrr"
 _OLD_TARGET = "mon:aaaaaaaaaaaa"
 _NEW_TARGET = "mon:bbbbbbbbbbbb"
+_HM_EFFECT = "effect:hunter's_mark"
 _HM_ORIGIN = "spell:hunters-mark"
 
 
@@ -109,7 +110,7 @@ def test_move_mark_range_gate_uses_typed_spell_range() -> None:
         # Establish a live Hunter's-Mark concentration chain from the ranger
         # onto the old target, then kill the old target so the retarget is
         # legal. The new target sits 120 ft away, out of 90-ft range.
-        live.concentration_chain[_RANGER] = [(_OLD_TARGET, MOVE_MARK_EFFECT_ID, _HM_ORIGIN)]
+        live.concentration_chain[_RANGER] = [(_OLD_TARGET, _HM_EFFECT, _HM_ORIGIN)]
         for idx, c in enumerate(live.initiative):
             if c.entity_id == _OLD_TARGET:
                 live.initiative[idx] = c.model_copy(update={"hp_current": 0, "is_alive": False})

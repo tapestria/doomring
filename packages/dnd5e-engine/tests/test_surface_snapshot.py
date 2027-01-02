@@ -10,7 +10,8 @@ snapshot again::
     uv run python tests/test_surface_snapshot.py
 
 It does not pin signatures, default values, the values of constants, or any other part of
-a field's type: ``int`` may become ``str`` unseen.
+a field's type: ``int`` may become ``str`` unseen. Of a private class that a module exports
+under a public name it pins that name alone: what the class holds stays private.
 
 ``snapshots/host_imports.json`` is written by hand, from the source of two hosts: the
 names each one imports, the paths one patches by text, and the names it still imports
@@ -186,7 +187,7 @@ def surface() -> dict:
         if not isinstance(value, type):
             if values := _literal_values(value):
                 literals[name] = sorted(values)
-        elif value.__module__.startswith("dnd5e_engine"):
+        elif value.__module__.startswith("dnd5e_engine") and not value.__name__.startswith("_"):
             if issubclass(value, Enum):
                 literals[name] = {m.name: m.value for m in value}
             if found := _fields(value):

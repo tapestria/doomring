@@ -24,14 +24,15 @@ from dnd5e_engine import (
     IntentRejectedError,
     PlayerIntent,
     get_live,
+    open_bonus_attacks,
     start_combat,
     submit_player_intent,
 )
-from dnd5e_engine.combat.roster import _own_attacks_per_action
+from dnd5e_engine.combat.roster import _own_attacks_per_action, _update_combatant
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
-from dnd5e_engine.testing import registry, twf_window_open
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 from tests.e2e.harness import cell, grid_scene
 
@@ -724,35 +725,51 @@ class TestOffhandSwingKeepsTheTurn:
         assert current_after_pass != "char:duelist"
 
 
+def _bonus_action_offhand_open(**state: object) -> bool:
+    """Whether a Light weapon without Nick can still make the extra attack."""
+
+    async def _run() -> bool:
+        start = await _start_duelist_combat("sess-t2-window")
+        swung = {"attack_action_engaged": True, "attacks_remaining": 0}
+        live = registry[start.handle.handle_id]
+        _update_combatant(live, "char:duelist", **(swung | state))
+        return any(
+            attack.kind == "light_offhand"
+            and attack.paid_by == "bonus_action"
+            and "handaxe" in attack.weapon_ids
+            for attack in open_bonus_attacks(start.handle, "char:duelist")
+        )
+
+    return asyncio.run(_run())
+
+
 class TestTwfWindowOpen:
-    """Prior-review follow-up (Task 1 had no direct unit test for
-    ``_twf_window_open``): pins the window-open/closed truth table now that
-    all three of its consulted fields are real, orchestrator-written state."""
+    """Pins the truth table of the Bonus Action that Two-Weapon Fighting
+    takes: open from a Light swing until the extra attack or the Bonus Action
+    is spent."""
 
     def test_window_closed_with_no_light_swing_recorded(self):
-        c = _combatant(light_weapon_swing_slug=None, offhand_attack_spent=False)
-        assert twf_window_open(c) is False
+        assert not _bonus_action_offhand_open(
+            light_weapon_swing_slug=None, offhand_attack_spent=False
+        )
 
     def test_window_open_after_a_light_main_hand_swing(self):
-        c = _combatant(
+        assert _bonus_action_offhand_open(
             light_weapon_swing_slug="shortsword",
             offhand_attack_spent=False,
             bonus_action_available=True,
         )
-        assert twf_window_open(c) is True
 
     def test_window_closed_once_offhand_attack_spent(self):
-        c = _combatant(
+        assert not _bonus_action_offhand_open(
             light_weapon_swing_slug="shortsword",
             offhand_attack_spent=True,
             bonus_action_available=True,
         )
-        assert twf_window_open(c) is False
 
     def test_window_closed_once_bonus_action_spent(self):
-        c = _combatant(
+        assert not _bonus_action_offhand_open(
             light_weapon_swing_slug="shortsword",
             offhand_attack_spent=False,
             bonus_action_available=False,
         )
-        assert twf_window_open(c) is False

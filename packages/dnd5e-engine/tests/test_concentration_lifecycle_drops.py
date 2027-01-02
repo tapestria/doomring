@@ -13,19 +13,15 @@ from typing import Any, cast
 
 from dnd5e_engine.events import (
     ConcentrationDropped,
+    ConditionApplied,
     Death,
-    EffectApplied,
     EffectExpired,
+    IntentSubmitted,
 )
-from dnd5e_engine.testing import (
-    LiveCombat,
-    fold_condition_onto_combatant,
-    handle_drop_concentration,
-    record_death,
-    record_effect_lifecycle_links,
-)
+from dnd5e_engine.testing import LiveCombat, apply_cast_effects, emit
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration
+from tests.c20_support import act, pc, start
 
 
 def _caster(entity_id: str = "char:a") -> Combatant:
@@ -89,7 +85,7 @@ def _drop_events(live: LiveCombat) -> tuple[list[ConcentrationDropped], list[Eff
 # Incapacitated condition or you die."
 def test_record_death_drops_the_dying_casters_concentration() -> None:
     live = _concentrating_live()
-    record_death(live, Death(target_id="char:a", reason="damage"), killer_id=None)
+    emit(live, Death(target_id="char:a", reason="damage"))
     dropped, expired = _drop_events(live)
     assert dropped
     assert dropped[0].target_id == "char:a"
@@ -103,7 +99,7 @@ def test_record_death_drops_the_dying_casters_concentration() -> None:
 def test_incapacitated_implying_condition_drops_concentration() -> None:
     for condition in ("unconscious", "paralyzed", "incapacitated", "stunned", "petrified"):
         live = _concentrating_live()
-        fold_condition_onto_combatant(live, "char:a", condition)
+        emit(live, ConditionApplied(target_id="char:a", condition=condition))
         dropped, _ = _drop_events(live)
         assert dropped, f"{condition} must break concentration"
         assert "char:a" not in live.concentration_chain
@@ -111,7 +107,7 @@ def test_incapacitated_implying_condition_drops_concentration() -> None:
 
 def test_non_incapacitating_condition_keeps_concentration() -> None:
     live = _concentrating_live()
-    fold_condition_onto_combatant(live, "char:a", "poisoned")
+    emit(live, ConditionApplied(target_id="char:a", condition="poisoned"))
     dropped, _ = _drop_events(live)
     assert not dropped
     assert live.concentration_chain["char:a"]
@@ -119,29 +115,28 @@ def test_non_incapacitating_condition_keeps_concentration() -> None:
 
 def test_drop_cascades_once_for_simultaneous_condition_and_death() -> None:
     live = _concentrating_live()
-    fold_condition_onto_combatant(live, "char:a", "unconscious")
-    record_death(live, Death(target_id="char:a", reason="damage"), killer_id=None)
+    emit(live, ConditionApplied(target_id="char:a", condition="unconscious"))
+    emit(live, Death(target_id="char:a", reason="damage"))
     dropped, expired = _drop_events(live)
     assert len(dropped) == 1  # second call is an idempotent no-op
     assert len(expired) == 1
 
 
-def _links_with_new_conc_effect(live: LiveCombat, caster: Combatant, effect_id: str) -> None:
-    """Simulate this turn's evaluator slice: one new concentration EffectApplied."""
-    pre = len(live.event_log)
-    live.event_log.append(
-        EffectApplied(
-            effect=ActiveEffect(
-                id=effect_id,
-                name=effect_id.removeprefix("effect:"),
-                origin=f"cast:{effect_id.removeprefix('effect:')}:{caster.entity_id}",
-                target_id=caster.entity_id,
-                duration=ActiveEffectDuration(seconds=60),
-                flags={"concentration": True},
-            )
-        )
+def _effect(effect_id: str, target_id: str = "char:a", **fields: Any) -> ActiveEffect:
+    """What ``char:a`` applies with the spell that ``effect_id`` names, for a minute of
+    Concentration."""
+    name = effect_id.removeprefix("effect:")
+    base: dict[str, Any] = {
+        "name": name,
+        "duration": ActiveEffectDuration(seconds=60),
+        "flags": {"concentration": True},
+    }
+    return ActiveEffect(
+        id=effect_id,
+        origin=f"cast:{name}:char:a",
+        target_id=target_id,
+        **(base | fields),
     )
-    record_effect_lifecycle_links(live, caster, pre)
 
 
 # SRD 5.2: "You lose Concentration on an effect the moment you start casting a
@@ -149,7 +144,7 @@ def _links_with_new_conc_effect(live: LiveCombat, caster: Combatant, effect_id: 
 def test_second_concentration_cast_drops_the_first() -> None:
     live = _concentrating_live()  # bless already in the chain
     caster = live.initiative[0]
-    _links_with_new_conc_effect(live, caster, "effect:shield-of-faith")
+    apply_cast_effects(live, caster, [_effect("effect:shield-of-faith")])
     dropped, expired = _drop_events(live)
     assert dropped
     assert dropped[0].effect_name == "effect:bless"
@@ -162,7 +157,7 @@ def test_second_concentration_cast_drops_the_first() -> None:
 def test_new_concentration_cast_leaves_the_new_effect_id() -> None:
     # The one-at-a-time drop clears concentration_effect_id: it must not stay None.
     live = _concentrating_live()
-    _links_with_new_conc_effect(live, live.initiative[0], "effect:shield-of-faith")
+    apply_cast_effects(live, live.initiative[0], [_effect("effect:shield-of-faith")])
     assert live.initiative[0].concentration_effect_id == "effect:shield-of-faith"
 
 
@@ -172,21 +167,8 @@ def test_multi_target_single_cast_keeps_all_identities() -> None:
     live = _fake_live()
     caster = _caster()
     live.initiative.append(caster)
-    pre = len(live.event_log)
-    for tid in ("char:a", "char:b", "char:c"):
-        live.event_log.append(
-            EffectApplied(
-                effect=ActiveEffect(
-                    id="effect:bless",
-                    name="bless",
-                    origin="cast:bless:char:a",
-                    target_id=tid,
-                    duration=ActiveEffectDuration(seconds=60),
-                    flags={"concentration": True},
-                )
-            )
-        )
-    record_effect_lifecycle_links(live, caster, pre)
+    allies = ("char:a", "char:b", "char:c")
+    apply_cast_effects(live, caster, [_effect("effect:bless", ally) for ally in allies])
     dropped, _ = _drop_events(live)
     assert not dropped
     assert len(live.concentration_chain["char:a"]) == 3
@@ -195,20 +177,8 @@ def test_multi_target_single_cast_keeps_all_identities() -> None:
 def test_non_concentration_cast_leaves_existing_concentration_alone() -> None:
     live = _concentrating_live()
     caster = live.initiative[0]
-    pre = len(live.event_log)
-    live.event_log.append(
-        EffectApplied(
-            effect=ActiveEffect(
-                id="effect:shield",
-                name="shield",
-                origin="cast:shield:char:a",
-                target_id="char:a",
-                duration=ActiveEffectDuration(rounds=1),
-                flags={},
-            )
-        )
-    )
-    record_effect_lifecycle_links(live, caster, pre)
+    shield = _effect("effect:shield", duration=ActiveEffectDuration(rounds=1), flags={})
+    apply_cast_effects(live, caster, [shield])
     dropped, _ = _drop_events(live)
     assert not dropped
     assert [e[1] for e in live.concentration_chain["char:a"]] == ["effect:bless"]
@@ -222,16 +192,11 @@ def test_drop_concentration_is_a_valid_intent_type() -> None:
 
 
 def test_voluntary_drop_keeps_turn_and_spends_no_budget() -> None:
-    import random
+    bless = _effect("effect:bless", name="Bless")
+    handle, live = start([pc("char:a")], seed=1, active_effects=[bless])
+    assert live.concentration_chain["char:a"]
 
-    from dnd5e_engine.events import IntentSubmitted
-
-    live = _concentrating_live()
-    live.rng = random.Random(0)
-    caster = live.initiative[0]
-    live.current_actor_id = caster.entity_id
-
-    handle_drop_concentration(live, caster)
+    act(handle, "char:a", intent_type="drop_concentration")
     dropped, expired = _drop_events(live)
     assert dropped
     assert expired
@@ -240,6 +205,7 @@ def test_voluntary_drop_keeps_turn_and_spends_no_budget() -> None:
     assert submitted
     assert submitted[0].intent_type == "drop_concentration"
     # No budget was touched on the initiative slot.
+    assert live.current_actor_id == "char:a"
     slot = live.initiative[0]
     assert slot.action_available
     assert slot.bonus_action_available
@@ -247,12 +213,8 @@ def test_voluntary_drop_keeps_turn_and_spends_no_budget() -> None:
 
 
 def test_voluntary_drop_without_concentration_is_a_marked_noop() -> None:
-    from dnd5e_engine.events import IntentSubmitted
-
-    live = _fake_live()
-    caster = _caster()
-    live.initiative.append(caster)
-    handle_drop_concentration(live, caster)
+    handle, live = start([pc("char:a")], seed=1)
+    act(handle, "char:a", intent_type="drop_concentration")
     dropped, _ = _drop_events(live)
     assert not dropped
     assert [e for e in live.event_log if isinstance(e, IntentSubmitted)]

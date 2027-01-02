@@ -11,7 +11,6 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine import IntentRejectedError, get_live
 from dnd5e_engine.events import AttackFailed, AttackRolled, CastFailed, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.testing import FeatureInvocation, resolve_feature_invocation
 from tests.c20_support import act, combatant, events, monster_turn, pc, start
 
 
@@ -59,10 +58,12 @@ def test_action_surge_costs_no_action_and_keeps_the_turn() -> None:
 def test_action_surge_is_a_free_special_activation() -> None:
     """Action Surge's ``special`` activation resolves no roll or damage of its
     own, so it takes no Action, Bonus Action or Reaction."""
-    _, live = _fighter()
-    invocation = resolve_feature_invocation(combatant(live), "action-surge")
-    assert isinstance(invocation, FeatureInvocation)
-    assert invocation.is_free_action
+    handle, live = _fighter()
+    _surge(handle)
+    hero = combatant(live)
+    assert hero.action_available
+    assert hero.bonus_action_available
+    assert hero.reaction_available
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 reach onto the live ``Combatant``.
 
 ``Combatant.melee_reach_ft: int = 5`` already exists, but ``PartyMemberSpec``
-had no ``reach_ft`` field to source it from, and ``orchestrator._build_pc_combatants``
+had no ``reach_ft`` field to source it from, and ``start_combat``
 never threaded any such value in — a glaive-wielding PC's ``Combatant`` always
 read the hardcoded default. Focused unit test on the spec-default +
 threading seam; the full start_combat -> get_live path is covered end to
@@ -11,8 +11,11 @@ end by ``tests/e2e/test_c02_small_mechanics.py::test_c02_s03_...``.
 
 from __future__ import annotations
 
+from dnd5e_engine import get_live
+from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
-from dnd5e_engine.testing import build_pc_combatants
+from dnd5e_engine.types.combat import Combatant
+from tests.c21_support import start
 
 
 def _pc(**overrides) -> PartyMemberSpec:
@@ -22,10 +25,15 @@ def _pc(**overrides) -> PartyMemberSpec:
         initiative=10,
         hp_current=20,
         hp_max=20,
-        zone_id="zone:a",
+        zone_id=cell_id(0, 0),
     )
     base.update(overrides)
     return PartyMemberSpec(**base)
+
+
+def _seated(member: PartyMemberSpec) -> Combatant:
+    handle, _ = start([member], seed=1)
+    return next(c for c in get_live(handle).initiative if c.entity_id == member.entity_id)
 
 
 def test_reach_ft_defaults_to_five_mirroring_melee_reach_ft_default():
@@ -33,32 +41,8 @@ def test_reach_ft_defaults_to_five_mirroring_melee_reach_ft_default():
 
 
 def test_reach_ft_threads_into_combatant_melee_reach_ft():
-    combatants: list = []
-    build_pc_combatants(
-        [_pc(reach_ft=10)],
-        combatants,
-        actor_zone={},
-        tracked_hp={},
-        spell_slots_by_entity={},
-        pact_slots_by_entity={},
-        spells_known_by_entity={},
-        spells_prepared_by_entity={},
-        custom_counters_by_entity={},
-    )
-    assert combatants[0].melee_reach_ft == 10
+    assert _seated(_pc(reach_ft=10)).melee_reach_ft == 10
 
 
 def test_reach_ft_default_still_yields_five_on_combatant():
-    combatants: list = []
-    build_pc_combatants(
-        [_pc()],
-        combatants,
-        actor_zone={},
-        tracked_hp={},
-        spell_slots_by_entity={},
-        pact_slots_by_entity={},
-        spells_known_by_entity={},
-        spells_prepared_by_entity={},
-        custom_counters_by_entity={},
-    )
-    assert combatants[0].melee_reach_ft == 5
+    assert _seated(_pc()).melee_reach_ft == 5

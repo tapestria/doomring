@@ -62,6 +62,11 @@ def _recorder(made: list[_Recording]) -> Callable[[int], random.Random]:
     return factory
 
 
+def _dice_of_a_new_combat() -> type[random.Random]:
+    _, live = start([pc()], seed=1)
+    return type(live.rng)
+
+
 def test_initiative_rolled_inside_start_combat_draws_from_the_factory() -> None:
     party = [pc(initiative=None)]
     encounter = [foe(initiative=None)]
@@ -117,14 +122,14 @@ def test_a_scripted_factory_forces_a_natural_20_on_the_first_attack() -> None:
 
 def test_the_default_factory_is_restored_after_the_block() -> None:
     with testing.rng_factory(_FirstD20IsTwenty):
-        assert testing.current_rng_factory() is _FirstD20IsTwenty
-    assert testing.current_rng_factory() is random.Random
+        assert _dice_of_a_new_combat() is _FirstD20IsTwenty
+    assert _dice_of_a_new_combat() is random.Random
 
 
 def test_the_default_factory_is_restored_when_the_block_raises() -> None:
     with pytest.raises(RuntimeError), testing.rng_factory(_FirstD20IsTwenty):
         raise RuntimeError("boom")
-    assert testing.current_rng_factory() is random.Random
+    assert _dice_of_a_new_combat() is random.Random
 
 
 def test_only_the_test_support_module_exposes_the_seam() -> None:

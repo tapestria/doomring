@@ -8,6 +8,7 @@ claims. Change the behaviour, and this test tells you which sentence to update.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from pathlib import Path
@@ -174,7 +175,7 @@ def test_legendary_actions_and_traits_are_consumed() -> None:
     direction now that C18 has consumed them)."""
     import dnd5e_engine.activities.monster_choice as monster_choice_module
 
-    assert "legendary_actions_remaining" in _combat_src(), (
+    assert _fight_has("legendary_actions_remaining"), (
         "legendary actions are no longer tracked by the engine — "
         "update docs/capabilities.md and BACKLOG.md, then update this test"
     )
@@ -202,13 +203,44 @@ def _src(rel: str) -> str:
     return (Path(dnd5e_engine.__file__).parent / rel).read_text()
 
 
-def _combat_src() -> str:
-    """Source text of the combat loop: ``orchestrator.py`` and its parts in ``combat/``."""
+#: The modules below the fight. They declare the same events, fields and primitives that the
+#: fight uses, so a probe that read them would hold without the fight.
+_BELOW_THE_FIGHT = {
+    "activities",
+    "areas.py",
+    "events.py",
+    "outcome.py",
+    "rules",
+    "spatial.py",
+    "testing.py",
+    "types",
+    "views.py",
+}
+
+
+@functools.cache
+def _engine_src(*without: str) -> str:
+    """Source text of every engine module but those at a path of ``without``, each name
+    without the underscore that makes it private: where a function lives and whether its
+    module shares it is no part of a capability."""
     import dnd5e_engine
 
     package = Path(dnd5e_engine.__file__).parent
-    files = [package / "orchestrator.py", *sorted((package / "combat").glob("*.py"))]
-    return "\n".join(file.read_text() for file in files)
+    files = [f for f in package.rglob("*.py") if f.relative_to(package).parts[0] not in without]
+    return re.sub(r"(?<!\w)_+(?=[A-Za-z])", "", "\n".join(f.read_text() for f in sorted(files)))
+
+
+def _fight_src() -> str:
+    return _engine_src(*sorted(_BELOW_THE_FIGHT))
+
+
+def _fight_has(fragment: str) -> bool:
+    return fragment in _fight_src()
+
+
+def _engine_has(fragment: str) -> bool:
+    """For what the engine must not have: wherever it would be, and in any case."""
+    return fragment.lower() in _engine_src().lower()
 
 
 def _event_class_body(name: str) -> str:
@@ -232,7 +264,7 @@ def _canonical_spell(slug: str) -> dict[str, Any]:
 _PROBES: dict[str, tuple[Any, str]] = {
     # F1c/F1d: every save path adds a real ability + proficiency modifier.
     "Saving throws, half-on-save": (
-        lambda: "save_modifier(" in _combat_src(),
+        lambda: _fight_has("save_modifier("),
         "✅",
     ),
     # F2b: activity attacks build typed AdvantageSources instead of the old
@@ -244,41 +276,41 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C14 Task 3: Dodge sets a live ``dodging`` flag consumed by the attack
     # and save resolvers; the intent branch owns this exact literal.
     "| Dodge |": (
-        lambda: 'if intent.intent_type == "dodge":' in _combat_src(),
+        lambda: _fight_has('if intent.intent_type == "dodge":'),
         "✅",
     ),
     # C16b: Dodge's "if you can see the attacker" conjunct is applied at every
     # attack context build site (``_combatant_can_see(live, t, current)``);
     # since C24 an opportunity attack resolves through those sites too.
     'if you can see the attacker" is now enforced (C16b': (
-        lambda: "_combatant_can_see(live, t, current)" in _combat_src(),
+        lambda: _fight_has("combatant_can_see(live, t, current)"),
         'if you can see the attacker" is now enforced (C16b',
     ),
     # C14 Task 4: Help (assist-an-attack-roll flavor) has a live handler —
     # the intent branch owns this exact literal.
     "| Help |": (
-        lambda: 'if intent.intent_type == "help":' in _combat_src(),
+        lambda: _fight_has('if intent.intent_type == "help":'),
         "✅",
     ),
     # Closed (C14 Task 5): Hide has a dispatch handler.
     "| Hide |": (
-        lambda: 'if intent.intent_type == "hide"' in _combat_src(),
+        lambda: _fight_has('if intent.intent_type == "hide"'),
         "✅",
     ),
     # C16b: Hide's "out of any enemy's line of sight"
     # conjunct scans hostiles via the composite predicate, skipped only when
     # the hider's own cell already carries Three-Quarters/Total cover.
     "out of every living, non-Incapacitated hostile's line of sight (C16b": (
-        lambda: "_combatant_can_see(live, hostile, current)" in _combat_src(),
+        lambda: _fight_has("combatant_can_see(live, hostile, current)"),
         "out of every living, non-Incapacitated hostile's line of sight (C16b",
     ),
     # C27: Poisoned / Frightened reach the checks the engine rolls outside an
     # activity (Hide's Stealth, escaping a grapple): both go through one helper.
     "rolls the check at Disadvantage (C27)": (
         lambda: (
-            _combat_src().count("_condition_check_sources(live, current)") == 1
-            and '_roll_skill_check(live, current, "dex", "stealth"' in _combat_src()
-            and "_roll_skill_check(live, actor, way.ability" in _combat_src()
+            _fight_src().count("condition_check_sources(live, current)") == 1
+            and _fight_has('roll_skill_check(live, current, "dex", "stealth"')
+            and _fight_has("roll_skill_check(live, actor, way.ability")
         ),
         "rolls the check at Disadvantage (C27)",
     ),
@@ -292,7 +324,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # event; row text no longer quotes the event name, so this probe now
     # pins the row's status instead.
     "Concentration, incl. damage-triggered saves": (
-        lambda: "ConcentrationCheck(" in _combat_src(),
+        lambda: _fight_has("ConcentrationCheck("),
         "✅",
     ),
     # C12 landed the enforced rows (the Incapacitated action gate is the
@@ -304,9 +336,10 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # be revisited.
     "Conditions (the 15 SRD conditions)": (
         lambda: (
-            '"actor_incapacitated"' in _combat_src()
-            and "disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated"
-            in _combat_src()
+            _fight_has('"actor_incapacitated"')
+            and _fight_has(
+                "disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated"
+            )
         ),
         "⚠️ Partial",
     ),
@@ -315,7 +348,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # unenforced half is the ability-check gate the probe above still pins).
     "now gated on line of sight to a known, tracked fear source, its body once dead (C16b": (
         lambda: (
-            "_fear_source_in_sight(" in _combat_src()
+            _fight_has("fear_source_in_sight(")
             and '"frightened",' in _event_class_body("MoveFailed")
         ),
         "now gated on line of sight to a known, tracked fear source, its body once dead (C16b",
@@ -336,7 +369,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C12: massive damage kills outright rather than only decorating the event.
     "Instant death (massive damage)": (
-        lambda: '"instant_kill"' in _combat_src(),
+        lambda: _fight_has('"instant_kill"'),
         "✅",
     ),
     # F2c: the d20 breakdown is carried on the roll events.
@@ -346,7 +379,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C16: the PC move handler paths through shortest_path and reports unreachable.
     "Multi-cell movement in one intent": (
-        lambda: '"unreachable"' in _combat_src() and "shortest_path(" in _combat_src(),
+        lambda: _fight_has('"unreachable"') and _fight_has("shortest_path("),
         "✅",
     ),
     # C16: areas enumerate template cells; C26a: for every intent kind, with
@@ -355,37 +388,37 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "AoE templates (sphere / cone / line / cube / cylinder)": (
         lambda: (
             "cells_in_template(" in _src("areas.py")
-            and "AreaTargeted(" in _combat_src()
-            and "excluded_target_ids" in _combat_src()
-            and "best_aim(" in _combat_src()
-            and "def _delegated_cast(" in _combat_src()
+            and _fight_has("AreaTargeted(")
+            and _fight_has("excluded_target_ids")
+            and _fight_has("best_aim(")
+            and _fight_has("def delegated_cast(")
         ),
         "✅",
     ),
     # C16: the forced-movement primitive emits CombatantMoved.
     "Forced movement (push)": (
-        lambda: "CombatantMoved(" in _combat_src(),
+        lambda: _fight_has("CombatantMoved("),
         "✅",
     ),
     "Teleporting": (
-        lambda: "_apply_teleport(live, current, intent, activities)" in _combat_src(),
+        lambda: _fight_has("apply_teleport(live, current, intent, activities)"),
         "⚠️ Partial",
     ),
     # C16b: the visibility predicate feeds the attack resolver.
     "Vision and light (darkness": (
-        lambda: "can_see(" in _combat_src() and '"unseen"' in _src("activities/attack.py"),
+        lambda: _fight_has("can_see(") and '"unseen"' in _src("activities/attack.py"),
         "⚠️ Partial",
     ),
     # C16b: the composite predicate folding Blinded/
     # Invisible/blindsight/truesight on top of the scene vision model.
     "composite `_combatant_can_see` predicate": (
-        lambda: "def _combatant_can_see(" in _combat_src(),
+        lambda: _fight_has("def combatant_can_see("),
         "composite `_combatant_can_see` predicate",
     ),
     # C27: a templated foe takes its stat block's senses.
     "a templated monster sees with its stat block's senses": (
         lambda: (
-            "senses = _monster_senses(monster)" in _combat_src()
+            _fight_has("senses = monster_senses(monster)")
             and "senses: CombatantSenses | None = None" in _src("specs.py")
         ),
         "a templated monster sees with its stat block's senses",
@@ -393,7 +426,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C22: Magic Resistance is read from the hydrated trait list.
     "`special_abilities`": (
         lambda: (
-            "trait_mechanics" in _combat_src()
+            _fight_has("trait_mechanics")
             and "MAGIC_RESISTANCE" in _src("activities/save_primitive.py")
         ),
         "Magic Resistance",
@@ -414,47 +447,47 @@ _PROBES: dict[str, tuple[Any, str]] = {
     "and cascade drop": (
         lambda: (
             '"drop_concentration",' in _src("events.py")
-            and "_drop_concentration(live, event.target_id)" in _combat_src()
+            and _fight_has("drop_concentration(live, event.target_id)")
         ),
         "✅",
     ),
     # C14 Task 1/2: Extra Attack's per-Action counter and the Light-property
     # off-hand Bonus Action window are both live.
     "Action economy": (
-        lambda: "_attacks_per_action(" in _combat_src() and "_twf_window_open(" in _combat_src(),
+        lambda: _fight_has("attacks_per_action(") and _fight_has("twf_window_open("),
         "modelled (C14)",
     ),
     # A spell's action against it, read from ``Spell.ending``.
     "Getting free of a spell": (
-        lambda: "def _ways_out(" in _combat_src(),
+        lambda: _fight_has("def ways_out("),
         "⚠️ Partial",
     ),
     # C14 Task 6/7: Grapple/Shove resolve via the shared Unarmed Strike save.
     "Grapple / Shove": (
-        lambda: "_roll_unarmed_option_save(" in _combat_src(),
+        lambda: _fight_has("roll_unarmed_option_save("),
         "⚠️ Partial",
     ),
     # C27: the shared immunity predicate gates Grapple and Shove's Prone.
     "but the condition never lands (C27)": (
         lambda: (
-            'is_condition_immune(target, "grappled")' in _combat_src()
-            and '_emit_condition_applied(live, target, "prone")' in _combat_src()
+            _fight_has('is_condition_immune(target, "grappled")')
+            and _fight_has('emit_condition_applied(live, target, "prone")')
         ),
         "but the condition never lands (C27)",
     ),
     # C14 Task 2: the Light-property off-hand Bonus Action window.
     "Two-weapon fighting": (
-        lambda: "_twf_window_open(" in _combat_src(),
+        lambda: _fight_has("twf_window_open("),
         "✅",
     ),
     # C14 Task 8: Surprise imposes Disadvantage on the engine-rolled Initiative.
     "| Surprise |": (
-        lambda: "spec.is_surprised" in _combat_src(),
+        lambda: _fight_has("spec.is_surprised"),
         "✅",
     ),
     # C14 Task 8: initiative=None draws an engine d20 + DEX modifier roll.
     "Initiative order, rounds, turns": (
-        lambda: "def _resolve_initiative(" in _combat_src(),
+        lambda: _fight_has("def resolve_initiative("),
         "✅",
     ),
     # C29: a CombatInstance passes initiative=None through build_party_member.
@@ -465,13 +498,13 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C14 Task 8: a seeded incapacitated-implying status also imposes
     # Disadvantage on the engine-rolled Initiative roll.
     "Incapacitated's initiative disadvantage": (
-        lambda: "seeded_incapacitated" in _combat_src(),
+        lambda: _fight_has("seeded_incapacitated"),
         "closed in C14",
     ),
     # C24: an opportunity attack resolves through the activity context,
     # flagged on its context.
     "| Opportunity attacks |": (
-        lambda: "def _opportunity_attack_of(" in _combat_src(),
+        lambda: _fight_has("def opportunity_attack_of("),
         "✅",
     ),
     # C15 Tasks 2/3: the long-range disadvantage tier and the Ranged
@@ -500,7 +533,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C15 Task 7: Push weapon mastery wired into the same forced-movement
     # primitive as Thunderwave / Shove.
     "Push weapon mastery (C15": (
-        lambda: 'elif mastery_slug == "push":' in _combat_src(),
+        lambda: _fight_has('elif mastery_slug == "push":'),
         "Push weapon mastery (C15",
     ),
     # C15 Task 6: Topple's prone rider is gated by the shared
@@ -519,14 +552,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # threaded through ``_pop_pending_reaction``'s ``eligible=`` predicate —
     # an ineligible reactor's armed reaction is skipped, not popped.
     "slot-gated at the readied level and 60 ft range/LoS-gated at drain time": (
-        lambda: "eligible=" in _combat_src(),
+        lambda: _fight_has("eligible="),
         "slot-gated at the readied level and 60 ft range/LoS-gated at drain time",
     ),
     # A readied leveled spell (Shield) is gated on slot
     # availability at drain time via its own ``_readied_cast_eligible``
     # predicate (distinct from Counterspell's inline ``_eligible`` above).
     "an unexpended slot at its readied level": (
-        lambda: "def _readied_cast_eligible(" in _combat_src(),
+        lambda: _fight_has("def readied_cast_eligible("),
         "an unexpended slot at its readied level",
     ),
     # Per-class/multiclass/Pact slot tables are derived
@@ -574,7 +607,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
             and "ctx.mastery_procs.append((_SLOW" in _src("activities/mastery.py")
             and "ctx.mastery_procs.append((_PUSH" in _src("activities/mastery.py")
             and "_resolve_cleave_chain(" in _src("activities/attack.py")
-            and 'weapon.mastery == "nick"' in _combat_src()
+            and _fight_has('weapon.mastery == "nick"')
         ),
         "All eight (C15)",
     ),
@@ -602,7 +635,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C20: Rage's extension check is a registered ``turn_end`` hook.
     "Rage's end-of-turn extension check (C20)": (
-        lambda: "engine:rage-extension" in _combat_src(),
+        lambda: _fight_has("engine:rage-extension"),
         "Rage's end-of-turn extension check (C20)",
     ),
     # C20: Action Surge's extra action is counted on the live turn view.
@@ -614,13 +647,12 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # Action, Monk's Focus), not the class slug.
     "| Dash, Disengage |": (
         lambda: (
-            "_CUNNING_ACTION not in granted" in _combat_src()
-            and 'class_slug != "rogue"' not in _combat_src()
+            _fight_has("CUNNING_ACTION not in granted") and not _engine_has('class_slug != "rogue"')
         ),
         "Cunning Action",
     ),
     "Don or doff a Shield": (
-        lambda: "_handle_shield(live, current, intent)" in _combat_src(),
+        lambda: _fight_has("handle_shield(live, current, intent)"),
         "`doff_shield`",
     ),
     # C20: every corpus ``uses.max`` shape evaluates, and ``@scaling``
@@ -638,21 +670,21 @@ _PROBES: dict[str, tuple[Any, str]] = {
             "def defense_ac_bonus(" in _src("rules/character.py")
             and "_fighting_style_attack_bonus(" in _src("activities/attack.py")
             and "_great_weapon_fighting_floor(" in _src("activities/attack.py")
-            and '"two-weapon-fighting"' in _combat_src()
+            and _fight_has('"two-weapon-fighting"')
         ),
         "✅ Resolved",
     ),
     # C20: Martial Arts and the Flurry of Blows strikes.
     "| Martial Arts and Monk's Focus |": (
         lambda: (
-            "def _martial_arts_active(" in _combat_src()
+            _fight_has("def martial_arts_active(")
             and "flurry_strikes_remaining" in _src("types/combat.py")
         ),
         "(C20)",
     ),
     # C20: Rage ends unless extended (and on Incapacitated).
     "| Rage |": (
-        lambda: '"not_extended"' in _src("events.py") and "engine:rage-extension" in _combat_src(),
+        lambda: '"not_extended"' in _src("events.py") and _fight_has("engine:rage-extension"),
         "(C20)",
     ),
     # C20: a Bardic Inspiration die is redeemed on a failed attack roll.
@@ -683,26 +715,26 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "takes a feat once unless it is repeatable",
     ),
     "Alert adds the Proficiency Bonus to an engine-rolled Initiative": (
-        lambda: "def _initiative_modifier(" in _combat_src(),
+        lambda: _fight_has("def initiative_modifier("),
         "Alert adds the Proficiency Bonus to an engine-rolled Initiative",
     ),
     "Savage Attacker rolls a weapon's damage dice twice": (
         lambda: (
             "def _savage_attacker_applies(" in _src("activities/attack.py")
-            and "def _record_savage_attacker_spent(" in _combat_src()
+            and _fight_has("def record_savage_attacker_spent(")
         ),
         "Savage Attacker rolls a weapon's damage dice twice",
     ),
     "a Grappler has Advantage on attack rolls against a creature it grapples": (
-        lambda: "def _grappled_by_map(" in _combat_src(),
+        lambda: _fight_has("def grappled_by_map("),
         "a Grappler has Advantage on attack rolls against a creature it grapples",
     ),
     "gives its level 1 spell one cast per Long Rest without a slot": (
-        lambda: "def _pay_for_cast(" in _combat_src(),
+        lambda: _fight_has("def pay_for_cast("),
         "gives its level 1 spell one cast per Long Rest without a slot",
     ),
     "unless `PartyMemberSpec.spell_abilities` names one for the spell (C28)": (
-        lambda: "def _spellcasting_ability_for(" in _combat_src(),
+        lambda: _fight_has("def spellcasting_ability_for("),
         "unless `PartyMemberSpec.spell_abilities` names one for the spell (C28)",
     ),
     "`recover_slotless_casts` restores": (
@@ -712,11 +744,11 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C21: every concentration spell concentrates — a caster-held anchor for
     # one that applies no concentration effect of its own.
     "concentration spell concentrates (C21)": (
-        lambda: "def _apply_concentration_anchor(" in _combat_src(),
+        lambda: _fight_has("def apply_concentration_anchor("),
         "concentration spell concentrates (C21)",
     ),
     "| Concentration |": (
-        lambda: "def _apply_concentration_anchor(" in _combat_src(),
+        lambda: _fight_has("def apply_concentration_anchor("),
         "(C13, C21",
     ),
     # C21: the conjuration allowlist resolves five SRD 5.2 sources, Summon
@@ -732,14 +764,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C21: Wild Shape's form gate reads the Beast Shapes table.
     "| Wild Shape |": (
         lambda: (
-            "def _wild_shape_failure(" in _combat_src()
+            _fight_has("def wild_shape_failure(")
             and "WILD_SHAPE_TIERS" in _src("activities/conjuration.py")
         ),
         "(C21)",
     ),
     # C21: one swing of an attack action on the actor's current stat block.
     "| Stat-block attack commands |": (
-        lambda: "def _stat_block_attack_failure(" in _combat_src(),
+        lambda: _fight_has("def stat_block_attack_failure("),
         "(C21)",
     ),
     # C23: every status row carries a probe (``test_every_status_row_has_a_probe``).
@@ -747,8 +779,8 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # probe is True while the mechanic is still absent.
     "Effect durations (`rounds`, `turns`, `seconds`": (
         lambda: (
-            'key="engine:timed-effect-expiry"' in _combat_src()
-            and "until_end_of_next_turn_of" in _combat_src()
+            _fight_has('key="engine:timed-effect-expiry"')
+            and _fight_has("until_end_of_next_turn_of")
         ),
         "✅",
     ),
@@ -769,15 +801,14 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # An encounter member seated on the party's side joins ``party_ids``.
     "Sides (party-side allies)": (
         lambda: (
-            'side: Side = "encounter"' in _src("specs.py")
-            and 'if e.side == "party"' in _combat_src()
+            'side: Side = "encounter"' in _src("specs.py") and _fight_has('if e.side == "party"')
         ),
         "✅",
     ),
     # The knock-out fold exists; first aid has no intent, so the row stays
     # Partial until one lands.
     "Knocking out a creature": (
-        lambda: "def _knock_out(" in _combat_src() and "first_aid" not in _combat_src(),
+        lambda: _fight_has("def knock_out(") and not _engine_has("first_aid"),
         "⚠️ Partial",
     ),
     "| Cover, line of sight |": (
@@ -789,7 +820,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # Flanking is an optional variant, not an SRD 5.2 rule: nothing names it.
     "| Flanking |": (
-        lambda: "flank" not in _combat_src().lower(),
+        lambda: not _engine_has("flank"),
         "❌",
     ),
     "2-D grid, Chebyshev distance": (
@@ -832,7 +863,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # Partial because the interactions are named special cases, not data.
     "Counterspell, Shield, Hellish Rebuke, Magic Missile interactions": (
-        lambda: "def _apply_magic_missile_shield_carveout(" in _combat_src(),
+        lambda: _fight_has("def apply_magic_missile_shield_carveout("),
         "⚠️ Partial",
     ),
     "| Dispel Magic |": (
@@ -844,9 +875,9 @@ _PROBES: dict[str, tuple[Any, str]] = {
         lambda: (
             "def best_act(" in _src("activities/monster_choice.py")
             and "def best_aim(" in _src("areas.py")
-            and "_monster_aim(" in _combat_src()
-            and "def _validated_monster_target(" in _combat_src()
-            and "def _plan_closing_route(" in _combat_src()
+            and _fight_has("monster_aim(")
+            and _fight_has("def validated_monster_target(")
+            and _fight_has("def plan_closing_route(")
         ),
         "✅",
     ),
@@ -858,32 +889,32 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "✅",
     ),
     "| Monster spellcasting |": (
-        lambda: "def _resolve_monster_cast(" in _combat_src(),
+        lambda: _fight_has("def resolve_monster_cast("),
         "✅",
     ),
     # C24: the grid flee planner ranks the cells ``reachable_cells`` finds.
     "Flee / retreat behaviour": (
         lambda: (
-            "def _plan_flee_route(" in _combat_src()
+            _fight_has("def plan_flee_route(")
             and "def reachable_cells(" in _src("spatial.py")
             and "has_fled" in _src("types/combat.py")
         ),
         "✅",
     ),
     "**Legendary actions**": (
-        lambda: "LegendaryActionUsed(" in _combat_src(),
+        lambda: _fight_has("LegendaryActionUsed("),
         "✅",
     ),
     "**Lair actions**": (
-        lambda: "lair" not in _combat_src().lower(),
+        lambda: not _engine_has("lair"),
         "❌",
     ),
     "Recharge (5–6) abilities": (
-        lambda: "RechargeRolled(" in _combat_src(),
+        lambda: _fight_has("RechargeRolled("),
         "✅",
     ),
     "| Regeneration |": (
-        lambda: "MonsterTraitMechanic.REGENERATION" in _combat_src(),
+        lambda: _fight_has("MonsterTraitMechanic.REGENERATION"),
         "⚠️ Partial",
     ),
     "Dataset categories `conditions/` + `traits/`": (
@@ -919,19 +950,18 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C24: one step trigger serves every walk, whoever drives the mover.
     "| Opportunity attack |": (
         lambda: (
-            "def _fire_opportunity_attacks_on_step(" in _combat_src()
-            and "def _opportunity_attackers(" in _combat_src()
+            _fight_has("def fire_opportunity_attacks_on_step(")
+            and _fight_has("def opportunity_attackers(")
         ),
         "✅",
     ),
     "What an attack or save does besides damage": (
-        lambda: "_apply_action_outcome(" in _combat_src(),
+        lambda: _fight_has("apply_action_outcome("),
         "`ActionOutcomeText`",
     ),
     "| Using an item |": (
         lambda: (
-            "def _wrong_creature_failure(" in _combat_src()
-            and "def _item_use_counter_key(" in _combat_src()
+            _fight_has("def wrong_creature_failure(") and _fight_has("def item_use_counter_key(")
         ),
         "⚠️ Partial",
     ),
@@ -951,18 +981,16 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C26b: a monster's save action leaves a readied Shield readied.
     "Shield (incl. vs. Magic Missile)": (
         lambda: (
-            "def _apply_magic_missile_shield_carveout(" in _combat_src()
-            and "if any(isinstance(activity, AttackActivity) for _, activity in parts):"
-            in _combat_src()
+            _fight_has("def apply_magic_missile_shield_carveout(")
+            and _fight_has("if any(isinstance(activity, AttackActivity) for _, activity in parts):")
         ),
         "✅",
     ),
-    "Prepared spells": (lambda: 'reason = "spell_not_prepared"' in _combat_src(), "✅"),
+    "Prepared spells": (lambda: _fight_has('reason = "spell_not_prepared"'), "✅"),
     # A readied reaction fires only on one of the engine's named triggers.
     "Ready an action with a custom trigger": (
-        lambda: (
+        lambda: _fight_has(
             'ReactionTrigger = Literal["cast_spell", "hit_by_attack", "targeted_by_magic_missile"]'
-            in _combat_src()
         ),
         "❌",
     ),
