@@ -17,6 +17,7 @@ from dnd5e_engine import (
     LiveCombatView,
     drain_pending_events,
     freeze_combat,
+    get_actor_active_effects,
     get_live,
     release_combat,
     resolve_legendary_resistance,
@@ -109,6 +110,8 @@ def test_a_shield_put_on_keeps_what_the_sheet_says_of_it() -> None:
     monster_turn(handle)
 
     hero = _member(get_live(handle), HERO)
+    assert "shield" in hero.equipment
+    assert hero.shield_equipped
     assert (hero.ac, hero.ac_on_top, hero.base_speed) == (18, 2, 20)
     # The Speed is the budget of the hero's next turn.
     assert hero.movement_remaining == 20
@@ -195,6 +198,7 @@ def test_the_unconsciousness_of_a_second_failed_save_ends_with_sleep() -> None:
             act(handle, WIZ, intent_type="pass")
         monster_turn(handle)
     assert "unconscious" in get_live(handle).active_conditions[FOE]
+    assert [e.statuses for e in get_actor_active_effects(handle, FOE)] == [{"unconscious"}]
     drain_pending_events(handle)
 
     act(handle, WIZ, intent_type="drop_concentration")
@@ -208,7 +212,7 @@ def test_the_unconsciousness_of_a_second_failed_save_ends_with_sleep() -> None:
 # ── Legendary Resistance ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("armed", [1, 2])
+@pytest.mark.parametrize("armed", [1, 2, 3])
 def test_a_save_and_a_repeat_failed_in_one_act_cost_one_legendary_resistance(armed: int) -> None:
     """A dragon under Dominate Monster takes a Fireball: it fails the save against the
     Fireball, and the save that the damage asks it to repeat.
@@ -246,8 +250,8 @@ def test_a_save_and_a_repeat_failed_in_one_act_cost_one_legendary_resistance(arm
     ]
     assert [e.uses_remaining for e in _of(told, LegendaryResistanceUsed)] == [2, 2]
     assert get_live(handle).legendary_resistances_by_entity[FOE] == 2
-    # Nothing is left declared: a new declaration is the only one.
-    assert resolve_legendary_resistance(handle, FOE) == 1
+    # Each success takes one declaration while any is left; the new one joins the rest.
+    assert resolve_legendary_resistance(handle, FOE) == max(armed - 2, 0) + 1
 
 
 # ── Mirror Image ─────────────────────────────────────────────────────────────
