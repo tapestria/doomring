@@ -441,7 +441,7 @@ def _brutal_blows(
 def _follow_the_blow(live: _LiveCombat, mover_id: str, target_id: str, destination: str) -> None:
     """SRD 5.2 Forceful Blow: "You can then move up to half your Speed straight toward the
     target without provoking Opportunity Attacks." To ``destination``, or not at all."""
-    from dnd5e_engine.orchestrator import _path_total_distance, _walk_path  # cycle
+    from dnd5e_engine.combat.movement import _path_total_distance, _walk_path  # cycle
 
     mover = _find_combatant(live, mover_id)
     here, there = live.actor_zone.get(mover_id), live.actor_zone.get(target_id)

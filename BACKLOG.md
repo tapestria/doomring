@@ -221,7 +221,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Versatile die, and never Great Weapon Fighting either, since that style's
   own gate for a Versatile (as opposed to strictly Two-Handed) weapon reads
   the same never-set `use_versatile_damage` flag.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_opportunity_attack`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/movement.py::_resolve_opportunity_attack`)
 - **A character's `reach_ft` reaches only its opportunity attacks (2026-10-03,
   C24).** An Unarmed Strike opportunity attack threatens
   `PartyMemberSpec.reach_ft`, but the character's own on-turn Unarmed Strike
@@ -305,7 +305,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   opportunity attacks against a creature (Hunter's Escape the Horde, Boots of
   Speed). Flyby and Nimble Escape are recorded under "Typed traits are
   hydrated".
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_opportunity_attackers`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/movement.py::_opportunity_attackers`)
 - **An earlier concentration ends only after the new concentration spell
   resolves (2026-09-25, C21a; amended 2026-09-26, C21b).** SRD 5.2: "You lose
   Concentration on an effect the moment you start casting a spell that
@@ -1217,7 +1217,7 @@ zone + apply logic:
 - **Summons take no reactions (2026-09-26, C21b).** A summon is in neither
   side set, and the opportunity-attack trigger takes reactors only from
   those, so it makes no opportunity attack, whoever leaves its reach.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_opportunity_attackers`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/movement.py::_opportunity_attackers`)
 - **The Draconic Spirit's chosen damage type is not modelled (2026-09-26,
   C21b).** SRD 5.2 Shared Resistances: "When you summon the spirit, choose one
   of its Resistances. You have Resistance to the chosen damage type until the

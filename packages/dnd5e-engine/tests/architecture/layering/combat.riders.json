@@ -1,4 +1,4 @@
 {
-  "orchestrator._path_total_distance": 1,
-  "orchestrator._walk_path": 1
+  "circle: combat.movement._path_total_distance": 1,
+  "circle: combat.movement._walk_path": 1
 }

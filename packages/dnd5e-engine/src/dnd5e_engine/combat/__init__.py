@@ -29,5 +29,6 @@ only from the ones before it:
 26. ``riders``
 27. ``run``
 28. ``reactions``
+29. ``movement``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

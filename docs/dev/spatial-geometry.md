@@ -5,7 +5,7 @@ SRD 5.2 cover model, Chebyshev AoE templates, difficult-terrain path costs, and
 ground at different heights.
 
 All additions are **additive** on `GridScene` / `GridTopology` — the call
-sites (`orchestrator.py`, `activities/attack.py`, `activities/save.py`) read
+sites (`combat/`, `activities/attack.py`, `activities/save.py`) read
 positions through the `SpatialTopology` Protocol, and an empty/default field
 on `GridScene` reproduces today's behavior byte-for-byte.
 
@@ -324,7 +324,7 @@ set, distinct from `blocked_cells` (impassable) and `cover_cells`
 (`2 * cell_size_ft` instead of `cell_size_ft`) when the cell being ENTERED
 (`b`) is tagged difficult terrain — SRD 5.2 §Difficult Terrain: "every foot of
 movement in Difficult Terrain costs 1 extra foot." `_handle_move`
-(`orchestrator.py`) needs no change: it already reads `edge_distance` as its
+(`combat/movement.py`) needs no change: it already reads `edge_distance` as its
 per-step cost and rejects a move that would exceed `movement_remaining`
 without mutating the budget.
 

@@ -284,7 +284,7 @@ def test_c05_s05_difficult_terrain_doubles_movement_cost_refusing_move():
     packages/dnd5e-engine/src/dnd5e_engine/spatial.py
     (`GridTopology.edge_distance` — always returns the flat
     `cell_size_ft`, no terrain-cost term),
-    packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
+    packages/dnd5e-engine/src/dnd5e_engine/combat/movement.py
     (`_handle_move`, line ~2626 — `distance_ft =
     live.topology.edge_distance(current_zone, target_zone_id)`; `if
     current.movement_remaining < distance_ft: MoveFailed(reason=

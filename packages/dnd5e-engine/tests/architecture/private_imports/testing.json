@@ -7,6 +7,11 @@
   "combat.effects._record_effect_lifecycle_links": 1,
   "combat.event_folding._emit": 1,
   "combat.live_state._LiveCombat": 1,
+  "combat.movement._fire_opportunity_attacks_on_step": 1,
+  "combat.movement._opportunity_attackers": 1,
+  "combat.movement._path_total_distance": 1,
+  "combat.movement._plan_flee_route": 1,
+  "combat.movement._walk_must_stop": 1,
   "combat.reactions._pop_pending_reaction": 1,
   "combat.reactions._register_pending_reaction": 1,
   "combat.resources._feature_activity_cost": 1,
@@ -14,12 +19,7 @@
   "orchestrator._ENDED_COMBATS_KEPT": 1,
   "orchestrator._REGISTRY": 1,
   "orchestrator._end_action": 1,
-  "orchestrator._fire_opportunity_attacks_on_step": 1,
-  "orchestrator._opportunity_attackers": 1,
-  "orchestrator._path_total_distance": 1,
-  "orchestrator._plan_flee_route": 1,
   "orchestrator._reset_registry_for_tests": 1,
   "orchestrator._rng_factory": 3,
-  "orchestrator._run_monster_turn_start": 1,
-  "orchestrator._walk_must_stop": 1
+  "orchestrator._run_monster_turn_start": 1
 }

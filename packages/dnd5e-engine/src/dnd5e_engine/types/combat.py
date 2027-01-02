@@ -204,7 +204,7 @@ class Combatant(BaseModel):
     # here. Distinct from per-attack reach (carried on the weapon IR); this
     # field is the reach of an opportunity attack whose weapon or stat-block
     # attack sets none of its own: an Unarmed Strike, a natural attack
-    # (``orchestrator._opportunity_attack_of``).
+    # (``movement._opportunity_attack_of``).
     melee_reach_ft: int = 5
     # SRD §Classes — character class slug for PCs (e.g. "rogue", "barbarian").
     # With no ``classes`` map it is the one class, at ``character_level``; it

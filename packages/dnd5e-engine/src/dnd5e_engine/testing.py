@@ -34,6 +34,13 @@ from dnd5e_engine.combat.effects import (
 from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
 from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.movement import (
+    _fire_opportunity_attacks_on_step,
+    _opportunity_attackers,
+    _path_total_distance,
+    _plan_flee_route,
+    _walk_must_stop,
+)
 from dnd5e_engine.combat.reactions import _pop_pending_reaction, _register_pending_reaction
 from dnd5e_engine.combat.resources import _feature_activity_cost
 from dnd5e_engine.combat.saves import _sync_legendary_resistance
@@ -42,13 +49,8 @@ from dnd5e_engine.orchestrator import (
     _REGISTRY,
     CombatHandle,
     _end_action,
-    _fire_opportunity_attacks_on_step,
-    _opportunity_attackers,
-    _path_total_distance,
-    _plan_flee_route,
     _reset_registry_for_tests,
     _run_monster_turn_start,
-    _walk_must_stop,
 )
 from dnd5e_engine.outcome import KnockOutRecord
 from dnd5e_engine.types.combat import Combatant

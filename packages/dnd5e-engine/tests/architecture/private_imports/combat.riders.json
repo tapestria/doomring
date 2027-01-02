@@ -9,6 +9,8 @@
   "combat.monster_planning._conditions_at_stake": 1,
   "combat.monster_planning._is_subject": 1,
   "combat.monster_planning._ward_stops": 1,
+  "combat.movement._path_total_distance": 1,
+  "combat.movement._walk_path": 1,
   "combat.names._PUSH": 1,
   "combat.names._STUNNING_STRIKE": 1,
   "combat.pushes._push_large_or_smaller": 1,
@@ -20,7 +22,5 @@
   "combat.targeting._allied_ids": 1,
   "combat.targeting._cell_feared": 1,
   "combat.targeting._occupied_cells": 1,
-  "combat.targeting._spaces_in_the_way": 1,
-  "orchestrator._path_total_distance": 1,
-  "orchestrator._walk_path": 1
+  "combat.targeting._spaces_in_the_way": 1
 }
