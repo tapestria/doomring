@@ -213,13 +213,15 @@ def _monsters() -> list[Monster]:
 def _hero(dice: random.Random, number: int, level: int) -> PartyMemberSpec:
     class_slug = dice.choice(sorted(SUBCLASSES))
     weapons = dice.sample(WEAPONS[:-1], 3)
+    # SRD 5.2 Martial Arts works only for a Monk without armor.
+    armor = () if class_slug == "monk" else ("chain-shirt",)
     build = make_build_spec(
         species_slug=dice.choice(SPECIES),
         class_slug=class_slug,
         level=level,
         subclass_slug=SUBCLASSES[class_slug] if level >= 3 else None,
         ability_scores=dict.fromkeys(("str", "dex", "con", "int", "wis", "cha"), 14),
-        equipment=(*weapons, "chain-shirt", *ITEMS),
+        equipment=(*weapons, *armor, *ITEMS),
     )
     seat = CombatInstance(
         entity_id=f"char:{number}",
@@ -396,6 +398,11 @@ def _routine(dice: random.Random, view: LiveCombatView, hero: PartyMemberSpec) -
         feature = act["feature_id"]
         ways = sorted(pair[1] for pair in resolved_feature_activities() if pair[0] == feature)
         act["activity_id"] = dice.choice(ways)
+        if feature == "sacred-weapon":
+            # SRD 5.2 Sacred Weapon is for a Melee weapon; any three of WEAPONS have one.
+            weapons = filter(None, map(get_lib_loader().get_weapon, hero.equipment[:3]))
+            melee = [w.slug for w in weapons if w.weapon_category.endswith("_melee")]
+            act["weapon_id"] = dice.choice(melee)
         if feature in ("lay-on-hands", "bardic-inspiration"):
             act["target_id"] = friend
         if feature == "clouds-jaunt":
