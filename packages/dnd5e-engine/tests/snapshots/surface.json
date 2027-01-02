@@ -45,462 +45,64 @@
   "unconscious",
   "zone_transit"
  ],
- "literals": {
-  "dnd5e_engine.AdvantageSource": [
-   "condition:attacker",
-   "condition:target",
-   "cover",
-   "dodge",
-   "effect",
-   "flag",
-   "help",
-   "range:long",
-   "ranged_in_melee",
-   "trait",
-   "unseen"
-  ],
-  "dnd5e_engine.CheckKind": [
-   "ability",
-   "saving_throw",
-   "skill"
-  ],
-  "dnd5e_engine.IntentType": [
-   "attack",
-   "cast_spell",
-   "dash",
-   "disengage",
-   "dodge",
-   "doff_shield",
-   "don_shield",
-   "drop_concentration",
-   "escape_grapple",
-   "grapple",
-   "help",
-   "hide",
-   "move",
-   "move_mark",
-   "pass",
-   "reaction",
-   "ready",
-   "shove",
-   "stand_up",
-   "use_feature",
-   "use_item"
-  ],
-  "dnd5e_engine.RecoveryPeriod": [
-   "dawn",
-   "day",
-   "dusk",
-   "lr",
-   "sr"
-  ],
-  "dnd5e_engine.activities.conjuration.ConjurationKind": [
-   "construct",
-   "enchant",
-   "summon",
-   "transform",
-   "transform_rider"
-  ],
-  "dnd5e_engine.activities.conjuration.TransformSource": [
-   "polymorph",
-   "wild-shape"
-  ],
-  "dnd5e_engine.activities.forced_movement.ForcedMovementDirection": [
-   "away_from_caster"
-  ],
-  "dnd5e_engine.activities.forced_movement.ForcedMovementTrigger": [
-   "failed_save",
-   "hit"
-  ],
-  "dnd5e_engine.areas.GridShape": [
-   "cone",
-   "cube",
-   "cylinder",
-   "line",
-   "sphere"
-  ],
-  "dnd5e_engine.areas.OriginAnchor": [
-   "actor",
-   "target"
-  ],
-  "dnd5e_engine.check.CheckKind": [
-   "ability",
-   "saving_throw",
-   "skill"
-  ],
-  "dnd5e_engine.combat.brutal_strike.BrutalStrikeRefusal": [
-   "feature_not_granted",
-   "no_strength_attack",
-   "not_reckless",
-   "one_effect",
-   "used_this_turn"
-  ],
-  "dnd5e_engine.events.Ability": [
-   "cha",
-   "con",
-   "dex",
-   "int",
-   "str",
-   "wis"
-  ],
-  "dnd5e_engine.events.AdvantageMode": [
-   "advantage",
-   "disadvantage",
-   "normal"
-  ],
-  "dnd5e_engine.events.AdvantageSource": [
-   "condition:attacker",
-   "condition:target",
-   "cover",
-   "dodge",
-   "effect",
-   "flag",
-   "help",
-   "range:long",
-   "ranged_in_melee",
-   "trait",
-   "unseen"
-  ],
-  "dnd5e_engine.events.AreaShape": [
-   "cone",
-   "cube",
-   "cylinder",
-   "emanation",
-   "line",
-   "sphere"
-  ],
-  "dnd5e_engine.events.CastFailedReason": [
-   "activity_not_selected",
-   "already_moved",
-   "components_missing",
-   "concentration_blocked",
-   "countered",
-   "feature_not_granted",
-   "invalid_charge_spend",
-   "invalid_damage_type",
-   "invalid_form",
-   "invalid_slot_level",
-   "invalid_weapon",
-   "leveled_spell_cast",
-   "no_action_economy",
-   "no_attack_action",
-   "no_charges_remaining",
-   "no_feature_activity",
-   "no_qualifying_hit",
-   "no_slot",
-   "no_spellcasting",
-   "no_uses_remaining",
-   "not_an_action_spell",
-   "not_attuned",
-   "not_in_combat",
-   "nothing_to_regain",
-   "out_of_range",
-   "quickened_this_turn",
-   "ritual_in_combat",
-   "slot_spent_this_turn",
-   "target_invalid",
-   "target_is_charmer",
-   "unknown_content",
-   "unsupported_activity"
-  ],
-  "dnd5e_engine.events.CombatantLeftReason": [
-   "concentration_drop",
-   "spell_ended",
-   "zero_hp"
-  ],
-  "dnd5e_engine.events.ConditionType": [
-   "blinded",
-   "charmed",
-   "deafened",
-   "exhaustion",
-   "frightened",
-   "grappled",
-   "incapacitated",
-   "invisible",
-   "paralyzed",
-   "petrified",
-   "poisoned",
-   "prone",
-   "restrained",
-   "stunned",
-   "unconscious"
-  ],
-  "dnd5e_engine.events.DamageType": [
-   "acid",
-   "bludgeoning",
-   "cold",
-   "fire",
-   "force",
-   "lightning",
-   "necrotic",
-   "piercing",
-   "poison",
-   "psychic",
-   "radiant",
-   "slashing",
-   "thunder"
-  ],
-  "dnd5e_engine.events.DiceRole": [
-   "count",
-   "damage",
-   "dropped"
-  ],
-  "dnd5e_engine.events.EffectExpiryReason": [
-   "combat_end",
-   "concentration_drop",
-   "damage",
-   "dispelled",
-   "duration",
-   "expended",
-   "freed",
-   "incapacitated",
-   "moved",
-   "not_extended",
-   "remove_ieffect",
-   "source_dead",
-   "temp_hp_depleted"
-  ],
-  "dnd5e_engine.events.IntentType": [
-   "attack",
-   "cast_spell",
-   "dash",
-   "disengage",
-   "dodge",
-   "doff_shield",
-   "don_shield",
-   "drop_concentration",
-   "escape_grapple",
-   "grapple",
-   "help",
-   "hide",
-   "move",
-   "move_mark",
-   "pass",
-   "reaction",
-   "ready",
-   "shove",
-   "stand_up",
-   "use_feature",
-   "use_item"
-  ],
-  "dnd5e_engine.events.SaveCause": [
-   "activity",
-   "contest",
-   "mastery",
-   "repeat",
-   "trait"
-  ],
-  "dnd5e_engine.events.TurnPhaseName": [
-   "round_start",
-   "turn_end",
-   "turn_start"
-  ],
-  "dnd5e_engine.outcome.DeathReason": [
-   "damage",
-   "death_saves",
-   "instant_kill"
-  ],
-  "dnd5e_engine.outcome.EndedReason": [
-   "defeat_tpk",
-   "flee",
-   "forced",
-   "victory"
-  ],
-  "dnd5e_engine.outcome.LootSource": [
-   "created",
-   "transfer"
-  ],
-  "dnd5e_engine.rest.RecoveryPeriod": [
-   "dawn",
-   "day",
-   "dusk",
-   "lr",
-   "sr"
-  ],
-  "dnd5e_engine.rules.character.AbilityName": [
-   "charisma",
-   "constitution",
-   "dexterity",
-   "intelligence",
-   "strength",
-   "wisdom"
-  ],
-  "dnd5e_engine.rules.character.AbilityScoreMethod": [
-   "point_buy",
-   "standard_array"
-  ],
-  "dnd5e_engine.rules.character.AcCalcMode": [
-   "default",
-   "mage_armor",
-   "unarmored_barbarian",
-   "unarmored_bard",
-   "unarmored_monk"
-  ],
-  "dnd5e_engine.rules.character.ArmorTraining": [
-   "heavy",
-   "light",
-   "medium",
-   "shield"
-  ],
-  "dnd5e_engine.rules.character.ClassRole": [
-   "primary",
-   "secondary"
-  ],
-  "dnd5e_engine.rules.character.HpMode": [
-   "fixed",
-   "rolled"
-  ],
-  "dnd5e_engine.rules.choices.MagicInitiateList": [
-   "cleric",
-   "druid",
-   "wizard"
-  ],
-  "dnd5e_engine.rules.conditions.Condition": {
-   "BLINDED": "blinded",
-   "CHARMED": "charmed",
-   "DEAFENED": "deafened",
-   "EXHAUSTION": "exhaustion",
-   "FRIGHTENED": "frightened",
-   "GRAPPLED": "grappled",
-   "INCAPACITATED": "incapacitated",
-   "INVISIBLE": "invisible",
-   "PARALYZED": "paralyzed",
-   "PETRIFIED": "petrified",
-   "POISONED": "poisoned",
-   "PRONE": "prone",
-   "RESTRAINED": "restrained",
-   "STUNNED": "stunned",
-   "UNCONSCIOUS": "unconscious"
+ "field_values": {
+  "ActionOutcomeText": {
+   "type": [
+    "action_outcome_text"
+   ]
   },
-  "dnd5e_engine.rules.skills.Skill": [
-   "acrobatics",
-   "animal_handling",
-   "arcana",
-   "athletics",
-   "deception",
-   "history",
-   "insight",
-   "intimidation",
-   "investigation",
-   "medicine",
-   "nature",
-   "perception",
-   "performance",
-   "persuasion",
-   "religion",
-   "sleight_of_hand",
-   "stealth",
-   "survival"
-  ],
-  "dnd5e_engine.specs.LightLevel": [
-   "bright",
-   "dark",
-   "dim"
-  ],
-  "dnd5e_engine.specs.Obscurement": [
-   "heavy",
-   "light"
-  ],
-  "dnd5e_engine.specs.Side": [
-   "encounter",
-   "party"
-  ],
-  "dnd5e_engine.spell_clauses.SaveOutcome": [
-   "advantage",
-   "disadvantage",
-   "fails",
-   "succeeds"
-  ],
-  "dnd5e_engine.spellcasting.CaughtWhen": [
-   "cast",
-   "end",
-   "enter",
-   "start",
-   "step"
-  ],
-  "dnd5e_engine.spellcasting.SpellcastingProgression": [
-   "artificer",
-   "full",
-   "half",
-   "none",
-   "pact",
-   "third"
-  ],
-  "dnd5e_engine.turn_lifecycle.TurnPhaseName": [
-   "round_start",
-   "turn_end",
-   "turn_start"
-  ],
-  "dnd5e_engine.types.ConditionScope": [
-   "combat",
-   "session"
-  ],
-  "dnd5e_engine.types.combat.BehaviorProfile": {
-   "AGGRESSIVE": "AGGRESSIVE",
-   "DEFENSIVE": "DEFENSIVE",
-   "RANGED": "RANGED"
+  "ActiveCondition": {
+   "scope": [
+    "combat",
+    "session"
+   ]
   },
-  "dnd5e_engine.types.combat.FightingStyle": [
-   "archery",
-   "defense",
-   "great-weapon-fighting",
-   "two-weapon-fighting"
-  ],
-  "dnd5e_engine.types.combat.SpellcastingAbility": [
-   "cha",
-   "int",
-   "wis"
-  ],
-  "dnd5e_engine.types.combat.WornArmor": [
-   "heavy",
-   "light",
-   "medium"
-  ],
-  "dnd5e_engine.types.conditions.ConditionScope": [
-   "combat",
-   "session"
-  ],
-  "dnd5e_engine.types.effects.ChangeMode": [
-   "add",
-   "custom",
-   "downgrade",
-   "multiply",
-   "override",
-   "upgrade"
-  ],
-  "dnd5e_engine.types.effects.EffectSourceKind": [
-   "feature",
-   "item",
-   "spell"
-  ],
-  "dnd5e_engine.views.BonusAttackKind": [
-   "flurry",
-   "light_offhand",
-   "martial_arts_bonus"
-  ],
-  "dnd5e_engine.views.BonusAttackPayment": [
-   "already_paid",
-   "attack_action",
-   "bonus_action"
-  ]
- },
- "models": {
-  "dnd5e_engine.activities.conjuration.ConjurationCarrier": {
-   "cell": null,
-   "form_slug": null,
-   "source_slug": null,
-   "weapon_slug": null
+  "ActiveEffectChange": {
+   "mode": [
+    "add",
+    "custom",
+    "downgrade",
+    "multiply",
+    "override",
+    "upgrade"
+   ]
   },
-  "dnd5e_engine.activities.conjuration.ConstructRequest": {
-   "cell": null,
-   "owner_id": null,
-   "slot_level": null,
-   "spell_id": null,
-   "target_ids": null
+  "ActivityResolutionContext": {
+   "target_cover": [
+    "half",
+    "none",
+    "three_quarters",
+    "total"
+   ]
   },
-  "dnd5e_engine.activities.conjuration.ConstructSpec": {
-   "base_level": null,
-   "damage_die": null,
+  "ActorMoved": {
+   "type": [
+    "actor_moved"
+   ]
+  },
+  "Adjudicated": {
+   "type": [
+    "adjudicated"
+   ]
+  },
+  "Adjudication": {
+   "condition": [
+    "blinded",
+    "charmed",
+    "deafened",
+    "exhaustion",
+    "frightened",
+    "grappled",
+    "incapacitated",
+    "invisible",
+    "paralyzed",
+    "petrified",
+    "poisoned",
+    "prone",
+    "restrained",
+    "stunned",
+    "unconscious"
+   ],
    "damage_type": [
     "acid",
     "bludgeoning",
@@ -516,224 +118,37 @@
     "slashing",
     "thunder"
    ],
-   "move_ft": null,
-   "reach_ft": null
-  },
-  "dnd5e_engine.activities.conjuration.StatBlockMagnitudes": {
-   "ability_scores": null,
-   "attack_bonus": null,
-   "attack_damage_bonus": null,
-   "proficiency_bonus": null
-  },
-  "dnd5e_engine.activities.conjuration.SummonRequest": {
-   "bonuses": null,
-   "cell": null,
-   "match": null,
-   "owner_id": null,
-   "slot_level": null,
-   "spell_id": null
-  },
-  "dnd5e_engine.activities.conjuration.SummonRollData": {
-   "level": null,
-   "mod": null
-  },
-  "dnd5e_engine.activities.conjuration.SummonSpec": {
-   "stat_block_slug": null
-  },
-  "dnd5e_engine.activities.conjuration.TransformRequest": {
-   "form_slug": null,
-   "source": [
-    "polymorph",
-    "wild-shape"
-   ],
-   "target_id": null
-  },
-  "dnd5e_engine.activities.conjuration.TransformRider": {
-   "source": [
-    "polymorph",
-    "wild-shape"
-   ],
-   "trigger": [
-    "failed_save"
+   "kind": [
+    "condition",
+    "damage",
+    "end_condition",
+    "healing"
    ]
   },
-  "dnd5e_engine.activities.conjuration.WildShapeTier": {
-   "fly_allowed": null,
-   "max_cr": null,
-   "min_level": null
-  },
-  "dnd5e_engine.activities.context.ActivityResolutionContext": {
-   "active_effects": null,
-   "activity_source_id": null,
-   "affinity": null,
-   "attack_bonus_override": null,
-   "attack_die_floor": null,
-   "attacker_conditions": null,
-   "attacker_fear_source_in_sight": null,
-   "attacker_grappler_id": null,
-   "attacker_in_sunlight": null,
-   "attacker_invisibility_pierced_by": null,
-   "attacker_ranged_in_melee": null,
-   "attacker_sapped": null,
-   "attacker_unseen_by": null,
-   "attacker_vex_advantage": null,
-   "base_spell_level": null,
-   "blurred_ids": null,
-   "brutal_dice": null,
-   "cast_level_override": null,
-   "caster": null,
-   "caster_abilities": null,
-   "caster_checks": null,
-   "caster_level": null,
-   "caster_proficiency_bonus": null,
-   "check_modifiers": null,
-   "class_levels": null,
-   "cleave_available": null,
-   "cleave_candidate": null,
-   "concentration": null,
-   "conjuration": null,
-   "construct_requests": null,
-   "d20_test_penalty": null,
-   "damage_reaction": null,
-   "damage_type_choices": null,
-   "duplicates": null,
-   "effect_source": null,
-   "event_emitter": null,
-   "favored_by_text": null,
-   "features": null,
-   "granted_die": null,
-   "granted_die_rolls": null,
-   "healing_bonus": null,
-   "healing_is_shared": null,
-   "healing_minimums": null,
-   "heals_at_most": null,
-   "hit_reaction": null,
-   "hunted_ids": null,
-   "is_opportunity_attack": null,
-   "is_proficient_attack": null,
-   "item_spell_modifier": null,
-   "item_uses_remaining": null,
-   "knock_out": null,
-   "knock_out_exempt_ids": null,
-   "knock_out_ids": null,
-   "legendary_resistance_armed": null,
-   "legendary_resistances_remaining_by_entity": null,
-   "martial_arts": null,
-   "mastery_procs": null,
-   "next_attack_spoiled_by": null,
-   "on_hit_extra_damage": null,
-   "other_damage": null,
-   "pack_tactics_ally_adjacent": null,
-   "parent_chain": null,
-   "passive_ac_bonus": null,
-   "passive_attack_bonus": null,
-   "passive_damage_bonus": null,
-   "passive_damage_modifiers": null,
-   "passive_held_melee_damage_bonus": null,
-   "passive_melee_attack_bonus": null,
-   "passive_melee_damage_bonus": null,
-   "passive_melee_spell_attack_bonus": null,
-   "passive_melee_spell_damage_bonus": null,
-   "passive_ranged_attack_bonus": null,
-   "passive_ranged_damage_bonus": null,
-   "passive_ranged_spell_attack_bonus": null,
-   "passive_ranged_spell_damage_bonus": null,
-   "passive_save_adv": null,
-   "passive_save_auto_fail": null,
-   "passive_save_bonus": null,
-   "passive_save_dis": null,
-   "passive_save_modifiers": null,
-   "passive_strength_damage_bonus": null,
-   "passive_weapon_attack_bonus": null,
-   "passive_weapon_damage_bonus": null,
-   "potent_cantrip": null,
-   "rng": null,
-   "savage_attacker_spent": null,
-   "save_adv_against": null,
-   "save_conditions": null,
-   "save_dc_override": null,
-   "save_mode_causes": null,
-   "scale_values": null,
-   "scaling_value": null,
-   "settled_saves": null,
-   "shown_up_by": null,
-   "slot_level": null,
-   "sneak_attack_ally_adjacent": null,
-   "sneak_attack_spent": null,
-   "source_passive_effects": null,
-   "spared_failure_damage": null,
-   "spell_attack_bonus": null,
-   "spell_book": null,
-   "spell_damage_bonus": null,
-   "spell_damage_bonus_once": null,
-   "spell_option_id": null,
-   "spell_save_dc": null,
-   "spell_save_dc_bonus": null,
-   "spellcasting_ability": null,
-   "spent_once": null,
-   "stat_block_magnitudes": null,
-   "strike": null,
-   "summon_requests": null,
-   "summon_roll_data": null,
-   "suppress_positive_ability_damage_mod": null,
-   "target_beyond_normal_range": null,
-   "target_conditions": null,
-   "target_cover": [
-    "half",
-    "none",
-    "three_quarters",
-    "total"
-   ],
-   "target_distance_ft": null,
-   "target_dodging": null,
-   "target_grappled_by_attacker": null,
-   "target_help_advantage": null,
-   "target_invisibility_pierced": null,
-   "target_unseen": null,
-   "targets": null,
-   "transform_requests": null,
-   "undead_fortitude_holds": null,
-   "use_versatile_damage": null,
-   "variables": null,
-   "warded_ids": null,
-   "weapon_damage_type": null,
-   "weapon_enchantment_to_hit": null,
-   "willing_ids": null
-  },
-  "dnd5e_engine.activities.forced_movement.ForcedMovementRider": {
-   "direction": [
-    "away_from_caster"
-   ],
-   "distance_ft": null,
-   "trigger": [
-    "failed_save",
-    "hit"
+  "AreaPreview": {
+   "shape": [
+    "cone",
+    "cube",
+    "cylinder",
+    "emanation",
+    "line",
+    "sphere"
    ]
   },
-  "dnd5e_engine.activities.passive_stats.DerivedPassiveStats": {
-   "condition_immunities": null,
-   "immunities": null,
-   "movement_modes": null,
-   "resistances": null,
-   "senses": null,
-   "skipped_keys": null,
-   "walk_speed_bonus": null
+  "AreaTargeted": {
+   "shape": [
+    "cone",
+    "cube",
+    "cylinder",
+    "emanation",
+    "line",
+    "sphere"
+   ],
+   "type": [
+    "area_targeted"
+   ]
   },
-  "dnd5e_engine.activities.teleport.Teleport": {
-   "range_ft": null,
-   "seen": null,
-   "takes_a_companion": null
-  },
-  "dnd5e_engine.areas.AreaAim": {
-   "direction": null,
-   "origin": null,
-   "selection": null
-  },
-  "dnd5e_engine.areas.AreaSelection": {
-   "affected_ids": null,
-   "spared_ids": null
-  },
-  "dnd5e_engine.areas.AreaTemplate": {
+  "AreaTemplate": {
    "anchor": [
     "actor",
     "target"
@@ -745,7 +160,6 @@
     "line",
     "sphere"
    ],
-   "includes_origin": null,
    "shape": [
     "cone",
     "cube",
@@ -753,23 +167,150 @@
     "emanation",
     "line",
     "sphere"
+   ]
+  },
+  "AsiPick": {
+   "increases": [
+    "charisma",
+    "constitution",
+    "dexterity",
+    "intelligence",
+    "strength",
+    "wisdom"
+   ]
+  },
+  "AttackFailed": {
+   "reason": [
+    "action_unavailable",
+    "feature_not_granted",
+    "no_action_economy",
+    "no_attack",
+    "no_granted_die",
+    "no_strength_attack",
+    "not_first_attack",
+    "not_reckless",
+    "one_effect",
+    "out_of_range",
+    "target_invalid",
+    "target_is_charmer",
+    "used_this_turn",
+    "weapon_already_fired"
    ],
-   "size_ft": null
+   "type": [
+    "attack_failed"
+   ]
   },
-  "dnd5e_engine.build_spec.AbilityScores": {
-   "charisma": null,
-   "constitution": null,
-   "dexterity": null,
-   "intelligence": null,
-   "strength": null,
-   "wisdom": null
+  "AttackRolled": {
+   "advantage": [
+    "advantage",
+    "disadvantage",
+    "normal"
+   ],
+   "advantage_sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
+   ],
+   "disadvantage_sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
+   ],
+   "sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
+   ],
+   "target_cover": [
+    "half",
+    "none",
+    "three_quarters",
+    "total"
+   ],
+   "type": [
+    "attack_rolled"
+   ]
   },
-  "dnd5e_engine.build_spec.CharacterBuildSpec": {
+  "BonusAttack": {
+   "kind": [
+    "flurry",
+    "light_offhand",
+    "martial_arts_bonus"
+   ],
+   "paid_by": [
+    "already_paid",
+    "attack_action",
+    "bonus_action"
+   ]
+  },
+  "CastFailed": {
+   "reason": [
+    "activity_not_selected",
+    "already_moved",
+    "components_missing",
+    "concentration_blocked",
+    "countered",
+    "feature_not_granted",
+    "invalid_charge_spend",
+    "invalid_damage_type",
+    "invalid_form",
+    "invalid_slot_level",
+    "invalid_weapon",
+    "leveled_spell_cast",
+    "no_action_economy",
+    "no_attack_action",
+    "no_charges_remaining",
+    "no_feature_activity",
+    "no_qualifying_hit",
+    "no_slot",
+    "no_spellcasting",
+    "no_uses_remaining",
+    "not_an_action_spell",
+    "not_attuned",
+    "not_in_combat",
+    "nothing_to_regain",
+    "out_of_range",
+    "quickened_this_turn",
+    "ritual_in_combat",
+    "slot_spent_this_turn",
+    "target_invalid",
+    "target_is_charmer",
+    "unknown_content",
+    "unsupported_activity"
+   ],
+   "type": [
+    "cast_failed"
+   ]
+  },
+  "CharacterBuildSpec": {
    "ability_score_method": [
     "point_buy",
     "standard_array"
    ],
-   "ability_scores": null,
    "ac_calc_mode": [
     "default",
     "mage_armor",
@@ -777,37 +318,286 @@
     "unarmored_bard",
     "unarmored_monk"
    ],
-   "attuned_items": null,
-   "background_slug": null,
-   "class_slug": null,
-   "classes": null,
-   "equipment": null,
    "hp_mode": [
     "fixed",
     "rolled"
+   ]
+  },
+  "CheckResult": {
+   "kind": [
+    "ability",
+    "saving_throw",
+    "skill"
+   ]
+  },
+  "CheckRolled": {
+   "ability": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
    ],
-   "hp_rolls": null,
-   "level": null,
-   "selected_choices": null,
-   "species_slug": null,
-   "subclass_slug": null
+   "advantage": [
+    "advantage",
+    "disadvantage",
+    "normal"
+   ],
+   "sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
+   ],
+   "type": [
+    "check_rolled"
+   ]
   },
-  "dnd5e_engine.build_spec.CombatInstance": {
-   "ac": null,
-   "attack_bonus": null,
-   "base_speed": null,
-   "concentration_effect_id": null,
-   "entity_id": null,
-   "hp_current": null,
-   "hp_max": null,
-   "initiative": null,
-   "name": null,
-   "pact_slots": null,
-   "spell_slots": null,
-   "spells_known": null,
-   "zone_id": null
+  "CheckSpec": {
+   "kind": [
+    "ability",
+    "saving_throw",
+    "skill"
+   ]
   },
-  "dnd5e_engine.build_spec.DerivedSheet": {
+  "CombatEnded": {
+   "reason": [
+    "defeat_tpk",
+    "flee",
+    "forced",
+    "victory"
+   ],
+   "type": [
+    "combat_ended"
+   ]
+  },
+  "CombatOutcome": {
+   "ended_reason": [
+    "defeat_tpk",
+    "flee",
+    "forced",
+    "victory"
+   ]
+  },
+  "Combatant": {
+   "fighting_styles": [
+    "archery",
+    "defense",
+    "great-weapon-fighting",
+    "two-weapon-fighting"
+   ],
+   "spell_abilities": [
+    "cha",
+    "int",
+    "wis"
+   ],
+   "worn_armor": [
+    "heavy",
+    "light",
+    "medium"
+   ]
+  },
+  "CombatantJoined": {
+   "type": [
+    "combatant_joined"
+   ]
+  },
+  "CombatantLeft": {
+   "reason": [
+    "concentration_drop",
+    "spell_ended",
+    "zero_hp"
+   ],
+   "type": [
+    "combatant_left"
+   ]
+  },
+  "CombatantMoved": {
+   "type": [
+    "combatant_moved"
+   ]
+  },
+  "ConcentrationCheck": {
+   "advantage": [
+    "advantage",
+    "disadvantage",
+    "normal"
+   ],
+   "sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
+   ],
+   "type": [
+    "concentration_check"
+   ]
+  },
+  "ConcentrationDropped": {
+   "type": [
+    "concentration_dropped"
+   ]
+  },
+  "ConditionApplied": {
+   "condition": [
+    "blinded",
+    "charmed",
+    "deafened",
+    "exhaustion",
+    "frightened",
+    "grappled",
+    "incapacitated",
+    "invisible",
+    "paralyzed",
+    "petrified",
+    "poisoned",
+    "prone",
+    "restrained",
+    "stunned",
+    "unconscious"
+   ],
+   "type": [
+    "condition_applied"
+   ]
+  },
+  "ConditionRemoved": {
+   "condition": [
+    "blinded",
+    "charmed",
+    "deafened",
+    "exhaustion",
+    "frightened",
+    "grappled",
+    "incapacitated",
+    "invisible",
+    "paralyzed",
+    "petrified",
+    "poisoned",
+    "prone",
+    "restrained",
+    "stunned",
+    "unconscious"
+   ],
+   "type": [
+    "condition_removed"
+   ]
+  },
+  "ConstructSpec": {
+   "damage_type": [
+    "acid",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
+   ]
+  },
+  "DamageApplied": {
+   "adjustments": [
+    "evasion",
+    "immunity",
+    "resistance",
+    "vulnerability"
+   ],
+   "damage_type": [
+    "acid",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
+   ],
+   "type": [
+    "damage_applied"
+   ]
+  },
+  "DamageReduced": {
+   "type": [
+    "damage_reduced"
+   ]
+  },
+  "DashTaken": {
+   "budget_consumed": [
+    "action",
+    "bonus_action"
+   ],
+   "type": [
+    "dash_taken"
+   ]
+  },
+  "Death": {
+   "reason": [
+    "damage",
+    "death_saves",
+    "instant_kill"
+   ],
+   "type": [
+    "death"
+   ]
+  },
+  "DeathRecord": {
+   "reason": [
+    "damage",
+    "death_saves",
+    "instant_kill"
+   ],
+   "target_kind": [
+    "character",
+    "monster",
+    "npc"
+   ]
+  },
+  "DeathSaveRolled": {
+   "advantage": [
+    "advantage",
+    "disadvantage",
+    "normal"
+   ],
+   "outcome": [
+    "crit_failure",
+    "crit_success",
+    "failure",
+    "success"
+   ],
+   "type": [
+    "death_save_rolled"
+   ]
+  },
+  "DeathSaveStarted": {
+   "type": [
+    "death_save_started"
+   ]
+  },
+  "DerivedSheet": {
    "ability_modifiers": [
     "charisma",
     "constitution",
@@ -816,8 +606,6 @@
     "strength",
     "wisdom"
    ],
-   "ability_scores": null,
-   "ac": null,
    "ac_calc_mode": [
     "default",
     "mage_armor",
@@ -831,23 +619,6 @@
     "medium",
     "shield"
    ],
-   "base_speed": null,
-   "chosen_features": null,
-   "chosen_traits": null,
-   "condition_immunities": null,
-   "damage_immunities": null,
-   "damage_resistances": null,
-   "extra_attack_count": null,
-   "feats": null,
-   "features": null,
-   "hit_dice": null,
-   "hp_max": null,
-   "jack_of_all_trades": null,
-   "movement_modes": null,
-   "pact_slots": null,
-   "passive_perception": null,
-   "proficiency_bonus": null,
-   "reliable_talent": null,
    "save_proficiencies": [
     "cha",
     "con",
@@ -856,7 +627,6 @@
     "str",
     "wis"
    ],
-   "senses": null,
    "skill_expertise": [
     "acrobatics",
     "animal_handling",
@@ -897,669 +667,25 @@
     "stealth",
     "survival"
    ],
-   "slotless_casts": null,
    "spell_abilities": [
     "cha",
     "int",
     "wis"
-   ],
-   "spell_slots": null,
-   "stealth_disadvantage": null,
-   "weapon_masteries": null,
-   "weapon_mastery_count": null,
-   "weapon_proficiencies": null
-  },
-  "dnd5e_engine.check.CheckResult": {
-   "ability": null,
-   "dc": null,
-   "effect_breakdown": null,
-   "is_proficient": null,
-   "kind": [
-    "ability",
-    "saving_throw",
-    "skill"
-   ],
-   "modifier": null,
-   "natural_roll": null,
-   "roll_total": null,
-   "skill": null,
-   "success": null
-  },
-  "dnd5e_engine.check.CheckSpec": {
-   "ability": null,
-   "ability_scores": null,
-   "active_effects": null,
-   "advantage": null,
-   "dc": null,
-   "disadvantage": null,
-   "expertise_skills": null,
-   "jack_of_all_trades": null,
-   "kind": [
-    "ability",
-    "saving_throw",
-    "skill"
-   ],
-   "proficiency_bonus": null,
-   "proficient_saves": null,
-   "proficient_skills": null,
-   "reliable_talent": null,
-   "rng": null,
-   "skill": null
-  },
-  "dnd5e_engine.combat.intents.CombatHandle": {
-   "handle_id": null
-  },
-  "dnd5e_engine.combat.intents.Defenses": {
-   "ac": null,
-   "ac_on_top": null,
-   "base_speed": null
-  },
-  "dnd5e_engine.combat.intents.PlayerIntent": {
-   "activity_id": null,
-   "as_ritual": null,
-   "brutal_strike": [
-    "forceful-blow",
-    "hamstring-blow",
-    "staggering-blow",
-    "sundering-blow"
-   ],
-   "charges_to_spend": null,
-   "damage_type": [
-    "acid",
-    "bludgeoning",
-    "cold",
-    "fire",
-    "force",
-    "lightning",
-    "necrotic",
-    "piercing",
-    "poison",
-    "psychic",
-    "radiant",
-    "slashing",
-    "thunder"
-   ],
-   "defenses": null,
-   "direction": null,
-   "excluded_target_ids": null,
-   "feature_id": null,
-   "form_id": null,
-   "intent_type": [
-    "attack",
-    "cast_spell",
-    "dash",
-    "disengage",
-    "dodge",
-    "doff_shield",
-    "don_shield",
-    "drop_concentration",
-    "escape_grapple",
-    "grapple",
-    "help",
-    "hide",
-    "move",
-    "move_mark",
-    "pass",
-    "reaction",
-    "ready",
-    "shove",
-    "stand_up",
-    "use_feature",
-    "use_item"
-   ],
-   "item_id": null,
-   "knock_out": null,
-   "pool_points": null,
-   "reaction_trigger": [
-    "cast_spell",
-    "hit_by_attack",
-    "targeted_by_magic_missile"
-   ],
-   "redeem_granted_die": [
-    "feature_grant:bardic-inspiration"
-   ],
-   "shove_push": null,
-   "slot_level": null,
-   "spell_id": null,
-   "spell_option_id": null,
-   "stat_block_action_id": null,
-   "target_id": null,
-   "target_ids": null,
-   "target_zone_id": null,
-   "two_handed": null,
-   "use_bonus_action": null,
-   "weapon_id": null,
-   "willing_target_ids": null
-  },
-  "dnd5e_engine.combat.intents.ReactionOffer": {
-   "armor_class": null,
-   "attack_total": null,
-   "damage": null,
-   "feature_id": null,
-   "reactor_id": null,
-   "slot_level": null,
-   "spell_id": null,
-   "target_ids": null,
-   "trigger": [
-    "attack_deflected",
-    "cast_spell",
-    "damaged",
-    "damaged_by_attack",
-    "hit_by_attack",
-    "targeted_by_magic_missile"
-   ],
-   "triggering_actor_id": null,
-   "triggering_spell_id": null,
-   "uses_left": null
-  },
-  "dnd5e_engine.combat.roster.WayOut": {
-   "ability": [
-    "cha",
-    "con",
-    "dex",
-    "int",
-    "str",
-    "wis"
-   ],
-   "by_itself": null,
-   "by_others": null,
-   "dc": null,
-   "skill": null,
-   "spell_id": null
-  },
-  "dnd5e_engine.death_saves.DeathSaveResult": {
-   "combatant": null,
-   "events": null,
-   "outcome": null
-  },
-  "dnd5e_engine.death_saves.DeathSaveState": {
-   "failures": null,
-   "is_stable": null,
-   "successes": null
-  },
-  "dnd5e_engine.events.ActionOutcomeText": {
-   "action_slug": null,
-   "actor_id": null,
-   "target_ids": null,
-   "text": null,
-   "type": [
-    "action_outcome_text"
    ]
   },
-  "dnd5e_engine.events.ActorMoved": {
-   "actor_id": null,
-   "distance_ft": null,
-   "from_zone": null,
-   "to_zone": null,
-   "type": [
-    "actor_moved"
-   ]
-  },
-  "dnd5e_engine.events.Adjudicated": {
-   "reason": null,
-   "target_id": null,
-   "type": [
-    "adjudicated"
-   ]
-  },
-  "dnd5e_engine.events.AreaTargeted": {
-   "actor_id": null,
-   "affected_ids": null,
-   "direction": null,
-   "excluded_ids": null,
-   "origin": null,
-   "shape": [
-    "cone",
-    "cube",
-    "cylinder",
-    "emanation",
-    "line",
-    "sphere"
-   ],
-   "size_ft": null,
-   "source_id": null,
-   "type": [
-    "area_targeted"
-   ]
-  },
-  "dnd5e_engine.events.AttackFailed": {
-   "actor_id": null,
-   "reason": [
-    "action_unavailable",
-    "feature_not_granted",
-    "no_action_economy",
-    "no_attack",
-    "no_granted_die",
-    "no_strength_attack",
-    "not_first_attack",
-    "not_reckless",
-    "one_effect",
-    "out_of_range",
-    "target_invalid",
-    "target_is_charmer",
-    "used_this_turn",
-    "weapon_already_fired"
-   ],
-   "target_id": null,
-   "type": [
-    "attack_failed"
-   ]
-  },
-  "dnd5e_engine.events.AttackRolled": {
-   "advantage": [
-    "advantage",
-    "disadvantage",
-    "normal"
-   ],
-   "advantage_sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
-    "dodge",
-    "effect",
-    "flag",
-    "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
-   ],
-   "attacker_id": null,
-   "causes": null,
-   "cleave": null,
-   "dice": null,
-   "disadvantage_sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
-    "dodge",
-    "effect",
-    "flag",
-    "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
-   ],
-   "duplicate_dice": null,
-   "hit_duplicate": null,
-   "is_crit": null,
-   "is_hit": null,
-   "is_opportunity_attack": null,
-   "modifier": null,
-   "natural": null,
-   "roll_total": null,
-   "sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
-    "dodge",
-    "effect",
-    "flag",
-    "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
-   ],
-   "target_cover": [
-    "half",
-    "none",
-    "three_quarters",
-    "total"
-   ],
-   "target_id": null,
-   "thrown": null,
-   "type": [
-    "attack_rolled"
-   ],
-   "weapon_id": null
-  },
-  "dnd5e_engine.events.CastFailed": {
-   "action_slug": null,
-   "actor_id": null,
-   "feature_id": null,
-   "item_id": null,
-   "reason": [
-    "activity_not_selected",
-    "already_moved",
-    "components_missing",
-    "concentration_blocked",
-    "countered",
-    "feature_not_granted",
-    "invalid_charge_spend",
-    "invalid_damage_type",
-    "invalid_form",
-    "invalid_slot_level",
-    "invalid_weapon",
-    "leveled_spell_cast",
-    "no_action_economy",
-    "no_attack_action",
-    "no_charges_remaining",
-    "no_feature_activity",
-    "no_qualifying_hit",
-    "no_slot",
-    "no_spellcasting",
-    "no_uses_remaining",
-    "not_an_action_spell",
-    "not_attuned",
-    "not_in_combat",
-    "nothing_to_regain",
-    "out_of_range",
-    "quickened_this_turn",
-    "ritual_in_combat",
-    "slot_spent_this_turn",
-    "target_invalid",
-    "target_is_charmer",
-    "unknown_content",
-    "unsupported_activity"
-   ],
-   "spell_id": null,
-   "type": [
-    "cast_failed"
-   ]
-  },
-  "dnd5e_engine.events.CheckRolled": {
-   "ability": [
-    "cha",
-    "con",
-    "dex",
-    "int",
-    "str",
-    "wis"
-   ],
-   "actor_id": null,
-   "advantage": [
-    "advantage",
-    "disadvantage",
-    "normal"
-   ],
-   "causes": null,
-   "dc": null,
-   "dice": null,
-   "modifier": null,
-   "natural": null,
-   "roll_total": null,
-   "skill": null,
-   "sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
-    "dodge",
-    "effect",
-    "flag",
-    "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
-   ],
-   "succeeded": null,
-   "type": [
-    "check_rolled"
-   ]
-  },
-  "dnd5e_engine.events.CombatEnded": {
-   "reason": [
-    "defeat_tpk",
-    "flee",
-    "forced",
-    "victory"
-   ],
-   "type": [
-    "combat_ended"
-   ]
-  },
-  "dnd5e_engine.events.CombatantJoined": {
-   "ac": null,
-   "after_entity_id": null,
-   "entity_id": null,
-   "hp_max": null,
-   "initiative_count": null,
-   "name": null,
-   "origin_caster_id": null,
-   "spell_id": null,
-   "stat_block_slug": null,
-   "type": [
-    "combatant_joined"
-   ],
-   "zone_id": null
-  },
-  "dnd5e_engine.events.CombatantLeft": {
-   "entity_id": null,
-   "reason": [
-    "concentration_drop",
-    "spell_ended",
-    "zero_hp"
-   ],
-   "type": [
-    "combatant_left"
-   ]
-  },
-  "dnd5e_engine.events.CombatantMoved": {
-   "actor_id": null,
-   "distance_ft": null,
-   "forced": null,
-   "from_zone": null,
-   "to_zone": null,
-   "type": [
-    "combatant_moved"
-   ]
-  },
-  "dnd5e_engine.events.ConcentrationCheck": {
-   "advantage": [
-    "advantage",
-    "disadvantage",
-    "normal"
-   ],
-   "dc": null,
-   "dice": null,
-   "modifier": null,
-   "natural": null,
-   "roll_total": null,
-   "sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
-    "dodge",
-    "effect",
-    "flag",
-    "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
-   ],
-   "succeeded": null,
-   "target_id": null,
-   "type": [
-    "concentration_check"
-   ]
-  },
-  "dnd5e_engine.events.ConcentrationDropped": {
-   "effect_name": null,
-   "name": null,
-   "source": null,
-   "target_id": null,
-   "type": [
-    "concentration_dropped"
-   ]
-  },
-  "dnd5e_engine.events.ConditionApplied": {
-   "condition": [
-    "blinded",
-    "charmed",
-    "deafened",
-    "exhaustion",
-    "frightened",
-    "grappled",
-    "incapacitated",
-    "invisible",
-    "paralyzed",
-    "petrified",
-    "poisoned",
-    "prone",
-    "restrained",
-    "stunned",
-    "unconscious"
-   ],
-   "in_the_space_of": null,
-   "target_id": null,
-   "type": [
-    "condition_applied"
-   ]
-  },
-  "dnd5e_engine.events.ConditionRemoved": {
-   "condition": [
-    "blinded",
-    "charmed",
-    "deafened",
-    "exhaustion",
-    "frightened",
-    "grappled",
-    "incapacitated",
-    "invisible",
-    "paralyzed",
-    "petrified",
-    "poisoned",
-    "prone",
-    "restrained",
-    "stunned",
-    "unconscious"
-   ],
-   "target_id": null,
-   "type": [
-    "condition_removed"
-   ]
-  },
-  "dnd5e_engine.events.DamageApplied": {
-   "adjustments": [
-    "evasion",
-    "immunity",
-    "resistance",
-    "vulnerability"
-   ],
-   "amount": null,
-   "bloodied": null,
-   "brutal_strike": null,
-   "damage_type": [
-    "acid",
-    "bludgeoning",
-    "cold",
-    "fire",
-    "force",
-    "lightning",
-    "necrotic",
-    "piercing",
-    "poison",
-    "psychic",
-    "radiant",
-    "slashing",
-    "thunder"
-   ],
-   "frenzy": null,
-   "hit_continues": null,
-   "is_crit": null,
-   "is_overkill": null,
-   "knock_out": null,
-   "potent_cantrip": null,
-   "roll": null,
-   "sneak_attack": null,
-   "source_id": null,
-   "target_id": null,
-   "type": [
-    "damage_applied"
-   ]
-  },
-  "dnd5e_engine.events.DamageReduced": {
-   "amount": null,
-   "damage_before": null,
-   "damage_left": null,
-   "roll": null,
-   "source_id": null,
-   "target_id": null,
-   "type": [
-    "damage_reduced"
-   ]
-  },
-  "dnd5e_engine.events.DamageRoll": {
-   "dice": null,
-   "flat_bonus": null,
-   "total": null
-  },
-  "dnd5e_engine.events.DashTaken": {
-   "actor_id": null,
-   "budget_consumed": [
-    "action",
-    "bonus_action"
-   ],
-   "doubled_movement_remaining": null,
-   "type": [
-    "dash_taken"
-   ]
-  },
-  "dnd5e_engine.events.Death": {
-   "reason": [
-    "damage",
-    "death_saves",
-    "instant_kill"
-   ],
-   "target_id": null,
-   "type": [
-    "death"
-   ]
-  },
-  "dnd5e_engine.events.DeathSaveRolled": {
-   "advantage": [
-    "advantage",
-    "disadvantage",
-    "normal"
-   ],
-   "causes": null,
-   "dice": null,
-   "modifier": null,
-   "natural": null,
-   "outcome": [
-    "crit_failure",
-    "crit_success",
-    "failure",
-    "success"
-   ],
-   "roll_total": null,
-   "running_failures": null,
-   "running_successes": null,
-   "target_id": null,
-   "type": [
-    "death_save_rolled"
-   ]
-  },
-  "dnd5e_engine.events.DeathSaveStarted": {
-   "target_id": null,
-   "type": [
-    "death_save_started"
-   ]
-  },
-  "dnd5e_engine.events.DiceGroup": {
-   "die_size": null,
-   "faces": null,
-   "minimum": null,
-   "multiplier": null,
+  "DiceGroup": {
    "role": [
     "count",
     "damage",
     "dropped"
    ]
   },
-  "dnd5e_engine.events.EffectApplied": {
-   "effect": null,
+  "EffectApplied": {
    "type": [
     "effect_applied"
    ]
   },
-  "dnd5e_engine.events.EffectExpired": {
-   "effect_id": null,
-   "name": null,
-   "origin": null,
+  "EffectExpired": {
    "reason": [
     "combat_end",
     "concentration_drop",
@@ -1575,31 +701,88 @@
     "source_dead",
     "temp_hp_depleted"
    ],
-   "source": null,
-   "target_id": null,
    "type": [
     "effect_expired"
    ]
   },
-  "dnd5e_engine.events.HealingApplied": {
-   "amount": null,
-   "regained": null,
-   "target_id": null,
+  "EffectSource": {
+   "kind": [
+    "feature",
+    "item",
+    "spell"
+   ]
+  },
+  "EncounterMemberSpec": {
+   "entity_type": [
+    "Monster",
+    "NPC"
+   ],
+   "side": [
+    "encounter",
+    "party"
+   ]
+  },
+  "FeatPick": {
+   "increases": [
+    "charisma",
+    "constitution",
+    "dexterity",
+    "intelligence",
+    "strength",
+    "wisdom"
+   ]
+  },
+  "ForcedMovementRider": {
+   "direction": [
+    "away_from_caster"
+   ],
+   "trigger": [
+    "failed_save",
+    "hit"
+   ]
+  },
+  "GridScene": {
+   "cover_cells": [
+    "half",
+    "three_quarters",
+    "total"
+   ],
+   "default_lighting": [
+    "bright",
+    "dark",
+    "dim"
+   ],
+   "lighting": [
+    "bright",
+    "dark",
+    "dim"
+   ],
+   "obscurement_cells": [
+    "heavy",
+    "light"
+   ]
+  },
+  "GroundView": {
+   "shape": [
+    "cone",
+    "cube",
+    "cylinder",
+    "emanation",
+    "line",
+    "sphere"
+   ]
+  },
+  "HealingApplied": {
    "type": [
     "healing_applied"
    ]
   },
-  "dnd5e_engine.events.HeldOn": {
-   "feature_id": null,
-   "hp": null,
-   "target_id": null,
+  "HeldOn": {
    "type": [
     "held_on"
    ]
   },
-  "dnd5e_engine.events.IntentSubmitted": {
-   "actor_id": null,
-   "feature_id": null,
+  "IntentSubmitted": {
    "intent_type": [
     "attack",
     "cast_spell",
@@ -1623,37 +806,60 @@
     "use_feature",
     "use_item"
    ],
-   "item_id": null,
-   "spell_id": null,
-   "target_id": null,
    "type": [
     "intent_submitted"
    ]
   },
-  "dnd5e_engine.events.KnockedOut": {
-   "attacker_id": null,
-   "target_id": null,
+  "KnockOutRecord": {
+   "target_kind": [
+    "character",
+    "monster",
+    "npc"
+   ]
+  },
+  "KnockedOut": {
    "type": [
     "knocked_out"
    ]
   },
-  "dnd5e_engine.events.LegendaryActionUsed": {
-   "action_slug": null,
-   "actor_id": null,
+  "LastingGround": {
+   "caught": [
+    "cast",
+    "end",
+    "enter",
+    "start",
+    "step"
+   ]
+  },
+  "LegendaryActionUsed": {
    "type": [
     "legendary_action_used"
-   ],
-   "uses_remaining": null
+   ]
   },
-  "dnd5e_engine.events.LegendaryResistanceUsed": {
-   "actor_id": null,
+  "LegendaryResistanceUsed": {
    "type": [
     "legendary_resistance_used"
-   ],
-   "uses_remaining": null
+   ]
   },
-  "dnd5e_engine.events.MoveFailed": {
-   "actor_id": null,
+  "LootDrop": {
+   "source": [
+    "created",
+    "transfer"
+   ]
+  },
+  "MagicInitiatePick": {
+   "ability": [
+    "cha",
+    "int",
+    "wis"
+   ],
+   "spell_list": [
+    "cleric",
+    "druid",
+    "wizard"
+   ]
+  },
+  "MoveFailed": {
    "reason": [
     "blocked_path",
     "combat_ended",
@@ -1669,237 +875,124 @@
     "move_failed"
    ]
   },
-  "dnd5e_engine.events.ReactionTriggered": {
-   "actor_id": null,
-   "reaction_name": null,
-   "trigger_event_uuid": null,
-   "type": [
-    "reaction_triggered"
+  "ParsedChoices": {
+   "background": [
+    "charisma",
+    "constitution",
+    "dexterity",
+    "intelligence",
+    "strength",
+    "wisdom"
+   ],
+   "expertise": [
+    "acrobatics",
+    "animal_handling",
+    "arcana",
+    "athletics",
+    "deception",
+    "history",
+    "insight",
+    "intimidation",
+    "investigation",
+    "medicine",
+    "nature",
+    "perception",
+    "performance",
+    "persuasion",
+    "religion",
+    "sleight_of_hand",
+    "stealth",
+    "survival"
+   ],
+   "skills": [
+    "acrobatics",
+    "animal_handling",
+    "arcana",
+    "athletics",
+    "deception",
+    "history",
+    "insight",
+    "intimidation",
+    "investigation",
+    "medicine",
+    "nature",
+    "perception",
+    "performance",
+    "persuasion",
+    "religion",
+    "sleight_of_hand",
+    "stealth",
+    "survival"
    ]
   },
-  "dnd5e_engine.events.RechargeRolled": {
-   "action_slug": null,
-   "monster_id": null,
-   "roll": null,
-   "succeeded": null,
-   "threshold": null,
-   "type": [
-    "recharge_rolled"
-   ]
-  },
-  "dnd5e_engine.events.RoundEnded": {
-   "round_number": null,
-   "type": [
-    "round_ended"
-   ]
-  },
-  "dnd5e_engine.events.RoundStarted": {
-   "round_number": null,
-   "type": [
-    "round_started"
-   ]
-  },
-  "dnd5e_engine.events.SaveRolled": {
-   "ability": [
+  "PartyMemberSpec": {
+   "fighting_style": [
+    "archery",
+    "defense",
+    "great-weapon-fighting",
+    "two-weapon-fighting"
+   ],
+   "spell_abilities": [
     "cha",
-    "con",
-    "dex",
     "int",
-    "str",
     "wis"
+   ]
+  },
+  "PlayerIntent": {
+   "brutal_strike": [
+    "forceful-blow",
+    "hamstring-blow",
+    "staggering-blow",
+    "sundering-blow"
    ],
-   "advantage": [
-    "advantage",
-    "disadvantage",
-    "normal"
+   "damage_type": [
+    "acid",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
    ],
-   "cause": [
-    "activity",
-    "contest",
-    "mastery",
-    "repeat",
-    "trait"
-   ],
-   "causes": null,
-   "dc": null,
-   "dice": null,
-   "modifier": null,
-   "natural": null,
-   "roll_total": null,
-   "source_entity_id": null,
-   "source_id": null,
-   "sources": [
-    "condition:attacker",
-    "condition:target",
-    "cover",
+   "intent_type": [
+    "attack",
+    "cast_spell",
+    "dash",
+    "disengage",
     "dodge",
-    "effect",
-    "flag",
+    "doff_shield",
+    "don_shield",
+    "drop_concentration",
+    "escape_grapple",
+    "grapple",
     "help",
-    "range:long",
-    "ranged_in_melee",
-    "trait",
-    "unseen"
+    "hide",
+    "move",
+    "move_mark",
+    "pass",
+    "reaction",
+    "ready",
+    "shove",
+    "stand_up",
+    "use_feature",
+    "use_item"
    ],
-   "succeeded": null,
-   "target_cover": [
-    "half",
-    "none",
-    "three_quarters",
-    "total"
+   "reaction_trigger": [
+    "cast_spell",
+    "hit_by_attack",
+    "targeted_by_magic_missile"
    ],
-   "target_id": null,
-   "type": [
-    "save_rolled"
+   "redeem_granted_die": [
+    "feature_grant:bardic-inspiration"
    ]
   },
-  "dnd5e_engine.events.SpellCast": {
-   "actor_id": null,
-   "components": [
-    "M",
-    "S",
-    "V"
-   ],
-   "material": null,
-   "material_consumed": null,
-   "material_cost_gp": null,
-   "ritual": null,
-   "slot_level": null,
-   "spell_id": null,
-   "type": [
-    "spell_cast"
-   ]
-  },
-  "dnd5e_engine.events.Stabilized": {
-   "target_id": null,
-   "type": [
-    "stabilized"
-   ]
-  },
-  "dnd5e_engine.events.TempHpApplied": {
-   "amount": null,
-   "target_id": null,
-   "type": [
-    "temphp_applied"
-   ]
-  },
-  "dnd5e_engine.events.TurnEnded": {
-   "actor_id": null,
-   "type": [
-    "turn_ended"
-   ]
-  },
-  "dnd5e_engine.events.TurnPhase": {
-   "actor_id": null,
-   "phase": [
-    "round_start",
-    "turn_end",
-    "turn_start"
-   ],
-   "round_number": null,
-   "type": [
-    "turn_phase"
-   ]
-  },
-  "dnd5e_engine.events.TurnStarted": {
-   "actor_id": null,
-   "type": [
-    "turn_started"
-   ]
-  },
-  "dnd5e_engine.events.Unconscious": {
-   "target_id": null,
-   "type": [
-    "unconscious"
-   ]
-  },
-  "dnd5e_engine.events.ZoneTransit": {
-   "actor_id": null,
-   "feet_spent": null,
-   "from_zone": null,
-   "to_zone": null,
-   "type": [
-    "zone_transit"
-   ]
-  },
-  "dnd5e_engine.outcome.CombatOutcome": {
-   "deaths": null,
-   "ended_reason": [
-    "defeat_tpk",
-    "flee",
-    "forced",
-    "victory"
-   ],
-   "expended_resources": null,
-   "handle_id": null,
-   "knock_outs": null,
-   "loot_drops": null,
-   "residual_hp": null,
-   "residual_temp_hp": null,
-   "xp_awarded": null
-  },
-  "dnd5e_engine.outcome.DeathRecord": {
-   "killer_id": null,
-   "location_id": null,
-   "reason": [
-    "damage",
-    "death_saves",
-    "instant_kill"
-   ],
-   "target_id": null,
-   "target_kind": [
-    "character",
-    "monster",
-    "npc"
-   ]
-  },
-  "dnd5e_engine.outcome.KnockOutRecord": {
-   "attacker_id": null,
-   "target_id": null,
-   "target_kind": [
-    "character",
-    "monster",
-    "npc"
-   ]
-  },
-  "dnd5e_engine.outcome.LootDrop": {
-   "item_id": null,
-   "item_type": null,
-   "location_id": null,
-   "name": null,
-   "quantity": null,
-   "source": [
-    "created",
-    "transfer"
-   ],
-   "to_id": null
-  },
-  "dnd5e_engine.rest.HitDicePool": {
-   "dice_remaining": null,
-   "dice_total": null,
-   "hit_die_size": null
-  },
-  "dnd5e_engine.rest.RestOutcome": {
-   "dice_remaining": null,
-   "dice_spent": null,
-   "exhaustion_level": null,
-   "healed": null,
-   "hp_current": null,
-   "pact_slots": null,
-   "pool": null,
-   "rolls": null,
-   "spell_slots": null
-  },
-  "dnd5e_engine.results.EndCombatResult": {
-   "events": null,
-   "final_active_effects": null,
-   "outcome": null
-  },
-  "dnd5e_engine.results.StartCombatResult": {
-   "events": null,
-   "handle": null
-  },
-  "dnd5e_engine.rules.character.ProficiencyGrants": {
+  "ProficiencyGrants": {
    "armor": [
     "heavy",
     "light",
@@ -1933,121 +1026,47 @@
     "sleight_of_hand",
     "stealth",
     "survival"
-   ],
-   "weapons": null
-  },
-  "dnd5e_engine.rules.choices.AsiPick": {
-   "class_slug": null,
-   "increases": [
-    "charisma",
-    "constitution",
-    "dexterity",
-    "intelligence",
-    "strength",
-    "wisdom"
-   ],
-   "level": null
-  },
-  "dnd5e_engine.rules.choices.FeatPick": {
-   "class_slug": null,
-   "feat_slug": null,
-   "increases": [
-    "charisma",
-    "constitution",
-    "dexterity",
-    "intelligence",
-    "strength",
-    "wisdom"
-   ],
-   "level": null
-  },
-  "dnd5e_engine.rules.choices.MagicInitiatePick": {
-   "ability": [
-    "cha",
-    "int",
-    "wis"
-   ],
-   "cantrips": null,
-   "spell": null,
-   "spell_list": [
-    "cleric",
-    "druid",
-    "wizard"
    ]
   },
-  "dnd5e_engine.rules.choices.ParsedChoices": {
-   "asis": null,
-   "background": [
-    "charisma",
-    "constitution",
-    "dexterity",
-    "intelligence",
-    "strength",
-    "wisdom"
-   ],
-   "expertise": [
-    "acrobatics",
-    "animal_handling",
-    "arcana",
-    "athletics",
-    "deception",
-    "history",
-    "insight",
-    "intimidation",
-    "investigation",
-    "medicine",
-    "nature",
-    "perception",
-    "performance",
-    "persuasion",
-    "religion",
-    "sleight_of_hand",
-    "stealth",
-    "survival"
-   ],
-   "feats": null,
-   "magic_initiate": null,
-   "masteries": null,
-   "picks": null,
-   "skills": [
-    "acrobatics",
-    "animal_handling",
-    "arcana",
-    "athletics",
-    "deception",
-    "history",
-    "insight",
-    "intimidation",
-    "investigation",
-    "medicine",
-    "nature",
-    "perception",
-    "performance",
-    "persuasion",
-    "religion",
-    "sleight_of_hand",
-    "stealth",
-    "survival"
-   ],
-   "traits": null
+  "ReactionOffer": {
+   "trigger": [
+    "attack_deflected",
+    "cast_spell",
+    "damaged",
+    "damaged_by_attack",
+    "hit_by_attack",
+    "targeted_by_magic_missile"
+   ]
   },
-  "dnd5e_engine.rules.dice.RollResult": {
-   "dice": null,
-   "modifier": null,
-   "total": null
+  "ReactionTriggered": {
+   "type": [
+    "reaction_triggered"
+   ]
   },
-  "dnd5e_engine.rules.skills.SkillCheckResult": {
-   "ability": null,
-   "dc": null,
-   "is_proficient": null,
-   "proficiency_bonus": null,
-   "roll": null,
-   "skill": null,
-   "success": null,
-   "total_modifier": null
+  "RechargeRolled": {
+   "type": [
+    "recharge_rolled"
+   ]
   },
-  "dnd5e_engine.rules.uses.UsesRollData": {
-   "ability_modifiers": [
+  "RitualCast": {
+   "components": [
+    "M",
+    "S",
+    "V"
+   ]
+  },
+  "RoundEnded": {
+   "type": [
+    "round_ended"
+   ]
+  },
+  "RoundStarted": {
+   "type": [
+    "round_started"
+   ]
+  },
+  "SaveRolled": {
+   "ability": [
     "cha",
     "con",
     "dex",
@@ -2055,532 +1074,1843 @@
     "str",
     "wis"
    ],
-   "class_levels": null,
-   "proficiency_bonus": null,
-   "scale_values": null
-  },
-  "dnd5e_engine.specs.Adjudication": {
-   "amount": null,
-   "condition": [
-    "blinded",
-    "charmed",
-    "deafened",
-    "exhaustion",
-    "frightened",
-    "grappled",
-    "incapacitated",
-    "invisible",
-    "paralyzed",
-    "petrified",
-    "poisoned",
-    "prone",
-    "restrained",
-    "stunned",
-    "unconscious"
+   "advantage": [
+    "advantage",
+    "disadvantage",
+    "normal"
    ],
-   "damage_type": [
-    "acid",
-    "bludgeoning",
-    "cold",
-    "fire",
-    "force",
-    "lightning",
-    "necrotic",
-    "piercing",
-    "poison",
-    "psychic",
-    "radiant",
-    "slashing",
-    "thunder"
+   "cause": [
+    "activity",
+    "contest",
+    "mastery",
+    "repeat",
+    "trait"
    ],
-   "kind": [
-    "condition",
-    "damage",
-    "end_condition",
-    "healing"
+   "sources": [
+    "condition:attacker",
+    "condition:target",
+    "cover",
+    "dodge",
+    "effect",
+    "flag",
+    "help",
+    "range:long",
+    "ranged_in_melee",
+    "trait",
+    "unseen"
    ],
-   "reason": null,
-   "target_id": null
-  },
-  "dnd5e_engine.specs.EncounterMemberSpec": {
-   "ac": null,
-   "attack_bonus": null,
-   "base_speed": null,
-   "behavior_profile": null,
-   "condition_immunities": null,
-   "creature_type": null,
-   "damage_dice": null,
-   "damage_immunities": null,
-   "damage_resistances": null,
-   "damage_type": null,
-   "damage_vulnerabilities": null,
-   "dexterity": null,
-   "entity_id": null,
-   "entity_type": [
-    "Monster",
-    "NPC"
-   ],
-   "hp_current": null,
-   "hp_max": null,
-   "initiative": null,
-   "is_surprised": null,
-   "like_a_character": null,
-   "monster_template_slug": null,
-   "name": null,
-   "physical_resistances_nonmagical_only": null,
-   "senses": null,
-   "side": [
-    "encounter",
-    "party"
-   ],
-   "uses_spent": null,
-   "xp_value": null,
-   "zone_id": null
-  },
-  "dnd5e_engine.specs.GridScene": {
-   "blocked_cells": null,
-   "cell_size_ft": null,
-   "cover_cells": [
+   "target_cover": [
     "half",
+    "none",
     "three_quarters",
     "total"
    ],
-   "default_lighting": [
-    "bright",
-    "dark",
-    "dim"
-   ],
-   "difficult_terrain_cells": null,
-   "elevation_ft": null,
-   "height": null,
-   "lighting": [
-    "bright",
-    "dark",
-    "dim"
-   ],
-   "obscurement_cells": [
-    "heavy",
-    "light"
-   ],
-   "stairs": null,
-   "sunlight": null,
-   "wall_segments": null,
-   "width": null
+   "type": [
+    "save_rolled"
+   ]
   },
-  "dnd5e_engine.specs.PartyMemberSpec": {
-   "ac": null,
-   "ac_on_top": null,
-   "at_will_casts": null,
-   "attack_bonus": null,
-   "attuned_items": null,
-   "base_speed": null,
-   "character_level": null,
-   "charisma": null,
-   "chosen_features": null,
-   "chosen_traits": null,
-   "class_slug": null,
-   "classes": null,
-   "concentration_effect_id": null,
-   "condition_immunities": null,
-   "constitution": null,
-   "creature_type": null,
-   "custom_counters": null,
-   "damage_immunities": null,
-   "damage_resistances": null,
-   "damage_vulnerabilities": null,
-   "dexterity": null,
-   "entity_id": null,
-   "equipment": null,
-   "feats": null,
-   "fighting_style": [
-    "archery",
-    "defense",
-    "great-weapon-fighting",
-    "two-weapon-fighting"
-   ],
-   "hp_current": null,
-   "hp_max": null,
-   "initiative": null,
-   "intelligence": null,
-   "is_surprised": null,
-   "movement_modes": null,
-   "name": null,
-   "opportunity_attack_weapon_id": null,
-   "pact_slots": null,
-   "physical_resistances_nonmagical_only": null,
-   "reach_ft": null,
-   "save_proficiencies": null,
-   "senses": null,
-   "skill_expertise": null,
-   "skill_proficiencies": null,
-   "slotless_casts": null,
-   "species_slug": null,
-   "spell_abilities": [
-    "cha",
-    "int",
-    "wis"
-   ],
-   "spell_slots": null,
-   "spells_known": null,
-   "strength": null,
-   "subclass_slug": null,
-   "weapon_masteries": null,
-   "weapon_proficiencies": null,
-   "wisdom": null,
-   "zone_id": null
-  },
-  "dnd5e_engine.specs.WallSegment": {
-   "x1": null,
-   "x2": null,
-   "y1": null,
-   "y2": null
-  },
-  "dnd5e_engine.spellcasting.CastOption": {
-   "id": null,
-   "name": null
-  },
-  "dnd5e_engine.spellcasting.LastingGround": {
-   "breaks_concentration": null,
-   "caught": [
-    "cast",
-    "end",
-    "enter",
-    "start",
-    "step"
-   ],
-   "crossed_with": null,
-   "difficult": null,
-   "drifts_ft": null,
-   "knocks_prone": null,
-   "no_hold_with": null,
-   "once_a_turn": null,
-   "once_entering": null,
-   "turns": null
-  },
-  "dnd5e_engine.spellcasting.RitualCast": {
-   "casting_time_minutes": null,
+  "SpellCast": {
    "components": [
     "M",
     "S",
     "V"
    ],
-   "material": null,
-   "material_consumed": null,
-   "material_cost_gp": null,
-   "slot_consumed": null,
-   "spell_id": null
-  },
-  "dnd5e_engine.types.combat.Combatant": {
-   "ac": null,
-   "ac_on_top": null,
-   "action_available": null,
-   "action_surge_used_this_turn": null,
-   "at_will_casts": null,
-   "attack_action_engaged": null,
-   "attack_bonus": null,
-   "attacks_remaining": null,
-   "attuned_items": null,
-   "base_speed": null,
-   "behavior_profile": null,
-   "bonus_action_available": null,
-   "brutal_strike_used_this_turn": null,
-   "cast_leveled_spell_this_turn": null,
-   "character_level": null,
-   "charisma": null,
-   "chosen_features": null,
-   "chosen_traits": null,
-   "class_slug": null,
-   "classes": null,
-   "cleave_spent_this_turn": null,
-   "concentration_effect_id": null,
-   "condition_immunities": null,
-   "conditions": null,
-   "constitution": null,
-   "creature_type": null,
-   "damage_dice": null,
-   "damage_immunities": null,
-   "damage_resistances": null,
-   "damage_type": null,
-   "damage_vulnerabilities": null,
-   "death_saves": null,
-   "dexterity": null,
-   "disengaging_this_turn": null,
-   "dodging": null,
-   "entity_id": null,
-   "entity_type": null,
-   "equipment": null,
-   "extra_actions_remaining": null,
-   "feats": null,
-   "fighting_styles": [
-    "archery",
-    "defense",
-    "great-weapon-fighting",
-    "two-weapon-fighting"
-   ],
-   "flurry_strikes_remaining": null,
-   "frenzy_ready": null,
-   "has_fled": null,
-   "hide_attempted_this_turn": null,
-   "holds_opportunity_attacks": null,
-   "hp_current": null,
-   "hp_max": null,
-   "initiative": null,
-   "intelligence": null,
-   "is_alive": null,
-   "last_damaged_by": null,
-   "legendary_actions_max": null,
-   "legendary_actions_remaining": null,
-   "legendary_resistances_max": null,
-   "legendary_resistances_remaining": null,
-   "light_weapon_swing_slug": null,
-   "like_a_character": null,
-   "lit_by_guiding_bolt": null,
-   "loading_weapon_fired_this_turn": null,
-   "melee_reach_ft": null,
-   "movement_modes": null,
-   "movement_remaining": null,
-   "name": null,
-   "offhand_attack_spent": null,
-   "open_hand_on": null,
-   "open_to_attack_by": null,
-   "physical_resistances_nonmagical_only": null,
-   "proficiency_bonus_override": null,
-   "quickened_this_turn": null,
-   "reaction_available": null,
-   "reckless": null,
-   "savage_attacker_spent_this_turn": null,
-   "save_proficiencies": null,
-   "senses": null,
-   "shield_equipped": null,
-   "skill_expertise": null,
-   "skill_proficiencies": null,
-   "slotless_casts": null,
-   "sneak_attack_spent_this_turn": null,
-   "species_slug": null,
-   "speed_halved_by": null,
-   "speed_held": null,
-   "spell_abilities": [
-    "cha",
-    "int",
-    "wis"
-   ],
-   "spellcasting_ability": null,
-   "spent_slot_this_turn": null,
-   "steady_aim": null,
-   "strength": null,
-   "strike_spent_this_turn": null,
-   "stunning_strike_used_this_turn": null,
-   "subclass_slug": null,
-   "sundered_by": null,
-   "temp_hp": null,
-   "trait_mechanics": null,
-   "weapon_masteries": null,
-   "weapon_proficiencies": null,
-   "wisdom": null,
-   "worn_armor": [
-    "heavy",
-    "light",
-    "medium"
+   "type": [
+    "spell_cast"
    ]
   },
-  "dnd5e_engine.types.combat.MonsterActionUses": {
-   "recharge_spent": null,
-   "uses_remaining": null
+  "Stabilized": {
+   "type": [
+    "stabilized"
+   ]
   },
-  "dnd5e_engine.types.conditions.ActiveCondition": {
-   "applied_round": null,
-   "condition": null,
-   "duration_rounds": null,
-   "exhaustion_level": null,
-   "save_dc": null,
-   "scope": [
-    "combat",
-    "session"
-   ],
-   "source_effect_id": null,
-   "source_entity_id": null
+  "TempHpApplied": {
+   "type": [
+    "temphp_applied"
+   ]
   },
-  "dnd5e_engine.types.effects.ActiveEffect": {
-   "changes": null,
-   "disabled": null,
-   "duration": null,
-   "flags": null,
-   "id": null,
-   "name": null,
-   "origin": null,
-   "source": null,
-   "statuses": null,
-   "target_id": null,
-   "transfer": null
-  },
-  "dnd5e_engine.types.effects.ActiveEffectChange": {
-   "key": null,
-   "mode": [
-    "add",
-    "custom",
-    "downgrade",
-    "multiply",
-    "override",
-    "upgrade"
-   ],
-   "priority": null,
-   "value": null
-  },
-  "dnd5e_engine.types.effects.ActiveEffectDuration": {
-   "rounds": null,
-   "seconds": null,
-   "start_round": null,
-   "start_turn": null,
-   "turns": null
-  },
-  "dnd5e_engine.types.effects.EffectSource": {
-   "id": null,
-   "kind": [
-    "feature",
-    "item",
-    "spell"
-   ],
-   "name": null
-  },
-  "dnd5e_engine.types.senses.CombatantMovementModes": {
-   "burrow": null,
-   "climb": null,
-   "fly": null,
-   "swim": null
-  },
-  "dnd5e_engine.types.senses.CombatantSenses": {
-   "blindsight": null,
-   "darkvision": null,
-   "tremorsense": null,
-   "truesight": null
-  },
-  "dnd5e_engine.views.AreaPreview": {
-   "affected_ids": null,
-   "cells": null,
-   "direction": null,
-   "origin": null,
-   "shape": [
-    "cone",
-    "cube",
-    "cylinder",
-    "emanation",
-    "line",
-    "sphere"
-   ],
-   "size_ft": null,
-   "spared_ids": null
-  },
-  "dnd5e_engine.views.BonusAttack": {
-   "count": null,
-   "kind": [
-    "flurry",
-    "light_offhand",
-    "martial_arts_bonus"
-   ],
-   "paid_by": [
-    "already_paid",
-    "attack_action",
-    "bonus_action"
-   ],
-   "weapon_ids": null
-  },
-  "dnd5e_engine.views.ConstructView": {
-   "construct_id": null,
-   "owner_id": null,
-   "slot_level": null,
-   "spell_id": null,
-   "zone_id": null
-  },
-  "dnd5e_engine.views.EmanationView": {
-   "affected_ids": null,
-   "cells": null,
-   "halves_speed": null,
-   "owner_id": null,
-   "size_ft": null,
-   "slot_level": null,
-   "spared_ids": null,
-   "spell_id": null
-  },
-  "dnd5e_engine.views.GroundView": {
-   "cells": null,
-   "difficult": null,
-   "inside_ids": null,
-   "origin": null,
-   "owner_id": null,
-   "shape": [
-    "cone",
-    "cube",
-    "cylinder",
-    "emanation",
-    "line",
-    "sphere"
-   ],
-   "size_ft": null,
-   "slot_level": null,
-   "spell_id": null
-  },
-  "dnd5e_engine.views.LiveCombatView": {
-   "active_conditions": null,
-   "actor_zone": null,
-   "concentration_chain": null,
-   "condition_sources_by_entity": null,
-   "constructs": null,
-   "current_turn_index": null,
-   "custom_counters_by_entity": null,
-   "dead_ids": null,
-   "deaths": null,
-   "emanations": null,
-   "encounter_ids": null,
-   "ended": null,
-   "final_outcome": null,
-   "grounds": null,
-   "initiative": null,
-   "knocked_out_ids": null,
-   "legendary_actions_by_entity": null,
-   "legendary_resistances_by_entity": null,
-   "marks_to_move": null,
-   "marks_to_move_later": null,
-   "monster_action_uses_by_entity": null,
-   "pact_slots_by_entity": null,
-   "party_ids": null,
-   "raging_ids": null,
-   "round_number": null,
-   "sacred_weapons": null,
-   "spell_slots_by_entity": null,
-   "spells_known_by_entity": null,
-   "summons": null,
-   "tracked_hp": null,
-   "tracked_temp_hp": null,
-   "transformations": null,
-   "turn": null,
-   "turned_by_entity": null,
-   "ways_out_by_entity": null
-  },
-  "dnd5e_engine.views.MonsterActionUsesView": {
-   "recharge_spent": null,
-   "uses_remaining": null
-  },
-  "dnd5e_engine.views.SummonView": {
-   "entity_id": null,
-   "owner_id": null,
-   "slot_level": null,
-   "spell_id": null,
-   "stat_block_slug": null
-  },
-  "dnd5e_engine.views.TransformView": {
-   "effect_id": null,
-   "entity_id": null,
-   "form_slug": null,
-   "origin": null,
+  "TransformRequest": {
    "source": [
     "polymorph",
     "wild-shape"
    ]
   },
-  "dnd5e_engine.views.TurnCombatView": {
-   "attacks_remaining": null,
-   "extra_actions_remaining": null
+  "TransformRider": {
+   "source": [
+    "polymorph",
+    "wild-shape"
+   ],
+   "trigger": [
+    "failed_save"
+   ]
+  },
+  "TransformView": {
+   "source": [
+    "polymorph",
+    "wild-shape"
+   ]
+  },
+  "TurnEnded": {
+   "type": [
+    "turn_ended"
+   ]
+  },
+  "TurnPhase": {
+   "phase": [
+    "round_start",
+    "turn_end",
+    "turn_start"
+   ],
+   "type": [
+    "turn_phase"
+   ]
+  },
+  "TurnStarted": {
+   "type": [
+    "turn_started"
+   ]
+  },
+  "Unconscious": {
+   "type": [
+    "unconscious"
+   ]
+  },
+  "UsesRollData": {
+   "ability_modifiers": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ]
+  },
+  "WayOut": {
+   "ability": [
+    "cha",
+    "con",
+    "dex",
+    "int",
+    "str",
+    "wis"
+   ]
+  },
+  "ZoneTransit": {
+   "type": [
+    "zone_transit"
+   ]
   }
+ },
+ "fields": {
+  "AbilityScores": {
+   "charisma": "optional",
+   "constitution": "optional",
+   "dexterity": "optional",
+   "intelligence": "optional",
+   "strength": "optional",
+   "wisdom": "optional"
+  },
+  "ActionOutcomeText": {
+   "action_slug": "required",
+   "actor_id": "required",
+   "target_ids": "required",
+   "text": "required",
+   "type": "optional"
+  },
+  "ActiveCondition": {
+   "applied_round": "optional",
+   "condition": "required",
+   "duration_rounds": "optional or None",
+   "exhaustion_level": "optional",
+   "save_dc": "optional or None",
+   "scope": "required",
+   "source_effect_id": "optional or None",
+   "source_entity_id": "required"
+  },
+  "ActiveEffect": {
+   "changes": "optional",
+   "disabled": "optional",
+   "duration": "optional",
+   "flags": "optional",
+   "id": "required",
+   "name": "required",
+   "origin": "required",
+   "source": "optional or None",
+   "statuses": "optional",
+   "target_id": "required",
+   "transfer": "optional"
+  },
+  "ActiveEffectChange": {
+   "key": "required",
+   "mode": "required",
+   "priority": "optional",
+   "value": "required"
+  },
+  "ActiveEffectDuration": {
+   "rounds": "optional or None",
+   "seconds": "optional or None",
+   "start_round": "optional or None",
+   "start_turn": "optional or None",
+   "turns": "optional or None"
+  },
+  "ActivityResolutionContext": {
+   "active_effects": "optional",
+   "activity_source_id": "optional or None",
+   "affinity": "optional or None",
+   "attack_bonus_override": "optional or None",
+   "attack_die_floor": "optional or None",
+   "attacker_conditions": "optional",
+   "attacker_fear_source_in_sight": "optional",
+   "attacker_grappler_id": "optional or None",
+   "attacker_in_sunlight": "optional",
+   "attacker_invisibility_pierced_by": "optional",
+   "attacker_ranged_in_melee": "optional",
+   "attacker_sapped": "optional",
+   "attacker_unseen_by": "optional",
+   "attacker_vex_advantage": "optional",
+   "base_spell_level": "optional or None",
+   "blurred_ids": "optional",
+   "brutal_dice": "optional or None",
+   "cast_level_override": "optional or None",
+   "caster": "required",
+   "caster_abilities": "required",
+   "caster_checks": "optional",
+   "caster_level": "optional",
+   "caster_proficiency_bonus": "optional",
+   "check_modifiers": "optional",
+   "class_levels": "optional",
+   "cleave_available": "optional",
+   "cleave_candidate": "optional or None",
+   "concentration": "optional",
+   "conjuration": "optional or None",
+   "construct_requests": "optional",
+   "d20_test_penalty": "optional",
+   "damage_reaction": "optional or None",
+   "damage_type_choices": "optional",
+   "duplicates": "optional",
+   "effect_source": "optional or None",
+   "event_emitter": "required",
+   "favored_by_text": "optional",
+   "features": "optional",
+   "granted_die": "optional or None",
+   "granted_die_rolls": "optional",
+   "healing_bonus": "optional",
+   "healing_is_shared": "optional",
+   "healing_minimums": "optional",
+   "heals_at_most": "optional",
+   "hit_reaction": "optional or None",
+   "hunted_ids": "optional",
+   "is_opportunity_attack": "optional",
+   "is_proficient_attack": "optional",
+   "item_spell_modifier": "optional or None",
+   "item_uses_remaining": "optional or None",
+   "knock_out": "optional",
+   "knock_out_exempt_ids": "optional",
+   "knock_out_ids": "optional",
+   "legendary_resistance_armed": "optional",
+   "legendary_resistances_remaining_by_entity": "optional",
+   "martial_arts": "optional",
+   "mastery_procs": "optional",
+   "next_attack_spoiled_by": "optional",
+   "on_hit_extra_damage": "optional",
+   "other_damage": "optional or None",
+   "pack_tactics_ally_adjacent": "optional",
+   "parent_chain": "optional",
+   "passive_ac_bonus": "optional",
+   "passive_attack_bonus": "optional",
+   "passive_damage_bonus": "optional",
+   "passive_damage_modifiers": "optional",
+   "passive_held_melee_damage_bonus": "optional",
+   "passive_melee_attack_bonus": "optional",
+   "passive_melee_damage_bonus": "optional",
+   "passive_melee_spell_attack_bonus": "optional",
+   "passive_melee_spell_damage_bonus": "optional",
+   "passive_ranged_attack_bonus": "optional",
+   "passive_ranged_damage_bonus": "optional",
+   "passive_ranged_spell_attack_bonus": "optional",
+   "passive_ranged_spell_damage_bonus": "optional",
+   "passive_save_adv": "optional",
+   "passive_save_auto_fail": "optional",
+   "passive_save_bonus": "optional",
+   "passive_save_dis": "optional",
+   "passive_save_modifiers": "optional",
+   "passive_strength_damage_bonus": "optional",
+   "passive_weapon_attack_bonus": "optional",
+   "passive_weapon_damage_bonus": "optional",
+   "potent_cantrip": "optional",
+   "rng": "required",
+   "savage_attacker_spent": "optional",
+   "save_adv_against": "optional",
+   "save_conditions": "optional",
+   "save_dc_override": "optional or None",
+   "save_mode_causes": "optional",
+   "scale_values": "optional",
+   "scaling_value": "optional or None",
+   "settled_saves": "optional",
+   "shown_up_by": "optional",
+   "slot_level": "optional or None",
+   "sneak_attack_ally_adjacent": "optional",
+   "sneak_attack_spent": "optional",
+   "source_passive_effects": "optional",
+   "spared_failure_damage": "optional",
+   "spell_attack_bonus": "optional or None",
+   "spell_book": "optional",
+   "spell_damage_bonus": "optional",
+   "spell_damage_bonus_once": "optional",
+   "spell_option_id": "optional or None",
+   "spell_save_dc": "optional or None",
+   "spell_save_dc_bonus": "optional",
+   "spellcasting_ability": "optional or None",
+   "spent_once": "optional",
+   "stat_block_magnitudes": "optional or None",
+   "strike": "optional or None",
+   "summon_requests": "optional",
+   "summon_roll_data": "optional or None",
+   "suppress_positive_ability_damage_mod": "optional",
+   "target_beyond_normal_range": "optional",
+   "target_conditions": "optional",
+   "target_cover": "optional",
+   "target_distance_ft": "optional",
+   "target_dodging": "optional",
+   "target_grappled_by_attacker": "optional",
+   "target_help_advantage": "optional",
+   "target_invisibility_pierced": "optional",
+   "target_unseen": "optional",
+   "targets": "required",
+   "transform_requests": "optional",
+   "undead_fortitude_holds": "optional",
+   "use_versatile_damage": "optional",
+   "variables": "optional",
+   "warded_ids": "optional",
+   "weapon_damage_type": "optional or None",
+   "weapon_enchantment_to_hit": "optional",
+   "willing_ids": "optional"
+  },
+  "ActorMoved": {
+   "actor_id": "required",
+   "distance_ft": "required",
+   "from_zone": "required",
+   "to_zone": "required",
+   "type": "optional"
+  },
+  "Adjudicated": {
+   "reason": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "Adjudication": {
+   "amount": "optional",
+   "condition": "optional or None",
+   "damage_type": "optional or None",
+   "kind": "required",
+   "reason": "required",
+   "target_id": "required"
+  },
+  "AreaAim": {
+   "direction": "required or None",
+   "origin": "required",
+   "selection": "required"
+  },
+  "AreaPreview": {
+   "affected_ids": "required",
+   "cells": "required",
+   "direction": "required or None",
+   "origin": "required",
+   "shape": "required",
+   "size_ft": "required",
+   "spared_ids": "required"
+  },
+  "AreaSelection": {
+   "affected_ids": "required",
+   "spared_ids": "required"
+  },
+  "AreaTargeted": {
+   "actor_id": "required",
+   "affected_ids": "required",
+   "direction": "required or None",
+   "excluded_ids": "required",
+   "origin": "required",
+   "shape": "required",
+   "size_ft": "required",
+   "source_id": "required",
+   "type": "optional"
+  },
+  "AreaTemplate": {
+   "anchor": "required",
+   "grid_shape": "required",
+   "includes_origin": "required",
+   "shape": "required",
+   "size_ft": "required"
+  },
+  "AsiPick": {
+   "class_slug": "required",
+   "increases": "required",
+   "level": "required"
+  },
+  "AttackFailed": {
+   "actor_id": "required",
+   "reason": "required",
+   "target_id": "required or None",
+   "type": "optional"
+  },
+  "AttackRolled": {
+   "advantage": "required",
+   "advantage_sources": "optional",
+   "attacker_id": "required",
+   "causes": "optional",
+   "cleave": "optional",
+   "dice": "optional",
+   "disadvantage_sources": "optional",
+   "duplicate_dice": "optional",
+   "hit_duplicate": "optional",
+   "is_crit": "required",
+   "is_hit": "required",
+   "is_opportunity_attack": "optional",
+   "modifier": "optional or None",
+   "natural": "optional or None",
+   "roll_total": "required",
+   "sources": "optional",
+   "target_cover": "optional",
+   "target_id": "required",
+   "thrown": "optional",
+   "type": "optional",
+   "weapon_id": "optional or None"
+  },
+  "BonusAttack": {
+   "count": "optional",
+   "kind": "required",
+   "paid_by": "required",
+   "weapon_ids": "required"
+  },
+  "CastFailed": {
+   "action_slug": "optional or None",
+   "actor_id": "required",
+   "feature_id": "optional or None",
+   "item_id": "optional or None",
+   "reason": "required",
+   "spell_id": "required",
+   "type": "optional"
+  },
+  "CastOption": {
+   "id": "required",
+   "name": "required"
+  },
+  "CharacterBuildSpec": {
+   "ability_score_method": "optional or None",
+   "ability_scores": "optional",
+   "ac_calc_mode": "optional or None",
+   "attuned_items": "optional",
+   "background_slug": "optional or None",
+   "class_slug": "optional",
+   "classes": "optional",
+   "equipment": "optional",
+   "hp_mode": "optional",
+   "hp_rolls": "optional",
+   "level": "optional",
+   "selected_choices": "optional",
+   "species_slug": "required",
+   "subclass_slug": "optional or None"
+  },
+  "CheckResult": {
+   "ability": "required",
+   "dc": "required or None",
+   "effect_breakdown": "optional",
+   "is_proficient": "required",
+   "kind": "required",
+   "modifier": "required",
+   "natural_roll": "required",
+   "roll_total": "required",
+   "skill": "required",
+   "success": "required or None"
+  },
+  "CheckRolled": {
+   "ability": "required",
+   "actor_id": "required",
+   "advantage": "optional",
+   "causes": "optional",
+   "dc": "required or None",
+   "dice": "optional",
+   "modifier": "optional or None",
+   "natural": "optional or None",
+   "roll_total": "required",
+   "skill": "required or None",
+   "sources": "optional",
+   "succeeded": "required or None",
+   "type": "optional"
+  },
+  "CheckSpec": {
+   "ability": "optional or None",
+   "ability_scores": "required",
+   "active_effects": "optional",
+   "advantage": "optional",
+   "dc": "optional or None",
+   "disadvantage": "optional",
+   "expertise_skills": "optional",
+   "jack_of_all_trades": "optional",
+   "kind": "required",
+   "proficiency_bonus": "required",
+   "proficient_saves": "required",
+   "proficient_skills": "required",
+   "reliable_talent": "optional",
+   "rng": "optional or None",
+   "skill": "optional or None"
+  },
+  "CombatEnded": {
+   "reason": "required",
+   "type": "optional"
+  },
+  "CombatHandle": {
+   "handle_id": "required"
+  },
+  "CombatInstance": {
+   "ac": "optional or None",
+   "attack_bonus": "optional or None",
+   "base_speed": "optional or None",
+   "concentration_effect_id": "optional or None",
+   "entity_id": "required",
+   "hp_current": "optional or None",
+   "hp_max": "optional or None",
+   "initiative": "optional or None",
+   "name": "required",
+   "pact_slots": "optional",
+   "spell_slots": "optional",
+   "spells_known": "optional",
+   "zone_id": "optional"
+  },
+  "CombatOutcome": {
+   "deaths": "optional",
+   "ended_reason": "required",
+   "expended_resources": "optional",
+   "handle_id": "required",
+   "knock_outs": "optional",
+   "loot_drops": "optional",
+   "residual_hp": "optional",
+   "residual_temp_hp": "optional",
+   "xp_awarded": "optional"
+  },
+  "Combatant": {
+   "ac": "optional",
+   "ac_on_top": "optional or None",
+   "action_available": "optional",
+   "action_surge_used_this_turn": "optional",
+   "at_will_casts": "optional",
+   "attack_action_engaged": "optional",
+   "attack_bonus": "optional or None",
+   "attacks_remaining": "optional",
+   "attuned_items": "optional",
+   "base_speed": "optional",
+   "behavior_profile": "optional",
+   "bonus_action_available": "optional",
+   "brutal_strike_used_this_turn": "optional",
+   "cast_leveled_spell_this_turn": "optional",
+   "character_level": "optional",
+   "charisma": "optional",
+   "chosen_features": "optional",
+   "chosen_traits": "optional",
+   "class_slug": "optional or None",
+   "classes": "optional",
+   "cleave_spent_this_turn": "optional",
+   "concentration_effect_id": "optional or None",
+   "condition_immunities": "optional",
+   "conditions": "optional",
+   "constitution": "optional",
+   "creature_type": "optional or None",
+   "damage_dice": "optional",
+   "damage_immunities": "optional",
+   "damage_resistances": "optional",
+   "damage_type": "optional",
+   "damage_vulnerabilities": "optional",
+   "death_saves": "optional",
+   "dexterity": "optional",
+   "disengaging_this_turn": "optional",
+   "dodging": "optional",
+   "entity_id": "required",
+   "entity_type": "required",
+   "equipment": "optional",
+   "extra_actions_remaining": "optional",
+   "feats": "optional",
+   "fighting_styles": "optional",
+   "flurry_strikes_remaining": "optional",
+   "frenzy_ready": "optional",
+   "has_fled": "optional",
+   "hide_attempted_this_turn": "optional",
+   "holds_opportunity_attacks": "optional",
+   "hp_current": "required",
+   "hp_max": "optional",
+   "initiative": "required",
+   "intelligence": "optional",
+   "is_alive": "optional",
+   "last_damaged_by": "optional or None",
+   "legendary_actions_max": "optional",
+   "legendary_actions_remaining": "optional",
+   "legendary_resistances_max": "optional",
+   "legendary_resistances_remaining": "optional",
+   "light_weapon_swing_slug": "optional or None",
+   "like_a_character": "optional",
+   "lit_by_guiding_bolt": "optional",
+   "loading_weapon_fired_this_turn": "optional",
+   "melee_reach_ft": "optional",
+   "movement_modes": "optional",
+   "movement_remaining": "optional",
+   "name": "required",
+   "offhand_attack_spent": "optional",
+   "open_hand_on": "optional or None",
+   "open_to_attack_by": "optional or None",
+   "physical_resistances_nonmagical_only": "optional",
+   "proficiency_bonus_override": "optional or None",
+   "quickened_this_turn": "optional",
+   "reaction_available": "optional",
+   "reckless": "optional",
+   "savage_attacker_spent_this_turn": "optional",
+   "save_proficiencies": "optional",
+   "senses": "optional",
+   "shield_equipped": "optional",
+   "skill_expertise": "optional",
+   "skill_proficiencies": "optional",
+   "slotless_casts": "optional",
+   "sneak_attack_spent_this_turn": "optional",
+   "species_slug": "optional or None",
+   "speed_halved_by": "optional or None",
+   "speed_held": "optional",
+   "spell_abilities": "optional",
+   "spellcasting_ability": "optional or None",
+   "spent_slot_this_turn": "optional",
+   "steady_aim": "optional",
+   "strength": "optional",
+   "strike_spent_this_turn": "optional",
+   "stunning_strike_used_this_turn": "optional",
+   "subclass_slug": "optional or None",
+   "sundered_by": "optional",
+   "temp_hp": "optional",
+   "trait_mechanics": "optional",
+   "weapon_masteries": "optional or None",
+   "weapon_proficiencies": "optional or None",
+   "wisdom": "optional",
+   "worn_armor": "optional or None"
+  },
+  "CombatantJoined": {
+   "ac": "required",
+   "after_entity_id": "required",
+   "entity_id": "required",
+   "hp_max": "required",
+   "initiative_count": "required",
+   "name": "required",
+   "origin_caster_id": "required",
+   "spell_id": "required",
+   "stat_block_slug": "required",
+   "type": "optional",
+   "zone_id": "required"
+  },
+  "CombatantLeft": {
+   "entity_id": "required",
+   "reason": "required",
+   "type": "optional"
+  },
+  "CombatantMoved": {
+   "actor_id": "required",
+   "distance_ft": "required",
+   "forced": "required",
+   "from_zone": "required",
+   "to_zone": "required",
+   "type": "optional"
+  },
+  "CombatantMovementModes": {
+   "burrow": "optional or None",
+   "climb": "optional or None",
+   "fly": "optional or None",
+   "swim": "optional or None"
+  },
+  "CombatantSenses": {
+   "blindsight": "optional or None",
+   "darkvision": "optional or None",
+   "tremorsense": "optional or None",
+   "truesight": "optional or None"
+  },
+  "ConcentrationCheck": {
+   "advantage": "optional",
+   "dc": "required",
+   "dice": "optional",
+   "modifier": "optional or None",
+   "natural": "optional or None",
+   "roll_total": "required",
+   "sources": "optional",
+   "succeeded": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "ConcentrationDropped": {
+   "effect_name": "required",
+   "name": "optional or None",
+   "source": "optional or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "ConditionApplied": {
+   "condition": "required",
+   "in_the_space_of": "optional or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "ConditionRemoved": {
+   "condition": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "ConjurationCarrier": {
+   "cell": "optional or None",
+   "form_slug": "optional or None",
+   "source_slug": "required",
+   "weapon_slug": "optional or None"
+  },
+  "ConstructRequest": {
+   "cell": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required",
+   "target_ids": "required"
+  },
+  "ConstructSpec": {
+   "base_level": "required",
+   "damage_die": "required",
+   "damage_type": "required",
+   "move_ft": "required",
+   "reach_ft": "required"
+  },
+  "ConstructView": {
+   "construct_id": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required",
+   "zone_id": "required"
+  },
+  "DamageApplied": {
+   "adjustments": "optional",
+   "amount": "required",
+   "bloodied": "optional",
+   "brutal_strike": "optional",
+   "damage_type": "required",
+   "frenzy": "optional",
+   "hit_continues": "optional",
+   "is_crit": "optional",
+   "is_overkill": "required",
+   "knock_out": "optional",
+   "potent_cantrip": "optional",
+   "roll": "optional or None",
+   "sneak_attack": "optional",
+   "source_id": "optional or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "DamageReduced": {
+   "amount": "required",
+   "damage_before": "required",
+   "damage_left": "required",
+   "roll": "optional or None",
+   "source_id": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "DamageRoll": {
+   "dice": "optional",
+   "flat_bonus": "optional",
+   "total": "required"
+  },
+  "DashTaken": {
+   "actor_id": "required",
+   "budget_consumed": "required",
+   "doubled_movement_remaining": "required",
+   "type": "optional"
+  },
+  "Death": {
+   "reason": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "DeathRecord": {
+   "killer_id": "optional or None",
+   "location_id": "required",
+   "reason": "required",
+   "target_id": "required",
+   "target_kind": "required"
+  },
+  "DeathSaveResult": {
+   "combatant": "required",
+   "events": "required",
+   "outcome": "required"
+  },
+  "DeathSaveRolled": {
+   "advantage": "optional",
+   "causes": "optional",
+   "dice": "optional",
+   "modifier": "optional or None",
+   "natural": "optional or None",
+   "outcome": "required",
+   "roll_total": "required",
+   "running_failures": "required",
+   "running_successes": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "DeathSaveStarted": {
+   "target_id": "required",
+   "type": "optional"
+  },
+  "DeathSaveState": {
+   "failures": "optional",
+   "is_stable": "optional",
+   "successes": "optional"
+  },
+  "Defenses": {
+   "ac": "required",
+   "ac_on_top": "optional or None",
+   "base_speed": "required"
+  },
+  "DerivedPassiveStats": {
+   "condition_immunities": "optional",
+   "immunities": "optional",
+   "movement_modes": "optional",
+   "resistances": "optional",
+   "senses": "optional",
+   "skipped_keys": "optional",
+   "walk_speed_bonus": "optional"
+  },
+  "DerivedSheet": {
+   "ability_modifiers": "required",
+   "ability_scores": "required",
+   "ac": "required",
+   "ac_calc_mode": "required",
+   "armor_training": "required",
+   "base_speed": "required",
+   "chosen_features": "optional",
+   "chosen_traits": "optional",
+   "condition_immunities": "required",
+   "damage_immunities": "required",
+   "damage_resistances": "required",
+   "extra_attack_count": "required",
+   "feats": "required",
+   "features": "required",
+   "hit_dice": "required",
+   "hp_max": "required",
+   "jack_of_all_trades": "required",
+   "movement_modes": "required",
+   "pact_slots": "required",
+   "passive_perception": "required",
+   "proficiency_bonus": "required",
+   "reliable_talent": "required",
+   "save_proficiencies": "required",
+   "senses": "required",
+   "skill_expertise": "required",
+   "skill_proficiencies": "required",
+   "slotless_casts": "optional",
+   "spell_abilities": "optional",
+   "spell_slots": "required",
+   "stealth_disadvantage": "required",
+   "weapon_masteries": "optional",
+   "weapon_mastery_count": "optional",
+   "weapon_proficiencies": "required"
+  },
+  "DiceGroup": {
+   "die_size": "required",
+   "faces": "required",
+   "minimum": "optional",
+   "multiplier": "optional",
+   "role": "optional"
+  },
+  "EffectApplied": {
+   "effect": "required",
+   "type": "optional"
+  },
+  "EffectExpired": {
+   "effect_id": "required",
+   "name": "optional or None",
+   "origin": "required",
+   "reason": "required",
+   "source": "optional or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "EffectSource": {
+   "id": "required",
+   "kind": "required",
+   "name": "required"
+  },
+  "EmanationView": {
+   "affected_ids": "required",
+   "cells": "required",
+   "halves_speed": "required",
+   "owner_id": "required",
+   "size_ft": "required",
+   "slot_level": "required",
+   "spared_ids": "required",
+   "spell_id": "required"
+  },
+  "EncounterMemberSpec": {
+   "ac": "optional",
+   "attack_bonus": "optional or None",
+   "base_speed": "optional",
+   "behavior_profile": "optional",
+   "condition_immunities": "optional",
+   "creature_type": "optional or None",
+   "damage_dice": "optional",
+   "damage_immunities": "optional",
+   "damage_resistances": "optional",
+   "damage_type": "optional",
+   "damage_vulnerabilities": "optional",
+   "dexterity": "optional",
+   "entity_id": "required",
+   "entity_type": "required",
+   "hp_current": "required",
+   "hp_max": "required",
+   "initiative": "required or None",
+   "is_surprised": "optional",
+   "like_a_character": "optional",
+   "monster_template_slug": "optional or None",
+   "name": "required",
+   "physical_resistances_nonmagical_only": "optional",
+   "senses": "optional or None",
+   "side": "optional",
+   "uses_spent": "optional",
+   "xp_value": "optional",
+   "zone_id": "required"
+  },
+  "EndCombatResult": {
+   "events": "required",
+   "final_active_effects": "optional",
+   "outcome": "required"
+  },
+  "FeatPick": {
+   "class_slug": "required",
+   "feat_slug": "required",
+   "increases": "optional",
+   "level": "required"
+  },
+  "ForcedMovementRider": {
+   "direction": "required",
+   "distance_ft": "required",
+   "trigger": "required"
+  },
+  "GridScene": {
+   "blocked_cells": "optional",
+   "cell_size_ft": "optional",
+   "cover_cells": "optional",
+   "default_lighting": "optional",
+   "difficult_terrain_cells": "optional",
+   "elevation_ft": "optional",
+   "height": "required",
+   "lighting": "optional",
+   "obscurement_cells": "optional",
+   "stairs": "optional",
+   "sunlight": "optional",
+   "wall_segments": "optional",
+   "width": "required"
+  },
+  "GroundView": {
+   "cells": "required",
+   "difficult": "required",
+   "inside_ids": "required",
+   "origin": "required",
+   "owner_id": "required",
+   "shape": "required",
+   "size_ft": "required",
+   "slot_level": "required",
+   "spell_id": "required"
+  },
+  "HealingApplied": {
+   "amount": "required",
+   "regained": "optional or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "HeldOn": {
+   "feature_id": "required",
+   "hp": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "HitDicePool": {
+   "dice_remaining": "required",
+   "dice_total": "required",
+   "hit_die_size": "required"
+  },
+  "IntentSubmitted": {
+   "actor_id": "required",
+   "feature_id": "optional or None",
+   "intent_type": "required",
+   "item_id": "optional or None",
+   "spell_id": "optional or None",
+   "target_id": "optional or None",
+   "type": "optional"
+  },
+  "KnockOutRecord": {
+   "attacker_id": "required or None",
+   "target_id": "required",
+   "target_kind": "required"
+  },
+  "KnockedOut": {
+   "attacker_id": "required or None",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "LastingGround": {
+   "breaks_concentration": "optional",
+   "caught": "required",
+   "crossed_with": "optional or None",
+   "difficult": "optional",
+   "drifts_ft": "optional",
+   "knocks_prone": "optional",
+   "no_hold_with": "optional or None",
+   "once_a_turn": "optional",
+   "once_entering": "optional",
+   "turns": "optional or None"
+  },
+  "LegendaryActionUsed": {
+   "action_slug": "required",
+   "actor_id": "required",
+   "type": "optional",
+   "uses_remaining": "required"
+  },
+  "LegendaryResistanceUsed": {
+   "actor_id": "required",
+   "type": "optional",
+   "uses_remaining": "required"
+  },
+  "LiveCombatView": {
+   "active_conditions": "required",
+   "actor_zone": "required",
+   "concentration_chain": "required",
+   "condition_sources_by_entity": "optional",
+   "constructs": "optional",
+   "current_turn_index": "required",
+   "custom_counters_by_entity": "required",
+   "dead_ids": "required",
+   "deaths": "optional",
+   "emanations": "optional",
+   "encounter_ids": "required",
+   "ended": "required",
+   "final_outcome": "required or None",
+   "grounds": "optional",
+   "initiative": "required",
+   "knocked_out_ids": "optional",
+   "legendary_actions_by_entity": "required",
+   "legendary_resistances_by_entity": "required",
+   "marks_to_move": "optional",
+   "marks_to_move_later": "optional",
+   "monster_action_uses_by_entity": "required",
+   "pact_slots_by_entity": "required",
+   "party_ids": "required",
+   "raging_ids": "optional",
+   "round_number": "required",
+   "sacred_weapons": "optional",
+   "spell_slots_by_entity": "required",
+   "spells_known_by_entity": "required",
+   "summons": "optional",
+   "tracked_hp": "required",
+   "tracked_temp_hp": "required",
+   "transformations": "optional",
+   "turn": "required",
+   "turned_by_entity": "optional",
+   "ways_out_by_entity": "optional"
+  },
+  "LootDrop": {
+   "item_id": "required",
+   "item_type": "optional or None",
+   "location_id": "optional or None",
+   "name": "optional or None",
+   "quantity": "optional",
+   "source": "required",
+   "to_id": "required"
+  },
+  "MagicInitiatePick": {
+   "ability": "required",
+   "cantrips": "required",
+   "spell": "required",
+   "spell_list": "required"
+  },
+  "MonsterActionUses": {
+   "recharge_spent": "optional",
+   "uses_remaining": "optional"
+  },
+  "MonsterActionUsesView": {
+   "recharge_spent": "required",
+   "uses_remaining": "required"
+  },
+  "MoveFailed": {
+   "actor_id": "required",
+   "reason": "required",
+   "type": "optional"
+  },
+  "ParsedChoices": {
+   "asis": "optional",
+   "background": "optional or None",
+   "expertise": "optional",
+   "feats": "optional",
+   "magic_initiate": "optional",
+   "masteries": "optional",
+   "picks": "optional",
+   "skills": "optional",
+   "traits": "optional"
+  },
+  "PartyMemberSpec": {
+   "ac": "optional",
+   "ac_on_top": "optional or None",
+   "at_will_casts": "optional",
+   "attack_bonus": "optional",
+   "attuned_items": "optional",
+   "base_speed": "optional",
+   "character_level": "optional",
+   "charisma": "optional",
+   "chosen_features": "optional",
+   "chosen_traits": "optional",
+   "class_slug": "optional or None",
+   "classes": "optional",
+   "concentration_effect_id": "optional or None",
+   "condition_immunities": "optional",
+   "constitution": "optional",
+   "creature_type": "optional or None",
+   "custom_counters": "optional",
+   "damage_immunities": "optional",
+   "damage_resistances": "optional",
+   "damage_vulnerabilities": "optional",
+   "dexterity": "optional",
+   "entity_id": "required",
+   "equipment": "optional",
+   "feats": "optional",
+   "fighting_style": "optional or None",
+   "hp_current": "required",
+   "hp_max": "required",
+   "initiative": "required or None",
+   "intelligence": "optional",
+   "is_surprised": "optional",
+   "movement_modes": "optional",
+   "name": "required",
+   "opportunity_attack_weapon_id": "optional or None",
+   "pact_slots": "optional",
+   "physical_resistances_nonmagical_only": "optional",
+   "reach_ft": "optional",
+   "save_proficiencies": "optional",
+   "senses": "optional",
+   "skill_expertise": "optional",
+   "skill_proficiencies": "optional",
+   "slotless_casts": "optional",
+   "species_slug": "optional or None",
+   "spell_abilities": "optional",
+   "spell_slots": "optional",
+   "spells_known": "optional",
+   "strength": "optional",
+   "subclass_slug": "optional or None",
+   "weapon_masteries": "optional or None",
+   "weapon_proficiencies": "optional",
+   "wisdom": "optional",
+   "zone_id": "required"
+  },
+  "PlayerIntent": {
+   "activity_id": "optional or None",
+   "as_ritual": "optional",
+   "brutal_strike": "optional",
+   "charges_to_spend": "optional or None",
+   "damage_type": "optional or None",
+   "defenses": "optional or None",
+   "direction": "optional or None",
+   "excluded_target_ids": "optional or None",
+   "feature_id": "optional or None",
+   "form_id": "optional or None",
+   "intent_type": "required",
+   "item_id": "optional or None",
+   "knock_out": "optional",
+   "pool_points": "optional or None",
+   "reaction_trigger": "optional or None",
+   "redeem_granted_die": "optional or None",
+   "shove_push": "optional",
+   "slot_level": "optional or None",
+   "spell_id": "optional or None",
+   "spell_option_id": "optional or None",
+   "stat_block_action_id": "optional or None",
+   "target_id": "optional or None",
+   "target_ids": "optional or None",
+   "target_zone_id": "optional or None",
+   "two_handed": "optional",
+   "use_bonus_action": "optional",
+   "weapon_id": "optional or None",
+   "willing_target_ids": "optional"
+  },
+  "ProficiencyGrants": {
+   "armor": "required",
+   "saves": "required",
+   "skills": "required",
+   "weapons": "required"
+  },
+  "ReactionOffer": {
+   "armor_class": "optional or None",
+   "attack_total": "optional or None",
+   "damage": "optional or None",
+   "feature_id": "optional or None",
+   "reactor_id": "required",
+   "slot_level": "required or None",
+   "spell_id": "required or None",
+   "target_ids": "optional",
+   "trigger": "required",
+   "triggering_actor_id": "required",
+   "triggering_spell_id": "optional or None",
+   "uses_left": "optional or None"
+  },
+  "ReactionTriggered": {
+   "actor_id": "required",
+   "reaction_name": "required",
+   "trigger_event_uuid": "required",
+   "type": "optional"
+  },
+  "RechargeRolled": {
+   "action_slug": "required",
+   "monster_id": "required",
+   "roll": "required",
+   "succeeded": "required",
+   "threshold": "required",
+   "type": "optional"
+  },
+  "RestOutcome": {
+   "dice_remaining": "required",
+   "dice_spent": "required",
+   "exhaustion_level": "optional or None",
+   "healed": "required",
+   "hp_current": "optional or None",
+   "pact_slots": "optional or None",
+   "pool": "optional or None",
+   "rolls": "required",
+   "spell_slots": "optional or None"
+  },
+  "RitualCast": {
+   "casting_time_minutes": "required",
+   "components": "required",
+   "material": "required or None",
+   "material_consumed": "required",
+   "material_cost_gp": "required",
+   "slot_consumed": "required",
+   "spell_id": "required"
+  },
+  "RollResult": {
+   "dice": "required",
+   "modifier": "required",
+   "total": "required"
+  },
+  "RoundEnded": {
+   "round_number": "required",
+   "type": "optional"
+  },
+  "RoundStarted": {
+   "round_number": "required",
+   "type": "optional"
+  },
+  "SaveRolled": {
+   "ability": "required",
+   "advantage": "optional",
+   "cause": "optional or None",
+   "causes": "optional",
+   "dc": "required",
+   "dice": "optional",
+   "modifier": "optional or None",
+   "natural": "optional or None",
+   "roll_total": "required",
+   "source_entity_id": "optional or None",
+   "source_id": "optional or None",
+   "sources": "optional",
+   "succeeded": "required",
+   "target_cover": "optional",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "SkillCheckResult": {
+   "ability": "required",
+   "dc": "required or None",
+   "is_proficient": "required",
+   "proficiency_bonus": "required",
+   "roll": "required",
+   "skill": "required",
+   "success": "required or None",
+   "total_modifier": "required"
+  },
+  "SpellCast": {
+   "actor_id": "required",
+   "components": "required",
+   "material": "required or None",
+   "material_consumed": "required",
+   "material_cost_gp": "required",
+   "ritual": "required",
+   "slot_level": "required or None",
+   "spell_id": "required",
+   "type": "optional"
+  },
+  "Stabilized": {
+   "target_id": "required",
+   "type": "optional"
+  },
+  "StartCombatResult": {
+   "events": "required",
+   "handle": "required"
+  },
+  "StatBlockMagnitudes": {
+   "ability_scores": "required",
+   "attack_bonus": "optional or None",
+   "attack_damage_bonus": "optional",
+   "proficiency_bonus": "required"
+  },
+  "SummonRequest": {
+   "bonuses": "required",
+   "cell": "required",
+   "match": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required"
+  },
+  "SummonRollData": {
+   "level": "required",
+   "mod": "required"
+  },
+  "SummonSpec": {
+   "stat_block_slug": "required"
+  },
+  "SummonView": {
+   "entity_id": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required",
+   "stat_block_slug": "required"
+  },
+  "Teleport": {
+   "range_ft": "required",
+   "seen": "optional",
+   "takes_a_companion": "optional"
+  },
+  "TempHpApplied": {
+   "amount": "required",
+   "target_id": "required",
+   "type": "optional"
+  },
+  "TransformRequest": {
+   "form_slug": "required",
+   "source": "required",
+   "target_id": "required"
+  },
+  "TransformRider": {
+   "source": "required",
+   "trigger": "required"
+  },
+  "TransformView": {
+   "effect_id": "required",
+   "entity_id": "required",
+   "form_slug": "required",
+   "origin": "required",
+   "source": "required"
+  },
+  "TurnCombatView": {
+   "attacks_remaining": "required",
+   "extra_actions_remaining": "optional"
+  },
+  "TurnEnded": {
+   "actor_id": "required",
+   "type": "optional"
+  },
+  "TurnPhase": {
+   "actor_id": "required or None",
+   "phase": "required",
+   "round_number": "required",
+   "type": "optional"
+  },
+  "TurnStarted": {
+   "actor_id": "required",
+   "type": "optional"
+  },
+  "Unconscious": {
+   "target_id": "required",
+   "type": "optional"
+  },
+  "UsesRollData": {
+   "ability_modifiers": "optional",
+   "class_levels": "optional",
+   "proficiency_bonus": "optional or None",
+   "scale_values": "optional"
+  },
+  "WallSegment": {
+   "x1": "required",
+   "x2": "required",
+   "y1": "required",
+   "y2": "required"
+  },
+  "WayOut": {
+   "ability": "required or None",
+   "by_itself": "required",
+   "by_others": "required",
+   "dc": "required or None",
+   "skill": "required or None",
+   "spell_id": "required or None"
+  },
+  "WildShapeTier": {
+   "fly_allowed": "required",
+   "max_cr": "required",
+   "min_level": "required"
+  },
+  "ZoneTransit": {
+   "actor_id": "required",
+   "feet_spent": "required",
+   "from_zone": "required",
+   "to_zone": "required",
+   "type": "optional"
+  }
+ },
+ "literals": {
+  "Ability": [
+   "cha",
+   "con",
+   "dex",
+   "int",
+   "str",
+   "wis"
+  ],
+  "AbilityName": [
+   "charisma",
+   "constitution",
+   "dexterity",
+   "intelligence",
+   "strength",
+   "wisdom"
+  ],
+  "AbilityScoreMethod": [
+   "point_buy",
+   "standard_array"
+  ],
+  "AcCalcMode": [
+   "default",
+   "mage_armor",
+   "unarmored_barbarian",
+   "unarmored_bard",
+   "unarmored_monk"
+  ],
+  "AdvantageMode": [
+   "advantage",
+   "disadvantage",
+   "normal"
+  ],
+  "AdvantageSource": [
+   "condition:attacker",
+   "condition:target",
+   "cover",
+   "dodge",
+   "effect",
+   "flag",
+   "help",
+   "range:long",
+   "ranged_in_melee",
+   "trait",
+   "unseen"
+  ],
+  "AreaShape": [
+   "cone",
+   "cube",
+   "cylinder",
+   "emanation",
+   "line",
+   "sphere"
+  ],
+  "ArmorTraining": [
+   "heavy",
+   "light",
+   "medium",
+   "shield"
+  ],
+  "BehaviorProfile": {
+   "AGGRESSIVE": "AGGRESSIVE",
+   "DEFENSIVE": "DEFENSIVE",
+   "RANGED": "RANGED"
+  },
+  "BonusAttackKind": [
+   "flurry",
+   "light_offhand",
+   "martial_arts_bonus"
+  ],
+  "BonusAttackPayment": [
+   "already_paid",
+   "attack_action",
+   "bonus_action"
+  ],
+  "BrutalStrikeRefusal": [
+   "feature_not_granted",
+   "no_strength_attack",
+   "not_reckless",
+   "one_effect",
+   "used_this_turn"
+  ],
+  "CastFailedReason": [
+   "activity_not_selected",
+   "already_moved",
+   "components_missing",
+   "concentration_blocked",
+   "countered",
+   "feature_not_granted",
+   "invalid_charge_spend",
+   "invalid_damage_type",
+   "invalid_form",
+   "invalid_slot_level",
+   "invalid_weapon",
+   "leveled_spell_cast",
+   "no_action_economy",
+   "no_attack_action",
+   "no_charges_remaining",
+   "no_feature_activity",
+   "no_qualifying_hit",
+   "no_slot",
+   "no_spellcasting",
+   "no_uses_remaining",
+   "not_an_action_spell",
+   "not_attuned",
+   "not_in_combat",
+   "nothing_to_regain",
+   "out_of_range",
+   "quickened_this_turn",
+   "ritual_in_combat",
+   "slot_spent_this_turn",
+   "target_invalid",
+   "target_is_charmer",
+   "unknown_content",
+   "unsupported_activity"
+  ],
+  "CaughtWhen": [
+   "cast",
+   "end",
+   "enter",
+   "start",
+   "step"
+  ],
+  "ChangeMode": [
+   "add",
+   "custom",
+   "downgrade",
+   "multiply",
+   "override",
+   "upgrade"
+  ],
+  "CheckKind": [
+   "ability",
+   "saving_throw",
+   "skill"
+  ],
+  "ClassRole": [
+   "primary",
+   "secondary"
+  ],
+  "CombatantLeftReason": [
+   "concentration_drop",
+   "spell_ended",
+   "zero_hp"
+  ],
+  "Condition": {
+   "BLINDED": "blinded",
+   "CHARMED": "charmed",
+   "DEAFENED": "deafened",
+   "EXHAUSTION": "exhaustion",
+   "FRIGHTENED": "frightened",
+   "GRAPPLED": "grappled",
+   "INCAPACITATED": "incapacitated",
+   "INVISIBLE": "invisible",
+   "PARALYZED": "paralyzed",
+   "PETRIFIED": "petrified",
+   "POISONED": "poisoned",
+   "PRONE": "prone",
+   "RESTRAINED": "restrained",
+   "STUNNED": "stunned",
+   "UNCONSCIOUS": "unconscious"
+  },
+  "ConditionScope": [
+   "combat",
+   "session"
+  ],
+  "ConditionType": [
+   "blinded",
+   "charmed",
+   "deafened",
+   "exhaustion",
+   "frightened",
+   "grappled",
+   "incapacitated",
+   "invisible",
+   "paralyzed",
+   "petrified",
+   "poisoned",
+   "prone",
+   "restrained",
+   "stunned",
+   "unconscious"
+  ],
+  "ConjurationKind": [
+   "construct",
+   "enchant",
+   "summon",
+   "transform",
+   "transform_rider"
+  ],
+  "DamageType": [
+   "acid",
+   "bludgeoning",
+   "cold",
+   "fire",
+   "force",
+   "lightning",
+   "necrotic",
+   "piercing",
+   "poison",
+   "psychic",
+   "radiant",
+   "slashing",
+   "thunder"
+  ],
+  "DeathReason": [
+   "damage",
+   "death_saves",
+   "instant_kill"
+  ],
+  "DiceRole": [
+   "count",
+   "damage",
+   "dropped"
+  ],
+  "EffectExpiryReason": [
+   "combat_end",
+   "concentration_drop",
+   "damage",
+   "dispelled",
+   "duration",
+   "expended",
+   "freed",
+   "incapacitated",
+   "moved",
+   "not_extended",
+   "remove_ieffect",
+   "source_dead",
+   "temp_hp_depleted"
+  ],
+  "EffectSourceKind": [
+   "feature",
+   "item",
+   "spell"
+  ],
+  "EndedReason": [
+   "defeat_tpk",
+   "flee",
+   "forced",
+   "victory"
+  ],
+  "FightingStyle": [
+   "archery",
+   "defense",
+   "great-weapon-fighting",
+   "two-weapon-fighting"
+  ],
+  "ForcedMovementDirection": [
+   "away_from_caster"
+  ],
+  "ForcedMovementTrigger": [
+   "failed_save",
+   "hit"
+  ],
+  "GridShape": [
+   "cone",
+   "cube",
+   "cylinder",
+   "line",
+   "sphere"
+  ],
+  "HpMode": [
+   "fixed",
+   "rolled"
+  ],
+  "IntentType": [
+   "attack",
+   "cast_spell",
+   "dash",
+   "disengage",
+   "dodge",
+   "doff_shield",
+   "don_shield",
+   "drop_concentration",
+   "escape_grapple",
+   "grapple",
+   "help",
+   "hide",
+   "move",
+   "move_mark",
+   "pass",
+   "reaction",
+   "ready",
+   "shove",
+   "stand_up",
+   "use_feature",
+   "use_item"
+  ],
+  "LightLevel": [
+   "bright",
+   "dark",
+   "dim"
+  ],
+  "LootSource": [
+   "created",
+   "transfer"
+  ],
+  "MagicInitiateList": [
+   "cleric",
+   "druid",
+   "wizard"
+  ],
+  "Obscurement": [
+   "heavy",
+   "light"
+  ],
+  "OriginAnchor": [
+   "actor",
+   "target"
+  ],
+  "RecoveryPeriod": [
+   "dawn",
+   "day",
+   "dusk",
+   "lr",
+   "sr"
+  ],
+  "SaveCause": [
+   "activity",
+   "contest",
+   "mastery",
+   "repeat",
+   "trait"
+  ],
+  "SaveOutcome": [
+   "advantage",
+   "disadvantage",
+   "fails",
+   "succeeds"
+  ],
+  "Side": [
+   "encounter",
+   "party"
+  ],
+  "Skill": [
+   "acrobatics",
+   "animal_handling",
+   "arcana",
+   "athletics",
+   "deception",
+   "history",
+   "insight",
+   "intimidation",
+   "investigation",
+   "medicine",
+   "nature",
+   "perception",
+   "performance",
+   "persuasion",
+   "religion",
+   "sleight_of_hand",
+   "stealth",
+   "survival"
+  ],
+  "SpellcastingAbility": [
+   "cha",
+   "int",
+   "wis"
+  ],
+  "SpellcastingProgression": [
+   "artificer",
+   "full",
+   "half",
+   "none",
+   "pact",
+   "third"
+  ],
+  "TransformSource": [
+   "polymorph",
+   "wild-shape"
+  ],
+  "TurnPhaseName": [
+   "round_start",
+   "turn_end",
+   "turn_start"
+  ],
+  "WornArmor": [
+   "heavy",
+   "light",
+   "medium"
+  ]
+ },
+ "members": {
+  "ActivityResolutionContext": [
+   "ability_mod",
+   "has_feature",
+   "save_source_id",
+   "ungoverned_spell_modifier"
+  ],
+  "AreaTemplate": [
+   "directional"
+  ],
+  "Combatant": [
+   "migrate_string_conditions"
+  ],
+  "DeathSaveState": [
+   "apply_damage_while_unconscious",
+   "apply_save",
+   "from_dict",
+   "reset",
+   "stabilize",
+   "to_dict"
+  ],
+  "GridTopology": [
+   "can_see",
+   "cell_size_ft",
+   "cells_from",
+   "cells_in_template",
+   "cover_between",
+   "cover_on_cell",
+   "distance_ft",
+   "edge_distance",
+   "elevation_ft",
+   "forget",
+   "has_heights",
+   "has_line_of_sight",
+   "is_adjacent",
+   "is_valid_cell",
+   "light_on_cell",
+   "obscurement_on_cell",
+   "push_path",
+   "reachable_cells",
+   "shortest_path",
+   "way_toward",
+   "within_range"
+  ],
+  "IntentRejectedError": [
+   "RejectionReason",
+   "detail",
+   "reason"
+  ],
+  "LiveCombatView": [
+   "from_live"
+  ],
+  "RollResult": [
+   "raw"
+  ],
+  "SpatialTopology": [
+   "can_see",
+   "cover_between",
+   "cover_on_cell",
+   "distance_ft",
+   "edge_distance",
+   "has_line_of_sight",
+   "is_adjacent",
+   "light_on_cell",
+   "obscurement_on_cell",
+   "shortest_path",
+   "within_range"
+  ],
+  "TurnLifecycle": [
+   "register",
+   "run",
+   "unregister"
+  ]
  },
  "modules": {
   "dnd5e_engine": [

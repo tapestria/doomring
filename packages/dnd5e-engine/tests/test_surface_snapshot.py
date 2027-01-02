@@ -1,11 +1,16 @@
 """What a host can see of the engine, and what hosts import of it.
 
 ``snapshots/surface.json`` is recorded from the code: every module that declares
-``__all__``, the fields of its public models, the values of its public literals and
-enums, the refusal reasons and the event types. A change to any of them is deliberate
-only when the same commit records the snapshot again::
+``__all__``, the fields of its public models (whether each is required, whether it admits
+``None``, and the literal values it admits), the other public attributes of its public
+classes, the values of its public literals and enums, the refusal reasons and the event
+types. A change to any of them is deliberate only when the same commit records the
+snapshot again::
 
     uv run python tests/test_surface_snapshot.py
+
+It does not pin signatures, default values, the values of constants, or any other part of
+a field's type: ``int`` may become ``str`` unseen.
 
 ``snapshots/host_imports.json`` is written by hand, from the source of two hosts: the
 names each one imports, the paths one patches by text, and the names it still imports
@@ -15,9 +20,12 @@ that no longer exist.
 import ast
 import dataclasses
 import importlib
+import inspect
 import json
 import pkgutil
 import sys
+import textwrap
+import types
 import typing
 from collections.abc import Iterator
 from enum import Enum
@@ -80,18 +88,68 @@ def _hints(cls: type) -> dict[str, object]:
     return typing.get_type_hints(cls, localns=_type_checking_names(cls.__module__))
 
 
-def _field_annotations(cls: type) -> dict[str, object] | None:
-    """The fields of a model, or ``None`` for a class that is not one."""
+def _admits_none(annotation: object) -> bool:
+    if isinstance(annotation, typing.TypeAliasType):
+        return _admits_none(annotation.__value__)
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        return any(map(_admits_none, typing.get_args(annotation)))
+    return annotation in (None, types.NoneType)
+
+
+class _Field(typing.NamedTuple):
+    annotation: object
+    required: bool
+
+
+def _fields(cls: type) -> dict[str, _Field]:
+    """The fields of a model; none for a class that is not one."""
+    annotations: dict[str, object]
     if issubclass(cls, BaseModel):
-        return {name: field.annotation for name, field in cls.model_fields.items()} | {
-            name: field.return_type for name, field in cls.model_computed_fields.items()
-        }
-    if dataclasses.is_dataclass(cls):
+        annotations = {name: field.annotation for name, field in cls.model_fields.items()}
+        required = {name for name, field in cls.model_fields.items() if field.is_required()}
+    elif dataclasses.is_dataclass(cls):
         hints = _hints(cls)
-        return {f.name: hints[f.name] for f in dataclasses.fields(cls)}
-    if typing.is_typeddict(cls) or (issubclass(cls, tuple) and hasattr(cls, "_fields")):
-        return _hints(cls)
-    return None
+        annotations = {f.name: hints[f.name] for f in dataclasses.fields(cls)}
+        required = {
+            f.name
+            for f in dataclasses.fields(cls)
+            if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+        }
+    elif typing.is_typeddict(cls):
+        annotations = _hints(cls)
+        required = set(cls.__required_keys__)
+    elif issubclass(cls, tuple) and hasattr(cls, "_fields"):
+        annotations = _hints(cls)
+        required = annotations.keys() - cls._field_defaults.keys()
+    else:
+        return {}
+    return {
+        name: _Field(annotation, name in required)
+        for name, annotation in annotations.items()
+        if not name.startswith("_")
+    }
+
+
+def _assigned_on_self(cls: type) -> set[str]:
+    """What the methods of ``cls`` set on the instance, which the class itself never lists."""
+    return {
+        node.attr
+        for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(cls))))
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.ctx, ast.Store)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "self"
+    }
+
+
+def _members(cls: type) -> list[str]:
+    """Methods, properties and attributes that the engine gives ``cls``, bases included."""
+    own = [base for base in cls.__mro__ if base.__module__.startswith("dnd5e_engine")]
+    names = set().union(*(vars(base).keys() | _assigned_on_self(base) for base in own))
+    names -= _fields(cls).keys() | {"model_config"}
+    if issubclass(cls, Enum):
+        names -= cls.__members__.keys()
+    return sorted(name for name in names if not name.startswith("_"))
 
 
 def _refusal_reasons() -> dict[str, list[str]]:
@@ -104,31 +162,53 @@ def _refusal_reasons() -> dict[str, list[str]]:
     return {name: sorted(_literal_values(a)) for name, a in annotations.items()}
 
 
+def _public_objects(modules: dict[str, list[str]]) -> dict[str, object]:
+    """Every exported object under its bare name.
+
+    The modules that export a name are pinned on their own, so moving a class or exporting
+    it once more changes no line about its fields. That needs one meaning per name.
+    """
+    objects: dict[str, object] = {}
+    for module_name, names in modules.items():
+        for name in names:
+            value = getattr(importlib.import_module(module_name), name)
+            if objects.setdefault(name, value) is not value:
+                raise ValueError(f"two public objects are called {name}")
+    return objects
+
+
 def surface() -> dict:
     modules = _public_modules()
-    models: dict[str, dict[str, list[str] | None]] = {}
+    fields: dict[str, dict[str, str]] = {}
+    field_values: dict[str, dict[str, list[str]]] = {}
+    members: dict[str, list[str]] = {}
     literals: dict[str, object] = {}
-    for module_name, names in modules.items():
-        module = importlib.import_module(module_name)
-        for name in names:
-            value = getattr(module, name)
-            if isinstance(value, type) and value.__module__.startswith("dnd5e_engine"):
-                # Keyed by where the class is defined, so a re-export adds no second entry.
-                key = f"{value.__module__}.{value.__qualname__}"
-                if issubclass(value, Enum):
-                    literals[key] = {m.name: m.value for m in value}
-                elif (fields := _field_annotations(value)) is not None:
-                    models[key] = {
-                        field: sorted(_literal_values(annotation)) or None
-                        for field, annotation in fields.items()
-                        if not field.startswith("_")
-                    }
-            elif not isinstance(value, type) and (values := _literal_values(value)):
-                literals[f"{module_name}.{name}"] = sorted(values)
+    for name, value in _public_objects(modules).items():
+        if not isinstance(value, type):
+            if values := _literal_values(value):
+                literals[name] = sorted(values)
+        elif value.__module__.startswith("dnd5e_engine"):
+            if issubclass(value, Enum):
+                literals[name] = {m.name: m.value for m in value}
+            if found := _fields(value):
+                fields[name] = {
+                    key: ("required" if field.required else "optional")
+                    + (" or None" if _admits_none(field.annotation) else "")
+                    for key, field in found.items()
+                }
+                field_values[name] = {
+                    key: sorted(values)
+                    for key, field in found.items()
+                    if (values := _literal_values(field.annotation))
+                }
+            if names := _members(value):
+                members[name] = names
     reasons = _refusal_reasons()
     return {
         "modules": modules,
-        "models": models,
+        "fields": fields,
+        "field_values": {name: values for name, values in field_values.items() if values},
+        "members": members,
         "literals": literals,
         "refusal_reasons": reasons,
         "refusal_reason_strings": sorted(set().union(*reasons.values())),
