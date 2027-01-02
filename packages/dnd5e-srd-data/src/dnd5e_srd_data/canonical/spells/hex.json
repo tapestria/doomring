@@ -64,6 +64,7 @@
         "units": "any",
         "value": null
       },
+      "role": "on_hit",
       "sort": 200000,
       "target": {
         "affects": {
@@ -191,6 +192,7 @@
           "riders": null
         }
       ],
+      "effects_choice": "one",
       "flags": {},
       "id": "Btl8HmGdooXEh2gP",
       "img": "",
@@ -335,6 +337,7 @@
           "riders": null
         }
       ],
+      "effects_choice": "one",
       "flags": {},
       "id": "E3f3Y8ULb3t5mBQu",
       "img": "",

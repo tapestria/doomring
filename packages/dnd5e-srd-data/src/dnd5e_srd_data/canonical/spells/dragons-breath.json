@@ -149,6 +149,7 @@
         "units": "self",
         "value": null
       },
+      "role": "cast",
       "save": {
         "ability": [
           "dex"

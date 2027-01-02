@@ -1,5 +1,5 @@
-"""Whom an activity may be used on and when its effects end, as the entry's text says.
-Upstream has no field for any of it, or leaves the one it has blank.
+"""Whom an activity may be used on, when its effects end and what it is to a cast, as the
+entry's text says. Upstream has no field for any of it, or leaves the one it has blank.
 
 Rows go by (category, slug, id): the id of an activity, or of an effect. Each quotes the
 sentences of the entry's description, as ``spell_ending.plain_text`` gives it, that it says;
@@ -8,10 +8,11 @@ sentences of the entry's description, as ``spell_ending.plain_text`` gives it, t
 
 from __future__ import annotations
 
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 from dnd5e_srd_data.schema.common import (
     Activity,
+    ActivityRole,
     CreatureType,
     DamageActivity,
     EffectEnd,
@@ -480,6 +481,356 @@ CRITICAL_HIT_ON: Final[dict[str, Row[int]]] = {
 }
 
 
+_ALTER_SELF: Final = ("Choose one of the following options.",)
+
+_BLADE_BARRIER: Final = (
+    "You make a straight wall up to 100 feet long, 20 feet high, and 5 feet thick, or a ringed "
+    "wall up to 60 feet in diameter, 20 feet high, and 5 feet thick.",
+)
+
+_CURSE: Final = (
+    "Until the curse ends, the target suffers one of the following effects of your choice:",
+)
+
+_LIGHTS: Final = (
+    "For each creature you can see in the Cylinder, choose which of these lights shines on it:",
+)
+
+_WATER: Final = (
+    "you control any water inside an area you choose that is a Cube up to 100 feet on a side, "
+    "using one of the following effects.",
+)
+
+_SMITE: Final = (
+    "The target takes an extra 2d8 Radiant damage from the attack.",
+    "The damage increases by 1d8 if the target is a Fiend or an Undead.",
+)
+
+_GLOBE: Final = ("You can refrain from firing the globe after completing the spell's casting.",)
+
+_PRISM: Final = (
+    "Alternatively, you shape the wall into a globe up to 30 feet in diameter centered on a point "
+    "within range.",
+)
+
+_FIRE: Final = (
+    "You can make the wall up to 60 feet long, 20 feet high, and 1 foot thick, or a ringed wall up "
+    "to 20 feet in diameter, 20 feet high, and 1 foot thick.",
+)
+
+_ICE: Final = (
+    "You can form it into a hemispherical dome or a globe with a radius of up to 10 feet, or you "
+    "can shape a flat surface made up of ten 10-foot-square panels.",
+)
+
+_THORNS: Final = (
+    "You choose to make the wall up to 60 feet long, 10 feet high, and 5 feet thick or a circle "
+    "that has a 20-foot diameter and is up to 20 feet high and 5 feet thick.",
+)
+
+_WIND: Final = (
+    "You can shape the wall in any way you choose so long as it makes one continuous path along "
+    "the ground.",
+)
+
+_BEAD: Final = (
+    "When the spell ends, the bead explodes",
+    "If a creature touches the glowing bead before the spell ends, that creature makes a Dexterity "
+    "saving throw.",
+)
+
+#: ``role`` of the activity.
+#:
+#: Aura of Life has no row, a named difference: "If an ally with 0 Hit Points starts its turn in
+#: the aura, that ally regains 1 Hit Point", but the engine gives that Hit Point with the cast.
+ROLES: Final[dict[Key, Row[ActivityRole]]] = {
+    ("spells", "hex", "dnd5eactivity000"): Row(
+        "on_hit",
+        (
+            "you deal an extra 1d6 Necrotic damage to the target whenever you hit it with an "
+            "attack roll.",
+        ),
+    ),
+    ("spells", "hunters-mark", "dnd5eactivity000"): Row(
+        "on_hit",
+        ("to the target whenever you hit it with an attack roll.",),
+    ),
+    # Both saves are marked so that the cast goes on being refused for the damage that
+    # counts turns, which nothing tracks: the text has no save when the spell is cast.
+    ("spells", "delayed-blast-fireball", "iWd7zKpQIgWofJAp"): Row(
+        "cast",
+        _BEAD,
+    ),
+    ("spells", "delayed-blast-fireball", "M15GlfjeWy7Cdiqn"): Row(
+        "cast",
+        _BEAD,
+    ),
+    # Named difference: the engine resolves the first exhale with the cast.
+    ("spells", "dragons-breath", "61nfYLT1M7MOTibf"): Row(
+        "cast",
+        ("Until the spell ends, the target can take a Magic action to exhale a 15-foot Cone.",),
+    ),
+    # Named difference: the engine makes the first attack with the cast.
+    ("spells", "flame-blade", "dnd5eactivity000"): Row(
+        "cast",
+        ("As a Magic action, you can make a melee spell attack with the fiery blade.",),
+    ),
+    ("spells", "heat-metal", "dnd5eactivity000"): Row(
+        "cast",
+        (
+            "If a creature is holding or wearing the object and takes the damage from it, the "
+            "creature must succeed on a Constitution saving throw or drop the object if it can.",
+        ),
+    ),
+    # Named difference: the engine rolls the first save with the cast.
+    ("spells", "stinking-cloud", "dnd5eactivity000"): Row(
+        "cast",
+        (
+            "Each creature that starts its turn in the Sphere must succeed on a Constitution "
+            "saving throw or have the poisoned condition until the end of the current turn.",
+        ),
+    ),
+    ("spells", "alter-self", "dnd5eactivity000"): Row(
+        "default_alternative",
+        _ALTER_SELF,
+    ),
+    ("spells", "alter-self", "wQGpfux8qzcvwsDo"): Row(
+        "alternative",
+        _ALTER_SELF,
+    ),
+    ("spells", "alter-self", "dQnMvyjoGqhgl9wP"): Row(
+        "alternative",
+        _ALTER_SELF,
+    ),
+    ("spells", "bestow-curse", "PYFPZ4aLWjKJ1tLZ"): Row(
+        "default_alternative",
+        _CURSE,
+    ),
+    ("spells", "bestow-curse", "azVyTkiGPeIqMzxu"): Row(
+        "alternative",
+        _CURSE,
+    ),
+    ("spells", "bestow-curse", "nWXSXy8ybiVolvEP"): Row(
+        "alternative",
+        _CURSE,
+    ),
+    ("spells", "bestow-curse", "fkQUKM8bxHgAUcg5"): Row(
+        "alternative",
+        _CURSE,
+    ),
+    ("spells", "blade-barrier", "Y0nT1EvDbg7IDovC"): Row(
+        "default_alternative",
+        _BLADE_BARRIER,
+    ),
+    ("spells", "blade-barrier", "SRwETzebAYXEJKux"): Row(
+        "alternative",
+        _BLADE_BARRIER,
+    ),
+    # Named difference, both lights: one cast of the engine has one light for everybody.
+    ("spells", "conjure-celestial", "naMU3mLP7jLZu1IG"): Row(
+        "default_alternative",
+        _LIGHTS,
+    ),
+    ("spells", "conjure-celestial", "ke8eykrnAdAq5nfZ"): Row(
+        "alternative",
+        _LIGHTS,
+    ),
+    ("spells", "control-water", "dnd5eactivity000"): Row(
+        "default_alternative",
+        _WATER,
+    ),
+    ("spells", "control-water", "uvlPi5Em9KSfKICT"): Row(
+        "alternative",
+        _WATER,
+    ),
+    # Not the caster's choice: the target's creature type picks between the two amounts.
+    ("spells", "divine-smite", "dnd5eactivity200"): Row(
+        "default_alternative",
+        _SMITE,
+    ),
+    ("spells", "divine-smite", "dnd5eactivity000"): Row(
+        "alternative",
+        _SMITE,
+    ),
+    ("spells", "freezing-sphere", "adCBWrctRmLQmb8M"): Row(
+        "default_alternative",
+        _GLOBE,
+    ),
+    ("spells", "freezing-sphere", "v9chdKbduV5WVr97"): Row(
+        "alternative",
+        _GLOBE,
+    ),
+    ("spells", "prismatic-wall", "5f0JerdDSOQQXiTe"): Row(
+        "default_alternative",
+        _PRISM,
+    ),
+    ("spells", "prismatic-wall", "fOYr1bgsB1VXROcm"): Row(
+        "alternative",
+        _PRISM,
+    ),
+    ("spells", "wall-of-fire", "dnd5eactivity000"): Row(
+        "default_alternative",
+        _FIRE,
+    ),
+    ("spells", "wall-of-fire", "aLgpPe1PPRQ0zIrL"): Row(
+        "alternative",
+        _FIRE,
+    ),
+    ("spells", "wall-of-ice", "c4ttlpiIpyf3dFdf"): Row(
+        "default_alternative",
+        _ICE,
+    ),
+    ("spells", "wall-of-ice", "zjpb29Tww0iuv1P3"): Row(
+        "alternative",
+        _ICE,
+    ),
+    ("spells", "wall-of-thorns", "Az2cq7SukeQquptz"): Row(
+        "default_alternative",
+        _THORNS,
+    ),
+    ("spells", "wall-of-thorns", "cgge2ISpX3u70Dof"): Row(
+        "alternative",
+        _THORNS,
+    ),
+    ("spells", "wind-wall", "dnd5eactivity000"): Row(
+        "default_alternative",
+        _WIND,
+    ),
+    ("spells", "wind-wall", "H2KvnEEAgoE3YeK5"): Row(
+        "alternative",
+        _WIND,
+    ),
+    ("spells", "call-lightning", "dnd5eactivity200"): Row(
+        "later",
+        (
+            "If you're outdoors in a storm when you cast this spell, the spell gives you control "
+            "over that storm instead of creating a new one.",
+            "Under such conditions, the spell's damage increases by 1d10.",
+        ),
+    ),
+    ("spells", "detect-thoughts", "dnd5eactivity000"): Row(
+        "later",
+        (
+            "As a Magic action on your next turn, you can try to probe deeper into the target's "
+            "mind.",
+        ),
+    ),
+    ("spells", "dimension-door", "dnd5eactivity000"): Row(
+        "later",
+        (
+            "If you, the other creature, or both would arrive in a space occupied by a creature or "
+            "completely filled by one or more objects",
+        ),
+    ),
+    ("spells", "freezing-sphere", "PtdkXoDjkJMXpJ93"): Row(
+        "later",
+        ("If the globe strikes a body of water, it freezes the water",),
+    ),
+    ("spells", "haste", "rBQrZnq7cHkSUAK9"): Row(
+        "later",
+        ("When the spell ends, the target is Incapacitated",),
+    ),
+    ("spells", "heat-metal", "YPEmwJHX7g68307N"): Row(
+        "later",
+        (
+            "Until the spell ends, you can take a Bonus Action on each of your later turns to deal "
+            "this damage again",
+        ),
+    ),
+    ("spells", "meld-into-stone", "dnd5eactivity000"): Row(
+        "later",
+        (
+            "its partial destruction or a change in its shape (to the extent that you no longer "
+            "fit within it) expels you and deals 6d6 damage to you.",
+            "The stone's complete destruction (or transmutation into a different substance) expels "
+            "you and deals 50 damage to you.",
+        ),
+    ),
+    ("spells", "meld-into-stone", "dnd5eactivity200"): Row(
+        "later",
+        (
+            "its partial destruction or a change in its shape (to the extent that you no longer "
+            "fit within it) expels you and deals 6d6 damage to you.",
+            "The stone's complete destruction (or transmutation into a different substance) expels "
+            "you and deals 50 damage to you.",
+        ),
+    ),
+    ("spells", "shillelagh", "ONVab5lmTqJwwMBC"): Row(
+        "later",
+        (
+            "you can use your spellcasting ability instead of Strength for the attack and damage "
+            "rolls of melee attacks using that weapon",
+        ),
+    ),
+}
+
+#: ``effects_choice`` of the activity, one with two effects or more.
+EFFECTS_CHOICE: Final[dict[Key, Row[Literal["one"]]]] = {
+    ("spells", "bestow-curse", "PYFPZ4aLWjKJ1tLZ"): Row(
+        "one",
+        ("Choose one ability.",),
+    ),
+    ("spells", "blindness-deafness", "dnd5eactivity000"): Row(
+        "one",
+        ("it has the Blinded or Deafened condition (your choice) for the duration.",),
+    ),
+    # Named difference: one cast of the engine has one of the two for every creature.
+    ("spells", "calm-emotions", "dnd5eactivity000"): Row(
+        "one",
+        ("or be affected by one of the following effects (choose for each creature):",),
+    ),
+    ("spells", "contagion", "dnd5eactivity000"): Row(
+        "one",
+        ("Also, choose one ability when you cast the spell.",),
+    ),
+    # Named difference: one cast of the engine has one ability for every target.
+    ("spells", "enhance-ability", "dnd5eactivity000"): Row(
+        "one",
+        (
+            "You touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or "
+            "Charisma.",
+            "You can choose a different ability for each target.",
+        ),
+    ),
+    ("spells", "enlarge-reduce", "dnd5eactivity000"): Row(
+        "one",
+        ("the spell enlarges or reduces a creature or an object you can see within range",),
+    ),
+    ("spells", "eyebite", "r5eaxtkEdeKOXeHb"): Row(
+        "one",
+        ("or be affected by one of the following effects of your choice for the duration.",),
+    ),
+    ("spells", "eyebite", "3PZbzzH8sBJl3heA"): Row(
+        "one",
+        ("or be affected by one of the following effects of your choice for the duration.",),
+    ),
+    ("spells", "fire-shield", "dnd5eactivity000"): Row(
+        "one",
+        ("The flames provide you with a warm shield or a chill shield, as you choose.",),
+    ),
+    ("spells", "guidance", "R6Fs3rsgXlgHPOFn"): Row(
+        "one",
+        ("You touch a willing creature and choose a skill.",),
+    ),
+    ("spells", "hex", "Btl8HmGdooXEh2gP"): Row(
+        "one",
+        ("Also, choose one ability when you cast the spell.",),
+    ),
+    ("spells", "hex", "E3f3Y8ULb3t5mBQu"): Row(
+        "one",
+        ("Also, choose one ability when you cast the spell.",),
+    ),
+    ("spells", "protection-from-energy", "rIHvDrlENxFLbUQw"): Row(
+        "one",
+        ("Resistance to one damage type of your choice: Acid, Cold, Fire, Lightning, or Thunder.",),
+    ),
+    ("spells", "resistance", "MYf3X2bK9YdEJPBA"): Row(
+        "one",
+        ("You touch a willing creature and choose a damage type",),
+    ),
+}
+
+
 def _affects(block: TargetAffectsBlock, record: Affects) -> TargetAffectsBlock:
     update: dict[str, Any] = record._asdict()
     if update.pop("any_number"):
@@ -489,6 +840,10 @@ def _affects(block: TargetAffectsBlock, record: Affects) -> TargetAffectsBlock:
 
 def _activity(activity: Activity, key: Key) -> Activity:
     update: dict[str, Any] = {}
+    if role := ROLES.get(key):
+        update["role"] = role.record
+    if choice := EFFECTS_CHOICE.get(key):
+        update["effects_choice"] = choice.record
     if targets := TARGETS.get(key):
         affects = _affects(activity.target.affects, targets.record)
         update["target"] = activity.target.model_copy(update={"affects": affects})

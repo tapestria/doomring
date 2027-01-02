@@ -66,6 +66,7 @@
         "units": "any",
         "value": null
       },
+      "role": "on_hit",
       "sort": 200000,
       "target": {
         "affects": {

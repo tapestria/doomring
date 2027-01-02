@@ -55,6 +55,7 @@
         "units": "any",
         "value": null
       },
+      "role": "cast",
       "save": {
         "ability": [
           "con"

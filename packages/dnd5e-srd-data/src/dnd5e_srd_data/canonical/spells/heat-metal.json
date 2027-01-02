@@ -55,6 +55,7 @@
         "units": "any",
         "value": null
       },
+      "role": "cast",
       "save": {
         "ability": [
           "con"
@@ -267,6 +268,7 @@
         "units": "self",
         "value": null
       },
+      "role": "later",
       "sort": 0,
       "target": {
         "affects": {

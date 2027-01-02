@@ -64,6 +64,7 @@
           "riders": null
         }
       ],
+      "effects_choice": "one",
       "flags": {},
       "id": "r5eaxtkEdeKOXeHb",
       "img": "",
@@ -186,6 +187,7 @@
           "riders": null
         }
       ],
+      "effects_choice": "one",
       "flags": {},
       "id": "3PZbzzH8sBJl3heA",
       "img": "systems/dnd5e/icons/svg/statuses/concentrating.svg",

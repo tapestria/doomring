@@ -76,6 +76,7 @@
         "units": "touch",
         "value": null
       },
+      "role": "cast",
       "sort": 200000,
       "target": {
         "affects": {

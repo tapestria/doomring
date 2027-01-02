@@ -43,6 +43,7 @@
         "units": "ft",
         "value": "30"
       },
+      "role": "later",
       "save": {
         "ability": [
           "wis"

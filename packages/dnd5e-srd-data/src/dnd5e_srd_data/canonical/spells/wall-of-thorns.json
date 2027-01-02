@@ -61,6 +61,7 @@
         "units": "self",
         "value": null
       },
+      "role": "default_alternative",
       "save": {
         "ability": [
           "dex"
@@ -169,6 +170,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "save": {
         "ability": [
           "dex"

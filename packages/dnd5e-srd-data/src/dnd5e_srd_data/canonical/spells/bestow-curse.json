@@ -87,6 +87,7 @@
           "riders": null
         }
       ],
+      "effects_choice": "one",
       "flags": {},
       "id": "PYFPZ4aLWjKJ1tLZ",
       "img": "",
@@ -98,6 +99,7 @@
         "units": "self",
         "value": null
       },
+      "role": "default_alternative",
       "save": {
         "ability": [
           "wis"
@@ -200,6 +202,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "save": {
         "ability": [
           "wis"
@@ -302,6 +305,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "save": {
         "ability": [
           "wis"
@@ -422,6 +426,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "save": {
         "ability": [
           "wis"

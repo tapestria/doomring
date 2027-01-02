@@ -51,6 +51,7 @@
         "units": "self",
         "value": null
       },
+      "role": "default_alternative",
       "roll": {
         "formula": "",
         "name": "",
@@ -145,6 +146,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "roll": {
         "formula": "",
         "name": "",
@@ -239,6 +241,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "roll": {
         "formula": "",
         "name": "",

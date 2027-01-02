@@ -61,6 +61,7 @@
         "units": "self",
         "value": null
       },
+      "role": "default_alternative",
       "save": {
         "ability": [
           "str"
@@ -147,6 +148,7 @@
         "units": "self",
         "value": null
       },
+      "role": "alternative",
       "roll": {
         "formula": "1d100cs<26",
         "name": "25% Capsize Chance",

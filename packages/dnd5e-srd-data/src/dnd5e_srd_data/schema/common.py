@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -695,6 +695,14 @@ class RollBlock(BaseModel, frozen=True):
 # ---------------------------------------------------------------------------
 
 
+#: What an activity of a spell is to a cast of it. ``cast``: resolved with the cast, though
+#: it spends no slot of its own and harms. ``default_alternative`` and ``alternative``: one
+#: cast does exactly one of these, the default when it names none; the others stand in the
+#: order of the activities. ``later``: only a later turn or event calls for it. ``on_hit``:
+#: the damage the caster's later hits add.
+ActivityRole = Literal["cast", "default_alternative", "alternative", "later", "on_hit"]
+
+
 class _ActivityBase(BaseModel):
     """Shared fields every Foundry activity carries (base-activity.mjs).
     Subclasses redeclare only the ``kind`` discriminator and per-kind blocks."""
@@ -712,8 +720,23 @@ class _ActivityBase(BaseModel):
     target: TargetBlock = Field(default_factory=TargetBlock)
     uses: UsesBlock = Field(default_factory=UsesBlock)
     visibility: VisibilityBlock = Field(default_factory=VisibilityBlock)
+    role: ActivityRole | None = None
+    """``None`` where the entry's text has nothing to say beyond what the activity shows."""
 
     model_config = {"populate_by_name": True}
+
+    #: The fields left out of the JSON while they are ``None``.
+    _OMITTED_WHEN_NONE: ClassVar[tuple[str, ...]] = ("role",)
+
+    # No return annotation: one would replace the model's serialization JSON
+    # schema with a bare object.
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        for name in self._OMITTED_WHEN_NONE:
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
 
 
 class _ActivityBaseWithEffects(_ActivityBase):
@@ -727,6 +750,10 @@ class _ActivityBaseWithEffects(_ActivityBase):
 
     effects: list[AppliedEffectRef] = Field(default_factory=list)
     applied_effects: list[str] = Field(default_factory=list)
+    effects_choice: Literal["one"] | None = None
+    """``one``: whoever uses it picks one of ``effects``. ``None``: all of them land."""
+
+    _OMITTED_WHEN_NONE: ClassVar[tuple[str, ...]] = ("role", "effects_choice")
 
 
 class AttackActivity(_ActivityBaseWithEffects):
@@ -766,12 +793,7 @@ class DamageActivity(_ActivityBaseWithEffects):
     """A target with this many Hit Points or fewer dies and takes no damage. ``None``, and
     left out of the JSON, for damage that kills nobody outright."""
 
-    @model_serializer(mode="wrap")
-    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
-        data = handler(self)
-        if self.dies_at_hp is None:
-            data.pop("dies_at_hp", None)
-        return data
+    _OMITTED_WHEN_NONE: ClassVar[tuple[str, ...]] = ("role", "effects_choice", "dies_at_hp")
 
 
 class EnchantActivity(_ActivityBaseWithEffects):

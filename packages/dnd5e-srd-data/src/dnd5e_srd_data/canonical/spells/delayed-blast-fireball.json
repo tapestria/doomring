@@ -135,6 +135,7 @@
         "units": "any",
         "value": null
       },
+      "role": "cast",
       "save": {
         "ability": [
           "dex"
@@ -335,6 +336,7 @@
         "units": "any",
         "value": null
       },
+      "role": "cast",
       "save": {
         "ability": [
           "dex"

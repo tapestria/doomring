@@ -35,6 +35,68 @@ _SAID_BY_THE_EFFECT = {("spells", "prismatic-spray"), ("spells", "prismatic-wall
 #: Every activity, effect and feature that has each field, with its value. Written out, and not
 #: taken from the rows that made the data, so that a wrong row fails here.
 EXPECTED: Final[dict[str, dict[Key, object]]] = {
+    "role": {
+        ("spells", "hex", "dnd5eactivity000"): "on_hit",
+        ("spells", "hunters-mark", "dnd5eactivity000"): "on_hit",
+        ("spells", "delayed-blast-fireball", "iWd7zKpQIgWofJAp"): "cast",
+        ("spells", "delayed-blast-fireball", "M15GlfjeWy7Cdiqn"): "cast",
+        ("spells", "dragons-breath", "61nfYLT1M7MOTibf"): "cast",
+        ("spells", "flame-blade", "dnd5eactivity000"): "cast",
+        ("spells", "heat-metal", "dnd5eactivity000"): "cast",
+        ("spells", "stinking-cloud", "dnd5eactivity000"): "cast",
+        ("spells", "alter-self", "dnd5eactivity000"): "default_alternative",
+        ("spells", "bestow-curse", "PYFPZ4aLWjKJ1tLZ"): "default_alternative",
+        ("spells", "blade-barrier", "Y0nT1EvDbg7IDovC"): "default_alternative",
+        ("spells", "conjure-celestial", "naMU3mLP7jLZu1IG"): "default_alternative",
+        ("spells", "control-water", "dnd5eactivity000"): "default_alternative",
+        ("spells", "divine-smite", "dnd5eactivity200"): "default_alternative",
+        ("spells", "freezing-sphere", "adCBWrctRmLQmb8M"): "default_alternative",
+        ("spells", "prismatic-wall", "5f0JerdDSOQQXiTe"): "default_alternative",
+        ("spells", "wall-of-fire", "dnd5eactivity000"): "default_alternative",
+        ("spells", "wall-of-ice", "c4ttlpiIpyf3dFdf"): "default_alternative",
+        ("spells", "wall-of-thorns", "Az2cq7SukeQquptz"): "default_alternative",
+        ("spells", "wind-wall", "dnd5eactivity000"): "default_alternative",
+        ("spells", "alter-self", "wQGpfux8qzcvwsDo"): "alternative",
+        ("spells", "alter-self", "dQnMvyjoGqhgl9wP"): "alternative",
+        ("spells", "bestow-curse", "azVyTkiGPeIqMzxu"): "alternative",
+        ("spells", "bestow-curse", "nWXSXy8ybiVolvEP"): "alternative",
+        ("spells", "bestow-curse", "fkQUKM8bxHgAUcg5"): "alternative",
+        ("spells", "blade-barrier", "SRwETzebAYXEJKux"): "alternative",
+        ("spells", "conjure-celestial", "ke8eykrnAdAq5nfZ"): "alternative",
+        ("spells", "control-water", "uvlPi5Em9KSfKICT"): "alternative",
+        ("spells", "divine-smite", "dnd5eactivity000"): "alternative",
+        ("spells", "freezing-sphere", "v9chdKbduV5WVr97"): "alternative",
+        ("spells", "prismatic-wall", "fOYr1bgsB1VXROcm"): "alternative",
+        ("spells", "wall-of-fire", "aLgpPe1PPRQ0zIrL"): "alternative",
+        ("spells", "wall-of-ice", "zjpb29Tww0iuv1P3"): "alternative",
+        ("spells", "wall-of-thorns", "cgge2ISpX3u70Dof"): "alternative",
+        ("spells", "wind-wall", "H2KvnEEAgoE3YeK5"): "alternative",
+        ("spells", "call-lightning", "dnd5eactivity200"): "later",
+        ("spells", "detect-thoughts", "dnd5eactivity000"): "later",
+        ("spells", "dimension-door", "dnd5eactivity000"): "later",
+        ("spells", "freezing-sphere", "PtdkXoDjkJMXpJ93"): "later",
+        ("spells", "haste", "rBQrZnq7cHkSUAK9"): "later",
+        ("spells", "heat-metal", "YPEmwJHX7g68307N"): "later",
+        ("spells", "meld-into-stone", "dnd5eactivity000"): "later",
+        ("spells", "meld-into-stone", "dnd5eactivity200"): "later",
+        ("spells", "shillelagh", "ONVab5lmTqJwwMBC"): "later",
+    },
+    "effects_choice": {
+        ("spells", "bestow-curse", "PYFPZ4aLWjKJ1tLZ"): "one",
+        ("spells", "blindness-deafness", "dnd5eactivity000"): "one",
+        ("spells", "calm-emotions", "dnd5eactivity000"): "one",
+        ("spells", "contagion", "dnd5eactivity000"): "one",
+        ("spells", "enhance-ability", "dnd5eactivity000"): "one",
+        ("spells", "enlarge-reduce", "dnd5eactivity000"): "one",
+        ("spells", "eyebite", "r5eaxtkEdeKOXeHb"): "one",
+        ("spells", "eyebite", "3PZbzzH8sBJl3heA"): "one",
+        ("spells", "fire-shield", "dnd5eactivity000"): "one",
+        ("spells", "guidance", "R6Fs3rsgXlgHPOFn"): "one",
+        ("spells", "hex", "Btl8HmGdooXEh2gP"): "one",
+        ("spells", "hex", "E3f3Y8ULb3t5mBQu"): "one",
+        ("spells", "protection-from-energy", "rIHvDrlENxFLbUQw"): "one",
+        ("spells", "resistance", "MYf3X2bK9YdEJPBA"): "one",
+    },
     "only_types": {
         ("spells", "animal-friendship", "dnd5eactivity000"): ("beast",),
         ("spells", "animal-messenger", "dnd5eactivity000"): ("beast",),
@@ -160,6 +222,8 @@ def _records() -> Iterator[tuple[str, Key, object]]:
         for activity in _activities(entry):
             key = (category, slug, activity.id)
             affects = activity.target.affects
+            yield "role", key, activity.role
+            yield "effects_choice", key, getattr(activity, "effects_choice", None)
             yield "only_types", key, affects.only_types
             yield "only_willing", key, affects.only_willing
             yield "has_any", key, affects.has_any
@@ -179,6 +243,10 @@ def _records() -> Iterator[tuple[str, Key, object]]:
 
 def _rows() -> Iterator[tuple[str, Key, object]]:
     """The same of the translator's rows."""
+    for key, role in use_records.ROLES.items():
+        yield "role", key, role.record
+    for key, choice in use_records.EFFECTS_CHOICE.items():
+        yield "effects_choice", key, choice.record
     for key, targets in use_records.TARGETS.items():
         yield from ((name, key, value) for name, value in targets.record._asdict().items())
     for key, replaces in use_records.REPLACES_ATTACK.items():
@@ -221,6 +289,8 @@ def _by_id(category: str, slug: str, attribute: str, identifier: str) -> Any:
 @pytest.mark.parametrize(
     "rows",
     [
+        use_records.ROLES,
+        use_records.EFFECTS_CHOICE,
         use_records.TARGETS,
         use_records.REPLACES_ATTACK,
         use_records.DIES_AT,
@@ -237,7 +307,10 @@ def test_each_sentence_is_in_the_entrys_own_text(
         entry = _GETTERS[category](slug)
         assert entry is not None and row.said, slug
         text = plain_text(entry.description)
-        if (category, slug) in _SAID_BY_THE_EFFECT:
+        # A row about such an effect quotes it; a row about an activity quotes the entry.
+        if (category, slug) in _SAID_BY_THE_EFFECT and any(
+            effect.id == identifier for effect in entry.passive_effects
+        ):
             effect = _by_id(category, slug, "passive_effects", identifier)
             text = plain_text(effect.description)
         assert [said for said in row.said if said not in text] == [], slug

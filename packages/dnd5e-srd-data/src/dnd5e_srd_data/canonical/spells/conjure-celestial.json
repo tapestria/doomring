@@ -138,6 +138,7 @@
         "units": "any",
         "value": null
       },
+      "role": "alternative",
       "sort": 0,
       "target": {
         "affects": {
@@ -236,6 +237,7 @@
         "units": "any",
         "value": null
       },
+      "role": "default_alternative",
       "save": {
         "ability": [
           "dex"

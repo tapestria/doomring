@@ -16,6 +16,7 @@ from dnd5e_srd_data.schema.common import (
     # Activity discriminated union + per-kind classes
     Activity,
     ActivityKind,
+    ActivityRole,
     AppliedEffectRef,
     AttackActivity,
     AttackBlock,
@@ -164,6 +165,7 @@ __all__ = [
     "ActivationBlock",
     "Activity",
     "ActivityKind",
+    "ActivityRole",
     "AdvancementEntry",
     "AdvancementType",
     "AppliedEffectRef",
