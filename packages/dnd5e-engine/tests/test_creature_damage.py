@@ -7,21 +7,18 @@ other.
 
 from __future__ import annotations
 
-import itertools
 import random
 from dataclasses import dataclass, replace
-from typing import Any, get_args
+from typing import Any
 
 import pytest
 
 from dnd5e_engine import ActiveEffect, CombatHandle
-from dnd5e_engine.activities.apply import _adjustments, _apply_modifiers
 from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import _feature_use_spent, _update_combatant
 from dnd5e_engine.creature.damage import (
     Body,
-    DamageDefenses,
     Fate,
     Harm,
     HeldBy,
@@ -31,7 +28,6 @@ from dnd5e_engine.creature.damage import (
     RelentlessRage,
     Vitals,
     WakeCause,
-    after_defenses,
     gain_temp_hp,
     heal,
     kill_outright,
@@ -43,7 +39,6 @@ from dnd5e_engine.death_saves import DeathSaveState, roll_death_save
 from dnd5e_engine.events import (
     ConcentrationCheck,
     DamageApplied,
-    DamageType,
     Death,
     HealingApplied,
     HeldOn,
@@ -52,50 +47,20 @@ from dnd5e_engine.events import (
     TempHpApplied,
     Unconscious,
 )
+from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import EffectSource
-from tests.c21_support import act, combatant, events, pc, start
+from tests.c21_support import (
+    act,
+    anchor_effect,
+    combatant,
+    events,
+    pc,
+    seat_summon,
+    start,
+)
 
 HERO, FOE = "char:hero", "mon:foe"
-
-# -- Defences. --
-
-#: (amount, Resistance, Vulnerability, Immunity, what lands)
-DEFENDED = [
-    (11, False, False, False, 11),
-    (11, True, False, False, 5),
-    (11, False, True, False, 22),
-    (11, True, True, False, 10),  # halved first: 5, then doubled
-    (28 - 5, True, True, False, 22),  # the SRD's own example
-    (11, False, False, True, 0),
-    (11, True, True, True, 0),
-    (1, True, False, False, 0),
-    (-3, False, True, False, 0),
-]
-
-
-@pytest.mark.parametrize(("amount", "resisted", "vulnerable", "immune", "lands"), DEFENDED)
-def test_the_order_of_defences(
-    amount: int, resisted: bool, vulnerable: bool, immune: bool, lands: int
-) -> None:
-    def to_fire(has: bool) -> frozenset[Any]:
-        return frozenset({"fire"} if has else ())
-
-    defenses = DamageDefenses(to_fire(resisted), to_fire(vulnerable), to_fire(immune))
-    assert after_defenses(amount, "fire", defenses).amount == lands
-    assert after_defenses(amount, "cold", defenses).amount == max(0, amount)
-
-
-def test_defences_are_those_of_the_damage_resolver() -> None:
-    lists: list[frozenset[Any]] = [frozenset(), frozenset({"fire"}), frozenset({"all"})]
-    kinds: tuple[DamageType, ...] = get_args(DamageType)
-    for resisted, vulnerable, immune in itertools.product(lists, repeat=3):
-        defenses = DamageDefenses(resisted, vulnerable, immune)
-        for kind, amount in itertools.product(kinds, (0, 1, 7, 10)):
-            ours = after_defenses(amount, kind, defenses)
-            assert ours.amount == _apply_modifiers(amount, kind, resisted, immune, vulnerable)
-            assert list(ours.adjustments) == _adjustments(kind, resisted, immune, vulnerable)
-
 
 # -- Harm. --
 
@@ -148,6 +113,8 @@ CASES = [
     Case("as much as the maximum at 0", 20, hp=0, fate=Fate.DIES_OUTRIGHT),
     Case("nothing through at 0", 0, hp=0, dc=None),
     Case("temporary hit points at 0", 3, hp=0, temp=5, temp_left=2),
+    Case("temporary hit points keep a fallen foe alive", 3, hp=0, temp=5, mortality=LIKE,
+         temp_left=2),
     Case("a monster dies at 0", 20, mortality=MONSTER, fate=Fate.DIES),
     Case("a monster hit past its maximum dies the same way", 90, mortality=MONSTER,
          fate=Fate.DIES, dc=30),
@@ -328,6 +295,25 @@ def test_a_summon_leaves_at_0_and_cannot_be_knocked_out() -> None:
         assert (harm.fate, harm.after.hp, harm.after.dead) == (Fate.LEAVES, 0, False)
 
 
+@pytest.mark.parametrize("knock_out", [False, True])
+def test_a_pulled_blow_passes_the_death_ward_of_a_summon(knock_out: bool) -> None:
+    """The ward holds a summon against a plain blow only, in the fight too. SRD 5.2 Death
+    Ward knows no such difference: "The first time the target would drop to 0 Hit Points
+    before the spell ends, the target instead drops to 1 Hit Point"."""
+    _, live = start([pc(HERO)], seed=1, active_effects=[anchor_effect(HERO)])
+    summon_id = seat_summon(live, HERO, zone_id=cell_id(0, 1), hp=5)
+    _landed(live, summon_id, "death-ward")
+    _damage(live, summon_id, 9, knock_out=knock_out)
+
+    body = Body(5, Mortality.SUMMON)
+    harm = take_damage(Vitals(hp=5), body, Hit(9, knock_out=knock_out), Holds(death_ward=True))
+    expected = (None, Fate.LEAVES, 0) if knock_out else (HeldBy.DEATH_WARD, None, 1)
+    assert (harm.held_by, harm.fate, harm.after.hp) == expected
+    assert (summon_id in live.summons) == (harm.fate is None)
+    if harm.fate is None:
+        assert live.tracked_hp[summon_id] == harm.after.hp
+
+
 def test_who_is_spared_the_death_of_a_monster() -> None:
     """A foe treated like a character that no character slew, and an ally that one did."""
     for hostile, by_a_character in ((True, False), (False, True)):
@@ -394,17 +380,30 @@ def _felt(live: _LiveCombat) -> None:
     _damage(live, HERO, combatant(live, HERO).hp_current + 3)
 
 
-def test_an_orc_holds_on_as_in_the_fight() -> None:
+@pytest.mark.parametrize(
+    ("hp", "temp", "amount", "left"),
+    [
+        (20, 0, 23, 1),
+        # Only what the temporary ones let through counts against the maximum.
+        (10, 5, 34, 1),
+        (10, 5, 35, 0),
+    ],
+)
+def test_an_orc_holds_on_as_in_the_fight(hp: int, temp: int, amount: int, left: int) -> None:
     _, live = start([pc(HERO, species_slug="orc")], seed=1)
-    _felt(live)
+    _put(live, HERO, hp, temp, 20)
+    _damage(live, HERO, amount)
     harm = take_damage(
-        Vitals(hp=40),
-        Body(40, Mortality.CHARACTER),
-        Hit(43),
+        Vitals(hp=hp, temp_hp=temp),
+        Body(20, Mortality.CHARACTER),
+        Hit(amount),
         Holds(relentless_endurance=True),
     )
-    assert events(live, HeldOn)[-1].hp == harm.after.hp == 1
-    assert _feature_use_spent(live, HERO, "relentless-endurance") == 1
+    held = harm.held_by is HeldBy.RELENTLESS_ENDURANCE
+    assert live.tracked_hp[HERO] == harm.after.hp == left
+    assert harm.fate is (None if held else Fate.DIES_OUTRIGHT)
+    assert [event.hp for event in events(live, HeldOn)] == ([1] if held else [])
+    assert _feature_use_spent(live, HERO, "relentless-endurance") == int(held)
 
 
 def test_a_raging_barbarian_holds_on_as_in_the_fight() -> None:
@@ -538,10 +537,8 @@ def test_healing_wakes_a_knocked_out_creature_that_regains_nothing() -> None:
 def test_a_natural_20_ends_even_what_an_effect_imposes() -> None:
     assert wakes(WakeCause.NATURAL_20, held_by_effect=True)
     assert not wakes(WakeCause.HEALING, held_by_effect=True)
-    healed = regain_on_natural_20(
-        Vitals(hp=0, death_saves=DeathSaveState(failures=2)), unconscious_by_effect=True
-    )
-    assert (healed.after, healed.regained, healed.woke) == (Vitals(hp=1), 1, True)
+    after = regain_on_natural_20(Vitals(hp=0, death_saves=DeathSaveState(failures=2)))
+    assert after == Vitals(hp=1)
     _, live = start([pc(HERO)], seed=1)
     _put(live, HERO, 0, 0, 40, conditions=[_unconscious("effect:sleep")])
     sleeper = combatant(live, HERO)
@@ -550,7 +547,7 @@ def test_a_natural_20_ends_even_what_an_effect_imposes() -> None:
         for seed in range(200)
         if (result := roll_death_save(sleeper, random.Random(seed))).outcome == "critical_success"
     )
-    assert rolled.combatant.hp_current == healed.after.hp
+    assert rolled.combatant.hp_current == after.hp
     assert {c.condition for c in rolled.combatant.conditions} == {"prone"}
 
 

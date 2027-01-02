@@ -3480,8 +3480,6 @@
   ],
   "dnd5e_engine.creature.damage": [
    "Body",
-   "DamageDefenses",
-   "Defended",
    "Fate",
    "Harm",
    "Healing",
@@ -3492,7 +3490,6 @@
    "RelentlessRage",
    "Vitals",
    "WakeCause",
-   "after_defenses",
    "gain_temp_hp",
    "heal",
    "kill_outright",
@@ -3735,6 +3732,11 @@
    "project_speed",
    "remove_condition",
    "remove_condition_with_implies"
+  ],
+  "dnd5e_engine.rules.defenses": [
+   "DamageDefenses",
+   "Defended",
+   "after_defenses"
   ],
   "dnd5e_engine.rules.dice": [
    "POINT_BUY_COSTS",

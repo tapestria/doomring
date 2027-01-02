@@ -11,54 +11,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Literal
 
 from dnd5e_engine.death_saves import DeathSaveState
-from dnd5e_engine.events import DamageAdjustment, DamageType
-
-# -- Defences. --
-
-
-@dataclass(frozen=True)
-class DamageDefenses:
-    """The damage types a creature has Resistance, Vulnerability and Immunity to, for
-    the damage at hand: a Resistance that a magic weapon overcomes is left out by
-    whoever asks. ``"all"`` stands for every type (Petrified)."""
-
-    resistances: frozenset[DamageType | Literal["all"]] = frozenset()
-    vulnerabilities: frozenset[DamageType | Literal["all"]] = frozenset()
-    immunities: frozenset[DamageType | Literal["all"]] = frozenset()
-
-
-@dataclass(frozen=True)
-class Defended:
-    amount: int
-    adjustments: tuple[DamageAdjustment, ...]  # what applied, in the order it did
-
-
-def after_defenses(amount: int, damage_type: DamageType, defenses: DamageDefenses) -> Defended:
-    """SRD 5.2 Order of Application: "adjustments such as bonuses, penalties, or
-    multipliers are applied first; Resistance is applied second; and Vulnerability is
-    applied third." Resistance halves "(round down)" and counts once, and Immunity
-    leaves nothing. ``amount`` already holds the adjustments; "it's possible to deal
-    0 damage but not negative damage"."""
-    amount = max(0, amount)
-    applied: list[DamageAdjustment] = []
-    if _covers(defenses.resistances, damage_type):
-        applied.append("resistance")
-        amount //= 2
-    if _covers(defenses.vulnerabilities, damage_type):
-        applied.append("vulnerability")
-        amount *= 2
-    if _covers(defenses.immunities, damage_type):
-        applied.append("immunity")
-        amount = 0
-    return Defended(amount, tuple(applied))
-
-
-def _covers(types: frozenset[DamageType | Literal["all"]], damage_type: DamageType) -> bool:
-    return damage_type in types or "all" in types
-
 
 # -- What a creature has, and what decides how harm lands on it. --
 
@@ -96,7 +50,7 @@ class Body:
 @dataclass(frozen=True)
 class Hit:
     """One hit or other instance of damage, all its types together, after every
-    defence and reduction."""
+    defence (``rules.defenses``) and reduction."""
 
     amount: int
     critical: bool = False
@@ -165,7 +119,11 @@ def take_damage(vitals: Vitals, body: Body, hit: Hit, holds: Holds) -> Harm:
     """SRD 5.2 Temporary Hit Points: "those points are lost first, and any leftover
     damage carries over to your Hit Points." A form that ends with its Temporary Hit
     Points is the caller's to end, on ``after.temp_hp``, and ``holds`` are those of
-    the creature it is then."""
+    the creature it is then.
+
+    A named difference: a pulled blow asks neither Death Ward nor the features, so a
+    summon, which cannot be knocked out, leaves at 0 under a ward that SRD 5.2 has
+    hold "the first time the target would drop to 0 Hit Points"."""
     absorbed = min(vitals.temp_hp, hit.amount)
     through = hit.amount - absorbed
     hp = max(0, vitals.hp - through)
@@ -268,8 +226,8 @@ def _at_zero(
 
 
 def kill_outright(vitals: Vitals, *, death_ward: bool) -> Harm:
-    """An effect that kills without damage. SRD 5.2 Death Ward: "that effect is instead
-    negated against the target, and the spell ends."""
+    """An effect that kills without damage. SRD 5.2 Death Ward: "that effect is negated
+    against the target, and the spell ends", which leaves the creature as it was."""
     if death_ward:
         return Harm(before=vitals, after=vitals, held_by=HeldBy.DEATH_WARD)
     if vitals.dead:
@@ -323,12 +281,11 @@ def heal(vitals: Vitals, hp_max: int, amount: int, *, unconscious_by_effect: boo
     return Healing(before=vitals, after=after, regained=regained, woke=woke)
 
 
-def regain_on_natural_20(vitals: Vitals, *, unconscious_by_effect: bool) -> Healing:
+def regain_on_natural_20(vitals: Vitals) -> Vitals:
     """SRD 5.2 Death Saving Throws: "If you roll a 20 on the d20, you regain 1 Hit
-    Point." For a creature at 0 Hit Points that rolled it."""
-    after = replace(vitals, hp=1, death_saves=DeathSaveState())
-    woke = wakes(WakeCause.NATURAL_20, held_by_effect=unconscious_by_effect)
-    return Healing(before=vitals, after=after, regained=1, woke=woke)
+    Point." For a creature at 0 Hit Points that rolled it; ``wakes`` says whether it
+    comes to."""
+    return replace(vitals, hp=1, death_saves=DeathSaveState())
 
 
 def gain_temp_hp(vitals: Vitals, amount: int) -> Vitals:
@@ -340,8 +297,6 @@ def gain_temp_hp(vitals: Vitals, amount: int) -> Vitals:
 
 __all__ = [
     "Body",
-    "DamageDefenses",
-    "Defended",
     "Fate",
     "Harm",
     "Healing",
@@ -352,7 +307,6 @@ __all__ = [
     "RelentlessRage",
     "Vitals",
     "WakeCause",
-    "after_defenses",
     "gain_temp_hp",
     "heal",
     "kill_outright",
