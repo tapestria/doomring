@@ -38,7 +38,8 @@ from dnd5e_engine.specs import EncounterMemberSpec, Side
 _SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
 # No published slug starts so, which keeps a made item from standing in for one.
 _HOMEBREW_PREFIX = "hb-"
-_DICE = re.compile(r"\d+d\d+(?:[+-]\d+)?")
+# The text may come from a player, and every hit rolls each die: no count is without a limit.
+_DICE = re.compile(r"[1-9][0-9]?d(?:4|6|8|10|12|20|100)(?:[+-][0-9]{1,2})?")
 
 # SRD 5.2 Magic Item Rarities and Values, in GP. An Artifact is "Priceless".
 _VALUE_GP: Mapping[ItemRarity, float | None] = {
@@ -85,7 +86,10 @@ def forge_item(
     parts = list(base.damage_parts)
     if extra_damage is not None:
         if not _DICE.fullmatch(extra_damage.dice):
-            raise ForgeError(f"extra damage dice {extra_damage.dice!r} are not 'NdM[+/-B]'")
+            raise ForgeError(
+                f"extra damage dice {extra_damage.dice!r} are not 'NdM[+/-B]': at "
+                "most 99 dice of a size the rules have, and a bonus under 100"
+            )
         if extra_damage.damage_type not in get_args(DamageType):
             raise ForgeError(f"{extra_damage.damage_type!r} is no damage type")
         parts.append(extra_damage)

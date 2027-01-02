@@ -341,6 +341,9 @@ def test_a_forged_weapon_keeps_its_base_damage() -> None:
         ("///", 0, None),
         ("Cursed", -1, None),
         ("Odd", 0, DamagePart(dice="lots", damage_type="cold")),
+        ("Endless", 0, DamagePart(dice="999999999d6", damage_type="cold")),
+        ("Vast", 0, DamagePart(dice="1d999999999", damage_type="cold")),
+        ("Weightless", 0, DamagePart(dice="0d6", damage_type="cold")),
         ("Odd", 0, DamagePart(dice="1d6", damage_type="coldish")),
     ],
 )
