@@ -161,6 +161,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "target"
+      },
       "id": "DQCAm67ck1GEKHtE",
       "name": "Shocked",
       "statuses": [],

@@ -341,6 +341,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "Fb1n6Yk2MlOAckf0",
       "name": "Devious Strikes: Blinded",
       "statuses": [

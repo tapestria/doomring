@@ -60,6 +60,7 @@
         "affects": {
           "choice": false,
           "count": "@item.level - 2",
+          "only_willing": true,
           "special": "",
           "type": "willing"
         },

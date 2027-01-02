@@ -343,6 +343,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "VVQbCUE5W44bF4QU",
       "name": "Heated Metal",
       "statuses": [],

@@ -29,6 +29,8 @@
       },
       "effects": [
         {
+          "hp_from": 1,
+          "hp_to": 150,
           "id": "o7XJceFSBTiIIPFo",
           "level": {
             "max": null,
@@ -38,6 +40,7 @@
           "riders": null
         },
         {
+          "hp_from": 151,
           "id": "B5dLPDfw1fDtfRW1",
           "level": {
             "max": null,
@@ -202,6 +205,10 @@
       "disabled": false,
       "duration": {
         "rounds": 1
+      },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
       },
       "id": "B5dLPDfw1fDtfRW1",
       "name": "No Movement",

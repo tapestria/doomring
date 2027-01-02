@@ -183,6 +183,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "UhFtBDEZEDpVgz9G",
       "name": "Short Dance",
       "statuses": [],

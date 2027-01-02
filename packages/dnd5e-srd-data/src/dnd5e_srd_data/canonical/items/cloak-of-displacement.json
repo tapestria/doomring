@@ -13,6 +13,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "LeHRRFBeh8gH0Us8",
       "name": "Displacement Suppressed",
       "statuses": [],

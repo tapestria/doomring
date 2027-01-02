@@ -436,6 +436,10 @@
         "rounds": 1,
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
+      },
       "id": "4awBYMh85YMXFJDS",
       "name": "Stunned",
       "statuses": [

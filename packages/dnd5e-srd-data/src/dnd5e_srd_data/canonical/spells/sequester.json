@@ -60,6 +60,7 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_willing": true,
           "special": "",
           "type": "willing"
         },

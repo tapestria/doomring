@@ -140,6 +140,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
+      },
       "id": "DKl58EVNaSX976co",
       "name": "Blinded",
       "statuses": [

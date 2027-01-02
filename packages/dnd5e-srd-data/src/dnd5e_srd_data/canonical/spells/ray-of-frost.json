@@ -192,6 +192,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "7dnnwBMWLykrVJub",
       "name": "Reduced Movement",
       "statuses": [],

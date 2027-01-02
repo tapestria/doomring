@@ -70,6 +70,9 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_types": [
+            "elemental"
+          ],
           "special": "Elemental",
           "type": "creature"
         },
@@ -615,6 +618,10 @@
       "disabled": false,
       "duration": {
         "turns": 1
+      },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
       },
       "id": "cN85nWiTzfGzWR7D",
       "name": "Charmed",

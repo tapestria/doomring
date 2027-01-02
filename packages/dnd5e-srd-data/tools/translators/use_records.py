@@ -1,0 +1,496 @@
+"""Whom an activity may be used on and when its effects end, as the entry's text says.
+Upstream has no field for any of it, or leaves the one it has blank.
+
+Rows go by (category, slug, id): the id of an activity, or of an effect. Each quotes the
+sentences of the entry's description, as ``spell_ending.plain_text`` gives it, that it says;
+``tests/test_use_records.py`` checks that they are there.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final, NamedTuple
+
+from dnd5e_srd_data.schema.common import (
+    Activity,
+    CreatureType,
+    DamageActivity,
+    EffectEnd,
+    PassiveEffect,
+    TargetAffectsBlock,
+)
+from dnd5e_srd_data.schema.feature import Feature
+from dnd5e_srd_data.schema.item import Item
+from dnd5e_srd_data.schema.spell import Spell
+from tools.translators.records import Row
+
+Key = tuple[str, str, str]
+
+
+class Affects(NamedTuple):
+    """What goes on an activity's ``target.affects``."""
+
+    only_types: tuple[CreatureType, ...] = ()
+    only_willing: bool = False
+    has_any: tuple[str, ...] = ()
+    at_zero_hp: bool = False
+    any_number: bool = False
+    """``count`` is ``"any"``."""
+
+
+class HpGate(NamedTuple):
+    """The Hit Points a target has for an effect to land on it."""
+
+    hp_from: int | None = None
+    hp_to: int | None = None
+
+
+#: ``target.affects`` of the activity.
+TARGETS: Final[dict[Key, Row[Affects]]] = {
+    ("spells", "animal-friendship", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.BEAST,)),
+        ("Target a Beast that you can see within range.",),
+    ),
+    ("spells", "animal-messenger", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.BEAST,)),
+        (
+            "A Tiny Beast of your choice that you can see within range must succeed on a "
+            "Charisma saving throw",
+        ),
+    ),
+    ("spells", "animal-shapes", "LvwieXlKiCmNPEZW"): Row(
+        Affects(only_willing=True, any_number=True),
+        ("Choose any number of willing creatures that you can see within range.",),
+    ),
+    ("spells", "beacon-of-hope", "dnd5eactivity000"): Row(
+        Affects(any_number=True),
+        ("Choose any number of creatures within range.",),
+    ),
+    ("spells", "calm-emotions", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.HUMANOID,)),
+        ("Each Humanoid in a 20-foot-radius Sphere",),
+    ),
+    ("spells", "charm-person", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.HUMANOID,)),
+        ("One Humanoid you can see within range makes a Wisdom saving throw.",),
+    ),
+    ("spells", "compulsion", "dnd5eactivity000"): Row(
+        Affects(any_number=True),
+        (
+            "Each creature of your choice that you can see within range must succeed on a Wisdom "
+            "saving throw",
+        ),
+    ),
+    ("spells", "divine-word", "jImdta87M9XcUBkn"): Row(
+        Affects(any_number=True),
+        ("Each creature of your choice in range makes a Charisma saving throw.",),
+    ),
+    ("spells", "dominate-beast", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.BEAST,)),
+        ("One Beast you can see within range must succeed on a Wisdom saving throw",),
+    ),
+    ("spells", "dominate-person", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.HUMANOID,)),
+        ("One Humanoid you can see within range must succeed on a Wisdom saving throw",),
+    ),
+    ("spells", "enthrall", "dnd5eactivity000"): Row(
+        Affects(any_number=True),
+        (
+            "causing creatures of your choice that you can see within range to make a Wisdom "
+            "saving throw.",
+        ),
+    ),
+    ("spells", "gaseous-form", "dnd5eactivity000"): Row(
+        Affects(only_willing=True),
+        ("A willing creature you touch shape-shifts",),
+    ),
+    ("spells", "hold-person", "dnd5eactivity000"): Row(
+        Affects(only_types=(CreatureType.HUMANOID,)),
+        ("Choose a Humanoid that you can see within range.",),
+    ),
+    ("spells", "mass-heal", "eCa5jzMXR0Pgp3ZV"): Row(
+        Affects(any_number=True),
+        ("divided as you choose among any number of creatures that you can see within range.",),
+    ),
+    ("spells", "pass-without-trace", "dnd5eactivity000"): Row(
+        Affects(any_number=True),
+        ("While in the aura, you and each creature you choose have a +10 bonus",),
+    ),
+    # The save alone has it: the utility activity that changes the appearance has no count.
+    ("spells", "seeming", "1efMIDdQ8pGH6Es8"): Row(
+        Affects(any_number=True),
+        (
+            "You give an illusory appearance to each creature of your choice that you can see "
+            "within range.",
+        ),
+    ),
+    ("spells", "sequester", "mDRkoRyY7Fj5Wwvu"): Row(
+        Affects(only_willing=True),
+        (
+            "you magically sequester an object or a willing creature.",
+            "it has the Unconscious condition",
+        ),
+    ),
+    ("spells", "spare-the-dying", "8i1RYhFvUQJXnnNj"): Row(
+        Affects(at_zero_hp=True),
+        ("Choose a creature within range that has 0 Hit Points and isn't dead.",),
+    ),
+    ("items", "chain", "nkqvEiPdXCyiJ9ub"): Row(
+        Affects(has_any=("grappled", "incapacitated", "restrained")),
+        (
+            "you can wrap a Chain around an unwilling creature within 5 feet of yourself that "
+            "has the Grappled, Incapacitated, or Restrained condition",
+        ),
+    ),
+    # The table restricts every use of the dust, and the sentence names the pinch sprinkled on an
+    # Elemental alone: the die roll and the pinch on water have the restriction so that a use that
+    # names a creature is answered as the table answers it.
+    ("items", "dust-of-dryness", "69ftMGLi7i4hv93j"): Row(
+        Affects(only_types=(CreatureType.ELEMENTAL,)),
+        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+    ),
+    ("items", "dust-of-dryness", "yn0MmiDeHO2dYgFE"): Row(
+        Affects(only_types=(CreatureType.ELEMENTAL,)),
+        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+    ),
+    ("items", "dust-of-dryness", "keqZVIzoCF0jud8i"): Row(
+        Affects(only_types=(CreatureType.ELEMENTAL,)),
+        ("you can sprinkle a pinch of the dust on an Elemental within 5 feet of yourself",),
+    ),
+    ("items", "healers-kit", "bsWqOT06BB3Vb2hg"): Row(
+        Affects(at_zero_hp=True),
+        ("stabilize an Unconscious creature that has 0 Hit Points",),
+    ),
+    ("items", "holy-water", "ArV3jMOIvfj5c5y9"): Row(
+        Affects(only_types=(CreatureType.FIEND, CreatureType.UNDEAD)),
+        ("take 2d8 Radiant damage if it is a Fiend or an Undead.",),
+    ),
+    ("items", "mace-of-disruption", "sUoIpd68kJWIxRaU"): Row(
+        Affects(only_types=(CreatureType.FIEND, CreatureType.UNDEAD)),
+        (
+            "When you hit a Fiend or an Undead with this magic weapon",
+            "it must succeed on a DC 15 Wisdom saving throw or be destroyed.",
+        ),
+    ),
+    # The attack that takes the other's place against a Construct.
+    ("items", "mace-of-smiting", "byRGdY0cmFp06L4n"): Row(
+        Affects(only_types=(CreatureType.CONSTRUCT,)),
+        ("The bonus increases to +3 when you use the weapon to attack a Construct.",),
+    ),
+    ("items", "manacles", "LPW3NsIFCn3pYMjY"): Row(
+        Affects(has_any=("grappled", "incapacitated", "restrained")),
+        (
+            "you can use Manacles to bind an unwilling Small or Medium creature within 5 feet of "
+            "yourself that has the Grappled, Incapacitated, or Restrained condition",
+        ),
+    ),
+    # The Beast is the spell's: "Target a Beast that you can see within range."
+    ("items", "potion-of-animal-friendship", "0Ecazu341cv88FXR"): Row(
+        Affects(only_types=(CreatureType.BEAST,)),
+        ("you can cast the level 3 version of the Animal Friendship spell",),
+    ),
+    ("items", "ring-of-elemental-command", "Un5AmzSdpsELbHQT"): Row(
+        Affects(only_types=(CreatureType.ELEMENTAL,)),
+        (
+            "you can take a Magic action to try to compel an Elemental you see within 60 feet of "
+            "yourself.",
+        ),
+    ),
+}
+
+#: ``activation.replaces_attack`` of the activity.
+REPLACES_ATTACK: Final[dict[Key, Row[bool]]] = {
+    ("features", "breath-weapon", "dxCRYmNSSGp6L2yh"): Row(
+        True,
+        ("you can replace one of your attacks with an exhalation of magical energy",),
+    ),
+    ("features", "breath-weapon", "iyK44COq6gbdbkc2"): Row(
+        True,
+        ("you can replace one of your attacks with an exhalation of magical energy",),
+    ),
+    ("items", "acid", "PnWlLChqr5JsfCJC"): Row(
+        True,
+        ("you can replace one of your attacks with throwing a vial of Acid.",),
+    ),
+    ("items", "alchemists-fire", "NVclbplLi9uFhKQE"): Row(
+        True,
+        ("you can replace one of your attacks with throwing a flask of Alchemist's Fire.",),
+    ),
+    ("items", "holy-water", "ArV3jMOIvfj5c5y9"): Row(
+        True,
+        ("you can replace one of your attacks with throwing a flask of Holy Water.",),
+    ),
+    ("items", "net", "3u15g2fvhp6MyN5O"): Row(
+        True,
+        ("you can replace one of your attacks with throwing a Net.",),
+    ),
+    ("items", "oil", "FoeoumkYcnAsGCRo"): Row(
+        True,
+        ("you can replace one of your attacks with throwing an Oil flask.",),
+    ),
+}
+
+#: ``dies_at_hp`` of the damage activity.
+DIES_AT: Final[dict[Key, Row[int]]] = {
+    ("spells", "power-word-kill", "rf6TC1mN2miOf1Pc"): Row(
+        100,
+        ("If the target has 100 Hit Points or fewer, it dies.",),
+    ),
+}
+
+#: ``hp_from`` and ``hp_to`` of the applied-effect reference, by the effect's id.
+HP_GATES: Final[dict[Key, Row[HpGate]]] = {
+    ("spells", "divine-word", "poB090Yp3gKXXcMH"): Row(
+        HpGate(hp_to=20),
+        ("0\u201320\n\nThe target dies.",),
+    ),
+    ("spells", "divine-word", "grWj3oo8iH8egvi1"): Row(
+        HpGate(21, 30),
+        ("21\u201330\n\nThe target has the Blinded, Deafened, and Stunned conditions for 1 hour.",),
+    ),
+    ("spells", "divine-word", "8O8KymREuOZFi45g"): Row(
+        HpGate(31, 40),
+        ("31\u201340\n\nThe target has the Blinded and Deafened conditions for 10 minutes.",),
+    ),
+    ("spells", "divine-word", "qZvAfjU2H6Fg6y6M"): Row(
+        HpGate(41, 50),
+        ("41\u201350\n\nThe target has the Deafened condition for 1 minute.",),
+    ),
+    # The floor is the engine's: a target at 0 Hit Points gets neither effect, where the text
+    # says "150 Hit Points or fewer".
+    ("spells", "power-word-stun", "o7XJceFSBTiIIPFo"): Row(
+        HpGate(1, 150),
+        ("If the target has 150 Hit Points or fewer, it has the Stunned condition.",),
+    ),
+    ("spells", "power-word-stun", "B5dLPDfw1fDtfRW1"): Row(
+        HpGate(hp_from=151),
+        ("Otherwise, its Speed is 0 until the start of your next turn.",),
+    ),
+}
+
+#: ``ends`` of the effect.
+ENDS: Final[dict[Key, Row[EffectEnd]]] = {
+    ("spells", "blink", "La5ofK0TnPSTL3iq"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("You return to the other plane at the start of your next turn",),
+    ),
+    ("spells", "chill-touch", "zwks0mAqBHGZC1Pk"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("it can't regain Hit Points until the end of your next turn.",),
+    ),
+    ("spells", "color-spray", "DKl58EVNaSX976co"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("have the blinded condition until the end of your next turn.",),
+    ),
+    ("spells", "flesh-to-stone", "sFyjp6wt9bjyIl9W"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("its Speed is 0 until the start of your next turn.",),
+    ),
+    ("spells", "haste", "S5XcFawnnNHO8bUr"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("has a Speed of 0 until the end of its next turn",),
+    ),
+    ("spells", "heat-metal", "VVQbCUE5W44bF4QU"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        (
+            "it has Disadvantage on attack rolls and ability checks until the start of your next "
+            "turn.",
+        ),
+    ),
+    ("spells", "holy-aura", "wqBjgsd2xRnmSm8Z"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("have the Blinded condition until the end of its next turn.",),
+    ),
+    ("spells", "irresistible-dance", "UhFtBDEZEDpVgz9G"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("the target dances comically until the end of its next turn",),
+    ),
+    ("spells", "power-word-stun", "B5dLPDfw1fDtfRW1"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("its Speed is 0 until the start of your next turn.",),
+    ),
+    # The violet ray's text is in a table that the entry embeds: the effect holds it.
+    ("spells", "prismatic-spray", "jFAGct9YCYvLJodW"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("makes a Wisdom saving throw at the start of your next turn.",),
+    ),
+    # The violet layer's text, likewise.
+    ("spells", "prismatic-wall", "EIaFpuWAfQKSkFyp"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("makes a Wisdom saving throw at the start of your next turn.",),
+    ),
+    ("spells", "ray-of-enfeeblement", "yril8uhQgO1dR507"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        (
+            "the target has Disadvantage on the next attack roll it makes until the start of "
+            "your next turn.",
+        ),
+    ),
+    ("spells", "ray-of-frost", "7dnnwBMWLykrVJub"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("its Speed is reduced by 10 feet until the start of your next turn.",),
+    ),
+    ("spells", "ray-of-sickness", "rayPoisoned00000"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("has the poisoned condition until the end of your next turn.",),
+    ),
+    ("spells", "shield", "Bv3EoHGfYCprLdG1"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("Until the start of your next turn, you have a +5 bonus to AC",),
+    ),
+    ("spells", "shocking-grasp", "DQCAm67ck1GEKHtE"): Row(
+        EffectEnd(edge="start", whose="target"),
+        ("it can't make Opportunity Attacks until the start of its next turn.",),
+    ),
+    ("spells", "starry-wisp", "T9kBIL7LS3j0Upwz"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("until the end of your next turn, it emits Dim Light",),
+    ),
+    # The save rolled at the cast stands for the one at the start of the creature's next turn,
+    # so the "current turn" of the text is that next one.
+    ("spells", "stinking-cloud", "gFid0DG5HydORpr3"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("have the poisoned condition until the end of the current turn.",),
+    ),
+    ("spells", "sunbeam", "RZmnRyi6pyjIRN1i"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("has the Blinded condition until the start of your next turn.",),
+    ),
+    ("spells", "vicious-mockery", "suEeAQQXl0X2JqzF"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("before the end of its next turn.",),
+    ),
+    ("spells", "vitriolic-sphere", "WHhf4PFHQBDkCAyb"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("another 5d4 damage at the end of its next turn.",),
+    ),
+    ("items", "caltrops", "HsbtDDdiWhk4d7WB"): Row(
+        EffectEnd(edge="start", whose="target"),
+        ("have its Speed reduced to 0 until the start of its next turn.",),
+    ),
+    ("items", "cloak-of-displacement", "LeHRRFBeh8gH0Us8"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("the property ceases to function until the start of your next turn.",),
+    ),
+    ("items", "defender", "4l1ngEyNnOxpfTGs"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("The adjusted bonuses remain in effect until the start of your next turn",),
+    ),
+    ("items", "defender", "jiyXZKFtvIRlZfh2"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("The adjusted bonuses remain in effect until the start of your next turn",),
+    ),
+    ("items", "defender", "v3JBpJJorZfV3fXj"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("The adjusted bonuses remain in effect until the start of your next turn",),
+    ),
+    ("items", "hammer-of-thunderbolts", "4awBYMh85YMXFJDS"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("have the Stunned condition until the end of your next turn.",),
+    ),
+    ("items", "mace-of-disruption", "Z49QSPjltZ1NT28K"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("the creature has the Frightened condition until the end of your next turn.",),
+    ),
+    ("items", "ring-of-elemental-command", "cN85nWiTzfGzWR7D"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("the Elemental has the Charmed condition until the start your next turn",),
+    ),
+    ("items", "staff-of-thunder-and-lightning", "UTstWNbk0NXrKgS6"): Row(
+        EffectEnd(edge="end", whose="caster"),
+        ("have the Stunned condition until the end of your next turn.",),
+    ),
+    ("features", "devious-strikes", "Fb1n6Yk2MlOAckf0"): Row(
+        EffectEnd(edge="end", whose="target"),
+        ("it has the Blinded condition until the end of its next turn.",),
+    ),
+    ("features", "open-hand-technique", "uQ474o5Wsv3sEAJK"): Row(
+        EffectEnd(edge="start", whose="target"),
+        ("The target can't make Opportunity Attacks until the start of its next turn.",),
+    ),
+    ("features", "stunning-strike", "vofnieSTB0l8rpRg"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("the target has the Stunned condition until the start of your next turn.",),
+    ),
+    ("features", "stunning-strike", "cj9HhBNKtF6iOsH4"): Row(
+        EffectEnd(edge="start", whose="caster"),
+        ("the target's Speed is halved until the start of your next turn",),
+    ),
+}
+
+#: ``ends_on_damage`` of the effect.
+ENDS_ON_DAMAGE: Final[dict[Key, Row[bool]]] = {
+    ("features", "channel-divinity-cleric", "iUeSbfduM7K8XrCF"): Row(
+        True,
+        ("This effect ends early on the creature if it takes any damage",),
+    ),
+}
+
+#: ``critical_hit_on`` of a feature, by its slug.
+CRITICAL_HIT_ON: Final[dict[str, Row[int]]] = {
+    "improved-critical": Row(
+        19,
+        (
+            "Your attack rolls with weapons and Unarmed Strikes can score a Critical Hit on a "
+            "roll of 19 or 20 on the d20.",
+        ),
+    ),
+    "superior-critical": Row(
+        18,
+        (
+            "Your attack rolls with weapons and Unarmed Strikes can now score a Critical Hit on "
+            "a roll of 18\u201320 on the d20.",
+        ),
+    ),
+}
+
+
+def _affects(block: TargetAffectsBlock, record: Affects) -> TargetAffectsBlock:
+    update: dict[str, Any] = record._asdict()
+    if update.pop("any_number"):
+        update["count"] = "any"
+    return block.model_copy(update=update)
+
+
+def _activity(activity: Activity, key: Key) -> Activity:
+    update: dict[str, Any] = {}
+    if targets := TARGETS.get(key):
+        affects = _affects(activity.target.affects, targets.record)
+        update["target"] = activity.target.model_copy(update={"affects": affects})
+    if key in REPLACES_ATTACK:
+        update["activation"] = activity.activation.model_copy(update={"replaces_attack": True})
+    if dies := DIES_AT.get(key):
+        if not isinstance(activity, DamageActivity):
+            raise ValueError(f"{key}: only damage kills outright")
+        update["dies_at_hp"] = dies.record
+    refs = getattr(activity, "effects", [])
+    gated = [
+        ref.model_copy(update=gate.record._asdict())
+        if (gate := HP_GATES.get((key[0], key[1], ref.id)))
+        else ref
+        for ref in refs
+    ]
+    if gated != refs:
+        update["effects"] = gated
+    return activity.model_copy(update=update) if update else activity
+
+
+def _effect(effect: PassiveEffect, key: Key) -> PassiveEffect:
+    update: dict[str, Any] = {}
+    if end := ENDS.get(key):
+        update["ends"] = end.record
+    if key in ENDS_ON_DAMAGE:
+        update["ends_on_damage"] = True
+    return effect.model_copy(update=update) if update else effect
+
+
+def with_use_records[E: Item | Spell | Feature](entry: E, category: str, slug: str) -> E:
+    """``entry`` with what the rows of its ``category`` and ``slug`` say. Several upstream
+    documents can share a slug, of which one has the id a row names, so a row that finds
+    nothing here is left to ``tests/test_use_records.py``."""
+    update: dict[str, Any] = {
+        "activities": [_activity(a, (category, slug, a.id)) for a in entry.activities],
+        "passive_effects": [_effect(e, (category, slug, e.id)) for e in entry.passive_effects],
+    }
+    if isinstance(entry, Feature) and (critical := CRITICAL_HIT_ON.get(slug)):
+        update["critical_hit_on"] = critical.record
+    return entry.model_copy(update=update)

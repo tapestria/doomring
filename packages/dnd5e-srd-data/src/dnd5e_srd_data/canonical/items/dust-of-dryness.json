@@ -69,6 +69,9 @@
         "affects": {
           "choice": false,
           "count": "",
+          "only_types": [
+            "elemental"
+          ],
           "special": "",
           "type": ""
         },
@@ -161,6 +164,9 @@
         "affects": {
           "choice": false,
           "count": "",
+          "only_types": [
+            "elemental"
+          ],
           "special": "water",
           "type": "object"
         },
@@ -279,6 +285,9 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_types": [
+            "elemental"
+          ],
           "special": "",
           "type": "creature"
         },

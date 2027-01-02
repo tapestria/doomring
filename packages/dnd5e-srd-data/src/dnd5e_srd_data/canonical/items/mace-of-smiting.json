@@ -158,6 +158,9 @@
         "affects": {
           "choice": false,
           "count": "",
+          "only_types": [
+            "construct"
+          ],
           "special": "",
           "type": "creature"
         },

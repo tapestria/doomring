@@ -380,6 +380,7 @@
       "duration": {
         "seconds": 60
       },
+      "ends_on_damage": true,
       "id": "iUeSbfduM7K8XrCF",
       "name": "Turned",
       "statuses": [

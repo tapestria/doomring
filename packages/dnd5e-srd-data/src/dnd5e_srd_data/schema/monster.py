@@ -14,6 +14,7 @@ from pydantic import (
 from dnd5e_srd_data.schema.background import Ability
 from dnd5e_srd_data.schema.common import (
     Activity,
+    CreatureType,
     Movement,
     Provenance,
     ReviewState,
@@ -23,23 +24,6 @@ from dnd5e_srd_data.schema.common import (
 # Alias avoids shadowing the builtin inside models that use `int` as a field name
 # (ability score keys per Foundry schema collide with class-body name resolution).
 _Int = int
-
-
-class CreatureType(StrEnum):
-    ABERRATION = "aberration"
-    BEAST = "beast"
-    CELESTIAL = "celestial"
-    CONSTRUCT = "construct"
-    DRAGON = "dragon"
-    ELEMENTAL = "elemental"
-    FEY = "fey"
-    FIEND = "fiend"
-    GIANT = "giant"
-    HUMANOID = "humanoid"
-    MONSTROSITY = "monstrosity"
-    OOZE = "ooze"
-    PLANT = "plant"
-    UNDEAD = "undead"
 
 
 class CreatureSize(StrEnum):

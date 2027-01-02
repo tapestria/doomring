@@ -461,6 +461,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "EIaFpuWAfQKSkFyp",
       "name": "Blinded (Violet)",
       "statuses": [

@@ -5,6 +5,7 @@
         "condition": "",
         "override": false,
         "reaction_conditions": [],
+        "replaces_attack": true,
         "type": "action",
         "value": null
       },
@@ -86,6 +87,10 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_types": [
+            "fiend",
+            "undead"
+          ],
           "special": "",
           "type": "creature"
         },

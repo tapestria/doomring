@@ -68,6 +68,9 @@
         "affects": {
           "choice": false,
           "count": "@item.level",
+          "only_types": [
+            "beast"
+          ],
           "special": "",
           "type": "creature"
         },

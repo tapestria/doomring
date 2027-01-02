@@ -164,6 +164,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
+      },
       "id": "zwks0mAqBHGZC1Pk",
       "name": "Blocked Healing",
       "statuses": [],

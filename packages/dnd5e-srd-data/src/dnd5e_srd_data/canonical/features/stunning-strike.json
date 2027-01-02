@@ -134,6 +134,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "vofnieSTB0l8rpRg",
       "name": "Stunned",
       "statuses": [
@@ -147,6 +151,10 @@
       "disabled": false,
       "duration": {
         "turns": 1
+      },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
       },
       "id": "cj9HhBNKtF6iOsH4",
       "name": "Slowed",

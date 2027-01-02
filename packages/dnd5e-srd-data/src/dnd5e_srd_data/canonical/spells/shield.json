@@ -152,6 +152,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "Bv3EoHGfYCprLdG1",
       "name": "Imperceptible Barrier",
       "statuses": [],

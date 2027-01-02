@@ -5,6 +5,7 @@
         "condition": "",
         "override": false,
         "reaction_conditions": [],
+        "replaces_attack": true,
         "type": "action",
         "value": null
       },
@@ -127,6 +128,7 @@
         "condition": "",
         "override": false,
         "reaction_conditions": [],
+        "replaces_attack": true,
         "type": "action",
         "value": null
       },

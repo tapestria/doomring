@@ -173,6 +173,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "target"
+      },
       "id": "HsbtDDdiWhk4d7WB",
       "name": "Slowed",
       "statuses": [],

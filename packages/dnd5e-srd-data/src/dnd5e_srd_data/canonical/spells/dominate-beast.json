@@ -68,6 +68,9 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_types": [
+            "beast"
+          ],
           "special": "",
           "type": "creature"
         },

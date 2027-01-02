@@ -60,7 +60,7 @@
       "target": {
         "affects": {
           "choice": false,
-          "count": "",
+          "count": "any",
           "special": "",
           "type": "creature"
         },

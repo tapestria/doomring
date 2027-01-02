@@ -68,6 +68,9 @@
         "affects": {
           "choice": false,
           "count": "",
+          "only_types": [
+            "beast"
+          ],
           "special": "",
           "type": ""
         },

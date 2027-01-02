@@ -161,6 +161,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
+      },
       "id": "T9kBIL7LS3j0Upwz",
       "name": "Illuminated",
       "statuses": [],

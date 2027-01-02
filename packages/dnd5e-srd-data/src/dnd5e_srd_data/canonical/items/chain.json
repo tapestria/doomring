@@ -54,6 +54,11 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "has_any": [
+            "grappled",
+            "incapacitated",
+            "restrained"
+          ],
           "special": "Has the Grappled, Incapacitated, or Restrained condition",
           "type": "creature"
         },

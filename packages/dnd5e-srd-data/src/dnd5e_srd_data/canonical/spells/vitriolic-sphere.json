@@ -258,6 +258,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "WHhf4PFHQBDkCAyb",
       "name": "Lingering Acid",
       "statuses": [],

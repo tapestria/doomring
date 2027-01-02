@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Final, NamedTuple
 
-from dnd5e_srd_data.schema.monster import CreatureType
+from dnd5e_srd_data.schema.common import CreatureType
 from dnd5e_srd_data.schema.records import (
     CaughtWhen,
     ForcedMovementRider,

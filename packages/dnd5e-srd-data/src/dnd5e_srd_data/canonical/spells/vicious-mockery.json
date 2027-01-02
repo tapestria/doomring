@@ -154,6 +154,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "suEeAQQXl0X2JqzF",
       "name": "Mocked",
       "statuses": [],

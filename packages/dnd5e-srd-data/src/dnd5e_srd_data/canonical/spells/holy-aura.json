@@ -281,6 +281,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "wqBjgsd2xRnmSm8Z",
       "name": "Blinded",
       "statuses": [

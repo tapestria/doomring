@@ -159,6 +159,23 @@ class ActivityKind(StrEnum):
 # ---------------------------------------------------------------------------
 
 
+class CreatureType(StrEnum):
+    ABERRATION = "aberration"
+    BEAST = "beast"
+    CELESTIAL = "celestial"
+    CONSTRUCT = "construct"
+    DRAGON = "dragon"
+    ELEMENTAL = "elemental"
+    FEY = "fey"
+    FIEND = "fiend"
+    GIANT = "giant"
+    HUMANOID = "humanoid"
+    MONSTROSITY = "monstrosity"
+    OOZE = "ooze"
+    PLANT = "plant"
+    UNDEAD = "undead"
+
+
 class ReactionTriggerKind(StrEnum):
     """Trigger SHAPE of a reaction (not the spell identity). Derived by the
     translator from Foundry's free-text ``activation.condition``; unmatched
@@ -191,6 +208,18 @@ class ActivationBlock(BaseModel, frozen=True):
     condition: str = ""
     override: bool = False
     reaction_conditions: list[ReactionCondition] = Field(default_factory=list)
+    replaces_attack: bool = False
+    """"You can replace one of your attacks" of the Attack action with this. Left out of the
+    JSON when false."""
+
+    # No return annotation on any of these serializers: one would replace the model's
+    # serialization JSON schema with a bare object.
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if not self.replaces_attack:
+            data.pop("replaces_attack", None)
+        return data
 
 
 class ScalingBlock(BaseModel, frozen=True):
@@ -288,12 +317,31 @@ class TargetTemplateBlock(BaseModel, frozen=True):
 
 
 class TargetAffectsBlock(BaseModel, frozen=True):
-    """Foundry ``target.affects`` sub-block."""
+    """Foundry ``target.affects`` sub-block, and what the text says of whom it may be on.
+    The fields upstream lacks are left out of the JSON when empty."""
 
     count: str = ""
+    """A roll-data formula; ``"any"`` for as many creatures as the user names."""
     type: str = ""
     choice: bool = False
     special: str = ""
+    only_types: tuple[CreatureType, ...] = ()
+    """The creature types it affects; empty for all."""
+    only_willing: bool = False
+    """Refused on an unwilling creature, which it would harm. ``type`` is ``"willing"`` on
+    more activities than have this."""
+    has_any: tuple[str, ...] = ()
+    """The target has one of these conditions."""
+    at_zero_hp: bool = False
+    """The target "has 0 Hit Points"."""
+
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        for name in ("only_types", "only_willing", "has_any", "at_zero_hp"):
+            if not getattr(self, name):
+                data.pop(name, None)
+        return data
 
 
 class TargetBlock(BaseModel, frozen=True):
@@ -404,8 +452,21 @@ class AppliedEffectRef(BaseModel, frozen=True):
     level: EffectLevelBlock = Field(default_factory=EffectLevelBlock)
     on_save: bool | None = None
     riders: EnchantEffectRiders | None = None
+    hp_from: PositiveInt | None = None
+    """The fewest Hit Points a target has for the effect to land on it."""
+    hp_to: PositiveInt | None = None
+    """The most. Both are left out of the JSON when the effect lands whatever the target's
+    Hit Points are."""
 
     model_config = {"populate_by_name": True}
+
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        for name in ("hp_from", "hp_to"):
+            if getattr(self, name) is None:
+                data.pop(name, None)
+        return data
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +762,16 @@ class DamageActivity(_ActivityBaseWithEffects):
 
     kind: Literal["damage"] = "damage"
     damage: DamageActivityDamageBlock = Field(default_factory=DamageActivityDamageBlock)
+    dies_at_hp: PositiveInt | None = None
+    """A target with this many Hit Points or fewer dies and takes no damage. ``None``, and
+    left out of the JSON, for damage that kills nobody outright."""
+
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if self.dies_at_hp is None:
+            data.pop("dies_at_hp", None)
+        return data
 
 
 class EnchantActivity(_ActivityBaseWithEffects):
@@ -817,6 +888,14 @@ class PassiveEffectChange(BaseModel, frozen=True):
     priority: int | None = None
 
 
+class EffectEnd(BaseModel, frozen=True):
+    """The turn an effect ends on: "until the start of your next turn" is the ``start`` of the
+    ``caster``'s, "until the end of its next turn" the ``end`` of the ``target``'s."""
+
+    edge: Literal["start", "end"]
+    whose: Literal["caster", "target"]
+
+
 class PassiveEffect(BaseModel):
     """A Foundry top-level ``effects[]`` entry. Drives passive ActiveEffect
     modifiers that the resolver applies while an item is worn/attuned (e.g.
@@ -840,8 +919,22 @@ class PassiveEffect(BaseModel):
     duration: dict[str, Any] | None = None
     disabled: bool = False
     transfer: bool = True
+    ends: EffectEnd | None = None
+    """For an effect of one round or turn, which turn that is. Left out of the JSON when no
+    text says."""
+    ends_on_damage: bool = False
+    """The effect ends if its bearer takes any damage. Left out of the JSON when false."""
 
     model_config = {"populate_by_name": True}
+
+    @model_serializer(mode="wrap")
+    def _omit_absent(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if self.ends is None:
+            data.pop("ends", None)
+        if not self.ends_on_damage:
+            data.pop("ends_on_damage", None)
+        return data
 
 
 class Senses(BaseModel, frozen=True):

@@ -297,6 +297,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "target"
+      },
       "id": "uQ474o5Wsv3sEAJK",
       "name": "Addled",
       "statuses": [],

@@ -144,6 +144,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "4l1ngEyNnOxpfTGs",
       "name": "Transferred AC Bonus: 1",
       "statuses": [],
@@ -240,6 +244,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "jiyXZKFtvIRlZfh2",
       "name": "Transferred AC Bonus: 2",
       "statuses": [],
@@ -270,6 +278,10 @@
       "disabled": true,
       "duration": {
         "rounds": 1
+      },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
       },
       "id": "v3JBpJJorZfV3fXj",
       "name": "Transferred AC Bonus: 3",

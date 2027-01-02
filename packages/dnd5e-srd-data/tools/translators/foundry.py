@@ -107,6 +107,7 @@ from tools.translators.spell_ending import spell_ending
 from tools.translators.srd_gate import ONLY_IN_5_2_1, document_name
 from tools.translators.srd_text import srd_document
 from tools.translators.srd_words import TRANSCRIPTION, not_in_the_srd, passage
+from tools.translators.use_records import with_use_records
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -999,7 +1000,7 @@ def translate_weapon_yaml(
     # mean "no mastery" → None.
     mastery_raw = system.get("mastery")
     mastery = mastery_raw.strip() or None if isinstance(mastery_raw, str) else None
-    return Weapon(
+    weapon = Weapon(
         slug=slug_str,
         name=doc["name"],
         description=_description(doc),
@@ -1025,6 +1026,7 @@ def translate_weapon_yaml(
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+    return with_use_records(weapon, "items", slug_str)
 
 
 _SPENDS_ONE: dict[str, Any] = {
@@ -2467,15 +2469,15 @@ def translate_generic_item_yaml(
     mapped_kind = _ITEM_KIND_BY_PACK_SUBDIR.get(subdir) if subdir is not None else None
     # Magic-item subdirs (potion/scroll/wand/ring/rod) — always magic_item.
     if mapped_kind == "magic_item":
-        return MagicItem(**base_kwargs)
+        return with_use_records(MagicItem(**base_kwargs), "items", slug)
     # Mundane-baseline subdirs (equipment/tool/loot/ammunition/food/poison/
     # spellcasting-focus) + unknown/trinket: rarity/attunement promotes to
     # magic_item. Catches Foundry-mixed packs where magic items sit alongside
     # mundane gear — amulet-of-health (uncommon) and ioun-stone-of-absorption
     # (rare) live in equipment/ but are clearly magic items by SRD.
     if requires_attunement or rarity != ItemRarity.COMMON:
-        return MagicItem(**base_kwargs)
-    return Item(**base_kwargs)
+        return with_use_records(MagicItem(**base_kwargs), "items", slug)
+    return with_use_records(Item(**base_kwargs), "items", slug)
 
 
 # ---------------------------------------------------------------------------
@@ -2934,7 +2936,8 @@ def translate_spell_yaml(
         foundry_uuid=_spell_foundry_uuid(yaml_path, doc),
     )
     spell = _apply_condition_corrections(_apply_web_correction(spell))
-    return _with_records(_with_ending(_apply_blur_correction(spell)))
+    spell = _with_records(_with_ending(_apply_blur_correction(spell)))
+    return with_use_records(spell, "spells", spell.slug)
 
 
 # --- advancement (shared by class/subclass/race) ---
@@ -3691,7 +3694,7 @@ def translate_feature_yaml(
     system = doc.get("system") or {}
     feature_type, source_slug = _feature_type_and_source(yaml_path)
     slug = _feature_slug(doc, yaml_path)
-    return Feature(
+    feature = Feature(
         slug=slug,
         name=_name(doc),
         description=_description(doc),
@@ -3707,6 +3710,7 @@ def translate_feature_yaml(
         provenance=_provenance(yaml_path, ingest_date, ingest_version),
         review=ReviewState(),
     )
+    return with_use_records(feature, "features", slug)
 
 
 #: Upstream's id of a class feature it grants, but has no document of, and where it stands in the

@@ -224,6 +224,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "gFid0DG5HydORpr3",
       "name": "Stinking Poison",
       "statuses": [

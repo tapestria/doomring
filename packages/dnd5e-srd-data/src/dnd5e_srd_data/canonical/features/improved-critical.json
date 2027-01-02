@@ -1,6 +1,7 @@
 {
   "activities": [],
   "advancement": [],
+  "critical_hit_on": 19,
   "description": "Your attack rolls with weapons and Unarmed Strikes can score a Critical Hit on a roll of 19 or 20 on the d20.",
   "entry_kind": "feature",
   "feature_type": "subclass_feature",

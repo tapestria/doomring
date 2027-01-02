@@ -313,6 +313,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "target"
+      },
       "id": "S5XcFawnnNHO8bUr",
       "name": "Lethargy",
       "statuses": [

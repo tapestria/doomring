@@ -100,6 +100,10 @@ class Feature(BaseModel):
     uses: FeatureUses | None = None
     teleport: Teleport | None = None
     """``None``, and left out of the JSON, for a feature that teleports nobody."""
+    critical_hit_on: int | None = Field(default=None, ge=2, le=20)
+    """The lowest d20 with which the bearer's attacks with weapons and Unarmed Strikes can
+    score a Critical Hit. ``None``, and left out of the JSON, for a feature that leaves it at
+    20."""
     provenance: Provenance
     review: ReviewState = Field(default_factory=ReviewState)
 
@@ -112,6 +116,7 @@ class Feature(BaseModel):
         data = handler(self)
         if not self.variants:
             data.pop("variants", None)
-        if self.teleport is None:
-            data.pop("teleport", None)
+        for name in ("teleport", "critical_hit_on"):
+            if getattr(self, name) is None:
+                data.pop(name, None)
         return data

@@ -183,6 +183,10 @@
         "affects": {
           "choice": false,
           "count": "1",
+          "only_types": [
+            "fiend",
+            "undead"
+          ],
           "special": "Fiend or Undead",
           "type": "creature"
         },
@@ -239,6 +243,10 @@
       "duration": {
         "rounds": 1,
         "turns": 1
+      },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
       },
       "id": "Z49QSPjltZ1NT28K",
       "name": "Frightened",

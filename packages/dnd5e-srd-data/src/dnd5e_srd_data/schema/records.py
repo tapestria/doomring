@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, NonNegativeInt, PositiveInt, field_serializer
 
-from dnd5e_srd_data.schema.monster import CreatureType
+from dnd5e_srd_data.schema.common import CreatureType
 
 #: What becomes of a save: it succeeds or fails with no die, or is rolled with Advantage or
 #: Disadvantage.

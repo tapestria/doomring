@@ -365,6 +365,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "jFAGct9YCYvLJodW",
       "name": "Teleporting (Violet)",
       "statuses": [

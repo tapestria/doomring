@@ -57,7 +57,7 @@
       "target": {
         "affects": {
           "choice": false,
-          "count": "",
+          "count": "any",
           "special": "visible creature",
           "type": "creature"
         },

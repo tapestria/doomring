@@ -49,7 +49,8 @@
       "target": {
         "affects": {
           "choice": false,
-          "count": "",
+          "count": "any",
+          "only_willing": true,
           "special": "",
           "type": "willing"
         },

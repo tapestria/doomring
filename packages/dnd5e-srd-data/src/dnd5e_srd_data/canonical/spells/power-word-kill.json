@@ -45,6 +45,7 @@
       "description": {
         "chat_flavor": ""
       },
+      "dies_at_hp": 100,
       "duration": {
         "concentration": false,
         "override": false,

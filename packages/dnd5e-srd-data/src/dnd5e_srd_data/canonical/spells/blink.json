@@ -130,6 +130,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "La5ofK0TnPSTL3iq",
       "name": "Ethereal",
       "statuses": [

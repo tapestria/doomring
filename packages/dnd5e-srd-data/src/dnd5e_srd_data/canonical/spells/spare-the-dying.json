@@ -60,6 +60,7 @@
       "sort": 0,
       "target": {
         "affects": {
+          "at_zero_hp": true,
           "choice": false,
           "count": "1",
           "special": "0 Hit Points and isn't dead",

@@ -765,6 +765,10 @@
       "duration": {
         "turns": 1
       },
+      "ends": {
+        "edge": "end",
+        "whose": "caster"
+      },
       "id": "UTstWNbk0NXrKgS6",
       "name": "Stunned",
       "statuses": [

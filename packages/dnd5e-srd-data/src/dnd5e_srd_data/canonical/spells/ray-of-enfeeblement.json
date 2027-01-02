@@ -167,6 +167,10 @@
       "duration": {
         "rounds": 1
       },
+      "ends": {
+        "edge": "start",
+        "whose": "caster"
+      },
       "id": "yril8uhQgO1dR507",
       "name": "Brief Enfeeblement",
       "statuses": [],
