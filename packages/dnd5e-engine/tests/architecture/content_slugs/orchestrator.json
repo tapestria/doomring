@@ -2,16 +2,14 @@
   "alert": 1,
   "counterspell": 1,
   "feral-instinct": 1,
-  "frenzy": 2,
+  "frenzy": 1,
   "heroism": 3,
   "hunters-mark": 1,
   "magic-missile": 3,
-  "mass-heal": 1,
   "maze": 1,
   "remarkable-athlete": 1,
   "shield": 3,
   "survivor": 1,
   "two-weapon-fighting": 1,
-  "unarmed-strike": 3,
-  "vampiric-touch": 1
+  "unarmed-strike": 3
 }

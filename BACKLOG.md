@@ -2153,7 +2153,7 @@ pool entries.
   "Success:" (24 hours of immunity) or "Failure or Success:" (can't take the action again) is in
   no field and no event, and a trait that acts by itself (the Ghast's Stench) has no outcome.
   (`packages/dnd5e-srd-data/tools/translators/action_outcome.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_action_outcome`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/riders.py::_apply_action_outcome`)
 
 ---
 

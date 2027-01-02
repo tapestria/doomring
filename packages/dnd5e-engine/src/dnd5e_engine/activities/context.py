@@ -490,7 +490,7 @@ class ActivityResolutionContext:
     # ``Combatant.savage_attacker_spent_this_turn``; ``attack.py`` sets the
     # attacker's entry when it rolls the second time (dict mutation on the
     # frozen dataclass, like ``mastery_procs``), so a Cleave's second hit in
-    # the same resolution rolls once, and ``orchestrator.py`` reads the entry
+    # the same resolution rolls once, and ``combat/riders.py`` reads the entry
     # back to record the use. Absent caster ⇒ not spent.
     savage_attacker_spent: dict[str, bool] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 Legendary Resistance: "If the
