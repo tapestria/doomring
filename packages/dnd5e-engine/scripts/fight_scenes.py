@@ -852,6 +852,7 @@ def _the_ledge() -> Cast:
         await t.act("char:a", intent_type="attack", weapon_id="longbow", target_id="foe:y")
         await t.act("char:a", intent_type="move", target_zone_id="6,2")
         await t.next_turn("char:c")
+        t.expect(t.view().actor_zone["foe:w"] == "0,5", "foe:w stepped nearer to get away")
         await t.cast("char:c", "thunderwave", 1, direction=(1, 0))
         await t.next_turn("char:c")
         await t.next_turn("char:c")
@@ -1182,8 +1183,8 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
         seed=8,
         height=8,
         ground={
-            # The only way out of where foe:w stands leads 5 feet nearer the cleric first.
-            "blocked_cells": "0,4 0,6 1,5".split(),
+            # From where foe:w stands, every way to get farther first comes 5 feet nearer.
+            "blocked_cells": ["0,6", "1,5", "1,6"],
             "elevation_ft": {f"{c},{r}": 10 for c in (8, 9) for r in range(8)} | {"7,2": 5},
             "stairs": [("6,2", "7,2"), ("7,2", "8,2")],
         },
