@@ -733,7 +733,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   barbarian readied from the pending reactions, and a `cast_spell` or a
   `ready` of a spell while raging is refused `no_spellcasting`. A
   `use_item` that casts a spell is not checked.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_hook_rage_extension`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/turn_hooks.py::_hook_rage_extension`)
 - **Persistent Rage's Rage recovery on rolling Initiative is not applied
   (2026-09-25).** SRD 5.2 Persistent Rage (Barbarian 15): "When you roll
   Initiative, you can regain all expended uses of Rage. After you regain uses
@@ -1352,7 +1352,7 @@ zone + apply logic:
   `_run_monster_turn_start`, rather than as a registered `turn_start` hook;
   see `docs/migration/v0.5-to-v0.6.md`.)
   (`packages/dnd5e-engine/src/dnd5e_engine/turn_lifecycle.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_register_default_turn_hooks`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/turn_hooks.py::_register_default_turn_hooks`)
 - **Initiative has no "Delay" option.** C14 (2026-09-01) added the
   engine-rolled `d20 + DEX modifier` path (`initiative=None`) with Surprise
   and Incapacitated Disadvantage; the SRD "Delay" combat option (holding
@@ -1860,7 +1860,7 @@ cluster owns.
   narration reading the event stream may report a removal that did not
   happen.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effects.py::_drop_concentration`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_run_end_of_turn_saves`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/turn_hooks.py::_run_end_of_turn_saves`)
 - **A non-condition status an effect brings mid-combat reaches only the typed
   condition list (2026-10-06, C27).** Foundry statuses that are not SRD
   conditions (Hunter's Mark's `marked`, and `cursed`, `ethereal`, `stable`

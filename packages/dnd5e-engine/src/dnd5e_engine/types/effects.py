@@ -50,8 +50,8 @@ class ActiveEffectDuration(BaseModel):
     """Structured duration. All three counters tick in combat (F3b).
 
     SRD 5.2 §Duration puts a round at about 6 seconds, so the engine reads the
-    three fields as follows (``orchestrator._tick_durations_at_turn_end`` for
-    ``rounds``, ``orchestrator._expire_timed_effects_at_turn_end`` for the
+    three fields as follows (``turn_hooks._tick_durations_at_turn_end`` for
+    ``rounds``, ``turn_hooks._expire_timed_effects_at_turn_end`` for the
     rest; both are ``turn_end`` hooks on ``turn_lifecycle``):
 
     ``rounds``
