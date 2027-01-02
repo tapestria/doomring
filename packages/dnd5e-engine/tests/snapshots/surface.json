@@ -1819,6 +1819,20 @@
    "skill_expertise": "required",
    "skill_proficiencies": "required"
   },
+  "CreatureState": {
+   "dead": "optional",
+   "death_saves": "optional or None",
+   "exhaustion": "optional",
+   "hit_dice": "required",
+   "holding": "optional or None",
+   "hp": "required",
+   "knocked_out": "optional",
+   "lasting": "optional",
+   "pact_slots": "required",
+   "spell_slots": "required",
+   "temp_hp": "optional",
+   "uses_spent": "required"
+  },
   "DamageApplied": {
    "adjustments": "optional",
    "amount": "required",
@@ -1894,6 +1908,11 @@
   "DeathSaveState": {
    "failures": "optional",
    "is_stable": "optional",
+   "successes": "optional"
+  },
+  "DeathSaves": {
+   "failures": "optional",
+   "stable": "optional",
    "successes": "optional"
   },
   "Defenses": {
@@ -2098,6 +2117,13 @@
    "once_a_turn": "optional",
    "once_entering": "optional",
    "turns": "optional or None"
+  },
+  "LastingSpell": {
+   "caster_id": "required",
+   "hours_left": "required",
+   "option": "optional or None",
+   "slot_level": "required",
+   "spell": "required"
   },
   "LegendaryActionUsed": {
    "action_slug": "required",
@@ -3213,6 +3239,13 @@
   ],
   "dnd5e_engine.creature.numbers": [
    "CreatureNumbers"
+  ],
+  "dnd5e_engine.creature.state": [
+   "CreatureState",
+   "DeathSaves",
+   "LastingSpell",
+   "carry_state",
+   "fresh_state"
   ],
   "dnd5e_engine.death_saves": [
    "DeathSaveOutcome",
