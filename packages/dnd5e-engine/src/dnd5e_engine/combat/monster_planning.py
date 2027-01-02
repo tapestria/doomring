@@ -63,13 +63,14 @@ from dnd5e_engine.areas import (
     is_harmful,
     select_affected,
 )
+from dnd5e_engine.combat.context import _NO_SPELL, _monster_context_kwargs
 from dnd5e_engine.combat.effect_projection import (
     _build_hydration_payload,
     _is_warded,
     _settled_saves,
 )
 from dnd5e_engine.combat.effects import _SIZES, _SPARED_FROM_FLAG
-from dnd5e_engine.combat.event_folding import _NO_SPELL, _emit, _monster_context_kwargs
+from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.intents import IntentRejectedError
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (

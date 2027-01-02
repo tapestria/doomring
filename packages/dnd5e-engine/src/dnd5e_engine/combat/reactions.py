@@ -18,14 +18,9 @@ from dnd5e_engine.activities.dice import rolled_damage_part
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
 from dnd5e_engine.activities.formula import resolve_damage_block
 from dnd5e_engine.activities.resolver import resolve_activity
+from dnd5e_engine.combat.context import _NO_SPELL, _monster_context_kwargs
 from dnd5e_engine.combat.effect_projection import _build_hydration_payload
-from dnd5e_engine.combat.event_folding import (
-    _MONKS_FOCUS,
-    _NO_SPELL,
-    _emit,
-    _monster_context_kwargs,
-    _resolution_emitter,
-)
+from dnd5e_engine.combat.event_folding import _MONKS_FOCUS, _emit, _resolution_emitter
 from dnd5e_engine.combat.intents import ReactionOffer
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (

@@ -188,6 +188,7 @@ from dnd5e_engine.combat.conjurations import (
     _lay_ground,
     _raise_emanation,
 )
+from dnd5e_engine.combat.context import _NO_SPELL, _attacker_context_kwargs, _monster_context_kwargs
 from dnd5e_engine.combat.effect_projection import (
     _aura_of_protection,
     _build_hydration_payload,
@@ -219,10 +220,7 @@ from dnd5e_engine.combat.effects import (
 )
 from dnd5e_engine.combat.event_folding import (
     _MONKS_FOCUS,
-    _NO_SPELL,
-    _attacker_context_kwargs,
     _emit,
-    _monster_context_kwargs,
     _resolution_emitter,
     _simultaneous_volley,
 )

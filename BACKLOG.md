@@ -1155,7 +1155,7 @@ zone + apply logic:
   combatant's weapon gives no bonus to hit or damage on that monster's own
   driven turn, its legendary action, or (since C24) its opportunity attack —
   all three share `_resolve_monster_attack_activities`.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_monster_context_kwargs`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/context.py::_monster_context_kwargs`)
 - **A Multiattack that "uses" an action counts it as a swing (2026-09-26,
   C21a).** SRD 5.2 Giant Constrictor Snake: "The snake makes one Bite attack
   and uses Constrict." `multiattack_count` sums every item the clause names,

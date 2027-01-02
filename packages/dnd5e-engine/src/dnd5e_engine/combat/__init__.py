@@ -11,11 +11,12 @@ only from the ones before it:
 8. ``effect_projection``
 9. ``area_aiming``
 10. ``event_folding``
-11. ``saves``
-12. ``effects``
-13. ``monster_planning``
-14. ``conjurations``
-15. ``harm``
-16. ``reactions``
+11. ``context``
+12. ``saves``
+13. ``effects``
+14. ``monster_planning``
+15. ``conjurations``
+16. ``harm``
+17. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

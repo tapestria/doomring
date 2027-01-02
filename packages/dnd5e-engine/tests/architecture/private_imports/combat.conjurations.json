@@ -1,4 +1,5 @@
 {
+  "combat.context._monster_context_kwargs": 1,
   "combat.effect_projection._build_hydration_payload": 1,
   "combat.effects._ANCHOR_FLAG": 1,
   "combat.effects._anchor_identity": 1,
@@ -6,7 +7,6 @@
   "combat.effects._emit_condition_applied": 1,
   "combat.effects._emit_expiry": 1,
   "combat.effects._record_effect_lifecycle_links": 1,
-  "combat.event_folding._monster_context_kwargs": 1,
   "combat.event_folding._resolution_emitter": 1,
   "combat.live_state._LastingArea": 1,
   "combat.live_state._LiveCombat": 1,

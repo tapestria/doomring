@@ -13,6 +13,7 @@ from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import area_template, template_placed
+from dnd5e_engine.combat.context import _monster_context_kwargs
 from dnd5e_engine.combat.effect_projection import _build_hydration_payload
 from dnd5e_engine.combat.effects import (
     _ANCHOR_FLAG,
@@ -22,7 +23,7 @@ from dnd5e_engine.combat.effects import (
     _emit_expiry,
     _record_effect_lifecycle_links,
 )
-from dnd5e_engine.combat.event_folding import _monster_context_kwargs, _resolution_emitter
+from dnd5e_engine.combat.event_folding import _resolution_emitter
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
     _clamp_movement_budget,
