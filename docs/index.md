@@ -36,7 +36,7 @@ settled, is the toolkit for AI chat apps built on it.
   bespoke shapes.
 - **Two packages for a Python host.** `dnd5e-engine` (the rules engine) and
   `dnd5e-srd-data` (the CC-BY-4.0 SRD 5.2 corpus). The same workspace has
-  [nat20-bridge](bridge.md) and [Glitnir](mcp.md), which are built on them.
+  [nat20-bridge](bridge.md), which is built on them. So is [Glitnir](mcp.md).
 
 ## What you get
 

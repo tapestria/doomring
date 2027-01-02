@@ -53,7 +53,9 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   checks (Hex, Enhance Ability, Enlarge/Reduce), a skill's bonus (Guidance, Pass
   without Trace), a Fly, Climb or Swim Speed, senses,
   immunity to conditions.
-  Haste's additional action has no change at all.
+  Haste's additional action has no change at all. Nor has Foresight's effect one
+  for attack rolls or Death Saving Throws: neither the target's Advantage on them
+  nor the Disadvantage on attacks against it is played.
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::unread_changes`)
 - **Repelling Blast pushes once all beams are rolled, and the whole 10 feet (2026-12-27).**
   SRD 5.2: "When you hit a Large or smaller creature with that cantrip, you can push the
@@ -541,8 +543,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   same goes for the casts a class feature gives (Favored Enemy, Armor of
   Shadows): `slotless_casts` and `at_will_casts` play them, and nothing in the
   dataset says which spell or how often. The Circle of the Land's spells are
-  only a table in its prose, and no token names the land. `glitnir-mcp` works
-  all of them out for itself (`packages/glitnir-mcp/src/glitnir_mcp/grants.py`).
+  only a table in its prose, and no token names the land.
   (`packages/dnd5e-engine/src/dnd5e_engine/build_spec.py::derive_sheet`)
 - **Two choices have no `selected_choices` token (2026-12-23).** A Draconic
   Sorcerer's Elemental Affinity damage type, which a host puts in
@@ -562,7 +563,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Fighter 1 with two) gets every one, `attunement_constraint`, untrained-armor
   penalties (`armor_training` is reported so a host can apply them), and
   magic items' own passive effects (hosts pass them as `active_effects`).
-  Nor which spell list a Magic Initiate spell is on (glitnir-mcp checks it with
+  Nor which spell list a Magic Initiate spell is on (a host can check it with
   the dataset's `Spell.classes`), or that an Acolyte's Magic Initiate uses the Cleric
   list and a Sage's the Wizard list, which only the background's prose names
   ("Feat: Magic Initiate (Cleric)") (amended 2026-10-06, C28).
@@ -1451,11 +1452,11 @@ zone + apply logic:
   Disadvantage, Slow's Reactions and its choice between an action and a Bonus Action, Warding Bond's
   shared damage, Fire Shield's burn and Harm's lower Hit Point maximum are in the text alone.
   Aura of Life holds for the creatures it is cast on, foes among them, and not for its caster. A
-  Chromatic Orb doesn't leap. `glitnir-mcp` says each when it comes up (`leftovers.py`).
+  Chromatic Orb doesn't leap.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py`)
 - **A Two-Handed weapon goes with a Shield (2026-12-27).** The engine resolves an attack with one and the
-  Armor Class keeps the Shield, as nothing says what a character has in its hands. `glitnir-mcp` refuses
-  it, and lets the Shield come off (`doff_shield`). What a magic Shield adds to rolls, such as a Sentinel
+  Armor Class keeps the Shield, as nothing says what a character has in its hands. A host can refuse
+  the attack, and `doff_shield` takes the Shield off. What a magic Shield adds to rolls, such as a Sentinel
   Shield's Advantage, stays for the fight: those effects are given when it starts.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
 - **Two copies of an item share one count of uses (2026-12-27).** `item_use:<slug>` counts by the
@@ -1612,8 +1613,8 @@ now calls the engine rather than standing in for it. Residual gaps:
 - **Most traits that change a fight's numbers are a text (2026-12-27).** Greater Magic Resistance,
   the golems' absorptions, Death Burst, Death Throes, Fire Aura, Stench, Fear Aura, Aura of
   Authority, Blood Frenzy, Bloodied Fury, Blurred Form, Evasion, Reflective Carapace, a Hydra's heads
-  and more have no `MonsterTraitMechanic`, and nothing plays them. `glitnir-mcp` tells them as a
-  fight starts. (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::MonsterTraitMechanic`)
+  and more have no `MonsterTraitMechanic`, and nothing plays them.
+  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/schema/monster.py::MonsterTraitMechanic`)
 - **A Dryad keeps every creature it charmed (2026-12-27).** SRD 5.2: her Charm Monster "ends early if
   the dryad casts the spell again". The clause is in the action's description alone.
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::advance_monster_turn`)
@@ -1969,6 +1970,21 @@ layer over the engine — see `docs/bridge.md`. Gaps found while shipping it:
   effective block but leaves `type` as shipped. Resolving it changes bytes on
   every inheriting activity — do it as its own regen PR.
   (`packages/dnd5e-srd-data/tools/translators/foundry.py::_effective_activation`)
+- **Some entries hold a table of the SRD only as a link (2027-01-01).** The
+  description has an `@Embed[…]` where the table stands, and the dataset has no
+  such table: Confusion, Reincarnate, Ammunition of Slaying, Amulet of the
+  Planes, Apparatus of the Crab, the Armor, Potion and Ring of Resistance, Bag
+  of Beans, Bag of Tricks, Candle of Invocation, Carpet of Flying, Deck of
+  Illusions, Efreeti Bottle, Feather Token, Hat of Many Spells, Horn of
+  Valhalla, Manual of Golems, Mysterious Deck, Necklace of Prayer Beads, Robe
+  of Useful Items and Sphere of Annihilation. Some keep a part of their table in
+  activities or effects, such as the damage types of Resistance and the sizes
+  of the Carpet, but not the whole. Prismatic Spray, Prismatic Wall and the Wand
+  of Wonder have rows of their own. The Belt of Giant Strength has no link
+  either: only the hill and storm belts are in the dataset, and the frost,
+  stone, fire and cloud ones (Strength 23, 23, 25 and 27) are missing.
+  (`packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/confusion.json`, `reincarnate.json`,
+  `packages/dnd5e-srd-data/tools/translators/`)
 
 ## What the head of a stat block has no field for (2026-12-24)
 
@@ -2135,43 +2151,6 @@ pool entries.
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_action_outcome`)
 
 ---
-
-# glitnir-mcp
-
-Wishes from two played evenings (2026-12-26). The gaps in the rules stand above.
-
-- **What the game master decides comes too late.** What Stinking Cloud does as a turn starts, or
-  Vicious Mockery to the next attack, falls in turns that the same reply has played
-  (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
-- **Some long spells cast before a fight still don't count in it.** Foresight and Warding Bond, of which
-  the engine plays only a part, Magic Weapon, Invisibility, and Hex or Hunter's Mark carried from one
-  creature to the next. Nor does what a potion leaves
-  (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::SPELLS`).
-- **Nothing ends a spell from before the fight in it, other than Concentration.** Dispel Magic on a
-  Mage Armor takes `end_fight`, the ending and a new `start_fight`, and the refusal says so. An
-  ending in the fight would be a new kind of recorded step, and a server one version back couldn't
-  open the campaign with it (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
-- **The weaker or older of two casts is gone at once.** SRD 5.2: the most potent one applies "while
-  their durations overlap", so an Aid from a lower slot, or the first of two Stoneskins, should
-  count again when the other ends (`packages/glitnir-mcp/src/glitnir_mcp/lasting.py::with_one_more`).
-- **Fast Hands uses no objects.** SRD 5.2 lets a Thief take the Utilize action, or use a magic item, as
-  a Bonus Action. Only its Sleight of Hand check is played
-  (`packages/glitnir-mcp/src/glitnir_mcp/actions.py::_which_way`).
-- **A question in the middle of a fight comes without the map (2026-12-28).** The reply before has it, and
-  the lines above the question say who moved since. Only the start of a fight and `get_campaign` show the
-  field with the question. Showing it every time would make these replies some 500 characters longer
-  (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_report`).
-- **The chat's map doesn't draw the ground of a spell.** The line below it says which columns and rows
-  it covers (`packages/glitnir-mcp/src/glitnir_mcp/fights.py::_lying`).
-- **An NPC's armor isn't known.** A stat block has an Armor Class and no armor to read, so Mage Armor on
-  a Guard is taken, and raises nothing that is higher already
-  (`packages/glitnir-mcp/src/glitnir_mcp/casting.py::_is_armored`).
-- **An NPC uses no items by a tool.** Neither side of a fight plays an NPC's potion, and outside one it
-  takes `change_inventory` and `change_hp` (`packages/glitnir-mcp/src/glitnir_mcp/server.py::cast_or_use`).
-- **A ready adventure's fights count levels alone.** One line per sum of levels doesn't tell four heroes
-  of level 1 from one of level 4 (`packages/glitnir-mcp/src/glitnir_mcp/story.py::_scene`).
-- **The shade's dots blur on a wide map in a small window** (50 squares on a side)
-  (`packages/glitnir-mcp/src/glitnir_mcp/drawing.py::_unseen_pattern`).
 
 # Test & fidelity
 

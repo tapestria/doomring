@@ -44,7 +44,7 @@ A host that can't block while a person thinks raises its own exception from
 that act, good only for reading (`get_live`, `drain_pending_events`) and `end_combat`. The
 engine is deterministic, so play the same combat again from its seed and
 intents, with the answers so far; the replay reaches the same question and goes on.
-The MCP server does this (`packages/glitnir-mcp/src/glitnir_mcp/battle.py`).
+[Glitnir](https://glitnir.tapestria.quest/) does this.
 
 ## Armed in advance
 

@@ -124,7 +124,7 @@ they name.
 | `special_abilities` | ⚠️ Partial | Typed as `MonsterTraitMechanic` on 14 trait names (C22); **Magic Resistance** grants save advantage against spells. C18 adds Pack Tactics (attack advantage from an adjacent, non-Incapacitated ally), Sunlight Sensitivity (attack disadvantage via `GridScene.sunlight`), Undead Fortitude (a CON save to hold at 1 HP instead of dropping to 0, live-path included), Swarm (no HP or temp HP gain) and Legendary Resistance (a per-day pool from the typed `Monster.legendary_resistance_uses` — 3, 4 or 6 — armed by the host with `resolve_legendary_resistance`). Flyby and Nimble Escape remain unconsumed, and most other traits that change a fight's numbers are text (Death Burst, Stench, the golems' absorptions: BACKLOG.md) |
 | Dataset categories `conditions/` + `traits/` | ✅ Resolved | 15 SRD 5.2 conditions with typed effects (`AssetLoader.get_condition`); de-duplicated monster traits (`get_trait`). The engine still enforces conditions from its Python registry |
 | Dataset category `rules/` | ✅ Resolved | The Rules Glossary and the chapters on play as text (`AssetLoader.get_rule`), for people and assistants to read: the engine doesn't. `Condition.endings` names the rules that end a condition |
-| Class spell lists | ✅ Resolved | `Spell.classes` in the dataset. The engine casts and prepares a spell of any list; `glitnir-mcp` holds a character to its lists |
+| Class spell lists | ✅ Resolved | `Spell.classes` in the dataset. The engine casts and prepares a spell of any list; holding a character to its lists is the host's job |
 
 ## Characters
 

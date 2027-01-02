@@ -13,8 +13,7 @@ doomring/
 ├── packages/
 │   ├── dnd5e-engine/     # the rules engine (MIT, code)
 │   ├── dnd5e-srd-data/   # the bundled SRD 5.2 dataset (CC-BY-4.0, data)
-│   ├── nat20-bridge/     # the engine behind a local JSON API, with a SillyTavern extension
-│   └── glitnir-mcp/      # Glitnir, the MCP server for AI chat apps
+│   └── nat20-bridge/     # the engine behind a local JSON API, with a SillyTavern extension
 ├── apps/demo/            # the playable web demo
 ├── examples/             # verified-runnable usage examples
 ├── docs/                 # MkDocs sources

@@ -29,21 +29,20 @@ The game is in open alpha, with free sign-up.
   [SillyTavern-Glitnir](https://github.com/tapestria/SillyTavern-Glitnir).
 - **Playing 5e in an AI chat app** such as Claude, through
   [Glitnir](https://glitnir.tapestria.quest/), the toolkit built on Doomring: the assistant
-  narrates and the server rolls. Its server is [`glitnir-mcp`](docs/mcp.md).
+  narrates and the server rolls. [More about Glitnir](docs/mcp.md).
 - **A Discord bot, a virtual tabletop or a solo-play tool** that needs 5e combat and
   checks without writing them.
 - **A typed SRD 5.2 lookup** for monsters, spells, items, classes and feats.
 
 ## What is in this repository
 
-The repository is a `uv` workspace of four packages:
+The repository is a `uv` workspace of three packages:
 
 | Package | What it is | License |
 |---------|-----------|---------|
 | [`dnd5e-engine`](packages/dnd5e-engine) | Pure-Python 5e SRD rules engine — combat, checks, effects, grid movement. Ships no rules data; reads the dataset at runtime. | **MIT** (code) |
 | [`dnd5e-srd-data`](packages/dnd5e-srd-data) | The typed, canonical SRD 5.2 dataset the engine consumes via `BundledAssetLoader`. | **CC-BY-4.0** (data) |
 | [`nat20-bridge`](packages/nat20-bridge) | Deprecated. Localhost FastAPI sidecar that exposes the engine over HTTP — rolls, checks, rests, party validation, full combat lifecycle, SRD browsing, and homebrew content. | **MIT** (code) |
-| [`glitnir-mcp`](packages/glitnir-mcp) | The server of [Glitnir](https://glitnir.tapestria.quest/), an MCP rules referee for AI chat apps: saved characters, dice, checks, rests and full fights. [Connect](https://glitnir.tapestria.quest/play/) to the hosted service. | **MIT** (code) |
 
 The engine is edition-agnostic: it resolves whatever typed content it is handed —
 install your own loader with `configure_lib_loader` to drive it from a different corpus.
