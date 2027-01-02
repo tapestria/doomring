@@ -167,6 +167,11 @@ class Table:
         view = self.view()
         return view.initiative[view.current_turn_index].entity_id
 
+    def uses(self, who: str, action: str) -> list[int]:
+        """What is left of each counted use of a creature's ``action``."""
+        counted = self.view().monster_action_uses_by_entity[who][action].uses_remaining
+        return list(counted.values())
+
     def expect(self, holds: bool, what: str) -> None:
         if not holds:
             self.missed.append(what)
@@ -431,8 +436,8 @@ def _evoker() -> Cast:
         intelligence=18,
         spells_known=["fireball", "dimension-door", "slow", "heroism"],
         spell_slots={1: 2, 2: 1, 3: 3, 4: 1},
-        equipment=("wand-of-fireballs", "staff-of-striking"),
-        attuned_items=("wand-of-fireballs", "staff-of-striking"),
+        equipment=("wand-of-fireballs", "staff-of-striking", "wand-of-web"),
+        attuned_items=("wand-of-fireballs", "staff-of-striking", "wand-of-web"),
     )
     fighter = pc("char:a", "6,4", 15, "fighter", 5, equipment=("longsword",))
     thief = pc(
@@ -477,6 +482,9 @@ def _evoker() -> Cast:
         await t.cast("char:wiz", "heroism", 1, target_id="char:b")
         await t.next_turn("char:wiz")
         await t.next_turn("char:wiz")
+        # The webs stay with the wand's own DC of 13; that of the wizard is 16.
+        await t.act("char:wiz", intent_type="use_item", item_id="wand-of-web", target_zone_id="7,4")
+        await t.until("foe:b")
 
     return [wizard, fighter, thief], foes, script
 
@@ -881,7 +889,8 @@ def _the_hidden_caster() -> Cast:
         await t.next_turn("char:r")
         before = len(t.record.lines["norm"])
         await t.cast("char:r", "bless", 1, target_id="char:r")
-        # SRD 5.2 Hide ends as the Verbal component is spoken, before the spell takes effect.
+        # SRD 5.2 Hide: "You stop being hidden immediately after ... you cast a spell with a
+        # Verbal component". The new spell has taken effect by then; the old one has not ended.
         ends = [
             line["type"]
             for line in t.told()[before:]
@@ -903,17 +912,14 @@ def _the_next_in_line() -> Cast:
     oni = creature("foe:o", "3,3", 20, "oni")
 
     async def script(t: Table) -> None:
-        def per_day(who: str) -> int:
-            uses = t.view().monster_action_uses_by_entity.get(who, {})
-            return sum(sum(entry.uses_remaining.values()) for entry in uses.values())
-
         # The dragon breathes, which its Recharge counts.
         await t.monster()
         breath = t.view().monster_action_uses_by_entity["foe:d"]["fire-breath"]
         t.expect(breath.recharge_spent, "the breath is not marked as used")
-        before = per_day("foe:o")
+        before = sum(t.uses("foe:o", "spellcasting"))
         await t.monster()
-        t.expect(per_day("foe:o") == before - 1, "the oni's spell is not counted once")
+        left = sum(t.uses("foe:o", "spellcasting"))
+        t.expect(left == before - 1, "the oni's spell is not marked as used")
         await t.until("char:low")
         await t.act("char:low", intent_type="pass")
         await t.act("char:other", intent_type="pass")
@@ -923,6 +929,35 @@ def _the_next_in_line() -> Cast:
         await t.monster()
 
     return [low, other], [dragon, oni], script
+
+
+def _the_cast_after_the_blow() -> Cast:
+    low = pc("char:low", "2,5", 2, "fighter", 5, ac=1)
+    other = pc("char:other", "2,6", 1, "fighter", 5, ac=1)
+    foes = [
+        creature("foe:m", "15,5", 30, "mage", base_speed=0),
+        creature("foe:y", "8,5", 20, "dryad"),
+        creature("foe:s", "8,8", 10, "sphinx-of-valor"),
+    ]
+
+    async def script(t: Table) -> None:
+        async def uses_one(who: str, action: str, left: int) -> None:
+            """Play the turn of ``who``. A count stops at 0, so only one that stays above it
+            tells one mark from two."""
+            before = t.uses(who, action)
+            await t.monster()
+            after = t.uses(who, action)
+            spent = [(b, a) for b, a in zip(before, after, strict=True) if b != a]
+            t.expect(spent == [(left + 1, left)], f"{who} does not mark {action} once: {spent}")
+
+        await uses_one("foe:m", "spellcasting", left=1)
+        # The one attack of the dryad drops the hero, and its spell goes on to the next.
+        t.rule("char:low", "damage", amount=t.view().tracked_hp["char:low"] - 1, damage_type="cold")
+        await t.monster()
+        # A roar is counted for the action, not for a spell in it.
+        await uses_one("foe:s", "roar", left=2)
+
+    return [low, other], foes, script
 
 
 def _outside_lines() -> list[str]:
@@ -1083,6 +1118,7 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
             _shown("combatant_moved", actor_id="char:b"),
             _shown("check_rolled", actor_id="char:b"),
             _shown("temphp_applied", target_id="char:b"),
+            _shown("save_rolled", target_id="foe:a", source_id="web", dc=13),
         ),
     ),
     "held for long": Scripted(
@@ -1216,6 +1252,18 @@ SCENES: Mapping[str, Callable[[Opening], Any]] = {
             _shown("spell_cast", actor_id="foe:d", spell_id="scorching-ray"),
             _shown("unconscious", target_id="char:low"),
             _shown("attack_rolled", count=2, attacker_id="foe:d", target_id="char:other"),
+        ),
+    ),
+    "the cast after the blow": Scripted(
+        _the_cast_after_the_blow,
+        seed=1,
+        shows=(
+            _shown("spell_cast", actor_id="foe:m", spell_id="fireball"),
+            _shown("unconscious", target_id="char:low"),
+            _shown("spell_cast", actor_id="foe:y", spell_id="charm-monster"),
+            _shown("save_rolled", target_id="char:other", source_id="charm-monster"),
+            _shown("attack_rolled", count=2, attacker_id="foe:s", target_id="char:other"),
+            _shown("area_targeted", actor_id="foe:s", source_id="roar"),
         ),
     ),
     "outside a fight": _outside_a_fight,
