@@ -697,9 +697,11 @@ class RollBlock(BaseModel, frozen=True):
 
 #: What an activity of a spell is to a cast of it. ``cast``: resolved with the cast, though
 #: it spends no slot of its own and harms. ``default_alternative`` and ``alternative``: one
-#: cast does exactly one of these, the default when it names none; the others stand in the
-#: order of the activities. ``later``: only a later turn or event calls for it. ``on_hit``:
-#: the damage the caster's later hits add.
+#: cast does exactly one of these, the default when nothing picks another; the others stand in
+#: the order of the activities. The caster picks, except for Divine Smite, where the target's
+#: creature type does. ``later``: not part of the cast by itself; a later turn or event calls
+#: for it, or a circumstance the cast does not know (Call Lightning's storm outdoors).
+#: ``on_hit``: the damage the caster's later hits add.
 ActivityRole = Literal["cast", "default_alternative", "alternative", "later", "on_hit"]
 
 
@@ -721,7 +723,7 @@ class _ActivityBase(BaseModel):
     uses: UsesBlock = Field(default_factory=UsesBlock)
     visibility: VisibilityBlock = Field(default_factory=VisibilityBlock)
     role: ActivityRole | None = None
-    """``None`` where the entry's text has nothing to say beyond what the activity shows."""
+    """``None``: nothing is recorded, and what the activity shows decides."""
 
     model_config = {"populate_by_name": True}
 

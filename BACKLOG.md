@@ -1396,7 +1396,8 @@ zone + apply logic:
   out the activities of a later turn (`spellcasting.later_activities`), and only
   Hunter's Mark has an intent for that turn (`move_mark`). Hex and Hunter's Mark
   move on with a new cast, which takes no slot once their creature is at 0 Hit
-  Points, but starts the duration over. Eyebite's
+  Points, but starts the duration over, and Hex's picks an ability anew, where the
+  text has it chosen once, "when you cast the spell". Eyebite's
   "While Concentrating", Sunbeam's "Create New Sunbeam", Heat Metal's "Reheat",
   Detect Thoughts' "Probe Deeper", Freezing Sphere's held globe and Alter Self's
   natural weapons can't be used. Flame Blade and Dragon's Breath resolve their
@@ -1407,12 +1408,14 @@ zone + apply logic:
   narrowed 2026-12-24).** A cast no longer resolves the activities Foundry fires
   on a later turn, and nothing fires them on that turn: Acid Arrow's lingering
   acid, Weird's and Incendiary Cloud's end-of-turn saves, Vitriolic Sphere's
-  "End of Turn Damage", Aura of Life's Hit Point, a wall's damage to who enters it, Storm of Vengeance's
+  "End of Turn Damage", a wall's damage to who enters it, Storm of Vengeance's
   turns 2 to 5, Ensnaring Strike's and Searing Smite's start-of-turn damage, the
   Lethargy that follows Haste. `later_activities` names them so a host can tell
-  its table. Conjure Celestial and Stinking Cloud, whose cast
-  is their first use, still resolve it at the cast and never again, Stinking Cloud
-  on a named creature only: it has no save for who stands in the cloud around a
+  its table. Aura of Life's Hit Point, for "an ally with 0 Hit Points" that "starts its
+  turn in the aura", is not among them: its row in `_LATER_ACTIVITIES` matches no
+  activity, so the heal resolves with the cast and never again.
+  Conjure Celestial and Stinking Cloud, whose cast is their first use, still resolve
+  it at the cast and never again, Stinking Cloud on a named creature only: it has no save for who stands in the cloud around a
   cell, and its Poisoned, "can't take an action or a Bonus Action", costs neither.
   Silence at a cell deafens nobody. Needs a
   per-activity timing signal and a turn-boundary producer (see "No

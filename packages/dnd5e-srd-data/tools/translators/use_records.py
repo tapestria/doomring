@@ -700,6 +700,8 @@ ROLES: Final[dict[Key, Row[ActivityRole]]] = {
         "alternative",
         _WIND,
     ),
+    # Named difference: a storm outdoors is there when the spell is cast, and the engine, which
+    # knows of none, never adds the die.
     ("spells", "call-lightning", "dnd5eactivity200"): Row(
         "later",
         (
@@ -816,6 +818,8 @@ EFFECTS_CHOICE: Final[dict[Key, Row[Literal["one"]]]] = {
         "one",
         ("Also, choose one ability when you cast the spell.",),
     ),
+    # Named difference: the text has the ability chosen once, when the spell is cast, and the
+    # engine lets each new creature get another.
     ("spells", "hex", "E3f3Y8ULb3t5mBQu"): Row(
         "one",
         ("Also, choose one ability when you cast the spell.",),
