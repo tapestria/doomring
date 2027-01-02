@@ -368,7 +368,7 @@ def test_c13_s04_voluntary_drop_costs_no_action():
 def test_c13_s05_concentration_dc_caps_at_30():
     """C13-S05: SRD 5.2 — "...up to a maximum DC of 30."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml:5261-5266).
-    ``orchestrator.py`` now computes
+    ``combat/harm.py`` now computes
     ``dc = min(30, max(10, event.amount // 2))`` — a large damage roll is
     clamped at the SRD maximum instead of pushing the DC past 30.
     """

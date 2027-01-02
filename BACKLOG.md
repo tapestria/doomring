@@ -122,7 +122,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   it needs a monster that is down but not dead: no turn, a target for Fire and
   Acid, back up at its turn's start. One seated with
   `EncounterMemberSpec.like_a_character` does lie there, and only makes death saves.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_damage`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_emit_apply_damage`,
   `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_apply_regeneration`)
 - **Every behaviour profile aims an area the same way (2026-10-04, C26b).**
   The AI always takes the placement that affects the most enemies minus
@@ -1374,7 +1374,7 @@ zone + apply logic:
   (2026-12-26).** An Air Elemental seated with
   `EncounterMemberSpec.like_a_character` gets the condition and makes death saves.
   The SRD says nothing of such a creature: its monsters die at 0.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_apply_zero_hp_to_character`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_apply_zero_hp_to_character`)
 - **A monster seated at 0 Hit Points is not dead (2026-12-21).** A monster dies
   when damage drops it to 0; one a host seats with `hp_current=0` never took
   that damage, so it starts alive at 0, takes no action on its turn, and keeps
@@ -1393,7 +1393,7 @@ zone + apply logic:
   dead). A resolution reports no `HealingApplied` on a dead creature, but a
   heal spell cast on one still spends its slot. A host returns a creature to
   life between combats.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_healing`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_emit_apply_healing`)
 - **What a spell does on a later turn has no intent, Hunter's Mark's move
   excepted (2026-12-21; widened 2026-12-24, narrowed 2026-12-27).** A cast leaves
   out the activities of a later turn (`spellcasting.later_activities`), and only
@@ -1757,7 +1757,7 @@ damage types one failure.
   stream see the `DamageApplied` but never learn a failure landed (only
   `DeathSaveRolled`, from the turn-start roll, carries counters). The fix needs
   a new `CombatEvent` member or a counters payload on an existing one.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_apply_zero_hp_to_character`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_apply_zero_hp_to_character`)
 
 ## Sides and knocking out (2026-11-14)
 
@@ -1768,7 +1768,7 @@ damage types one failure.
   creature in combat; no intent spends an action on first aid. The Short Rest
   the knock-out starts (at the end of which the condition ends) is left to
   the host, after the fight.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_knock_out`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_knock_out`)
 - **A melee spell attack cannot knock a creature out.** `PlayerIntent.knock_out`
   is read on an `attack` intent only: a `cast_spell` ignores it, so a Shocking
   Grasp that drops a creature to 0 Hit Points kills it, though the rule covers
@@ -1822,7 +1822,7 @@ cluster owns.
   Walk, or a host-listed `condition_immunities`).
   (`packages/dnd5e-engine/src/dnd5e_engine/combat/effect_projection.py::_fold_active_effect_changes`,
   `packages/dnd5e-engine/src/dnd5e_engine/activities/effects.py::is_condition_immune`,
-  `packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_emit_apply_healing`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/harm.py::_emit_apply_healing`)
 - **Invisible's "Concealed" is not modelled (2026-10-06, C27).** SRD 5.2: "You
   aren't affected by any effect that requires its target to be seen unless
   the effect's creator can somehow see you." No spell or effect checks that

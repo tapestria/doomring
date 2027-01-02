@@ -1,3 +1,10 @@
 {
+  "circle: combat.harm._emit_apply_damage": 1,
+  "circle: combat.harm._emit_apply_healing": 1,
+  "circle: combat.harm._emit_apply_temp_hp": 1,
+  "circle: combat.harm._is_kept_up": 1,
+  "circle: combat.harm._makes_bloodied": 1,
+  "circle: combat.harm._record_death": 1,
+  "circle: combat.harm._regained": 1,
   "circle: combat.reactions._damage_reaction": 2
 }

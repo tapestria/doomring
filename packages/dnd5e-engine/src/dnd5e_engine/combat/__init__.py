@@ -12,6 +12,7 @@ only from the ones before it:
 9. ``area_aiming``
 10. ``event_folding``
 11. ``monster_planning``
-12. ``reactions``
+12. ``harm``
+13. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""

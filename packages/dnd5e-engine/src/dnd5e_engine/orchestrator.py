@@ -209,7 +209,6 @@ from dnd5e_engine.combat.event_folding import (
     _fold_condition_onto_combatant,
     _following_hp_max,
     _held_by,
-    _hold_own_unconscious,
     _hook_area_saves,
     _hook_ground_at_turn_start,
     _impose_action_condition,
@@ -232,6 +231,7 @@ from dnd5e_engine.combat.feature_damage import (
     spell_damage_bonus_once,
     strike,
 )
+from dnd5e_engine.combat.harm import _hold_own_unconscious
 from dnd5e_engine.combat.intents import (
     CombatHandle,
     CombatSeamError,
