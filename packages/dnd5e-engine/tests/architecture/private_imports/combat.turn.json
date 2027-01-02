@@ -1,0 +1,13 @@
+{
+  "combat.effect_projection._aura_of_protection": 1,
+  "combat.effect_projection._save_entry": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.monster_acts._eligible_legendary_actor": 1,
+  "combat.monster_acts._take_legendary_action": 1,
+  "combat.roster._current_actor": 1,
+  "combat.roster._features_in_force": 1,
+  "combat.roster._find_combatant": 1,
+  "combat.roster._makes_death_saves": 1,
+  "combat.roster._update_combatant": 1
+}

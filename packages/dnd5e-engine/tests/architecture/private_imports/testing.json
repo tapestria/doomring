@@ -17,9 +17,9 @@
   "combat.reactions._register_pending_reaction": 1,
   "combat.resources._feature_activity_cost": 1,
   "combat.saves._sync_legendary_resistance": 1,
+  "combat.turn._end_action": 1,
   "orchestrator._ENDED_COMBATS_KEPT": 1,
   "orchestrator._REGISTRY": 1,
-  "orchestrator._end_action": 1,
   "orchestrator._reset_registry_for_tests": 1,
   "orchestrator._rng_factory": 3
 }

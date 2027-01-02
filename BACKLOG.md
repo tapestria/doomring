@@ -784,7 +784,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   the monk's next Unarmed Strike attacks. They keep the turn open after the
   Attack action, but a Dodge or Help still ends the turn at
   once, so the paid strikes lapse unmade.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_end_action`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/turn.py::_end_action`)
 - **A Monk's Grapple or Shove can't be its Bonus Unarmed Strike or a Flurry
   strike, and `use_bonus_action` on either is ignored (2026-09-25).** SRD 5.2
   Martial Arts: "Bonus Unarmed Strike. You can make an Unarmed Strike as a
@@ -1213,7 +1213,7 @@ zone + apply logic:
   Dragon: "If you don't issue any, it takes the Dodge action and uses its
   movement to avoid danger." The engine plays the Dodge and leaves the
   creature where it stands.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_run_uncommanded_summon_turn`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/turn.py::_run_uncommanded_summon_turn`)
 - **Summons take no reactions (2026-09-26, C21b).** A summon is in neither
   side set, and the opportunity-attack trigger takes reactors only from
   those, so it makes no opportunity attack, whoever leaves its reach.
@@ -1732,7 +1732,7 @@ a cluster; they are consolidated here so they are not re-discovered.
   ever added, hoist a
   single `current_turn_start_index` computed once in `_begin_turn` and have
   both hooks read it.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_begin_turn`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/turn.py::_begin_turn`)
 - **A turn-start or round-start hook that removes a creature would strand
   the turn (2026-09-27, C23).** A current actor that leaves the initiative
   order hands its turn on through `_hand_off_departed_turn` once the intent
@@ -1742,7 +1742,7 @@ a cluster; they are consolidated here so they are not re-discovered.
   no `TurnStarted`. No registered hook can remove a creature today (the
   turn-start one expires reaction effects); whoever adds one needs the
   hand-off too.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_begin_turn`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/turn.py::_begin_turn`)
 
 ## Damage at 0 Hit Points (2026-08-29)
 

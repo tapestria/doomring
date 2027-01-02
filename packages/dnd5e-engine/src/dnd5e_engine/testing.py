@@ -45,13 +45,9 @@ from dnd5e_engine.combat.movement import (
 from dnd5e_engine.combat.reactions import _pop_pending_reaction, _register_pending_reaction
 from dnd5e_engine.combat.resources import _feature_activity_cost
 from dnd5e_engine.combat.saves import _sync_legendary_resistance
+from dnd5e_engine.combat.turn import _end_action
 from dnd5e_engine.events import EffectApplied
-from dnd5e_engine.orchestrator import (
-    _REGISTRY,
-    CombatHandle,
-    _end_action,
-    _reset_registry_for_tests,
-)
+from dnd5e_engine.orchestrator import _REGISTRY, CombatHandle, _reset_registry_for_tests
 from dnd5e_engine.outcome import KnockOutRecord
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
