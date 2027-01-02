@@ -21,7 +21,6 @@ import os
 import random
 import sys
 from collections.abc import Callable, Iterable
-from dataclasses import fields, is_dataclass
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -58,7 +57,10 @@ from dnd5e_engine import (
     submit_player_intent,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.testing import registry
+from dnd5e_engine.outcome import CombatOutcome
+from dnd5e_engine.testing import PrivateState, private_state
+from dnd5e_engine.types.combat import Combatant
+from dnd5e_engine.types.effects import ActiveEffect
 
 FIGHTS = 60
 #: The fights of heroes who know their trade.
@@ -436,22 +438,344 @@ async def _act(
     await submit_player_intent(handle, who, intent)
 
 
-# ── one fight ───────────────────────────────────────────────────────────────
+# ── what is left behind ─────────────────────────────────────────────────────
+
+#: The kinds of origin that end in the creature an effect comes from.
+ORIGINS_OF_A_CREATURE = ("cast", "grapple", "action")
 
 
-def _plain(value: Any) -> Any:
+def _json(value: Any) -> Any:
     """``value`` as JSON takes it, a set in an order of its own."""
     if isinstance(value, BaseModel):
-        return _plain(dict(value))
-    if is_dataclass(value):
-        return {field.name: _plain(getattr(value, field.name)) for field in fields(value)}
+        return _json(value.model_dump(mode="json"))
     if isinstance(value, dict):
-        return {str(key): _plain(entry) for key, entry in value.items()}
+        return {str(key): _json(entry) for key, entry in value.items()}
     if isinstance(value, set | frozenset):
         return sorted(map(str, value))
     if isinstance(value, list | tuple):
-        return [_plain(entry) for entry in value]
+        return [_json(entry) for entry in value]
     return value if value is None or isinstance(value, bool | int | float) else str(value)
+
+
+def _tidy(value: Any) -> Any:
+    """``value`` without what is None, false or empty, so that a value that nobody has and a
+    field that is gone look alike. Zero stays."""
+    if isinstance(value, dict):
+        kept = ((key, _tidy(entry)) for key, entry in value.items())
+        return {
+            key: entry
+            for key, entry in kept
+            if not (entry is None or entry is False or entry in ("", [], {}))
+        }
+    if isinstance(value, list):
+        return [_tidy(entry) for entry in value]
+    return value
+
+
+def _caster(origin: str) -> str | None:
+    parts = origin.split(":", 2)
+    return parts[2] if len(parts) == 3 and parts[0] in ORIGINS_OF_A_CREATURE else None
+
+
+def _effect(effect: ActiveEffect) -> dict[str, Any]:
+    source = effect.source
+    return {
+        "id": effect.id,
+        "name": effect.name,
+        "source": {"kind": source.kind, "id": source.id} if source else None,
+        "caster": _caster(effect.origin),
+        "target": effect.target_id,
+        "rounds": effect.duration.rounds,
+        "changes": [
+            {"key": c.key, "mode": c.mode, "value": c.value, "priority": c.priority}
+            for c in effect.changes
+        ],
+        "statuses": sorted(effect.statuses),
+        "flags": _json(effect.flags),
+    }
+
+
+def _creature(view: LiveCombatView, private: PrivateState, c: Combatant) -> dict[str, Any]:
+    who = c.entity_id
+    uses = view.monster_action_uses_by_entity.get(who, {})
+    form = view.transformations.get(who)
+    summon = view.summons.get(who)
+    saves = c.death_saves
+    return {
+        "id": who,
+        "side": "party"
+        if who in view.party_ids
+        else "encounter"
+        if who in view.encounter_ids
+        else "summon",
+        "initiative": c.initiative,
+        "life": {
+            "hp": c.hp_current,
+            "hp_max": c.hp_max,
+            "temp_hp": c.temp_hp,
+            "alive": c.is_alive,
+            "knocked_out": who in view.knocked_out_ids,
+            "fled": c.has_fled,
+            "death_successes": saves.get("successes"),
+            "death_failures": saves.get("failures"),
+            "stable": saves.get("is_stable"),
+        },
+        "defence": {
+            "ac": c.ac,
+            "ac_on_top": c.ac_on_top,
+            "resistances": sorted(c.damage_resistances),
+            "immunities": sorted(c.damage_immunities),
+            "vulnerabilities": sorted(c.damage_vulnerabilities),
+            "condition_immunities": sorted(c.condition_immunities),
+        },
+        "place": {
+            "cell": view.actor_zone.get(who),
+            "speed": c.base_speed,
+            "movement_left": c.movement_remaining,
+            "climb": c.movement_modes.climb,
+            "swim": c.movement_modes.swim,
+            "fly": c.movement_modes.fly,
+            "burrow": c.movement_modes.burrow,
+        },
+        "conditions": sorted(
+            (
+                {
+                    "name": a.condition,
+                    "from": a.source_entity_id,
+                    "effect": a.source_effect_id,
+                    "rounds": a.duration_rounds,
+                    "dc": a.save_dc,
+                    "level": a.exhaustion_level if a.condition == "exhaustion" else None,
+                }
+                for a in c.conditions
+            ),
+            key=json.dumps,
+        ),
+        "condition_sources": view.condition_sources_by_entity.get(who),
+        "effects": [_effect(e) for e in private.active_effects.get(who, ())],
+        "concentration": {
+            "held": sorted(
+                [target, effect, origin.split(":")[1] if ":" in origin else origin]
+                for target, effect, origin in view.concentration_chain.get(who, ())
+            ),
+            "rounds": private.concentration_rounds.get(who),
+        },
+        "turn": {
+            "action": c.action_available,
+            "bonus_action": c.bonus_action_available,
+            "reaction": c.reaction_available,
+            "attacks_left": c.attacks_remaining,
+            "extra_actions": c.extra_actions_remaining,
+            "action_surge_used": c.action_surge_used_this_turn,
+            "disengaging": c.disengaging_this_turn,
+            "sneak_attack_spent": c.sneak_attack_spent_this_turn,
+            "strike_spent": c.strike_spent_this_turn,
+            "steady_aim": c.steady_aim,
+            "speed_held": c.speed_held,
+            "reckless": c.reckless,
+            "frenzy_ready": c.frenzy_ready,
+            "brutal_strike_used": c.brutal_strike_used_this_turn,
+            "cast_leveled_spell": c.cast_leveled_spell_this_turn,
+            "quickened": c.quickened_this_turn,
+            "spent_slot": c.spent_slot_this_turn,
+            "stunning_strike_used": c.stunning_strike_used_this_turn,
+            "savage_attacker_spent": c.savage_attacker_spent_this_turn,
+            "attack_action_engaged": c.attack_action_engaged,
+            "light_weapon_swung": c.light_weapon_swing_slug,
+            "offhand_attack_spent": c.offhand_attack_spent,
+            "dodging": c.dodging,
+            "hide_attempted": c.hide_attempted_this_turn,
+            "loading_weapon_fired": c.loading_weapon_fired_this_turn,
+            "cleave_spent": c.cleave_spent_this_turn,
+            "flurry_strikes": c.flurry_strikes_remaining,
+            "open_hand_on": c.open_hand_on,
+            "attacks_replaced": sorted(private.attacks_replaced.get(who, ())),
+        },
+        "until_later": {
+            "speed_halved_by": c.speed_halved_by,
+            "open_to_attack_by": c.open_to_attack_by,
+            "lit_by_guiding_bolt": c.lit_by_guiding_bolt,
+            "sundered_by": sorted(c.sundered_by),
+            "holds_opportunity_attacks": c.holds_opportunity_attacks,
+        },
+        "resources": {
+            "slots": _json(view.spell_slots_by_entity.get(who)),
+            "pact_slots": _json(view.pact_slots_by_entity.get(who)),
+            "counters": _json(view.custom_counters_by_entity.get(who)),
+            "recharge_spent": sorted(slug for slug, use in uses.items() if use.recharge_spent),
+            "daily_uses": {slug: dict(use.uses_remaining) for slug, use in sorted(uses.items())},
+            "legendary_actions": view.legendary_actions_by_entity.get(who),
+            "legendary_resistances": view.legendary_resistances_by_entity.get(who),
+            "legendary_resistance_armed": private.legendary_resistance_armed.get(who) or None,
+        },
+        "gear": {
+            "equipment": list(c.equipment),
+            "armor": c.worn_armor,
+            "shield": c.shield_equipped,
+            "imbued": view.sacred_weapons.get(who),
+        },
+        "given": {
+            "helped_against_by": list(private.help_grants.get(who, ())),
+            "vex": dict(private.vex_grants.get(who, {})),
+            "studied": dict(private.study_grants.get(who, {})),
+            "sapped_by": private.sap_marks.get(who),
+            "slowed_by": sorted(private.slow_marks.get(who, ())),
+            "hidden": who in private.hidden,
+            "readied": [
+                {"trigger": r.trigger, "spell": r.spell_id, "slot": r.slot_level}
+                for r in private.readied
+                if r.owner_id == who
+            ],
+        },
+        "forms_and_bonds": {
+            "abilities": [
+                c.strength,
+                c.dexterity,
+                c.constitution,
+                c.intelligence,
+                c.wisdom,
+                c.charisma,
+            ],
+            "form": {
+                "of": form.form_slug,
+                "source": form.source,
+                "effect": form.effect_id,
+                "caster": _caster(form.origin),
+            }
+            if form
+            else None,
+            "summon": {
+                "owner": summon.owner_id,
+                "spell": summon.spell_id,
+                "stat_block": summon.stat_block_slug,
+                "slot": summon.slot_level,
+            }
+            if summon
+            else None,
+            "raging": who in view.raging_ids,
+            "rage_extended": who in private.rage_extended,
+            "turned_by": view.turned_by_entity.get(who),
+            "ways_out": [
+                {
+                    "spell": way.spell_id,
+                    "ability": way.ability,
+                    "skill": way.skill,
+                    "dc": way.dc,
+                    "by_itself": way.by_itself,
+                    "by_others": way.by_others,
+                }
+                for way in view.ways_out_by_entity.get(who, ())
+            ],
+            "marks_to_move": sorted(view.marks_to_move.get(who, ())),
+            "marks_to_move_later": sorted(view.marks_to_move_later.get(who, ())),
+        },
+    }
+
+
+def _fight(view: LiveCombatView, private: PrivateState) -> dict[str, Any]:
+    at = view.current_turn_index
+    return {
+        "round": view.round_number,
+        "turn_of": view.initiative[at].entity_id if 0 <= at < len(view.initiative) else None,
+        "ended": view.ended,
+        "constructs": [
+            {
+                "id": one.construct_id,
+                "owner": one.owner_id,
+                "spell": one.spell_id,
+                "cell": one.zone_id,
+                "slot": one.slot_level,
+            }
+            for one in view.constructs.values()
+        ],
+        "emanations": [
+            {
+                "owner": one.owner_id,
+                "spell": one.spell_id,
+                "slot": one.slot_level,
+                "size": one.size_ft,
+                "halves_speed": one.halves_speed,
+                "cells": list(one.cells),
+                "affected": sorted(one.affected_ids),
+                "spared": sorted(one.spared_ids),
+            }
+            for one in view.emanations.values()
+        ],
+        "grounds": [
+            {
+                "owner": one.owner_id,
+                "spell": one.spell_id,
+                "slot": one.slot_level,
+                "shape": one.shape,
+                "size": one.size_ft,
+                "origin": one.origin,
+                "cells": list(one.cells),
+                "difficult": one.difficult,
+                "inside": sorted(one.inside_ids),
+            }
+            for one in view.grounds
+        ],
+        "repeated_saves": sorted(
+            (
+                {
+                    "target": target,
+                    "effect": effect,
+                    "caster": _caster(origin),
+                    "saves": [
+                        {
+                            "dc": spec.get("dc"),
+                            "ability": spec.get("ability"),
+                            "slot": spec.get("slot_level"),
+                            "successes": spec.get("successes"),
+                            "failures": spec.get("failures"),
+                        }
+                        for spec in specs
+                    ],
+                }
+                for (target, effect, origin), specs in private.repeat_saves.items()
+            ),
+            key=json.dumps,
+        ),
+        "fell_this_turn": sorted(private.fell_this_turn),
+        "movement_withheld": private.movement_withheld,
+        "movement_overrun": private.movement_overrun,
+        "dashes": private.dashes_this_turn,
+        "reaction_ends": {
+            owner: [[target, effect, _caster(origin)] for target, effect, origin in ends]
+            for owner, ends in sorted(private.reaction_ends.items())
+        },
+        "expended": _json(dict(private.expended_resources)),
+        "deaths": [_json(record) for record in view.deaths],
+        "knock_outs": [_json(record) for record in private.knock_outs],
+    }
+
+
+def read_state(handle: CombatHandle) -> str:
+    """Where the fight of ``handle`` stands: every value that can change how it goes on, each
+    named here and read here, so that an engine that keeps a fact elsewhere keeps the hash."""
+    view, private = get_live(handle), private_state(handle)
+    state = {
+        "creatures": [_creature(view, private, c) for c in view.initiative],
+        "fight": _fight(view, private),
+    }
+    return json.dumps(_tidy(state), sort_keys=True)
+
+
+def _outcome(outcome: CombatOutcome) -> str:
+    told = {
+        "ended_reason": outcome.ended_reason,
+        "deaths": [_json(record) for record in outcome.deaths],
+        "knock_outs": [_json(record) for record in outcome.knock_outs],
+        "residual_hp": _json(outcome.residual_hp),
+        "residual_temp_hp": _json(outcome.residual_temp_hp),
+        "loot": [_json(drop) for drop in outcome.loot_drops],
+        "xp": _json(outcome.xp_awarded),
+        "expended": _json(outcome.expended_resources),
+    }
+    return json.dumps(_tidy(told), sort_keys=True)
+
+
+# ── one fight ───────────────────────────────────────────────────────────────
 
 
 async def play(
@@ -481,6 +805,7 @@ async def play(
     )
     handle, heroes = started.handle, {hero.entity_id: hero for hero in party}
     events: list[str] = []
+    state: list[str] = []
     for _ in range(MOST_ACTS):
         try:
             await _act(handle, dice, heroes, trained)
@@ -488,6 +813,7 @@ async def play(
             events.append(f"refused: {exc.reason} {exc.detail}")
         events += [event.model_dump_json() for event in drain_pending_events(handle)]
         handle = between(handle)
+        state.append(read_state(handle))
         view = get_live(handle)
         standing = {who for who, hp in view.tracked_hp.items() if hp > 0} - view.knocked_out_ids
         if not standing & view.encounter_ids:
@@ -495,11 +821,10 @@ async def play(
         # A party that is down goes on with its Death Saving Throws for a while.
         if not standing & view.party_ids and dice.random() < 0.1:
             break
-    state = [json.dumps(_plain(get_live(handle)))]
-    rolled = [repr(registry[handle.handle_id].rng.getstate())]
+    rolled = [repr(private_state(handle).rng_state)]
     ended = await end_combat(handle)
     events += [event.model_dump_json() for event in ended.events]
-    state.append(json.dumps(_plain(ended.outcome) | {"handle_id": ""}))
+    state.append(_outcome(ended.outcome))
     return {"events": events, "state": state, "dice": rolled}
 
 
