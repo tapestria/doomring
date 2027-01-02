@@ -9031,18 +9031,14 @@ def _slotless_cast_available(
 def _has_prepared(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level: int) -> bool:
     """Whether ``caster``'s own spellcasting may cast ``spell`` at ``slot_level``: always
     without ``PartyMemberSpec.spells_prepared``; else a cantrip or a listed spell
-    (``can_cast_prepared``), or one that needs no entry. A spell named in
-    ``slotless_casts`` needs none with a slot either, its free use spent or not (SRD 5.2
-    Magic Initiate: "You always have that spell prepared ... You can also cast the spell
-    using any spell slots you have"). At will, or to move a Hex or Hunter's Mark already
-    cast (``_marks_to_move``), only the cast without a slot needs none."""
+    (``can_cast_prepared``), or a cast that takes no slot (``_slotless_cast_available``).
+    With a slot even a spell in ``slotless_casts`` must be listed: SRD 5.2 Gift of the
+    Depths gives one cast "without expending a spell slot" and prepares nothing."""
     prepared = live.spells_prepared_by_entity.get(caster.entity_id)
-    if prepared is None or can_cast_prepared(spell, prepared):
-        return True
-    if spell.slug in caster.slotless_casts:
-        return True
-    return slot_level == spell.level and (
-        spell.slug in caster.at_will_casts or spell.slug in _marks_to_move(live, caster.entity_id)
+    return (
+        prepared is None
+        or can_cast_prepared(spell, prepared)
+        or _slotless_cast_available(live, caster, spell, slot_level)
     )
 
 
@@ -10967,8 +10963,9 @@ async def _resolve_player_intent(
     # with nothing to roll (``_no_attack_failure``) or with a bonus that cannot be
     # read (``_unreadable_bonus_failure``) -> a cast or item use whose
     # formulas cannot be evaluated (``_unresolvable_formula_failure``) -> a cast
-    # nothing can pay for, or a Ritual (``_uncastable_failure``) -> more named
-    # creatures than a counted spell affects (``_over_count_targets_failure``).
+    # nothing can pay for, a Ritual, or an unprepared cast or readied spell
+    # (``_uncastable_failure``) -> more named creatures than a counted spell
+    # affects (``_over_count_targets_failure``).
     # The first gate whose failure-builder returns a non-``None`` event wins; that
     # event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (

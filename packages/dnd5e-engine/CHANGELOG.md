@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a host that keeps them apart from `spells_known`. `None`, the default, changes nothing.
   With a list, `cast_spell` and `ready` of a spell of level 1+ that is not in it are refused
   `CastFailed(reason="spell_not_prepared")` with nothing spent, and Reactions and spells that
-  follow a hit are offered from it. Cantrips, items, `at_will_casts` and `slotless_casts` need
-  no entry. `LiveCombatView.spells_prepared_by_entity` holds the lists.
+  follow a hit are offered from it. Cantrips, items, and the casts without a slot of
+  `at_will_casts` and `slotless_casts` need no entry. `LiveCombatView.spells_prepared_by_entity`
+  holds the lists.
 - `prepared_spell_limit(class_slug, level, *, loader)`: the class table's Prepared Spells.
 - `spellcasting.can_cast_prepared(spell, prepared)`.
 

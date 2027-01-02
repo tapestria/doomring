@@ -79,10 +79,10 @@ class PartyMemberSpec(BaseModel):
     # own spellcasting; cantrips need no entry. ``None`` (the default) means the host
     # keeps one list, ``spells_known``, and the engine refuses no cast for it. With a
     # list, even an empty one, ``cast_spell``, ``ready`` and the Reaction offers take
-    # only these (``CastFailed(reason="spell_not_prepared")``); items, ``at_will_casts``
-    # and ``slotless_casts`` need no entry. The host puts in it what a class, subclass,
-    # species or feat always prepares, which doesn't count toward
-    # ``prepared_spell_limit``. The engine doesn't check the limit.
+    # only these (``CastFailed(reason="spell_not_prepared")``); items and the
+    # casts without a slot of ``at_will_casts`` and ``slotless_casts`` need no entry. The
+    # host puts in it what a class, subclass, species or feat always prepares, which
+    # doesn't count toward ``prepared_spell_limit``. The engine doesn't check the limit.
     spells_prepared: list[str] | None = None
     # SRD 5.2 Magic Initiate: "Intelligence, Wisdom, or Charisma is your
     # spellcasting ability for this feat's spells". A spell slug → the ability

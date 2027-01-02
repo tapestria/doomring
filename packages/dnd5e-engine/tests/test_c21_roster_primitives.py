@@ -53,6 +53,7 @@ PURGED = (
     "spell_slots_by_entity",
     "pact_slots_by_entity",
     "spells_known_by_entity",
+    "spells_prepared_by_entity",
     "custom_counters_by_entity",
     "concentration_chain",
     "concentration_rounds_remaining",
@@ -233,6 +234,7 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     live.spell_slots_by_entity[NEW] = {1: 1}
     live.pact_slots_by_entity[NEW] = {1: 1}
     live.spells_known_by_entity[NEW] = ["bless"]
+    live.spells_prepared_by_entity[NEW] = ["bless"]
     live.custom_counters_by_entity[NEW] = {"feature": {"uses": 1}}
     live.concentration_chain[NEW] = [("mon:a", "effect:x", f"cast:x:{NEW}")]
     live.concentration_chain[HERO] = [bless_on_new]  # another caster's, on it: kept

@@ -259,7 +259,9 @@ itself: see [Narrating an effect's life](effects.md#narrating-an-effects-life).
   item's activity the loaded dataset does not hold, or names none, is refused
   `CastFailed(reason="unknown_content")`. One with no slot to pay for it, a slot
   level below the spell's own, a Ritual, or more targets than the spell affects
-  is refused `no_slot`, `ritual_in_combat` or `target_invalid`. An `"attack"`
+  is refused `no_slot`, `ritual_in_combat` or `target_invalid`, and one not in
+  the caster's `spells_prepared`, where the host gives that list,
+  `spell_not_prepared`. An `"attack"`
   with nothing to roll is refused `AttackFailed(reason="no_attack")`: it names no
   weapon, an unknown one, or a magic weapon the data states no damage for (an
   Unarmed Strike is `weapon_id="unarmed-strike"`, and a creature with a stat

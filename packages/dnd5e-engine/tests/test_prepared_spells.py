@@ -1,6 +1,6 @@
 """SRD 5.2 Preparing Spells: "Before you can cast a spell, you must have the spell prepared
-in your mind or have access to the spell from a magic item"; "You always have at least one
-cantrip" needs no preparing. The class table says how many spells of level 1+ a caster
+in your mind or have access to the spell from a magic item"; "If you have a list of level 1+
+spells you prepare", so a cantrip is on no list. The class table says how many a caster
 prepares, and Multiclassing: "You determine what spells you can prepare for each class
 individually".
 """
@@ -32,6 +32,7 @@ from dnd5e_engine.events import (
     TurnEnded,
 )
 from dnd5e_engine.orchestrator import _get_live, _LiveCombat
+from dnd5e_engine.rest import SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
 from dnd5e_engine.spellcasting import can_cast_prepared
@@ -157,10 +158,29 @@ def test_an_item_casts_its_spell_unprepared() -> None:
     assert events(live, DamageApplied) != []
 
 
-def test_a_slotless_spell_is_always_prepared() -> None:
-    # SRD 5.2 Magic Initiate: "You always have that spell prepared ... You can also cast
-    # the spell using any spell slots you have."
-    handle, live = _hero(spells_prepared=[], slotless_casts=("magic-missile",))
+def test_a_slotless_spell_is_free_of_the_list_only_without_a_slot() -> None:
+    # SRD 5.2 Gift of the Depths: "You can also cast Water Breathing once without expending a
+    # spell slot." It prepares nothing.
+    warlock = pc(
+        class_slug="warlock",
+        character_level=5,
+        pact_slots={3: 2},
+        spells_prepared=[],
+        slotless_casts=("water-breathing",),
+    )
+    handle, live = start([warlock], seed=1)
+    _cast(handle, "water-breathing", target_id=HERO)
+    assert _cast_ids(live) == ["water-breathing"]
+    monster_turn(handle)
+    _cast(handle, "water-breathing", target_id=HERO)
+    assert _refusals(live) == ["spell_not_prepared"]
+    assert live.pact_slots_by_entity[HERO] == {3: 2}
+
+
+def test_a_slotless_spell_that_is_prepared_is_cast_with_slots_too() -> None:
+    # SRD 5.2 Magic Initiate: "You always have that spell prepared", which
+    # ``build_party_member`` puts in the list.
+    handle, live = _hero(spells_prepared=["magic-missile"], slotless_casts=("magic-missile",))
     _cast(handle, "magic-missile")
     assert live.spell_slots_by_entity[HERO] == {1: 4, 2: 3}
     monster_turn(handle)
@@ -231,6 +251,19 @@ def test_a_prepared_reaction_need_not_be_in_the_known_list() -> None:
     assert [offer.spell_id for offer in offers] == ["shield"]
 
 
+@pytest.mark.parametrize(("spent", "offered"), [(0, [None]), (1, [])])
+def test_an_unprepared_slotless_reaction_is_offered_only_without_a_slot(
+    spent: int, offered: list[int | None]
+) -> None:
+    wizard = _wizard(
+        spells_prepared=[],
+        slotless_casts=("shield",),
+        custom_counters={f"{SLOTLESS_CAST_COUNTER_PREFIX}shield": {"spent": spent}},
+    )
+    offers, _, _ = _fight("wolf", 11, wizard=wizard)
+    assert [offer.slot_level for offer in offers] == offered
+
+
 def _counterspell_offers(prepared: list[str]) -> list[ReactionOffer]:
     offers: list[ReactionOffer] = []
 
@@ -255,13 +288,22 @@ def test_counterspell_is_offered_only_when_prepared() -> None:
     assert _counterspell_offers([]) == []
 
 
-@pytest.mark.parametrize(("prepared", "follows"), [(["divine-smite"], True), ([], False)])
-def test_a_smite_keeps_the_turn_only_when_prepared(prepared: list[str], follows: bool) -> None:
+@pytest.mark.parametrize(
+    ("known", "prepared", "follows"),
+    [
+        (["divine-smite"], ["divine-smite"], True),
+        ([], ["divine-smite"], True),
+        (["divine-smite"], [], False),
+    ],
+)
+def test_a_smite_keeps_the_turn_only_when_prepared(
+    known: list[str], prepared: list[str], follows: bool
+) -> None:
     paladin = pc(
         class_slug="paladin",
         strength=16,
         spell_slots={1: 2},
-        spells_known=["divine-smite"],
+        spells_known=known,
         spells_prepared=prepared,
     )
     handle, live = start([paladin], seed=1)
