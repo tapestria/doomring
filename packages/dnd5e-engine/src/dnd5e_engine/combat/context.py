@@ -5,13 +5,21 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Final
 
-from dnd5e_engine.activities.conjuration import UNSUMMONED_ROLL_DATA
+from dnd5e_srd_data.schema.item import Weapon
+
+from dnd5e_engine.activities.actor_stats import ability_modifier_of
+from dnd5e_engine.activities.conjuration import UNSUMMONED_ROLL_DATA, enchant_weapon
+from dnd5e_engine.combat.aiming import _martial_arts_active
 from dnd5e_engine.combat.effect_projection import _on_hit_extra_damage, _shown_up_by, _what_wards
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.names import _HUNTERS_MARK
 from dnd5e_engine.combat.roster import (
+    _class_levels,
     _current_stat_block_slug,
     _dodge_benefit_active,
+    _imbued_with,
+    _is_proficient_with_weapon,
+    _scale_values_of,
     _stat_block_magnitudes_of,
 )
 from dnd5e_engine.combat.targeting import (
@@ -19,10 +27,13 @@ from dnd5e_engine.combat.targeting import (
     _combatant_can_see,
     _condition_source_entity,
     _fear_source_in_sight,
+    _grappled_by_map,
     _hostile_adjacent_to_attacker,
     _invisibility_pierced_maps,
     _marked_by,
     _pack_tactics_map,
+    _sneak_ally_adjacent_map,
+    _target_beyond_normal_range_map,
     _target_cover_map,
     _target_distance_map,
     _target_help_advantage_map,
@@ -155,3 +166,90 @@ _NO_SPELL: Final[Mapping[str, Any]] = {
     "source_passive_effects": [],
     "spell_book": {},
 }
+
+
+def _enchanted_weapon(
+    live: _LiveCombat, attacker: Combatant, weapon: Weapon | None
+) -> Weapon | None:
+    """``weapon`` with the attacker's live enchantments applied (the weapon
+    itself when none names it); ``None`` for a weapon-less intent."""
+    if weapon is None:
+        return None
+    return enchant_weapon(weapon, live.active_effects.get(attacker.entity_id, ()))
+
+
+def _weapon_enchantment_to_hit(
+    attacker: Combatant, base: Weapon | None, enchanted: Weapon | None
+) -> int:
+    """The enchantment's to-hit a host-pinned ``attack_bonus`` would drop:
+    ``_attack_bonus`` returns a pinned value verbatim, before the weapon's
+    ``magical_bonus``, so the delta rides on top of the pin (as Archery does).
+    0 for an unpinned attacker, whose ``magical_bonus`` already counts."""
+    if attacker.attack_bonus is None or base is None or enchanted is None:
+        return 0
+    return enchanted.magical_bonus - base.magical_bonus
+
+
+def _sacred_to_hit(live: _LiveCombat, attacker: Combatant, weapon: Weapon | None) -> int:
+    """ "You add your Charisma modifier to attack rolls you make with that weapon
+    (minimum bonus of +1)"."""
+    if not _imbued_with(live, attacker.entity_id, weapon):
+        return 0
+    return max(1, ability_modifier_of(attacker, "cha"))
+
+
+def _pc_attack_context_kwargs(
+    live: _LiveCombat,
+    current: Combatant,
+    geometry_targets: list[Combatant],
+    *,
+    base_weapon: Weapon | None,
+    weapon: Weapon | None,
+    payload: dict[str, Any],
+    cover_origin: str | None = None,
+) -> dict[str, Any]:
+    """The ``build_activity_context`` keyword block a character's resolution
+    shares between its on-turn intent (``_resolve_player_intent``) and its
+    opportunity attack (``_resolve_opportunity_attack``):
+    ``_attacker_context_kwargs`` and every argument that depends on what only a
+    character has or on the weapon it swings (``base_weapon`` as fetched,
+    ``weapon`` with its enchantments), never on the intent. ``cover_origin`` is an
+    area's point of origin, ``None`` for the attacker's own cell."""
+    return _attacker_context_kwargs(
+        live, current, geometry_targets, payload, origin_cell=cover_origin
+    ) | {
+        # The caster's ScaleValue magnitudes + class levels, pre-resolved at
+        # the seam (loader access here): ``@scale.*`` /
+        # ``@classes.<class>.levels`` formula tokens read these carriers.
+        "scale_values": _scale_values_of(current),
+        "class_levels": _class_levels(current),
+        # SRD 5.2 Martial Arts: PRE-RESOLVED (armor/Shield + the granted
+        # feature) — ``attack.py`` still gates per swing on the weapon being
+        # unarmed or a Monk weapon.
+        "martial_arts": _martial_arts_active(current),
+        # SRD §Advantage / §Sneak Attack — the caster's own active effects
+        # (attacker-side advantage flags) plus the two Sneak Attack sidecars:
+        # the per-turn "spent" gate rebuilt from the live Combatant flag, and
+        # the per-target ally-adjacent predicate (a spatial read owned here,
+        # not in the pure resolver).
+        "active_effects": tuple(live.active_effects.get(current.entity_id, [])),
+        "sneak_attack_spent": {current.entity_id: current.sneak_attack_spent_this_turn},
+        "sneak_attack_ally_adjacent": _sneak_ally_adjacent_map(live, current, geometry_targets),
+        # SRD 5.2 Savage Attacker: the per-turn use, rebuilt from the live
+        # Combatant flag (``_record_savage_attacker_spent`` writes it back).
+        "savage_attacker_spent": {current.entity_id: current.savage_attacker_spent_this_turn},
+        # SRD 5.2 Grappler: which targets this attacker grapples.
+        "target_grappled_by_attacker": _grappled_by_map(live, current, geometry_targets),
+        # SRD 5.2 §Weapon Proficiency (C15) — real gate: proficient iff
+        # ``current.weapon_proficiencies`` is the unset sentinel (host never
+        # opted in) or the weapon's category/slug is listed; ``True`` for a
+        # ``None`` weapon.
+        "is_proficient_attack": _is_proficient_with_weapon(current, weapon),
+        # SRD 5.2 §Range — per-target "beyond normal range" flag
+        # folded into attack disadvantage (attack.py, "range:long").
+        "target_beyond_normal_range": _target_beyond_normal_range_map(
+            live, current.entity_id, weapon, geometry_targets
+        ),
+        "weapon_enchantment_to_hit": _weapon_enchantment_to_hit(current, base_weapon, weapon)
+        + _sacred_to_hit(live, current, weapon),
+    }

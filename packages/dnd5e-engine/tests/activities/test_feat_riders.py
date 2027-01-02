@@ -4,7 +4,7 @@ SRD 5.2 Savage Attacker: "Once per turn when you hit a target with a weapon,
 you can roll the weapon's damage dice twice and use either roll against the
 target." Grappler: "You have Advantage on attack rolls against a creature
 Grappled by you." These pin the resolver halves against scripted dice;
-``orchestrator.py`` projects the per-turn use and who grapples whom.
+``combat/context.py`` projects the per-turn use and who grapples whom.
 """
 
 from __future__ import annotations

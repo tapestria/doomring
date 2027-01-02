@@ -486,7 +486,7 @@ class ActivityResolutionContext:
     # SRD 5.2 Savage Attacker: "Once per turn when you hit a target with a
     # weapon, you can roll the weapon's damage dice twice and use either roll
     # against the target." Per-ATTACKER, keyed by ``entity_id``: ``True`` once
-    # the attacker has used it this turn. ``orchestrator.py`` projects it from
+    # the attacker has used it this turn. ``combat/context.py`` projects it from
     # ``Combatant.savage_attacker_spent_this_turn``; ``attack.py`` sets the
     # attacker's entry when it rolls the second time (dict mutation on the
     # frozen dataclass, like ``mastery_procs``), so a Cleave's second hit in

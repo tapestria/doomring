@@ -731,7 +731,7 @@ def _attack_roll_sources(
         causes.append("Pack Tactics")
     # SRD 5.2 Grappler: "You have Advantage on attack rolls against a creature
     # Grappled by you." Who grapples the target is PRE-RESOLVED in
-    # ``orchestrator.py`` (``target_grappled_by_attacker``); the feat gates it
+    # ``combat/context.py`` (``target_grappled_by_attacker``); the feat gates it
     # here.
     # Reuses the SAME "trait" token (the ``AdvantageSource`` Literal is closed).
     if _GRAPPLER in ctx.caster.feats and ctx.target_grappled_by_attacker.get(target.entity_id):

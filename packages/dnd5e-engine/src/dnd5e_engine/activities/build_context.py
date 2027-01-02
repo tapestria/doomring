@@ -662,7 +662,7 @@ def build_activity_context(
         sneak_attack_spent=sneak_attack_spent or {},
         sneak_attack_ally_adjacent=sneak_attack_ally_adjacent or {},
         # SRD 5.2 Savage Attacker: the per-turn use, projected by
-        # ``orchestrator.py`` and written back by ``attack.py``.
+        # ``combat/context.py`` and written back by ``attack.py``.
         savage_attacker_spent=savage_attacker_spent or {},
         check_modifiers=_check_modifier_sidecar(check_modifiers),
         source_passive_effects=source_passive_effects,
