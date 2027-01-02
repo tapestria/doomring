@@ -83,7 +83,9 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     ``ctx.check_modifiers``. ``succeeded`` is ``total >= dc`` (or ``None`` when
     there is no DC). The activity's effect riders then fire on that actor.
     """
-    dc = _resolve_dc(activity, ctx)
+    # ``None`` for an informational check that states none. An ability code is the
+    # DC to detach a Cloaker (SRD 5.2: 14, from its STR +3 and PB +3).
+    dc = stated_dc(activity.check.dc, ctx, field="check.dc")
     skill, ability = _resolve_skill_ability(activity)
     actor = ctx.targets[0] if ctx.targets and not ctx.caster_checks else ctx.caster
 
@@ -118,16 +120,6 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
             return
         actor = ctx.targets[0]
     apply_activity_effects(activity, ctx, actor, save_succeeded=None, cast_level=cast_level)
-
-
-# ── DC resolution ─────────────────────────────────────────────────────────────
-
-
-def _resolve_dc(activity: CheckActivity, ctx: ActivityResolutionContext) -> int | None:
-    """The check's DC, as ``formula.stated_dc`` reads it, or ``None`` for an
-    informational check that states none. An ability code is the DC to detach a
-    Cloaker (SRD 5.2: 14, from its STR +3 and PB +3)."""
-    return stated_dc(activity.check.dc, ctx, field="check.dc")
 
 
 def _resolve_skill_ability(activity: CheckActivity) -> tuple[str | None, Ability]:

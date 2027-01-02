@@ -5,7 +5,6 @@
   "activities.attack._passive_to_hit_expr": 1,
   "activities.attack._roll_base_weapon_damage": 1,
   "activities.attack._stat_block_damage_parts": 1,
-  "activities.check._resolve_dc": 1,
   "activities.check._resolve_skill_ability": 1,
   "activities.save._governing_ability": 1,
   "activities.save._resolve_dc": 1,

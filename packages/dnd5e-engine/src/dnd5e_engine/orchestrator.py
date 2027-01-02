@@ -65,6 +65,7 @@ from collections import Counter, deque
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, Final, Literal, cast
 
 from dnd5e_srd_data.schema.common import (
@@ -296,7 +297,6 @@ from dnd5e_engine.combat.monster_planning import (
     _monster_is_fleeing,
     _MonsterPart,
     _parts_of,
-    _reaches,
     _refuse_act,
     _scratch_context_args,
     _select_monster_targets,
@@ -316,7 +316,6 @@ from dnd5e_engine.combat.roster import (
     _attuned_to,
     _clamp_movement_budget,
     _class_levels,
-    _condition_names,
     _current_actor,
     _current_stat_block_slug,
     _dashed_movement,
@@ -452,6 +451,7 @@ from dnd5e_engine.rules.character import (
 from dnd5e_engine.rules.conditions import (
     AUTO_FAIL_STR_DEX,
     Condition,
+    active_condition_names,
     conditions_block_actions,
     d20_test_penalty,
     is_condition_active,
@@ -1237,7 +1237,7 @@ def _take_walk_step(live: _LiveCombat, mover_id: str, next_cell: str) -> bool:
         return False
     _update_combatant(live, mover_id, movement_remaining=mover.movement_remaining - step_distance)
     live.actor_zone[mover_id] = next_cell
-    upright = "prone" not in _condition_names(mover)
+    upright = "prone" not in active_condition_names(mover.conditions)
     in_areas = bool(live.lasting_areas)
     _emit(
         live,
@@ -1340,7 +1340,7 @@ def _apply_monster_flee_stance(
     if not (current.is_alive and current.hp_current > 0):
         return current
     fleeing = _monster_is_fleeing(current) and not conditions_block_actions(
-        _condition_names(current)
+        active_condition_names(current.conditions)
     )
     if fleeing:
         start = live.actor_zone.get(current.entity_id)
@@ -1353,7 +1353,7 @@ def _apply_monster_flee_stance(
             not tried
             and _still_acting(live, current.entity_id) is not None
             and live.actor_zone.get(current.entity_id) == start
-            and any(_reaches(live, current, enemy, 5) for enemy in enemies)
+            and any(_id_reaches(live, current.entity_id, enemy.entity_id, 5) for enemy in enemies)
         )
         fleeing = not at_bay
     _update_combatant(live, current.entity_id, has_fled=fleeing)
@@ -1436,7 +1436,7 @@ def _charmed_target_violation(
     creature that charmed ``current``; ``None`` otherwise (not charmed, unknown
     charmer, other target, beneficial spell, non-targeting intent)."""
     if intent.target_id is None or not is_condition_active(
-        Condition.CHARMED, _condition_names(current)
+        Condition.CHARMED, active_condition_names(current.conditions)
     ):
         return None
     charmer = _condition_source_entity(live, current, "charmed")
@@ -1774,7 +1774,7 @@ def _eligible_legendary_actor(live: _LiveCombat, actor_id: str | None) -> Combat
             return False
         if not monster.is_alive or monster.hp_current <= 0:
             return False
-        if conditions_block_actions(_condition_names(monster)):
+        if conditions_block_actions(active_condition_names(monster.conditions)):
             return False
         if monster.legendary_actions_remaining < 1:
             return False
@@ -2775,7 +2775,7 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
     (``_condition_check_sources``)."""
     way, spell = hold
     if way.spell_id == BURNING:
-        if "prone" not in _condition_names(actor):
+        if "prone" not in active_condition_names(actor.conditions):
             _emit_condition_applied(live, actor, "prone")
         _put_out_the_flames(live, actor.entity_id)
         return
@@ -3191,7 +3191,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         for hostile in live.initiative:
             if hostile.entity_id in hider_side or not hostile.is_alive:
                 continue
-            if conditions_block_actions(_condition_names(hostile)):
+            if conditions_block_actions(active_condition_names(hostile.conditions)):
                 continue
             if _combatant_can_see(live, hostile, current):
                 raise IntentRejectedError(
@@ -3270,7 +3270,7 @@ def _stand_monster_up(live: _LiveCombat, current: Combatant, *, turned: bool = F
     the movement left as it would have crawled on all of it. Emits
     ``ConditionRemoved`` alone: the turn's one ``IntentSubmitted`` names what it
     came to. Returns ``current`` as it is now."""
-    names = _condition_names(current)
+    names = active_condition_names(current.conditions)
     speed = _effective_speed(current, live)
     if (
         "prone" not in names
@@ -3930,11 +3930,13 @@ def _fold_resolution_outcome(
     _lay_ground(live, caster, spell, actx, pre_event_count, placed_since)
 
 
-def _hook_run_end_of_turn_saves(live: _LiveCombat, actor_id: str | None) -> None:
-    """``turn_end`` hook — adapt ``_run_end_of_turn_saves`` to ``TurnHook``."""
-    if actor_id is None:
-        return
-    _run_end_of_turn_saves(live, actor_id)
+def _for_the_actor(
+    run: Callable[[_LiveCombat, str], None], live: _LiveCombat, actor_id: str | None
+) -> None:
+    """``run`` as a ``TurnHook``. A ``partial`` of this, and no closure, is what
+    ``freeze_combat`` can pickle."""
+    if actor_id is not None:
+        run(live, actor_id)
 
 
 def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
@@ -3943,7 +3945,7 @@ def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
     larger size than the other creature." Not with a swarm: "The swarm can occupy another
     creature's space and vice versa"."""
     actor = _find_combatant(live, actor_id) if actor_id is not None else None
-    if actor is None or not actor.is_alive or "prone" in _condition_names(actor):
+    if actor is None or not actor.is_alive or "prone" in active_condition_names(actor.conditions):
         return
     size = _SIZES.index(_size_of(live, actor))
     for other in live.initiative:
@@ -3956,20 +3958,6 @@ def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
         ):
             _emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
             return
-
-
-def _hook_tick_durations(live: _LiveCombat, actor_id: str | None) -> None:
-    """``turn_end`` hook — adapt ``_tick_durations_at_turn_end`` to ``TurnHook``."""
-    if actor_id is None:
-        return
-    _tick_durations_at_turn_end(live, actor_id)
-
-
-def _hook_expire_timed_effects(live: _LiveCombat, actor_id: str | None) -> None:
-    """``turn_end`` hook — adapt ``_expire_timed_effects_at_turn_end`` to ``TurnHook``."""
-    if actor_id is None:
-        return
-    _expire_timed_effects_at_turn_end(live, actor_id)
 
 
 def _hook_concentration_expiry(live: _LiveCombat, actor_id: str | None) -> None:
@@ -4088,11 +4076,17 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     ``TurnStarted``/``TurnEnded`` boundary append here rather than editing the
     advance path.
     """
-    live.lifecycle.register("turn_end", _hook_run_end_of_turn_saves, key="engine:repeat-save")
-    live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
-    live.lifecycle.register("turn_end", _hook_tick_durations, key="engine:duration-tick")
     live.lifecycle.register(
-        "turn_end", _hook_expire_timed_effects, key="engine:timed-effect-expiry"
+        "turn_end", partial(_for_the_actor, _run_end_of_turn_saves), key="engine:repeat-save"
+    )
+    live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
+    live.lifecycle.register(
+        "turn_end", partial(_for_the_actor, _tick_durations_at_turn_end), key="engine:duration-tick"
+    )
+    live.lifecycle.register(
+        "turn_end",
+        partial(_for_the_actor, _expire_timed_effects_at_turn_end),
+        key="engine:timed-effect-expiry",
     )
     live.lifecycle.register(
         "turn_end", _hook_concentration_expiry, key="engine:concentration-expiry"
@@ -5159,7 +5153,7 @@ def _bonus_unarmed_strike_open(
         actor is not None
         and actor.is_alive
         and actor.bonus_action_available
-        and not conditions_block_actions(_condition_names(actor))
+        and not conditions_block_actions(active_condition_names(actor.conditions))
         and _martial_arts_active(actor)
         and (intent.intent_type != "attack" or is_monk_weapon(weapon))
     )
@@ -6313,7 +6307,7 @@ def _validate_intent_preconditions(
     if (
         intent is not None
         and intent.intent_type not in _INCAPACITATED_ALLOWED_INTENTS
-        and conditions_block_actions(_condition_names(current))
+        and conditions_block_actions(active_condition_names(current.conditions))
     ):
         raise IntentRejectedError(
             "actor_incapacitated",
@@ -6484,7 +6478,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
             ),
         )
 
-    upright = "prone" not in _condition_names(current)
+    upright = "prone" not in active_condition_names(current.conditions)
     for next_cell in path[1:]:
         step_distance = live.topology.edge_distance(position, next_cell, slow=slow)
         if step_distance is None:  # pragma: no cover - route is legal by construction
@@ -7025,7 +7019,7 @@ def _sees_cell(live: _LiveCombat, creature: Combatant, cell: str, range_ft: int)
     return _in_range_with_los(
         live.topology, live.actor_zone[creature.entity_id], cell, range_ft
     ) and (
-        not is_condition_active(Condition.BLINDED, _condition_names(creature))
+        not is_condition_active(Condition.BLINDED, active_condition_names(creature.conditions))
         or _blindsight_reaches_zone(live, creature, cell)
     )
 
@@ -7247,7 +7241,9 @@ def _run_uncommanded_summon_turn(live: _LiveCombat, current: Combatant) -> None:
     that cannot take the Action (Incapacitated, or its Action already spent on
     a command) passes instead. It moves nowhere and draws nothing."""
     actor_id = current.entity_id
-    if current.action_available and not conditions_block_actions(_condition_names(current)):
+    if current.action_available and not conditions_block_actions(
+        active_condition_names(current.conditions)
+    ):
         _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dodge"))
         _update_combatant(live, actor_id, dodging=True)
     else:
@@ -7883,7 +7879,7 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
     hits = _last_hits(live, actor_id)
     if actor is None or not hits or not actor.bonus_action_available:
         return False
-    if not actor.is_alive or conditions_block_actions(_condition_names(actor)):
+    if not actor.is_alive or conditions_block_actions(active_condition_names(actor.conditions)):
         return False
     candidates = list(live.spells_known_by_entity.get(actor_id, ()))
     listed = live.spells_prepared_by_entity.get(actor_id)
@@ -8376,7 +8372,7 @@ def _feature_activity_failure(
     elif selected == _LAY_ON_HANDS_REMOVE_POISON:
         # ``_feature_target_failure`` already refused a missing or dead target.
         target = _find_combatant(live, intent.target_id) if intent.target_id else None
-        if target is not None and "poisoned" not in _condition_names(target):
+        if target is not None and "poisoned" not in active_condition_names(target.conditions):
             reason = "target_invalid"
     if reason is None:
         return None
@@ -10141,7 +10137,7 @@ def _can_cast_as_reaction(live: _LiveCombat, reactor: Combatant) -> bool:
         and not reactor.quickened_this_turn
         and reactor.entity_id not in live.transforms
         and _rage_effect(live, reactor.entity_id) is None
-        and not conditions_block_actions(_condition_names(reactor))
+        and not conditions_block_actions(active_condition_names(reactor.conditions))
     )
 
 
@@ -10480,7 +10476,7 @@ def _counterspelled(live: _LiveCombat, current: Combatant, spell_id: str) -> boo
     range_ft = _range_ft(counterspell.range)
 
     def _in_range(reactor: Combatant) -> bool:
-        return range_ft is None or _reaches(live, reactor, current, range_ft)
+        return range_ft is None or _id_reaches(live, reactor.entity_id, current.entity_id, range_ft)
 
     def _eligible(reactor: Combatant, pending: _PendingReaction) -> bool:
         return _readied_cast_eligible(live, reactor, pending) and _in_range(reactor)
@@ -11081,7 +11077,7 @@ async def _resolve_player_intent(
         stat_block_slug=_current_stat_block_slug(live, current.entity_id),
         target_type=aimed_at.creature_type if aimed_at is not None else None,
         thrown=aimed_at is not None
-        and not _reaches(live, current, aimed_at, current.melee_reach_ft),
+        and not _id_reaches(live, current.entity_id, aimed_at.entity_id, current.melee_reach_ft),
     )
     activities = resolved.activities
     cast_spell = resolved.cast_spell
@@ -11498,7 +11494,9 @@ def _opportunity_attackers(
             continue
         if not reactor.is_alive or reactor.hp_current <= 0 or not reactor.reaction_available:
             continue
-        if reactor.holds_opportunity_attacks or conditions_block_actions(_condition_names(reactor)):
+        if reactor.holds_opportunity_attacks or conditions_block_actions(
+            active_condition_names(reactor.conditions)
+        ):
             continue
         reactor_cell = live.actor_zone.get(reactor_id)
         if reactor_cell is None or not _steps_away(live.topology, reactor_cell, from_cell, to_cell):
@@ -11539,7 +11537,7 @@ def _walk_must_stop(live: _LiveCombat, mover_id: str, *, upright: bool = False) 
         or mover_id in live.dead_ids
         or mover.hp_current <= 0
         or _effective_speed(mover, live) == 0
-        or (upright and "prone" in _condition_names(mover))
+        or (upright and "prone" in active_condition_names(mover.conditions))
     )
 
 
@@ -11851,7 +11849,7 @@ def _still_acting(live: _LiveCombat, monster_id: str) -> Combatant | None:
     monster = _find_combatant(live, monster_id)
     if monster is None or not monster.is_alive or monster.hp_current <= 0:
         return None
-    return None if conditions_block_actions(_condition_names(monster)) else monster
+    return None if conditions_block_actions(active_condition_names(monster.conditions)) else monster
 
 
 def _walk_closer(live: _LiveCombat, monster_id: str, target_id: str, range_ft: int) -> None:
@@ -11861,7 +11859,9 @@ def _walk_closer(live: _LiveCombat, monster_id: str, target_id: str, range_ft: i
     target = _find_combatant(live, target_id)
     if monster is None or target_zone is None or target is None or target.hp_current <= 0:
         return
-    if live.actor_zone.get(monster_id) is None or _reaches(live, monster, target, range_ft):
+    if live.actor_zone.get(monster_id) is None or _id_reaches(
+        live, monster.entity_id, target.entity_id, range_ft
+    ):
         return
     # Its action is spent: no Dash.
     walker = monster.model_copy(update={"action_available": False})
@@ -11955,7 +11955,12 @@ def _heal_the_wounded(live: _LiveCombat, healer_id: str) -> None:
     hurt.sort(key=lambda c: (c.entity_id != healer_id, c.hp_current / max(1, c.hp_max)))
     for wounded in hurt:
         for action, activity, spell in casts:
-            if _reaches(live, healer, wounded, _spell_reach_ft(spell, healer, touch_ft=5) or 0):
+            if _id_reaches(
+                live,
+                healer.entity_id,
+                wounded.entity_id,
+                _spell_reach_ft(spell, healer, touch_ft=5) or 0,
+            ):
                 _cast_as_bonus_action(live, healer, wounded, action, activity, spell)
                 return
 
@@ -11978,13 +11983,17 @@ def _walk_to_help(
 ) -> Combatant | None:
     """``helper`` within ``range_ft`` of ``fallen``, walking there without a Dash if it has
     to; ``None`` when it can't get there, or an attack on the way stopped it."""
-    if not _reaches(live, helper, fallen, range_ft):
+    if not _id_reaches(live, helper.entity_id, fallen.entity_id, range_ft):
         if not _walks_into_reach(live, helper, fallen, range_ft):
             return None
         there = live.actor_zone[fallen.entity_id]
         _walk_path(live, helper.entity_id, _plan_closing_route(live, helper, there, range_ft).route)
     now = _still_acting(live, helper.entity_id)
-    return now if now is not None and _reaches(live, now, fallen, range_ft) else None
+    return (
+        now
+        if now is not None and _id_reaches(live, now.entity_id, fallen.entity_id, range_ft)
+        else None
+    )
 
 
 async def advance_monster_turn(
@@ -12110,7 +12119,7 @@ async def advance_monster_turn(
         not current.is_alive
         or current.hp_current <= 0
         # SRD 5.2 Incapacitated — the monster takes no action this turn.
-        or conditions_block_actions(_condition_names(current))
+        or conditions_block_actions(active_condition_names(current.conditions))
     )
 
     # Every living enemy, a summon included. Empty degrades to pass. SRD 5.2

@@ -12,9 +12,10 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_roll_data
-from dnd5e_engine.combat.roster import _condition_names, _feature_use_cap
+from dnd5e_engine.combat.roster import _feature_use_cap
 from dnd5e_engine.events import CastFailed, ConditionApplied, HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
+from dnd5e_engine.rules.conditions import active_condition_names
 from dnd5e_engine.rules.uses import UsesRollData
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.testing import emit, feature_activity_cost
@@ -149,7 +150,9 @@ def test_remove_poison_costs_five_points_of_the_pool(spent: int, refused: bool) 
         ["no_uses_remaining"] if refused else []
     )
     assert _counter(live, "char:paladin", "lay-on-hands") == {"spent": spent if refused else 10}
-    assert ("poisoned" in _condition_names(combatant(live, "char:ally"))) is refused
+    assert (
+        "poisoned" in active_condition_names(combatant(live, "char:ally").conditions)
+    ) is refused
 
 
 def test_remove_poison_refuses_a_creature_that_is_not_poisoned() -> None:

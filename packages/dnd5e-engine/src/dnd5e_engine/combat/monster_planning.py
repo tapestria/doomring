@@ -78,7 +78,6 @@ from dnd5e_engine.combat.event_folding import (
 from dnd5e_engine.combat.intents import IntentRejectedError
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import (
-    _condition_names,
     _current_stat_block_slug,
     _fell,
     _find_combatant,
@@ -105,7 +104,7 @@ from dnd5e_engine.combat.targeting import (
 )
 from dnd5e_engine.events import ActionOutcomeText, CastFailed, CombatEvent
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.rules.conditions import Condition, is_condition_active
+from dnd5e_engine.rules.conditions import Condition, active_condition_names, is_condition_active
 from dnd5e_engine.spell_clauses import can_affect, creature_type_of
 from dnd5e_engine.spellcasting import attack_count, cast_activities, lasting_emanation
 from dnd5e_engine.types.combat import BehaviorProfile, Combatant
@@ -375,7 +374,8 @@ def _still_aimed(
         return [
             part
             for part in parts
-            if (feet := _part_range_ft(actor, part)) is None or _reaches(live, actor, other, feet)
+            if (feet := _part_range_ft(actor, part)) is None
+            or _id_reaches(live, actor.entity_id, other.entity_id, feet)
         ]
 
     others = [(c, use) for c in _select_monster_targets(live, actor) if (use := reaching(c))]
@@ -656,7 +656,7 @@ def _plan_monster_act(
 
     @functools.cache
     def in_time(reach_ft: int | None) -> bool:
-        if reach_ft is None or _reaches(live, current, target, reach_ft):
+        if reach_ft is None or _id_reaches(live, current.entity_id, target.entity_id, reach_ft):
             return True
         if when == "here":
             return False
@@ -896,7 +896,7 @@ def _measure_uses(
             # Aura), unless a Multiattack uses it.
             and (spell is not None or any(not isinstance(a, DamageActivity) for a in activities)),
             reach_ft=reach,
-            in_reach=reach is None or _reaches(live, actor, target, reach),
+            in_reach=reach is None or _id_reaches(live, actor.entity_id, target.entity_id, reach),
             on_target=any(c.entity_id == target.entity_id for c in caught),
         )
 
@@ -940,10 +940,6 @@ def _volley(actor: Combatant, cast: CastActivity | None, spell: Spell | None) ->
         return 1
     level = _monster_cast_level(cast, spell)
     return attack_count(spell, cast_level=level, caster_level=actor.character_level) or 1
-
-
-def _reaches(live: _LiveCombat, actor: Combatant, target: Combatant, range_ft: int) -> bool:
-    return _id_reaches(live, actor.entity_id, target.entity_id, range_ft)
 
 
 def _castable(live: _LiveCombat, actor: Combatant, action: MonsterAction) -> list[_Cast]:
@@ -1074,7 +1070,7 @@ def _lacking(
     live: _LiveCombat, actor: Combatant, target: Combatant, statuses: Sequence[str]
 ) -> list[str]:
     """Those of ``statuses`` that count, which ``target`` lacks and can have from ``actor``."""
-    has = _condition_names(target)
+    has = active_condition_names(target.conditions)
     warded = _is_warded(live, target, actor)
     return [
         status
@@ -1244,7 +1240,7 @@ def _may_be_used_on(
     if asked.at_zero_hp:
         return now.is_alive and now.hp_current == 0
     return any(
-        is_condition_active(Condition(condition), _condition_names(now))
+        is_condition_active(Condition(condition), active_condition_names(now.conditions))
         and (
             not asked.from_it or actor.entity_id in _condition_source_entities(live, now, condition)
         )

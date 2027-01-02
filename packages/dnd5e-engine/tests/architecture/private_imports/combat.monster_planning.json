@@ -8,7 +8,6 @@
   "combat.event_folding._emit": 1,
   "combat.event_folding._monster_context_kwargs": 1,
   "combat.live_state._LiveCombat": 1,
-  "combat.roster._condition_names": 1,
   "combat.roster._current_stat_block_slug": 1,
   "combat.roster._fell": 1,
   "combat.roster._find_combatant": 1,

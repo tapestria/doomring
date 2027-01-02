@@ -62,7 +62,6 @@ from dnd5e_engine.combat.roster import (
     _can_take_a_reaction,
     _clamp_movement_budget,
     _class_levels,
-    _condition_names,
     _current_movement_cap,
     _current_stat_block_slug,
     _dodge_benefit_active,
@@ -156,6 +155,7 @@ from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.outcome import DeathRecord, KnockOutRecord
 from dnd5e_engine.rules.conditions import (
     Condition,
+    active_condition_names,
     d20_test_penalty,
     is_condition_active,
 )
@@ -432,7 +432,7 @@ def _impose_action_condition(
         return _hold(live, source_id, target, action, given, statuses)
     if given.condition == "prone":
         # Prone lasts until the creature stands up: no effect owns it.
-        if is_condition_active(Condition.PRONE, _condition_names(target)):
+        if is_condition_active(Condition.PRONE, active_condition_names(target.conditions)):
             return False
         return _emit_condition_applied(live, target, "prone")
     flags: dict[str, Any] = {}
@@ -799,7 +799,7 @@ def _end_grapple(live: _LiveCombat, victim_id: str, effect_id: str | None) -> No
     for condition in sorted(ended.statuses if ended is not None else {"grappled"}):
         _strip_condition_from_combatant(live, victim_id, condition)
         victim = _find_combatant(live, victim_id)
-        if victim is not None and condition not in _condition_names(victim):
+        if victim is not None and condition not in active_condition_names(victim.conditions):
             _emit(
                 live,
                 ConditionRemoved(target_id=victim_id, condition=cast(ConditionType, condition)),
@@ -1670,7 +1670,7 @@ def _knock_out(live: _LiveCombat, target_id: str, *, attacker_id: str | None) ->
     target = _find_combatant(live, target_id)
     if target is None:
         return
-    if "unconscious" not in _condition_names(target):
+    if "unconscious" not in active_condition_names(target.conditions):
         _emit(live, ConditionApplied(target_id=target_id, condition="unconscious"))
         return
     _hold_own_unconscious(live, target_id)
@@ -1766,7 +1766,7 @@ def _apply_zero_hp_to_character(
         _publish(live, death_event)
         return
     if hp_before > 0:
-        if "unconscious" not in _condition_names(target):
+        if "unconscious" not in active_condition_names(target.conditions):
             _emit(live, Unconscious(target_id=event.target_id))
             _emit(live, ConditionApplied(target_id=event.target_id, condition="unconscious"))
         else:
@@ -2898,7 +2898,7 @@ def _after_failed_saves(live: _LiveCombat, area: _LastingArea, pre_event_count: 
             or (target := _find_combatant(live, event.target_id)) is None
         ):
             continue
-        if "prone" not in _condition_names(target):
+        if "prone" not in active_condition_names(target.conditions):
             _emit_condition_applied(live, target, "prone")
         if ground.breaks_concentration:
             _drop_concentration(live, target.entity_id)

@@ -14,7 +14,6 @@ from dnd5e_engine.activities.effects import takes_invisibility_away
 from dnd5e_engine.areas import area_cells
 from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
 from dnd5e_engine.combat.roster import (
-    _condition_names,
     _effective_speed,
     _find_combatant,
     _has_trait,
@@ -338,7 +337,7 @@ def _spaces_in_the_way(live: _LiveCombat, mover_id: str) -> tuple[set[str], set[
     for other in live.initiative:
         cell = live.actor_zone.get(other.entity_id)
         if other.entity_id not in allies and other.is_alive and cell is not None:
-            down = conditions_block_actions(_condition_names(other))
+            down = conditions_block_actions(active_condition_names(other.conditions))
             (slow if down else barred).add(cell)
     return barred, slow - barred
 
@@ -814,11 +813,11 @@ def _combatant_can_see(live: _LiveCombat, viewer: Combatant, target: Combatant) 
     if viewer_zone is None or target_zone is None:
         return True
     if is_condition_active(
-        Condition.BLINDED, _condition_names(viewer)
+        Condition.BLINDED, active_condition_names(viewer.conditions)
     ) and not _blindsight_reaches_zone(live, viewer, target_zone):
         return False
     if (
-        is_condition_active(Condition.INVISIBLE, _condition_names(target))
+        is_condition_active(Condition.INVISIBLE, active_condition_names(target.conditions))
         and not _is_outlined(live, target)
         and not _special_sense_reaches(live, viewer, target)
     ):
@@ -840,7 +839,7 @@ def _fear_source_in_sight(live: _LiveCombat, combatant: Combatant) -> bool:
     same way, by whether its body is in sight: the sentence asks for line of
     sight, not for a living source.
     """
-    if not is_condition_active(Condition.FRIGHTENED, _condition_names(combatant)):
+    if not is_condition_active(Condition.FRIGHTENED, active_condition_names(combatant.conditions)):
         return True
     source_id = _condition_source_entity(live, combatant, "frightened")
     if source_id is None:
@@ -858,7 +857,8 @@ def _condition_check_sources(live: _LiveCombat, actor: Combatant) -> AdvantageSo
     the source of fear is in sight. A ``CheckActivity`` reads the same rows
     through ``project_passive_check_modifiers``."""
     hindering = conditions_hindering_checks(
-        _condition_names(actor), fear_source_in_sight=_fear_source_in_sight(live, actor)
+        active_condition_names(actor.conditions),
+        fear_source_in_sight=_fear_source_in_sight(live, actor),
     )
     if not hindering:
         return AdvantageSources()
@@ -875,7 +875,7 @@ def _cell_feared(live: _LiveCombat, mover: Combatant) -> str | None:
     leaves nothing to move closer to, though ``_fear_source_in_sight`` keeps
     its Disadvantage.
     """
-    if not is_condition_active(Condition.FRIGHTENED, _condition_names(mover)):
+    if not is_condition_active(Condition.FRIGHTENED, active_condition_names(mover.conditions)):
         return None
     source_id = _condition_source_entity(live, mover, "frightened")
     if source_id is None:
@@ -953,7 +953,7 @@ def _perceives_beyond_sight(live: _LiveCombat, viewer: Combatant, target: Combat
     target_zone = live.actor_zone.get(target.entity_id)
     if target_zone is None:
         return False
-    if is_condition_active(Condition.BLINDED, _condition_names(viewer)):
+    if is_condition_active(Condition.BLINDED, active_condition_names(viewer.conditions)):
         reaches = _blindsight_reaches_zone(live, viewer, target_zone)
     else:
         reaches = _special_sense_reaches_zone(live, viewer, target_zone)
@@ -1025,7 +1025,7 @@ def _hostile_adjacent_to_attacker(live: _LiveCombat, caster: Combatant) -> bool:
     for hostile in live.initiative:
         if hostile.entity_id in allies or not hostile.is_alive:
             continue
-        if conditions_block_actions(_condition_names(hostile)):
+        if conditions_block_actions(active_condition_names(hostile.conditions)):
             continue
         hostile_zone = live.actor_zone.get(hostile.entity_id)
         if hostile_zone is None:

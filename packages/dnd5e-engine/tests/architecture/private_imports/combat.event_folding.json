@@ -16,7 +16,6 @@
   "combat.roster._can_take_a_reaction": 1,
   "combat.roster._clamp_movement_budget": 1,
   "combat.roster._class_levels": 1,
-  "combat.roster._condition_names": 1,
   "combat.roster._current_movement_cap": 1,
   "combat.roster._current_stat_block_slug": 1,
   "combat.roster._dodge_benefit_active": 1,

@@ -47,11 +47,10 @@ from .attack import (
 )
 from .attack import _governing_ability as _attack_ability
 from .cast import delegate_cast
-from .check import _resolve_dc as _check_dc
 from .check import _resolve_skill_ability
 from .dice import RolledDice, roll_damage_part, roll_expr
 from .effects import passive_effect_to_active_effect
-from .formula import resolve_damage_block, rolled_formula
+from .formula import resolve_damage_block, rolled_formula, stated_dc
 from .heal import has_healing
 from .save import _governing_ability as _save_damage_ability
 from .save import _resolve_dc as _save_dc
@@ -146,7 +145,7 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
             _passive_save_bonus(ctx, target)
         damage = _roll_parts(activity.damage.parts, ctx, _save_damage_ability(activity, ctx))
     elif isinstance(activity, CheckActivity):
-        _check_dc(activity, ctx)
+        stated_dc(activity.check.dc, ctx, field="check.dc")
         _resolve_skill_ability(activity)
     _evaluate_effects(activity, ctx)
     return damage

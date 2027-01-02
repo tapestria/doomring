@@ -5,7 +5,7 @@ end, ``_tick_durations_at_turn_end``); ``seconds`` and ``turns`` were carried
 by the schema and read by nobody, so a Foundry pack effect whose duration is
 expressed in seconds (the majority — see
 ``packages/dnd5e-srd-data/.../canonical/spells/*.json``) never expired inside a
-combat. F3b adds ONE ``turn_end`` hook (``_hook_expire_timed_effects``,
+combat. F3b adds ONE ``turn_end`` hook (``_expire_timed_effects_at_turn_end``,
 registered after the round tick) that owns the three remaining duration
 shapes:
 

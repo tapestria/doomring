@@ -109,13 +109,6 @@ def _current_actor(live: _LiveCombat) -> Combatant:
     return live.initiative[live.current_turn_index]
 
 
-def _condition_names(c: Combatant) -> list[str]:
-    """The combatant's active condition slugs (``is_condition_active`` resolves
-    ``CONDITION_IMPLIES`` from the names, so implied conditions need not be
-    materialised on ``Combatant.conditions``)."""
-    return active_condition_names(c.conditions)
-
-
 def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
     """``_speed_outside_areas``, halved for a creature that stands in an Emanation.
     SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
@@ -147,7 +140,9 @@ def _speed_outside_areas(c: Combatant, live: _LiveCombat | None = None) -> int:
     if live is not None:
         effects = once_per_spell(live.active_effects.get(c.entity_id, ()))
         walk = _spell_speed(walk + _walk_speed_bonus(effects), effects)
-    speed = project_speed(walk, _condition_names(c), exhaustion_level_of(c.conditions))
+    speed = project_speed(
+        walk, active_condition_names(c.conditions), exhaustion_level_of(c.conditions)
+    )
     if live is not None and live.slow_marks.get(c.entity_id):
         speed = max(0, speed - 10)
     return speed // 2 if c.speed_halved_by is not None else speed
@@ -224,7 +219,7 @@ def _dodge_benefit_active(live: _LiveCombat, c: Combatant) -> bool:
     """
     return (
         c.dodging
-        and not conditions_block_actions(_condition_names(c))
+        and not conditions_block_actions(active_condition_names(c.conditions))
         and _effective_speed(c, live) > 0
     )
 
@@ -890,7 +885,7 @@ def _can_take_a_reaction(reactor: Combatant) -> bool:
         reactor.is_alive
         and reactor.hp_current > 0
         and reactor.reaction_available
-        and not conditions_block_actions(_condition_names(reactor))
+        and not conditions_block_actions(active_condition_names(reactor.conditions))
     )
 
 
