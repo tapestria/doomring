@@ -5,8 +5,8 @@ of the same type dealt by the weapon or Unarmed Strike, and you can cause one Br
 effect of your choice."
 
 The roll and its extra damage belong to the attack (``activities/attack.py``), and the push and
-the walk of Forceful Blow to the orchestrator. Here is who may ask for a Brutal Strike, and what
-the other blows leave on the creature.
+the walk of Forceful Blow to ``combat/riders.py``. Here is who may ask for a Brutal Strike, and
+what the other blows leave on the creature.
 """
 
 from __future__ import annotations

@@ -27,10 +27,11 @@ Hooks must not draw from ``live.rng`` unless the rule they implement genuinely
 rolls dice; if one does, its position in the registration order is part of the
 seed contract.
 
-**Purity.** This module deliberately knows nothing about the orchestrator: the
+**Purity.** This module deliberately knows nothing about the fight: the
 ``LiveCombat`` reference is a ``TYPE_CHECKING``-only import, so there is no
-runtime import cycle and hooks that need orchestrator internals (``emit_event``,
-event classes) are *registered from* the orchestrator rather than defined here.
+runtime import cycle and hooks that need what the fight does (``emit_event``,
+event classes) are *registered from* ``combat/turn_hooks.py`` rather than
+defined here.
 
 Each phase is also marked in the event stream by a ``TurnPhase`` event
 (``dnd5e_engine.events``) so hosts can render turn boundaries without

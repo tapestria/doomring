@@ -32,7 +32,7 @@ from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.feature_damage import CANTRIP_OF_THE_INVOCATIONS
 from dnd5e_engine.combat.intents import PlayerIntent
 from dnd5e_engine.combat.live_state import LiveCombat, PendingReaction
-from dnd5e_engine.combat.names import CARRIED_OUT_HERE, FeatureInvocation
+from dnd5e_engine.combat.names import CARRIED_OUT_BY_THE_FIGHT, FeatureInvocation
 from dnd5e_engine.combat.roster import (
     attuned_to,
     can_use_mastery,
@@ -666,12 +666,12 @@ def resolve_intent_activities(
         assert feature_invocation is not None
         # A Rage extension or a Wild Shape leave resolves nothing: the Rage it
         # extends is already on the caster, and the form's end is committed. Nor
-        # does what the orchestrator carries out itself (``CARRIED_OUT_HERE``).
+        # does what the fight carries out itself (``CARRIED_OUT_BY_THE_FIGHT``).
         activities = (
             []
             if feature_invocation.extends_rage
             or feature_invocation.leaves_form
-            or (intent.feature_id, feature_invocation.activities[0].id) in CARRIED_OUT_HERE
+            or (intent.feature_id, feature_invocation.activities[0].id) in CARRIED_OUT_BY_THE_FIGHT
             else feature_invocation.activities
         )
         source_passive_effects = feature_invocation.passive_effects

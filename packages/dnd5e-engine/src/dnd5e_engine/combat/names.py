@@ -31,7 +31,7 @@ TOPPLE: Final = (OPEN_HAND, "5Qgc0K3TfuonkPIG")
 # What Addle leaves: no Opportunity Attacks until the start of the creature's next turn.
 ADDLED_EFFECT_ID: Final = "effect:addled"
 # The data's effect of the failed save. Its other one, a Speed, is what a
-# successful save leaves and is carried out here (``after_stunning_strike``).
+# successful save leaves, which ``riders.after_stunning_strike`` carries out.
 STUNNED_EFFECT_REF: Final = "vofnieSTB0l8rpRg"
 
 RAGE_FEATURE: Final = "rage"
@@ -90,9 +90,9 @@ class FeatureInvocation:
     spellcasting_ability: str | None = None
 
 
-# The feature activities whose whole effect the orchestrator carries out
-# (``apply_feature_resources``), so none reaches the activity resolver.
-CARRIED_OUT_HERE: Final = frozenset(
+# The feature activities whose whole effect the fight carries out
+# (``features.apply_feature_resources``), so none reaches the activity resolver.
+CARRIED_OUT_BY_THE_FIGHT: Final = frozenset(
     {PATIENT_DEFENSE_POINT, STEP_OF_THE_WIND_POINT, STEADY_AIM, SACRED_WEAPON}
 )
 # A consumption target naming another feature -> that feature, whose uses the
