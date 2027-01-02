@@ -1,4 +1,19 @@
 {
+  "channel-divinity-cleric": 1,
+  "channel-divinity-paladin": 2,
+  "cunning-action": 1,
+  "font-of-magic": 1,
+  "heightened-focus": 1,
   "hunters-mark": 1,
-  "monks-focus": 1
+  "monks-focus": 3,
+  "open-hand-technique": 1,
+  "quickened-spell": 1,
+  "rage": 1,
+  "reckless-attack": 1,
+  "sacred-weapon": 1,
+  "sear-undead": 1,
+  "steady-aim": 1,
+  "stunning-strike": 1,
+  "unarmed-strike": 1,
+  "wild-shape": 2
 }
