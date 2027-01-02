@@ -5460,7 +5460,7 @@ _MAX_SPELL_LEVEL: Final = 9
 _CONSUMPTION_MAX_MIN_RE = re.compile(r"^min\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$")
 
 
-def _eval_consumption_max(expr: str, *, remaining: int, cap: int | None) -> int | None:
+def _eval_consumption_max(expr: str, *, remaining: int, cap: int) -> int | None:
     """Evaluate the closed ``consumption.scaling.max`` grammar of the SRD item corpus."""
     text = expr.strip()
     if not text:
@@ -9234,9 +9234,7 @@ def _drain_life(live: _LiveCombat, current: Combatant, intent: PlayerIntent, sin
         _emit(live, HealingApplied(target_id=current.entity_id, amount=dealt // 2))
 
 
-def _emit_spell_cast(
-    live: _LiveCombat, caster_id: str, spell: Spell, slot_level: int | None
-) -> None:
+def _emit_spell_cast(live: _LiveCombat, caster_id: str, spell: Spell, slot_level: int) -> None:
     """C17 — ``SpellCast`` with component metadata (SRD §Components; never enforced).
 
     Normalises ``slot_level`` to ``None`` for a cantrip (``spell.level == 0``)
