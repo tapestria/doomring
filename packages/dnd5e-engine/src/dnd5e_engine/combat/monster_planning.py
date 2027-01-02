@@ -1113,9 +1113,6 @@ def _monster_attack_context(
         target_list,
         rng=rng,
         event_emitter=event_emitter,
-        # Monster/reaction paths don't delegate casts yet — PC-path
-        # delegation lives in _build_cast_spell_book; extending it here
-        # is a recorded follow-up.
         **_NO_SPELL,
         is_opportunity_attack=is_opportunity_attack,
         knock_out_ids=_knocked_out_unasked(live, actor, target_list),

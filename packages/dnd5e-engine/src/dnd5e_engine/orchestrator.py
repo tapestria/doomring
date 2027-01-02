@@ -796,13 +796,8 @@ def _consume_attack_roll_grants(
     """SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap: pop
     the one-use grants an ATTACK ROLL this resolution may have consumed.
 
-    Shared by the mundane monster-attack site and a monster stat-block cast
-    whose resolved spell includes an ``AttackActivity``, so the two
-    branches cannot drift apart. A save-only resolution
-    must never call this: the three pop helpers only remove a grant when an
-    ``AttackRolled`` by ``current`` actually fired in this resolution's
-    event slice, so calling them here is a correctness-relevant gate, not
-    a redundant no-op.
+    Each pop removes a grant only when an ``AttackRolled`` by ``current`` is in
+    this resolution's event slice, so a resolution without one loses nothing.
 
     Mastery-proc FOLDING (``_fold_mastery_procs``) is deliberately NOT
     included here — it needs the resolved ``ActivityResolutionContext`` and
@@ -1392,7 +1387,7 @@ def _attack_out_of_range_failure(
     """``AttackFailed(reason="out_of_range")`` when ``intent`` is a
     weapon-reach-gated attack; ``None`` otherwise. One of the
     ``pre_resolution_gates`` failure-builders consumed by
-    ``submit_player_intent``."""
+    ``_resolve_player_intent``."""
     if intent.intent_type != "attack" or not _pc_attack_out_of_range(live, actor_id, intent):
         return None
     return AttackFailed(actor_id=actor_id, target_id=intent.target_id, reason="out_of_range")
@@ -1404,12 +1399,13 @@ def _loading_weapon_already_fired_failure(
     """SRD 5.2 Loading — "You can fire only one piece of ammunition from a
     Loading weapon when you use an action, a Bonus Action, or a Reaction to
     fire it, regardless of the number of attacks you can normally make."
-    Engine reading: one fire per TURN (no PC reaction-attack path exists,
-    so action/bonus/reaction collapse to the turn boundary); the cap is
+    Engine reading: one fire per TURN (the one attack made with a Reaction is
+    the melee Opportunity Attack, so the limits of the Action and the Bonus
+    Action collapse to the turn boundary); the cap is
     per-actor, not per-weapon (SRD ambiguity resolved toward "you", the
     actor). Applies to BOTH the main-hand and off-hand attack path — one
     of the ``pre_resolution_gates`` failure-builders consumed by
-    ``submit_player_intent``, so a rejected shot spends no Action/Bonus
+    ``_resolve_player_intent``, so a rejected shot spends no Action/Bonus
     Action and leaves ``attacks_remaining`` untouched."""
     if (
         intent.intent_type != "attack"
@@ -1461,7 +1457,7 @@ def _charmed_target_failure(
     reason ``target_is_charmer``) when ``intent`` would attack or harmfully
     target the charmer; ``None`` when the gate doesn't apply. One of the
     ``pre_resolution_gates`` failure-builders consumed by
-    ``submit_player_intent``."""
+    ``_resolve_player_intent``."""
     charmer = _charmed_target_violation(live, current, intent)
     if charmer is None:
         return None
@@ -1835,11 +1831,11 @@ def _resolve_monster_attack_activities(
     ``target_list``, until nobody of it is up, and return how many of ``parts``
     that took: Shield drain, ``build_activity_context`` (via
     ``_monster_context_kwargs``), the ``resolve_activity`` loop,
-    Help/Vex/Sap grant consumption, mastery-proc fold, the Hide break
+    Help/Vex/Sap grant consumption, the Hide break
     clause, and the effect-lifecycle links — the ONE
     resolution sequence shared by the mundane monster-attack branch of
-    ``advance_monster_turn`` (which may close distance with a move before
-    calling this, through ``_resolve_monster_parts``) and a legendary
+    ``_resolve_monster_parts`` (before which ``advance_monster_turn`` may
+    close distance with a move) and a legendary
     action's own attack/save entry
     (``_take_legendary_action``, which never moves and always resolves
     from the monster's current position — same as a stat-block spellcast,
@@ -1931,11 +1927,8 @@ def _resolve_monster_attack_activities(
     # issues a Hide intent, so this is defensive symmetry, not a
     # reachable path today).
     _break_hide(live, actor.entity_id)
-    # ``concentration_max_rounds`` stays on the default (None) here: the
-    # monster path has no typed ``Spell`` in scope (monster stat-block
-    # casts resolve straight off the monster's own activities, not a
-    # fetched Spell). Monster concentration effects therefore remain
-    # cascade-governed only — no timed expiry.
+    # ``concentration_max_rounds`` stays on the default (None): no spell is cast
+    # here, so a Concentration it starts has no timed expiry.
     _record_effect_lifecycle_links(live, actor, pre_event_count, actx=actx)
     _sync_legendary_resistance(live, pre_event_count)
     return taken
@@ -2460,7 +2453,7 @@ def _reject_invalid_help_target(live: _LiveCombat, actor_id: str, intent: Player
     so an invalid target raises directly — mirrors the generic
     ``no_action_economy`` raise ``_action_economy_gate_failure`` uses for
     intents without a typed failure event of their own. Split out of
-    ``submit_player_intent`` purely to keep that dispatcher's cyclomatic
+    ``_resolve_player_intent`` purely to keep that dispatcher's cyclomatic
     complexity under the lint ceiling."""
     if intent.intent_type != "help":
         return
@@ -2850,7 +2843,7 @@ def _dispatch_simple_turn_ending_intent(
     """Route the turn-ending intents that resolve no activities of their own
     — Dodge, Help, Grapple, Shove, ``escape_grapple`` — to their handlers and
     report whether one fired. Every gate (5-ft reach / Grappled-state) has
-    already run in ``submit_player_intent`` before this is reached.
+    already run in ``_resolve_player_intent`` before this is reached.
     Collapsing the dispatch into one call site (mirrors ``_dispatch_turn_
     nonending_intent``'s shape) keeps that function's cyclomatic complexity
     under the lint ceiling."""
@@ -3235,10 +3228,10 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant, intent: PlayerIntent
 
     Touches NO Action/Bonus Action budget (turn-KEEPING, like Hide/Dash) —
     only movement. Gates, in order: the actor must be Prone
-    (``IntentRejectedError("target_invalid")``, mirrors ``_reject_invalid_
-    escape_grapple_actor``'s "nothing to do this from" shape); effective
-    Speed must be nonzero (``"speed_zero"``); the remaining movement budget
-    must cover half Speed, rounded down (``"insufficient_movement"``). Every
+    (``IntentRejectedError("target_invalid")``, mirrors ``_named_escape``'s
+    "nothing to do this from" shape); effective Speed must be nonzero
+    (``"speed_zero"``); the remaining movement budget must cover half Speed,
+    rounded down (``"insufficient_movement"``). Every
     rejection draws no dice and leaves the Prone condition (and movement
     budget) untouched. On success, decrements ``movement_remaining`` by the
     cost and emits ``IntentSubmitted``, then ``ConditionRemoved(prone)``
@@ -3365,7 +3358,7 @@ def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerInten
 # move_mark's identity tuples must use the SAME id/name the original cast records.
 _MOVE_MARK_EFFECT_NAME = "Hunter's Mark"
 _MOVE_MARK_EFFECT_ID = "effect:hunter's_mark"
-# The slug used only for the (now-empty) legacy loader range lookup below.
+# The spell whose range gates the retarget.
 _MOVE_MARK_SPELL_SLUG = "hunters-mark"
 
 
@@ -3421,7 +3414,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # (self/touch/special are not a metric distance). A missing
     # spell or non-feet range disables the gate exactly as the old
     # ``.get("range_ft")`` None did. Mirrors the casting-time/range gating
-    # pattern in submit_player_intent.
+    # pattern in _resolve_player_intent.
     move_mark_spell = get_lib_loader().get_spell(_MOVE_MARK_SPELL_SLUG)
     range_ft = _range_ft(move_mark_spell.range) if move_mark_spell is not None else None
     if range_ft is not None:
@@ -3500,11 +3493,7 @@ def _hook_expire_reaction_effects(live: _LiveCombat, actor_id: str | None) -> No
     An effect this actor cast off-turn (via the reaction queue) with a
     round-scoped duration expires at the OWNER's own next turn start, rather
     than waiting for a ``TurnEnded`` that may be a full round later (see
-    ``docs/dev/reaction-queue.md``, "Duration-fix semantics"). Before F3a this
-    ran inline inside ``_emit_apply_turn_started``; it is now a registered
-    lifecycle hook and therefore fires just after the ``TurnPhase(turn_start)``
-    marker instead of during the ``TurnStarted`` fold — the relative order of
-    the ``EffectExpired`` events against every pre-existing event is unchanged.
+    ``docs/dev/reaction-queue.md``, "Duration-fix semantics").
     """
     if actor_id is None:
         return
@@ -4069,43 +4058,35 @@ def _hook_rage_extension(live: _LiveCombat, actor_id: str | None) -> None:
 def _register_default_turn_hooks(live: _LiveCombat) -> None:
     """Register the engine's built-in turn-boundary hooks on ``live``.
 
-    Registration order IS execution order. The two F3a hooks (duration tick,
-    reaction-effect expiry) reproduce exactly where each used to run inline, so
-    seeded replays are byte-identical apart from the new ``TurnPhase`` markers.
-    F3b's ``engine:timed-effect-expiry`` is appended AFTER the round tick, so an
-    effect carrying both a ``rounds`` counter and a ``seconds`` duration is
-    resolved by the ``rounds`` counter first and the seconds branch then sees
-    ``rounds is not None`` and stands down ("rounds wins" — see
-    ``_expire_timed_effects_at_turn_end``).
-    ``engine:concentration-expiry`` (C13) is appended LAST of the ``turn_end``
-    hooks, after ``engine:timed-effect-expiry``, so a same-boundary repeat save
-    (``engine:repeat-save``, registered first) still rolls against a live
-    effect before the concentration cap can cascade its drop.
-    ``engine:emanation`` comes right after it: "whenever a creature ... ends its turn
-    there" (SRD 5.2 Spirit Guardians, and of what stays on the ground Moonbeam), while the
-    spell and the creature's other effects are still up. ``engine:ground`` is the LAST of the
-    ``turn_start`` hooks: whoever "starts its turn there" (Web) is caught once what ends at
-    that moment has ended.
-    ``engine:rage-extension`` (C20) comes after those ``turn_end``
-    hooks: it reads only the ending turn's own events and Bonus-Action mark,
-    and it runs after the ``rounds`` tick, so the corpus Rage's ``rounds: 10``
-    stays the outer cap. ``engine:shared-space`` follows it: who falls Prone is Prone for the
-    next creature's turn, and no hook asks before.
-    ``engine:repeat-save`` is registered FIRST among the ``turn_end`` hooks: the
-    SRD repeat save (Hold Person, Slow, Confusion) must resolve
-    while its source effect is still live, so it runs before
-    ``engine:duration-tick`` could expire that effect on the same boundary.
-    Before F3a-follow-up this ran as a hand-placed call at two sites *above* the
-    ``TurnPhase(turn_end)`` marker, which also let a bonus action trigger a
-    second repeat save in the same turn; as a hook it runs exactly once per turn
-    end, inside the phase it belongs to.
+    Registration order IS execution order.
+
+    ``turn_end``: ``engine:repeat-save`` is first, so the SRD repeat save (Hold
+    Person, Slow, Confusion) rolls while its source effect is still live, before
+    anything can expire it; as a hook it runs once per turn end, which a Bonus
+    Action is not. ``engine:emanation`` follows: "whenever a creature ... ends
+    its turn there" (SRD 5.2 Spirit Guardians, and of what stays on the ground
+    Moonbeam), while the spell and the creature's other effects are still up.
+    ``engine:duration-tick`` runs before ``engine:timed-effect-expiry``, so an
+    effect with both a ``rounds`` counter and a ``seconds`` duration is resolved
+    by the counter ("rounds wins", ``_expire_timed_effects_at_turn_end``).
+    ``engine:concentration-expiry`` comes after them: the repeat save must roll
+    before the concentration cap can cascade its drop.
+    ``engine:rage-extension`` reads only the ending turn's own events and
+    Bonus-Action mark, and runs after the ``rounds`` tick, so the corpus Rage's
+    ``rounds: 10`` stays the outer cap. ``engine:shared-space`` comes after it:
+    who falls Prone is Prone for the next creature's turn, and no hook asks
+    before.
+
+    ``turn_start``: ``engine:ground`` is last, so that whoever "starts its turn
+    there" (Web) is caught once what ends at that moment has ended.
+
     Monster-side "start of turn" mechanics (recharge rolls, regeneration,
     legendary-action reset) do NOT append here — they run once per driven
     turn from ``_run_monster_turn_start``, called at the top of
-    ``advance_monster_turn`` BEFORE the ``TurnStarted`` a host's legendary-
-    action window is driven from. Later ongoing-damage-style clusters that
-    genuinely fire on the engine's own ``TurnStarted``/``TurnEnded`` boundary
-    append here rather than editing the advance path.
+    ``advance_monster_turn``, after the engine has opened the turn. Later
+    ongoing-damage-style clusters that genuinely fire on the engine's own
+    ``TurnStarted``/``TurnEnded`` boundary append here rather than editing the
+    advance path.
     """
     live.lifecycle.register("turn_end", _hook_run_end_of_turn_saves, key="engine:repeat-save")
     live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
@@ -5705,7 +5686,7 @@ def _gate_feature_and_item_uses(
     """True (rejects) when a capped feature invocation's per-rest uses, or a
     capped item's charge pool, cannot cover this intent.
 
-    Extracted out of ``submit_player_intent`` to keep it under the C901
+    Extracted out of ``_resolve_player_intent`` to keep it under the C901
     complexity ceiling; groups both gates at their shared placement point —
     after feature resolution, BEFORE any action-economy budget is consumed.
     """
@@ -6173,18 +6154,15 @@ def _open_turn_at_current_index(live: _LiveCombat) -> None:
 def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
     """SRD §Action Economy — end ``actor_id``'s turn and start the next.
 
-    The ONE turn-advance implementation in the engine: ``submit_player_intent``
-    (both the spell-slot reject paths and the normal post-resolution path) and
-    ``advance_monster_turn`` all route through here, ``start_combat`` runs
-    the second half via ``_begin_turn``, and ``_hand_off_departed_turn``
-    reuses both halves for a creature that left mid-turn (C21). Before F3a
-    each of those three sites carried its own copy of the emit-and-wrap block.
+    The ONE turn-advance implementation in the engine: every path that ends a
+    turn routes through here, ``start_combat`` runs the second half via
+    ``_begin_turn``, and ``_hand_off_departed_turn`` reuses both halves for a
+    creature that left mid-turn (C21).
 
     Event order at the boundary is fixed and pinned by
     ``tests/test_turn_lifecycle.py``::
 
-        TurnPhase(turn_end, A) -> [turn_end hooks: repeat-save, duration tick,
-                                    timed-effect expiry] -> TurnEnded(A)
+        TurnPhase(turn_end, A) -> [turn_end hooks] -> TurnEnded(A)
         -> (on wrap) RoundStarted -> TurnPhase(round_start) -> [round_start hooks]
         -> TurnStarted(B) -> TurnPhase(turn_start, B) -> [turn_start hooks]
         -> pending death save
@@ -6534,8 +6512,7 @@ def _handle_move(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
             run_start, run_ft = position, 0
             if _walk_must_stop(live, actor_id, upright=upright):
                 break
-    # A summon dropped to 0 HP on the way has left the order, and its
-    # departure already opened the next turn: no ActorMoved.
+    # A summon dropped to 0 HP on the way has left the order: no ActorMoved.
     if run_ft and _find_combatant(live, actor_id) is not None:
         tell_run()
     # Turn stays live — no TurnEnded, no current_turn_index advance.
@@ -6549,8 +6526,8 @@ _ConjurationGate = Callable[[_LiveCombat, Combatant, PlayerIntent], CombatEvent 
 def _conjuration_gate_failure(
     live: _LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
-    """The first C21 conjuration refusal for ``intent``, or ``None``. The last
-    of ``submit_player_intent``'s ``pre_resolution_gates``, so a refused
+    """The first C21 conjuration refusal for ``intent``, or ``None``. One
+    of ``_resolve_player_intent``'s ``pre_resolution_gates``, so a refused
     conjuration spends no slot, use or action. Each check is a no-op for an
     intent it does not govern."""
     # A shape-shifted actor is refused first: it cannot cast any spell at all,
@@ -7692,7 +7669,7 @@ def _classify_action_cost(
     # SRD §Action Economy — a class feature is a Bonus Action when its (single)
     # activity's ``activation.type`` is ``"bonus"`` (Rage, Second Wind). A bonus
     # action does NOT end the turn, so the actor may rage then swing on the same
-    # turn — the very flow exercises. ``feature_invocation`` is already
+    # turn. ``feature_invocation`` is already
     # resolved (gate + single-activity validation) above; read its cost here.
     if feature_invocation is not None and feature_invocation.is_bonus_action:
         is_bonus_action = True
@@ -7823,7 +7800,7 @@ def _spell_out_of_range_failure(
 ) -> CombatEvent | None:
     """``CastFailed(reason="out_of_range")`` when ``intent`` is a spell-range-
     gated cast; ``None`` otherwise. One of the ``pre_resolution_gates``
-    failure-builders consumed by ``submit_player_intent``."""
+    failure-builders consumed by ``_resolve_player_intent``."""
     if intent.intent_type != "cast_spell" or not _spell_out_of_range(
         live, actor_id, intent, cast_spell_for_timing
     ):
@@ -7971,7 +7948,7 @@ def _cast_target_invalid_failure(
     area's own refusals (an unaimed Cone/Line/Cube, exclusions) are
     ``_area_target_failure``'s, which covers every intent kind. One of the
     ``pre_resolution_gates`` failure-builders consumed by
-    ``submit_player_intent``."""
+    ``_resolve_player_intent``."""
     spell = get_lib_loader().get_spell(intent.spell_id) if intent.spell_id else None
     others = (
         intent.intent_type == "cast_spell"
@@ -8094,7 +8071,7 @@ def _action_economy_gate_failure(
     is_bonus_action: bool,
     is_reaction_cast: bool,
 ) -> CombatEvent | None:
-    """The action-economy budget gate for ``submit_player_intent``: returns
+    """The action-economy budget gate for ``_resolve_player_intent``: returns
     the rejection event to emit (turn-keeping), or ``None`` when the intent
     may proceed to budget consumption. Raises ``IntentRejectedError`` for
     the cases with no typed event surface today: a non-cast, non-attack
@@ -9113,7 +9090,7 @@ def _over_count_targets_failure(
     ``None``. An item that casts a count-bearing
     spell (a Wand of Magic Missiles) is checked the same way, against the spell
     its one activity casts at the level its charges buy. One of
-    ``submit_player_intent``'s ``pre_resolution_gates``: nothing is spent, and
+    ``_resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent, and
     ``_count_scaled_targets`` later assumes the names are good."""
     if intent.intent_type == "cast_spell" and intent.spell_id:
         spell = get_lib_loader().get_spell(intent.spell_id)
@@ -9149,7 +9126,7 @@ def _uncastable_failure(
     prepared (``_has_prepared``), and
     ``no_slot`` for a leveled spell nothing can pay for (``_cast_payable``) or a
     cantrip asked for at a slot level (a caller bug, never silently demoted). One of
-    ``submit_player_intent``'s ``pre_resolution_gates``, so it comes before a
+    ``_resolve_player_intent``'s ``pre_resolution_gates``, so it comes before a
     readied Counterspell can be drawn by a cast that was never going to
     resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
     the turn is in the way."""
@@ -9476,8 +9453,7 @@ def _resolve_intent_activities(
     thrown: bool = False,
 ) -> _ResolvedActivities:
     """Fetch the typed entity for the intent's kind from the lib loader and
-    collect the activities the resolver will walk. This is the sole PC
-    resolution path.
+    collect the activities the resolver will walk.
     ``stat_block_slug`` is the stat block an ``attack`` naming
     ``stat_block_action_id`` swings from (``_current_stat_block_slug``);
     ``target_type`` the creature type of a cast's or a swing's target, once it is known;
@@ -9592,7 +9568,7 @@ def _no_attack_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent 
     no damage of its own (Flame Tongue is an enchantment on "any Melee weapon"
     the dataset names no base for). ``None`` otherwise, and for an attack with a
     stat-block action or a construct, which have gates of their own. One of
-    ``submit_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
+    ``_resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
     if intent.intent_type != "attack" or intent.stat_block_action_id or intent.spell_id:
         return None
     resolved = _resolve_intent_activities(intent, None, current)
@@ -9614,7 +9590,7 @@ def _unknown_content_failure(current: Combatant, intent: PlayerIntent) -> Combat
     selects, or
     the spell a ``cast`` activity it resolves points at (the Rod of Alertness'
     Detect Evil and Good). ``None`` otherwise. One of
-    ``submit_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
+    ``_resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
     request = _cast_or_item_request(intent)
     if request is None:
         return None
@@ -9654,7 +9630,7 @@ def _unresolvable_formula_failure(
     ``spell_abilities`` (a feat's or a species' spell) and no class of its own
     with Spellcasting. ``unsupported_activity`` for a formula the engine
     evaluates for nobody, and for a spell whose attack is a weapon's
-    (``_swings_a_weapon``). One of ``submit_player_intent``'s
+    (``_swings_a_weapon``). One of ``_resolve_player_intent``'s
     ``pre_resolution_gates``: nothing is spent. A readied spell is refused when
     it is readied (SRD 5.2 Ready: "you cast it as normal")."""
     request = _cast_or_item_request(intent)
@@ -9710,7 +9686,7 @@ def _unreadable_bonus_failure(
 ) -> CombatEvent | None:
     """``AttackFailed(reason="no_attack")`` for an ``attack`` to which an active effect
     gives a bonus the engine can't read, ``None`` otherwise. A creature's own attack is
-    refused for it too (``_monster_act_refused``). One of ``submit_player_intent``'s
+    refused for it too (``_monster_act_refused``). One of ``_resolve_player_intent``'s
     ``pre_resolution_gates``: nothing is spent."""
     if intent.intent_type != "attack" or not any(live.active_effects.values()):
         return None
@@ -10054,8 +10030,7 @@ def _willing_ids(
 # ── pre-armed reaction queue ─────────────────────────────────────
 #
 # See docs/dev/reaction-queue.md for the full design. This section holds the
-# shared drain/fire machinery; the per-reaction call sites live inline in
-# submit_player_intent / advance_monster_turn / _handle_move below.
+# shared drain/fire machinery.
 
 
 def _register_pending_reaction(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
@@ -10337,9 +10312,6 @@ def _cast_as_reaction(
         concentration=spell.concentration,
         source_passive_effects=list(spell.passive_effects),
         effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
-        # Monster/reaction paths don't delegate casts yet — PC-path
-        # delegation lives in _build_cast_spell_book; extending it here is a
-        # recorded follow-up.
         spell_book={},
         passive_damage_modifiers=payload["passive_damage_modifiers"],
         save_modifiers=payload["save_modifiers"],
@@ -10360,7 +10332,7 @@ def _cast_as_reaction(
 def _resolve_readied_spell_cast(
     live: _LiveCombat, reactor: Combatant, popped: _PendingReaction
 ) -> None:
-    """Auto-fire a pre-armed reaction spell (Shield) as a full self-cast.
+    """Auto-fire a reaction spell (Shield), pre-armed or chosen, as a full self-cast.
 
     ``_cast_as_reaction``, then the spell's own activities against the reactor as
     sole target through the SAME typed resolver every on-turn cast uses: no
@@ -10645,7 +10617,7 @@ def _pc_attack_context_kwargs(
     cover_origin: str | None = None,
 ) -> dict[str, Any]:
     """The ``build_activity_context`` keyword block a character's resolution
-    shares between its on-turn intent (``submit_player_intent``) and its
+    shares between its on-turn intent (``_resolve_player_intent``) and its
     opportunity attack (``_resolve_opportunity_attack``):
     ``_attacker_context_kwargs`` and every argument that depends on what only a
     character has or on the weapon it swings (``base_weapon`` as fetched,
@@ -10712,8 +10684,7 @@ async def submit_player_intent(
     ``IntentSubmitted`` for ``actor_id``, before any other event of the call.
     A refused one emits none: it raises ``IntentRejectedError``, or emits one
     ``CastFailed`` / ``AttackFailed`` / ``MoveFailed`` as its only event, with
-    nothing spent. Accepted is not successful: a cast that is countered, finds
-    no spell slot, names too many or unknown targets or asks for a Ritual emits
+    nothing spent. Accepted is not successful: a cast that is countered emits
     ``CastFailed`` after its ``IntentSubmitted``, its casting time spent.
     """
     live = _get_live(handle)
@@ -10866,10 +10837,9 @@ async def _resolve_player_intent(
     _reject_knock_out_not_melee(live, current, intent)
     _reject_ready_that_never_fires(intent)
 
-    # Turn-non-ending intents (move_mark / move / dash) dispatch through
-    # their dedicated handlers and keep the actor on turn — see
-    # ``_dispatch_turn_nonending_intent``'s docstring for the SRD framing
-    # of each.
+    # Turn-non-ending intents dispatch through their dedicated handlers and keep
+    # the actor on turn — see ``_dispatch_turn_nonending_intent``'s docstring for
+    # the SRD framing of each.
     if await _dispatch_turn_nonending_intent(live, current, intent):
         # The actor keeps its turn — unless an opportunity attack on its move
         # made it leave the initiative order.
@@ -10901,19 +10871,7 @@ async def _resolve_player_intent(
 
     # SRD §Action Economy — classify the action cost BEFORE emitting
     # IntentSubmitted so a budget-exhausted intent doesn't pollute the
-    # event log with a half-completed cast. Cast spells consult their
-    # asset's typed ``casting_time.unit`` (ACTION / BONUS / REACTION);
-    # non-cast intents (attack, dash, etc.) are always Actions on this
-    # path. Reactions never come through here — they arrive via a future
-    # off-turn intent path; treat REACTION as a routing error and surface
-    # it as CastFailed.
-    #
-    # Reactions don't have a dedicated off-turn intent path yet (deferred
-    # to the reaction-flow piece). Until then submit_player_intent is the
-    # only ingress; consume ``reaction_available`` and otherwise advance
-    # the turn like an Action so existing reaction-spell scenarios keep
-    # working. The proper off-turn path will reject reactions through
-    # this entrypoint.
+    # event log with a half-completed cast.
     action_cost = _classify_action_cost(intent, feature_invocation, rider)
     cast_spell_for_timing = action_cost.cast_spell_for_timing
     is_bonus_action = action_cost.is_bonus_action
@@ -10942,32 +10900,10 @@ async def _resolve_player_intent(
     )
 
     # Pre-resolution reject gates — each checked BEFORE any action budget is
-    # consumed, so a rejection spends no Action/Bonus Action/slot and leaves
-    # the turn untouched. Order matters: spell range (SRD §Spell Range) -> weapon reach
-    # (SRD §Weapon Reach / Range) -> Loading one-shot-per-turn cap (SRD 5.2
-    # Loading) -> Charmed target (SRD 5.2 "You can't attack the charmer or
-    # target the charmer with damaging abilities or magical effects") ->
-    # pre-slot ``target_invalid`` (Hellish Rebuke's fixed target, SRD
-    # §Hellish Rebuke) -> an area's own refusals (``_area_target_failure``: an
-    # unaimed Cone/Line/Cube, an exclusion where there is no choice, a counted
-    # area's bad names) -> a second Action Surge this turn (SRD 5.2 "only once
-    # on a turn") -> a feature activity's named creature missing, absent, dead
-    # or its user where the SRD says "another" (``_feature_target_failure``) ->
-    # a Bardic Inspiration on a creature holding a die -> an attack redeeming a
-    # die it cannot roll -> an allowlisted conjuration's own refusals
-    # (``_conjuration_gate_failure``) -> a teleport's destination
-    # (``_teleport_failure``) -> a feature activity's own refusals
-    # (``_feature_activity_failure``: Font of Magic's slot level and slot, Lay
-    # on Hands' Remove Poison target) -> a cast or an item use naming a spell or
-    # item the dataset does not hold (``_unknown_content_failure``) -> an attack
-    # with nothing to roll (``_no_attack_failure``) or with a bonus that cannot be
-    # read (``_unreadable_bonus_failure``) -> a cast or item use whose
-    # formulas cannot be evaluated (``_unresolvable_formula_failure``) -> a cast
-    # nothing can pay for, a Ritual, or an unprepared cast or readied spell
-    # (``_uncastable_failure``) -> more named creatures than a counted spell
-    # affects (``_over_count_targets_failure``).
-    # The first gate whose failure-builder returns a non-``None`` event wins; that
-    # event is emitted and the intent is rejected.
+    # consumed, so a rejection spends no Action/Bonus Action/slot and leaves the
+    # turn untouched. The tuple's order decides which reason a doubly wrong
+    # intent reports: the first gate whose failure-builder returns an event
+    # wins; that event is emitted and the intent is rejected.
     pre_resolution_gates: tuple[Callable[[], CombatEvent | None], ...] = (
         lambda: _rider_failure(live, current, intent, rider),
         lambda: _brutal_strike_failure(live, current, intent, rider),
@@ -11051,9 +10987,10 @@ async def _resolve_player_intent(
     current = _take_rider(live, current, intent, rider)
 
     # SRD §Actions in Combat — Dodge / Help / Unarmed Strike Grapple/Shove /
-    # "Ending a Grapple". Every one is Action-cost (already spent above),
-    # resolves no activities of its own, and ends the turn immediately; each
-    # target/actor-state gate already ran before any budget was touched
+    # "Ending a Grapple". Their cost is spent above and they resolve no
+    # activities of their own; a Grapple or Shove takes the place of an attack,
+    # so it may keep the turn, and the others end it. Each target/actor-state
+    # gate already ran before any budget was touched
     # (``_reject_invalid_help_target`` / ``_reject_invalid_unarmed_option_target`` /
     # ``_named_escape``). Collapsed into
     # one dispatch call — see ``_dispatch_simple_turn_ending_intent``'s
@@ -11135,8 +11072,7 @@ async def _resolve_player_intent(
     # ── Typed-Activity resolution ─────────────────────────────────
     #
     # Fetch the typed entity for the intent's kind from the lib loader and
-    # collect the activities the resolver will walk. This is the sole PC
-    # resolution path.
+    # collect the activities the resolver will walk.
     aimed_at = _find_combatant(live, intent.target_id) if intent.target_id else None
     resolved = _resolve_intent_activities(
         intent,
@@ -12098,7 +12034,7 @@ async def advance_monster_turn(
     On dead monsters, an unresolvable slug, or no usable action (flee
     threshold, no attack, no PC targets), the orchestrator records
     ``IntentSubmitted(pass)`` and advances the turn without resolving any
-    activity — the safe no-op the legacy dispatch also produced.
+    activity.
 
     ``legendary=True`` (C18 §Monster action economy) takes a SEPARATE path:
     a host calls this ANY time another creature's turn has just ended
@@ -12308,8 +12244,6 @@ async def advance_monster_turn(
             live, current.entity_id, chosen_target, named=host_target is not None
         )
 
-    # Advance the turn — the single shared path (F3a); this site used to carry
-    # its own copy of the wrap-and-emit block.
     _end_turn_and_advance(live, current.entity_id)
 
 
