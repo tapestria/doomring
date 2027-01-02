@@ -34,6 +34,7 @@ from dnd5e_engine.combat.effects import (
 from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
 from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.resources import _feature_activity_cost
 from dnd5e_engine.combat.saves import _sync_legendary_resistance
 from dnd5e_engine.events import EffectApplied
 from dnd5e_engine.orchestrator import (
@@ -41,7 +42,6 @@ from dnd5e_engine.orchestrator import (
     CombatHandle,
     _apply_transform,
     _end_action,
-    _feature_activity_cost,
     _fire_opportunity_attacks_on_step,
     _opportunity_attackers,
     _path_total_distance,

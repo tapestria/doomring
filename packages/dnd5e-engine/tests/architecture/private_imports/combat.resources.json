@@ -1,0 +1,19 @@
+{
+  "combat.aiming._activity_item_use_cost": 1,
+  "combat.aiming._asked_level": 1,
+  "combat.aiming._item_activities": 1,
+  "combat.aiming._item_cast_level_override": 1,
+  "combat.aiming._item_charge_activity": 1,
+  "combat.aiming._literal_int": 1,
+  "combat.aiming._spell_cast_by": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.monster_planning._ONCE_A_ROUND": 1,
+  "combat.names._FeatureInvocation": 1,
+  "combat.names._POOL_OF": 1,
+  "combat.roster._feature_use_spent": 1,
+  "combat.roster._find_combatant": 1,
+  "combat.roster._increment_feature_use": 1,
+  "combat.roster._update_combatant": 1,
+  "combat.targeting._marks_to_move": 1
+}

@@ -960,7 +960,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   (`_POOL_OF` names the pools it does), so they are refused rather than resolved
   for free. Sear Undead's damage counts by itself in Turn Undead; `use_feature`
   refuses its own activity.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/resources.py::_feature_activity_cost`)
 - **Feature effects the engine does not apply (2026-12-03).** Divine Sense, Innate Sorcery,
   Aura of Courage, Holy Nimbus, Nature's Sanctuary, Nature's Veil,
   Tireless, Restoring Touch, Superior Defense, Quivering Palm's End
@@ -1466,7 +1466,7 @@ zone + apply logic:
   (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::submit_player_intent`)
 - **Two copies of an item share one count of uses (2026-12-27).** `item_use:<slug>` counts by the
   item, so a second Wand of Magic Missiles adds no charges.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_item_use_counter_key`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/resources.py::_item_use_counter_key`)
 - **An escape ends the turn (2026-12-25).** SRD 5.2 lets a creature move after its
   action; a character that gets free with `escape_grapple` moves on its next turn. A
   creature the engine plays uses its movement at once.
@@ -1499,7 +1499,7 @@ zone + apply logic:
   cast either prepared spell, so this is correct for slot AVAILABILITY, but
   a caller cannot force a specific pool to be spent (e.g. to bank
   Spellcasting slots and burn Pact Magic first, or vice versa).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_take_spell_slot`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/resources.py::_take_spell_slot`)
 - **Long Rest 16-hour cooldown / rest interruption are host time-model
   concerns (2026-09-03, C17).** SRD 5.2 §Long Rest: "After you finish a
   Long Rest, you must wait at least 16 hours before starting another one."
@@ -1572,7 +1572,7 @@ now calls the engine rather than standing in for it. Residual gaps:
   again") has no activity: a host passes it in `slotless_casts`. The Metamagic options and the Eldritch Invocations
   are picks with activities that `use_feature` reaches and refuses (see the
   feature groups above). None of these has an approved scenario.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_feature_activity_cost`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/resources.py::_feature_activity_cost`,
   `packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/features/paladins-smite.json`)
 - **Equipment:** ammunition decrement and encumbrance are
   absent (C19 validates `attuned_items` against the attunement limit and

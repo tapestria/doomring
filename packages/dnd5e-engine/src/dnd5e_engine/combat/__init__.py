@@ -18,8 +18,9 @@ only from the ones before it:
 15. ``saves``
 16. ``effects``
 17. ``monster_planning``
-18. ``conjurations``
-19. ``harm``
-20. ``reactions``
+18. ``resources``
+19. ``conjurations``
+20. ``harm``
+21. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""
