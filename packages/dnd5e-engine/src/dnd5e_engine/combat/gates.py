@@ -15,101 +15,101 @@ from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.conjuration import CONJURATION_ALLOWLIST, CONSTRUCTS, wild_shape_tier
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.combat.aiming import (
-    _asked_level,
-    _cast_or_item_request,
-    _item_cast_level_override,
-    _leveled_spell_of,
-    _resistances_offered,
-    _resolve_intent_activities,
-    _spell_cast_by,
-    _spell_from_item,
-    _stat_block_action,
-    _swings_a_weapon,
+    asked_level,
+    cast_or_item_request,
+    item_cast_level_override,
+    leveled_spell_of,
+    resistances_offered,
+    resolve_intent_activities,
+    spell_cast_by,
+    spell_from_item,
+    stat_block_action,
+    swings_a_weapon,
 )
 from dnd5e_engine.combat.brutal_strike import brutal_strike_refusal
 from dnd5e_engine.combat.conjurations import (
-    _challenge_rating_of,
-    _construct_cell,
-    _repeated_construct,
-    _summon_placement,
-    _validated_beast_form,
+    challenge_rating_of,
+    construct_cell,
+    repeated_construct,
+    summon_placement,
+    validated_beast_form,
 )
-from dnd5e_engine.combat.context import _NO_SPELL, _enchanted_weapon, _pc_attack_context_kwargs
+from dnd5e_engine.combat.context import NO_SPELL, enchanted_weapon, pc_attack_context_kwargs
 from dnd5e_engine.combat.economy import (
-    _ACTION_SURGE,
-    _UNARMED_OPTIONS,
+    ACTION_SURGE,
+    UNARMED_OPTIONS,
+    ActionCost,
     AttackFunding,
-    _ActionCost,
-    _economy_intent_type,
-    _extra_action_funds,
-    _replaces_an_attack,
+    economy_intent_type,
+    extra_action_funds,
+    replaces_an_attack,
 )
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.effect_projection import hydration_payload
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.features import (
-    _FONT_OF_MAGIC,
-    _FONT_OF_MAGIC_CONVERT,
-    _FONT_OF_MAGIC_CREATE,
-    _LAY_ON_HANDS_REMOVE_POISON,
-    _feature_damage_type,
-    _font_of_magic_slot_cost,
-    _granted_die,
+    FONT_OF_MAGIC,
+    FONT_OF_MAGIC_CONVERT,
+    FONT_OF_MAGIC_CREATE,
+    LAY_ON_HANDS_REMOVE_POISON,
+    feature_damage_type,
+    font_of_magic_slot_cost,
+    granted_die,
 )
 from dnd5e_engine.combat.intents import CombatHandle, IntentRejectedError, PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.monster_planning import (
-    _build_cast_spell_book,
-    _formula_error,
-    _scratch_context_args,
+    build_cast_spell_book,
+    formula_error,
+    scratch_context_args,
 )
 from dnd5e_engine.combat.names import (
-    _OPEN_HAND,
-    _QUICKENED_COST,
-    _QUICKENED_SPELL,
-    _RECKLESS_ATTACK,
-    _RIDERS,
-    _SACRED_WEAPON,
-    _STEADY_AIM,
-    _STUNNING_STRIKE,
-    _UNARMED_STRIKE,
-    _FeatureInvocation,
+    OPEN_HAND,
+    QUICKENED_COST,
+    QUICKENED_SPELL,
+    RECKLESS_ATTACK,
+    RIDERS,
+    SACRED_WEAPON,
+    STEADY_AIM,
+    STUNNING_STRIKE,
+    UNARMED_STRIKE,
+    FeatureInvocation,
 )
 from dnd5e_engine.combat.resources import (
-    _carried_charge_cap,
-    _cast_payable,
-    _feature_spend_fits_cap,
-    _feature_uses_exhausted,
-    _item_charge_cost,
-    _item_charges_spent,
-    _item_uses_remaining,
-    _own_uses,
-    _resolve_charge_request,
-    _slot_available,
-    _slotless_cast_available,
+    carried_charge_cap,
+    cast_payable,
+    feature_spend_fits_cap,
+    feature_uses_exhausted,
+    item_charge_cost,
+    item_charges_spent,
+    own_uses,
+    remaining_item_uses,
+    resolve_charge_request,
+    slot_available,
+    slotless_cast_available,
 )
 from dnd5e_engine.combat.roster import (
-    _attuned_to,
-    _class_levels,
-    _current_actor,
-    _current_stat_block_slug,
-    _feature_use_cap,
-    _feature_use_spent,
-    _find_combatant,
-    _granted_feature_slugs,
-    _is_wild_shaped,
-    _own_attack_magnitudes_of,
-    _rage_effect,
-    _scale_values_of,
-    _transform_of,
-    _uses_roll_data,
+    attuned_to,
+    class_levels_of,
+    current_actor,
+    current_stat_block_slug,
+    feature_slugs_of,
+    feature_use_cap,
+    feature_use_spent,
+    find_combatant,
+    is_wild_shaped,
+    own_attack_magnitudes_of,
+    rage_effect,
+    scale_values_of,
+    transform_of,
+    uses_roll_data,
 )
-from dnd5e_engine.combat.target_gates import _stat_block_target_out_of_range
-from dnd5e_engine.combat.targeting import _in_range_with_los, _range_ft
+from dnd5e_engine.combat.target_gates import stat_block_target_out_of_range
+from dnd5e_engine.combat.targeting import in_range_with_los, range_block_ft
 from dnd5e_engine.combat.turn_log import (
-    _attacked_this_turn,
-    _goes_with,
-    _last_hits,
-    _moved_this_turn,
+    attacked_this_turn,
+    goes_with,
+    last_hits,
+    moved_this_turn,
 )
 from dnd5e_engine.events import AttackFailed, CastFailed, CastFailedReason, CombatEvent
 from dnd5e_engine.lib_loader import get_lib_loader
@@ -121,7 +121,7 @@ from dnd5e_engine.types.combat import Combatant
 _LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
 
 
-def _loading_weapon_already_fired_failure(
+def loading_weapon_already_fired_failure(
     current: Combatant, actor_id: str, intent: PlayerIntent, weapon: Weapon | None
 ) -> CombatEvent | None:
     """SRD 5.2 Loading — "You can fire only one piece of ammunition from a
@@ -133,7 +133,7 @@ def _loading_weapon_already_fired_failure(
     per-actor, not per-weapon (SRD ambiguity resolved toward "you", the
     actor). Applies to BOTH the main-hand and off-hand attack path — one
     of the ``pre_resolution_gates`` failure-builders consumed by
-    ``_resolve_player_intent``, so a rejected shot spends no Action/Bonus
+    ``resolve_player_intent``, so a rejected shot spends no Action/Bonus
     Action and leaves ``attacks_remaining`` untouched."""
     if (
         intent.intent_type != "attack"
@@ -149,15 +149,15 @@ def _loading_weapon_already_fired_failure(
 
 #: SRD 5.2 Incapacitated — intents that spend NO action, Bonus Action or
 #: Reaction and therefore stay legal: ending the turn, and plain movement
-#: (Speed is governed separately — see ``_handle_move``'s speed gate).
+#: (Speed is governed separately — see ``handle_move``'s speed gate).
 _INCAPACITATED_ALLOWED_INTENTS: frozenset[str] = frozenset({"pass", "move", "drop_concentration"})
 
 
 def _feature_pool_request_failure(
-    live: _LiveCombat,
+    live: LiveCombat,
     actor_id: str,
     intent: PlayerIntent,
-    feature_invocation: _FeatureInvocation,
+    feature_invocation: FeatureInvocation,
 ) -> bool:
     """True (after emitting ``CastFailed(reason="invalid_charge_spend")``) when
     ``pool_points`` names an activity that doesn't scale by amount, or asks for
@@ -165,7 +165,7 @@ def _feature_pool_request_failure(
     amount remaining in the pool"."""
     if intent.pool_points is None or intent.feature_id is None:
         return False
-    fits = _feature_spend_fits_cap(
+    fits = feature_spend_fits_cap(
         live,
         actor_id,
         intent.feature_id,
@@ -174,11 +174,11 @@ def _feature_pool_request_failure(
     )
     if feature_invocation.scaling_value is not None and fits:
         return False
-    _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="invalid_charge_spend"))
+    emit_event(live, CastFailed(actor_id=actor_id, spell_id="", reason="invalid_charge_spend"))
     return True
 
 
-def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
+def _item_charge_gate(live: LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """True (after emitting ``CastFailed``) when a capped item's remaining
     charges cannot cover this invocation's cost — reject before any budget
     is consumed. Items with no ``uses`` pool (``cap is None``) never gate,
@@ -190,44 +190,48 @@ def _item_charge_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) ->
         return False
     item = get_lib_loader().get_item(intent.item_id)
     if item is None:
-        return False  # refused by ``_unknown_content_failure``
-    own = _own_uses(intent)
+        return False  # refused by ``unknown_content_failure``
+    own = own_uses(intent)
     if own is not None:
         counters = live.custom_counters_by_entity.get(actor_id, {})
         if counters.get(own[0], {}).get("spent", 0) >= own[1]:
-            _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining"))
+            emit_event(
+                live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining")
+            )
             return True
-    cap = _carried_charge_cap(live, actor_id, item)
+    cap = carried_charge_cap(live, actor_id, item)
     requested = intent.charges_to_spend
     if cap is None:
         if requested is not None:
-            _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="invalid_charge_spend"))
+            emit_event(
+                live, CastFailed(actor_id=actor_id, spell_id="", reason="invalid_charge_spend")
+            )
             return True
         return False
-    cost = _item_charge_cost(item, intent.activity_id)
+    cost = item_charge_cost(item, intent.activity_id)
     if requested is not None:
-        resolved = _resolve_charge_request(live, actor_id, intent.item_id, item, intent, cost, cap)
+        resolved = resolve_charge_request(live, actor_id, intent.item_id, item, intent, cost, cap)
         if resolved is None:
             return True
         cost = resolved
     elif cost <= 0:
         return False
-    if _item_charges_spent(live, actor_id, intent.item_id) + cost > cap:
-        _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining"))
+    if item_charges_spent(live, actor_id, intent.item_id) + cost > cap:
+        emit_event(live, CastFailed(actor_id=actor_id, spell_id="", reason="no_charges_remaining"))
         return True
     return False
 
 
-def _gate_feature_and_item_uses(
-    live: _LiveCombat,
+def gate_feature_and_item_uses(
+    live: LiveCombat,
     actor_id: str,
     intent: PlayerIntent,
-    feature_invocation: _FeatureInvocation | None,
+    feature_invocation: FeatureInvocation | None,
 ) -> bool:
     """True (rejects) when a capped feature invocation's per-rest uses, or a
     capped item's charge pool, cannot cover this intent.
 
-    Extracted out of ``_resolve_player_intent`` to keep it under the C901
+    Extracted out of ``resolve_player_intent`` to keep it under the C901
     complexity ceiling; groups both gates at their shared placement point —
     after feature resolution, BEFORE any action-economy budget is consumed.
     """
@@ -236,7 +240,7 @@ def _gate_feature_and_item_uses(
         and feature_invocation is not None
         and (
             _feature_pool_request_failure(live, actor_id, intent, feature_invocation)
-            or _feature_uses_exhausted(
+            or feature_uses_exhausted(
                 live, actor_id, feature_invocation.pool or intent.feature_id, feature_invocation
             )
         )
@@ -247,7 +251,7 @@ def _gate_feature_and_item_uses(
     )
 
 
-def _item_attunement_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
+def _item_attunement_gate(live: LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """True (after emitting ``CastFailed(reason="not_attuned")``) when a
     ``use_item`` names an item that requires attunement and the user is not
     attuned to it. SRD 5.2 Attunement: without it "you gain only its
@@ -256,30 +260,30 @@ def _item_attunement_gate(live: _LiveCombat, actor_id: str, intent: PlayerIntent
     if intent.intent_type != "use_item" or not intent.item_id:
         return False
     item = get_lib_loader().get_item(intent.item_id)
-    user = _find_combatant(live, actor_id)
-    if item is None or user is None or _attuned_to(item, user):
+    user = find_combatant(live, actor_id)
+    if item is None or user is None or attuned_to(item, user):
         return False
-    _emit(live, CastFailed(actor_id=actor_id, spell_id="", reason="not_attuned"))
+    emit_event(live, CastFailed(actor_id=actor_id, spell_id="", reason="not_attuned"))
     return True
 
 
-def _granted_die_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def granted_die_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``AttackFailed(reason="no_granted_die")`` when an ``attack`` asks to
     redeem a die its attacker cannot roll; ``None`` otherwise. One of the
     ``pre_resolution_gates``, so the refusal spends nothing."""
     if intent.intent_type != "attack" or intent.redeem_granted_die is None:
         return None
-    if _granted_die(live, current) is not None:
+    if granted_die(live, current) is not None:
         return None
     return AttackFailed(
         actor_id=current.entity_id, target_id=intent.target_id, reason="no_granted_die"
     )
 
 
-def _validate_intent_preconditions(
-    live: _LiveCombat,
+def validate_intent_preconditions(
+    live: LiveCombat,
     handle: CombatHandle,
     actor_id: str,
     *,
@@ -301,7 +305,7 @@ def _validate_intent_preconditions(
             f"actor_id={actor_id!r} not in initiative order",
         )
 
-    current = _current_actor(live)
+    current = current_actor(live)
     if current.entity_id != actor_id:
         raise IntentRejectedError(
             "not_actor_turn",
@@ -330,14 +334,14 @@ def _validate_intent_preconditions(
 
 # ── C21 conjurations: the shared pre-spend gate and the enchant ─────────────
 
-_ConjurationGate = Callable[[_LiveCombat, Combatant, PlayerIntent], CombatEvent | None]
+_ConjurationGate = Callable[[LiveCombat, Combatant, PlayerIntent], CombatEvent | None]
 
 
-def _conjuration_gate_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def conjuration_gate_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The first C21 conjuration refusal for ``intent``, or ``None``. One
-    of ``_resolve_player_intent``'s ``pre_resolution_gates``, so a refused
+    of ``resolve_player_intent``'s ``pre_resolution_gates``, so a refused
     conjuration spends no slot, use or action. Each check is a no-op for an
     intent it does not govern."""
     # A shape-shifted actor is refused first: it cannot cast any spell at all,
@@ -371,10 +375,10 @@ def _conjuration_gate_failure(
 
 
 def _readied_conjuration_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="target_invalid")`` for a ``ready`` naming an
-    allowlisted conjuration. A readied cast resolves from ``_PendingReaction``,
+    allowlisted conjuration. A readied cast resolves from ``PendingReaction``,
     which carries only the spell and its slot level, never the weapon, form or
     cell the conjuration needs."""
     if intent.intent_type != "ready" or (intent.spell_id or "") not in CONJURATION_ALLOWLIST:
@@ -385,7 +389,7 @@ def _readied_conjuration_failure(
 
 
 def _enchant_cast_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="target_invalid")`` for an allowlisted enchant cast
     whose ``weapon_id`` its ``EnchantActivity.restrictions`` refuse.
@@ -409,7 +413,7 @@ def _enchant_cast_failure(
     )
     if (
         weapon is not None
-        and weapon.slug != _UNARMED_STRIKE
+        and weapon.slug != UNARMED_STRIKE
         and enchant is not None
         and enchant.restrictions.type == "weapon"
         and (enchant.restrictions.allow_magical or not (weapon.magical or weapon.magical_bonus))
@@ -419,27 +423,27 @@ def _enchant_cast_failure(
 
 
 def _construct_cast_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="out_of_range")`` for a construct cast whose force
     cannot be placed: an explicit ``target_zone_id`` the caster cannot reach
     with the spell (off the map, beyond its range, out of sight or behind total
     cover), or a named target farther from the force's space than its reach.
     With no ``target_zone_id`` the force appears in the named target's space,
-    which ``_spell_out_of_range_failure`` has already range-checked."""
+    which ``spell_out_of_range_failure`` has already range-checked."""
     spell_id = intent.spell_id or ""
     spec = CONSTRUCTS.get(spell_id)
     if intent.intent_type != "cast_spell" or spec is None:
         return None
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(spell_id)
-    range_ft = _range_ft(spell.range) if spell is not None else None
+    range_ft = range_block_ft(spell.range) if spell is not None else None
     in_range = intent.target_zone_id is None or (
         caster_cell is not None
         and range_ft is not None
-        and _in_range_with_los(live.topology, caster_cell, intent.target_zone_id, range_ft)
+        and in_range_with_los(live.topology, caster_cell, intent.target_zone_id, range_ft)
     )
-    cell = _construct_cell(live, current, intent)
+    cell = construct_cell(live, current, intent)
     target_cell = live.actor_zone.get(intent.target_id) if intent.target_id else None
     reach = live.topology.distance_ft(cell, target_cell) if cell and target_cell else None
     in_reach = target_cell is None or (reach is not None and reach <= spec.reach_ft)
@@ -449,10 +453,10 @@ def _construct_cast_failure(
 
 
 def _construct_attack_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The refusal for a construct's Bonus-Action repeat, or ``None`` (also for
-    an attack that repeats no construct: ``_repeated_construct``).
+    an attack that repeats no construct: ``repeated_construct``).
 
     SRD 5.2 Spiritual Weapon: "As a Bonus Action on your later turns, you can
     move the force up to 20 feet and repeat the attack against a creature
@@ -464,7 +468,7 @@ def _construct_attack_failure(
     more than the construct's move away (the force floats: distance, not a
     path), or the target is beyond its reach from the force's (moved) space.
     """
-    construct = _repeated_construct(live, current, intent)
+    construct = repeated_construct(live, current, intent)
     if construct is None:
         return None
     spec = CONSTRUCTS[construct.spell_id]
@@ -472,7 +476,7 @@ def _construct_attack_failure(
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="action_unavailable"
         )
-    target = _find_combatant(live, intent.target_id) if intent.target_id else None
+    target = find_combatant(live, intent.target_id) if intent.target_id else None
     if target is None or target.entity_id in live.dead_ids:
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="target_invalid"
@@ -489,7 +493,7 @@ def _construct_attack_failure(
 
 
 def _stat_block_attack_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """Stat-block commands (C21): an ``attack`` naming ``stat_block_action_id`` is one
     swing of an attack action on the actor's current stat block (its form's
@@ -502,8 +506,8 @@ def _stat_block_attack_failure(
     ``None`` for every other intent. A refusal spends nothing."""
     if intent.intent_type != "attack" or not intent.stat_block_action_id:
         return None
-    found = _stat_block_action(
-        _current_stat_block_slug(live, current.entity_id), intent.stat_block_action_id
+    found = stat_block_action(
+        current_stat_block_slug(live, current.entity_id), intent.stat_block_action_id
     )
     activities = list(found[1].activities) if found is not None else []
     if (
@@ -514,7 +518,7 @@ def _stat_block_attack_failure(
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="action_unavailable"
         )
-    if _stat_block_target_out_of_range(live, current, intent.target_id, activities):
+    if stat_block_target_out_of_range(live, current, intent.target_id, activities):
         return AttackFailed(
             actor_id=current.entity_id, target_id=intent.target_id, reason="out_of_range"
         )
@@ -522,14 +526,14 @@ def _stat_block_attack_failure(
 
 
 def _wild_shape_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """SRD 5.2 Wild Shape (C21): ``use_feature`` of the allowlisted
     ``"transform"`` feature names its Beast form in ``form_id``, checked
     against the Beast Shapes table before anything is spent.
     ``CastFailed(spell_id="", reason="invalid_form")`` for no ``form_id``
     outside a Wild Shape form; a slug that is no usable Beast
-    (``_validated_beast_form``); a form above the Druid level's Max CR, or with
+    (``validated_beast_form``); a form above the Druid level's Max CR, or with
     a Fly Speed below Druid level 8; or a creature under Polymorph, whose game
     statistics — class features included — are its Beast's. No ``form_id``
     inside a Wild Shape form is the Bonus-Action leave. ``None`` for every
@@ -537,12 +541,12 @@ def _wild_shape_failure(
     if (
         intent.intent_type != "use_feature"
         or CONJURATION_ALLOWLIST.get(intent.feature_id or "") != "transform"
-        or (intent.form_id is None and _is_wild_shaped(live, current.entity_id))
+        or (intent.form_id is None and is_wild_shaped(live, current.entity_id))
     ):
         return None
-    form = _validated_beast_form(intent.form_id)
-    tier = wild_shape_tier(_class_levels(current).get("druid", 0))
-    transform = _transform_of(live, current.entity_id)
+    form = validated_beast_form(intent.form_id)
+    tier = wild_shape_tier(class_levels_of(current).get("druid", 0))
+    transform = transform_of(live, current.entity_id)
     if (
         form is None
         or tier is None
@@ -555,12 +559,12 @@ def _wild_shape_failure(
 
 
 def _polymorph_form_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """SRD 5.2 Polymorph (C21): the cast names its Beast form in ``form_id``,
     checked before the slot is spent. ``CastFailed(reason="invalid_form")``
-    for a slug that is no usable Beast (``_validated_beast_form``), a target
-    with neither a Challenge Rating nor a level (``_challenge_rating_of``),
+    for a slug that is no usable Beast (``validated_beast_form``), a target
+    with neither a Challenge Rating nor a level (``challenge_rating_of``),
     or a form whose Challenge Rating is above it. ``None`` for every other
     intent."""
     spell_id = intent.spell_id or ""
@@ -569,30 +573,30 @@ def _polymorph_form_failure(
         or CONJURATION_ALLOWLIST.get(spell_id) != "transform_rider"
     ):
         return None
-    form = _validated_beast_form(intent.form_id)
-    ceiling = _challenge_rating_of(live, intent.target_id) if intent.target_id else None
+    form = validated_beast_form(intent.form_id)
+    ceiling = challenge_rating_of(live, intent.target_id) if intent.target_id else None
     if form is None or ceiling is None or form.cr > ceiling:
         return CastFailed(actor_id=current.entity_id, spell_id=spell_id, reason="invalid_form")
     return None
 
 
 def _summon_cast_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed`` for a summon cast whose creature has no legal space
-    (``_summon_placement``'s reason), so the refusal spends no slot and no
+    (``summon_placement``'s reason), so the refusal spends no slot and no
     Action; ``None`` for every other intent."""
     spell_id = intent.spell_id or ""
     if intent.intent_type != "cast_spell" or CONJURATION_ALLOWLIST.get(spell_id) != "summon":
         return None
-    _, reason = _summon_placement(live, current, intent)
+    _, reason = summon_placement(live, current, intent)
     if reason is None:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id=spell_id, reason=reason)
 
 
 def _summon_command_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """What a summoned creature cannot be commanded to do (C21): anything off
     its stat block. ``None`` for every other creature.
@@ -636,18 +640,18 @@ def _no_spells(current: Combatant, intent: PlayerIntent) -> CastFailed | None:
 
 
 def _raging_cast_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="no_spellcasting")`` for a cast or a readied spell
     while raging — SRD 5.2 Rage: "No Concentration or Spells. You can't
     maintain Concentration, and you can't cast spells." ``None`` otherwise."""
-    if _rage_effect(live, current.entity_id) is None:
+    if rage_effect(live, current.entity_id) is None:
         return None
     return _no_spells(current, intent)
 
 
 def _shape_shifted_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The refusal for what a shape-shifted creature cannot do, or ``None``.
 
@@ -670,12 +674,12 @@ def _shape_shifted_failure(
     return None
 
 
-def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
+def spells_after_the_hit(live: LiveCombat, actor_id: str) -> bool:
     """Whether ``actor_id`` has just hit somebody and can follow it with a spell such as
     Divine Smite, so that the attack doesn't end the turn: the Bonus Action is unspent,
     and the spell known and payable."""
-    actor = _find_combatant(live, actor_id)
-    hits = _last_hits(live, actor_id)
+    actor = find_combatant(live, actor_id)
+    hits = last_hits(live, actor_id)
     if actor is None or not hits or not actor.bonus_action_available:
         return False
     if not actor.is_alive or conditions_block_actions(active_condition_names(actor.conditions)):
@@ -688,9 +692,9 @@ def _spells_after_the_hit(live: _LiveCombat, actor_id: str) -> bool:
     return any(
         spell is not None
         and follows_a_hit(spell) is not None
-        and any(_goes_with(spell, hit) for hit in hits)
+        and any(goes_with(spell, hit) for hit in hits)
         and any(
-            _cast_payable(live, actor, spell, level) and _has_prepared(live, actor, spell, level)
+            cast_payable(live, actor, spell, level) and has_prepared(live, actor, spell, level)
             for level in range(spell.level, 10)
         )
         for spell in map(get_lib_loader().get_spell, slugs)
@@ -704,7 +708,7 @@ def _action_economy_gate_failure(
     is_bonus_action: bool,
     is_reaction_cast: bool,
 ) -> CombatEvent | None:
-    """The action-economy budget gate for ``_resolve_player_intent``: returns
+    """The action-economy budget gate for ``resolve_player_intent``: returns
     the rejection event to emit (turn-keeping), or ``None`` when the intent
     may proceed to budget consumption. Raises ``IntentRejectedError`` for
     the cases with no typed event surface today: a non-cast, non-attack
@@ -744,15 +748,15 @@ def _action_economy_gate_failure(
         return None if current.bonus_action_available else unpaid
     if is_reaction_cast:
         return None if current.reaction_available else unpaid
-    intent_type = _economy_intent_type(intent)
-    extra_action = _extra_action_funds(current, intent_type)
+    intent_type = economy_intent_type(intent)
+    extra_action = extra_action_funds(current, intent_type)
     if intent_type == "attack":
         if current.attacks_remaining <= 0 and not extra_action:
-            if _replaces_an_attack(intent) is not None:
+            if replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
-            if intent.intent_type in _UNARMED_OPTIONS:
+            if intent.intent_type in UNARMED_OPTIONS:
                 raise IntentRejectedError(
                     "no_action_economy",
                     f"actor_id={current.entity_id!r} has no attack remaining this turn",
@@ -769,7 +773,7 @@ def _action_economy_gate_failure(
         # (``attack_action_engaged`` True) skip this: the Action was
         # already paid for, or soft-consumed, by the first swing.
         if not current.attack_action_engaged and not current.action_available and not extra_action:
-            if _replaces_an_attack(intent) is not None:
+            if replaces_an_attack(intent) is not None:
                 return CastFailed(
                     actor_id=current.entity_id, spell_id="", reason="no_action_economy"
                 )
@@ -788,23 +792,23 @@ def _action_economy_gate_failure(
     return None
 
 
-def _second_replacement_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def second_replacement_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``CastFailed(reason="no_action_economy")`` for a Breath Weapon exhalation, or
     a second flask of the same kind, in an Attack action that already holds one: SRD
     5.2, "you can replace one of your attacks with an exhalation". One that starts
     a new Attack action (none under way, or its attacks spent and an Action
     Surge extra action left) passes. ``None`` otherwise."""
-    replacing = _replaces_an_attack(intent)
+    replacing = replaces_an_attack(intent)
     same_action = current.attack_action_engaged and current.attacks_remaining > 0
     if same_action and replacing in live.attacks_replaced.get(current.entity_id, ()):
         return CastFailed(actor_id=current.entity_id, spell_id="", reason="no_action_economy")
     return None
 
 
-def _feature_activity_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def feature_activity_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """A feature activity's own refusal, before anything is spent: a Font of
     Magic slot level the Creating Spell Slots table or the Sorcerer level does
@@ -813,29 +817,29 @@ def _feature_activity_failure(
     is not Poisoned. ``None`` otherwise."""
     selected = (intent.feature_id, intent.activity_id)
     reason: CastFailedReason | None = None
-    if selected == _FONT_OF_MAGIC_CREATE:
-        if _font_of_magic_slot_cost(current, intent.slot_level) is None:
+    if selected == FONT_OF_MAGIC_CREATE:
+        if font_of_magic_slot_cost(current, intent.slot_level) is None:
             reason = "invalid_slot_level"
-    elif selected == _FONT_OF_MAGIC_CONVERT:
-        if intent.slot_level is None or not _slot_available(
+    elif selected == FONT_OF_MAGIC_CONVERT:
+        if intent.slot_level is None or not slot_available(
             live, current.entity_id, intent.slot_level
         ):
             reason = "no_slot"
-        elif _feature_use_spent(live, current.entity_id, _FONT_OF_MAGIC) == 0:
+        elif feature_use_spent(live, current.entity_id, FONT_OF_MAGIC) == 0:
             reason = "nothing_to_regain"
-    elif intent.feature_id == _STUNNING_STRIKE[0]:
+    elif intent.feature_id == STUNNING_STRIKE[0]:
         reason = _stunning_strike_failure(live, current, intent.target_id)
-    elif intent.feature_id == _OPEN_HAND:
+    elif intent.feature_id == OPEN_HAND:
         if current.open_hand_on != intent.target_id:
             reason = "no_qualifying_hit"
-    elif intent.feature_id == _SACRED_WEAPON[0]:
+    elif intent.feature_id == SACRED_WEAPON[0]:
         reason = _sacred_weapon_failure(current, intent.weapon_id)
-    elif intent.feature_id == _STEADY_AIM[0]:
-        if _moved_this_turn(live, current.entity_id):
+    elif intent.feature_id == STEADY_AIM[0]:
+        if moved_this_turn(live, current.entity_id):
             reason = "already_moved"
-    elif selected == _LAY_ON_HANDS_REMOVE_POISON:
-        # ``_feature_target_failure`` already refused a missing or dead target.
-        target = _find_combatant(live, intent.target_id) if intent.target_id else None
+    elif selected == LAY_ON_HANDS_REMOVE_POISON:
+        # ``feature_target_failure`` already refused a missing or dead target.
+        target = find_combatant(live, intent.target_id) if intent.target_id else None
         if target is not None and "poisoned" not in active_condition_names(target.conditions):
             reason = "target_invalid"
     if reason is None:
@@ -844,7 +848,7 @@ def _feature_activity_failure(
 
 
 def _stunning_strike_failure(
-    live: _LiveCombat, current: Combatant, target_id: str | None
+    live: LiveCombat, current: Combatant, target_id: str | None
 ) -> Literal["no_action_economy", "no_qualifying_hit"] | None:
     """SRD 5.2 Stunning Strike: "Once per turn when you hit a creature with a
     Monk weapon or an Unarmed Strike". The hit is one of the last attack's."""
@@ -854,7 +858,7 @@ def _stunning_strike_failure(
         hit.target_id == target_id
         and hit.weapon_id is not None
         and is_monk_weapon(get_lib_loader().get_weapon(hit.weapon_id))
-        for hit in _last_hits(live, current.entity_id)
+        for hit in last_hits(live, current.entity_id)
     ):
         return "no_qualifying_hit"
     return None
@@ -869,7 +873,7 @@ def _sacred_weapon_failure(
     weapon = get_lib_loader().get_weapon(weapon_id) if weapon_id else None
     if (
         weapon is None
-        or weapon.slug == _UNARMED_STRIKE
+        or weapon.slug == UNARMED_STRIKE
         or not weapon.weapon_category.endswith("_melee")
         or (current.equipment and weapon.slug not in current.equipment)
     ):
@@ -880,23 +884,23 @@ def _sacred_weapon_failure(
     return None
 
 
-def _feature_damage_type_failure(
-    current: Combatant, intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+def feature_damage_type_failure(
+    current: Combatant, intent: PlayerIntent, feature_invocation: FeatureInvocation | None
 ) -> CombatEvent | None:
     """``CastFailed(reason="invalid_damage_type")`` when ``intent.damage_type``
     is not a type the feature activity offers, or not the user's Draconic
     Ancestry for Breath Weapon. ``None`` otherwise."""
-    if _feature_damage_type(current, intent, feature_invocation) is not False:
+    if feature_damage_type(current, intent, feature_invocation) is not False:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason="invalid_damage_type")
 
 
-def _intent_economy_failure(
-    current: Combatant, intent: PlayerIntent, cost: _ActionCost, funding: AttackFunding
+def intent_economy_failure(
+    current: Combatant, intent: PlayerIntent, cost: ActionCost, funding: AttackFunding
 ) -> CombatEvent | None:
     """The action-economy gate for ``intent`` paid as ``funding``: the
     turn-keeping rejection to emit, or ``None``. The Light extra attack and a
-    Flurry strike were admitted by ``_classify_attack_funding``; the Bonus
+    Flurry strike were admitted by ``classify_attack_funding``; the Bonus
     Unarmed Strike and a construct's repeat need the Bonus Action; every
     other intent goes through ``_action_economy_gate_failure`` (which may
     raise)."""
@@ -914,17 +918,17 @@ def _intent_economy_failure(
     )
 
 
-def _action_surge_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+def action_surge_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
     """``CastFailed(reason="no_action_economy")`` for a second Action Surge on
     one turn — SRD 5.2: "Starting at level 17, you can use it twice before a
     rest but only once on a turn." — ``None`` otherwise. One of the
     ``pre_resolution_gates``, so nothing is spent."""
-    if intent.feature_id != _ACTION_SURGE or not current.action_surge_used_this_turn:
+    if intent.feature_id != ACTION_SURGE or not current.action_surge_used_this_turn:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id="", reason="no_action_economy")
 
 
-def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+def spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
     """The refusal for a cast, by the caster or from an item, that chooses what the spell
     doesn't offer: ``invalid_damage_type`` (``damage_choices``, and an item without its
     ``resistance_choices``), ``unsupported_activity`` (``cast_options``). One of the
@@ -932,10 +936,10 @@ def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEve
     refused = CastFailed(
         actor_id=current.entity_id, spell_id=intent.spell_id or "", reason="invalid_damage_type"
     )
-    resistances = _resistances_offered(intent)
+    resistances = resistances_offered(intent)
     if resistances and intent.damage_type not in resistances:
         return refused
-    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    spell = spell_cast_by(intent) or spell_from_item(intent)
     if spell is None:
         return None
     offered = damage_choices(spell)
@@ -948,67 +952,65 @@ def _spell_choice_failure(current: Combatant, intent: PlayerIntent) -> CombatEve
     return None
 
 
-def _has_prepared(live: _LiveCombat, caster: Combatant, spell: Spell, slot_level: int) -> bool:
+def has_prepared(live: LiveCombat, caster: Combatant, spell: Spell, slot_level: int) -> bool:
     """Whether ``caster``'s own spellcasting may cast ``spell`` at ``slot_level``: always
     without ``PartyMemberSpec.spells_prepared``; else a cantrip or a listed spell
-    (``can_cast_prepared``), or a cast that takes no slot (``_slotless_cast_available``).
+    (``can_cast_prepared``), or a cast that takes no slot (``slotless_cast_available``).
     With a slot even a spell in ``slotless_casts`` must be listed: SRD 5.2 Gift of the
     Depths gives one cast "without expending a spell slot" and prepares nothing."""
     prepared = live.spells_prepared_by_entity.get(caster.entity_id)
     return (
         prepared is None
         or can_cast_prepared(spell, prepared)
-        or _slotless_cast_available(live, caster, spell, slot_level)
+        or slotless_cast_available(live, caster, spell, slot_level)
     )
 
 
-def _uncastable_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def uncastable_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The refusal for a cast its caster can't make, or ``None``:
     ``ritual_in_combat`` for a Ritual, which takes 10 minutes longer,
     ``spell_not_prepared`` for a cast or a readied spell the caster hasn't
-    prepared (``_has_prepared``), and
-    ``no_slot`` for a leveled spell nothing can pay for (``_cast_payable``) or a
+    prepared (``has_prepared``), and
+    ``no_slot`` for a leveled spell nothing can pay for (``cast_payable``) or a
     cantrip asked for at a slot level (a caller bug, never silently demoted). One of
-    ``_resolve_player_intent``'s ``pre_resolution_gates``, so it comes before a
+    ``resolve_player_intent``'s ``pre_resolution_gates``, so it comes before a
     readied Counterspell can be drawn by a cast that was never going to
     resolve, and nothing is spent. ``slot_spent_this_turn`` where only an earlier cast of
     the turn is in the way."""
-    request = _cast_or_item_request(intent)  # a readied spell too
-    spell = _spell_cast_by(request) if request is not None else None
+    request = cast_or_item_request(intent)  # a readied spell too
+    spell = spell_cast_by(request) if request is not None else None
     if spell is None:
         return None
-    slot_level = _asked_level(intent, spell)
+    slot_level = asked_level(intent, spell)
     casts = intent.intent_type == "cast_spell"
     if casts and intent.as_ritual:
         reason: CastFailedReason = "ritual_in_combat"
-    elif not _has_prepared(live, current, spell, slot_level):
+    elif not has_prepared(live, current, spell, slot_level):
         reason = "spell_not_prepared"
     elif not casts:
         return None  # a readied spell is paid for when it is released
     elif (
-        slot_level != 0 if spell.level == 0 else not _cast_payable(live, current, spell, slot_level)
+        slot_level != 0 if spell.level == 0 else not cast_payable(live, current, spell, slot_level)
     ):
-        held = slot_level >= spell.level > 0 and _slot_available(
-            live, current.entity_id, slot_level
-        )
+        held = slot_level >= spell.level > 0 and slot_available(live, current.entity_id, slot_level)
         reason = "slot_spent_this_turn" if held else "no_slot"
     else:
         return None
     return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id, reason=reason)
 
 
-def _no_attack_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+def no_attack_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
     """``AttackFailed(reason="no_attack")`` for an ``attack`` that would roll
     nothing: it names no weapon, a weapon the dataset does not hold, or one with
     no damage of its own (Flame Tongue is an enchantment on "any Melee weapon"
     the dataset names no base for). ``None`` otherwise, and for an attack with a
     stat-block action or a construct, which have gates of their own. One of
-    ``_resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
+    ``resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
     if intent.intent_type != "attack" or intent.stat_block_action_id or intent.spell_id:
         return None
-    resolved = _resolve_intent_activities(intent, None, current)
+    resolved = resolve_intent_activities(intent, None, current)
     weapon = resolved.fetched_weapon
     if weapon is not None and any(
         isinstance(a, AttackActivity)
@@ -1020,15 +1022,15 @@ def _no_attack_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent 
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason="no_attack")
 
 
-def _unknown_content_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+def unknown_content_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
     """``CastFailed(reason="unknown_content")`` for a cast, a readied spell or
     an item use that names content the loaded dataset does not hold: the
     ``spell_id``, the ``item_id``, the ``activity_id`` a cast or an item use
     selects, or
     the spell a ``cast`` activity it resolves points at (the Rod of Alertness'
     Detect Evil and Good). ``None`` otherwise. One of
-    ``_resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
-    request = _cast_or_item_request(intent)
+    ``resolve_player_intent``'s ``pre_resolution_gates``: nothing is spent."""
+    request = cast_or_item_request(intent)
     if request is None:
         return None
     loader = get_lib_loader()
@@ -1039,8 +1041,8 @@ def _unknown_content_failure(current: Combatant, intent: PlayerIntent) -> Combat
         else loader.get_item(request.item_id or "")
     )
     if named is not None:
-        activities = _resolve_intent_activities(request, None, current).activities
-        book = _build_cast_spell_book(activities)
+        activities = resolve_intent_activities(request, None, current).activities
+        book = build_cast_spell_book(activities)
         selected = not request.activity_id or bool(activities)
         if selected and all(
             a.spell.uuid in book for a in activities if isinstance(a, CastActivity)
@@ -1056,8 +1058,8 @@ def _unknown_content_failure(current: Combatant, intent: PlayerIntent) -> Combat
     )
 
 
-def _unresolvable_formula_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def unresolvable_formula_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """The refusal for a cast, a readied spell or an item use whose formulas
     the engine cannot evaluate (``activities/preflight.py``), or ``None``.
@@ -1067,41 +1069,41 @@ def _unresolvable_formula_failure(
     ``spell_abilities`` (a feat's or a species' spell) and no class of its own
     with Spellcasting. ``unsupported_activity`` for a formula the engine
     evaluates for nobody, and for a spell whose attack is a weapon's
-    (``_swings_a_weapon``). One of ``_resolve_player_intent``'s
+    (``swings_a_weapon``). One of ``resolve_player_intent``'s
     ``pre_resolution_gates``: nothing is spent. A readied spell is refused when
     it is readied (SRD 5.2 Ready: "you cast it as normal")."""
-    request = _cast_or_item_request(intent)
+    request = cast_or_item_request(intent)
     if request is None:
         return None
     casts_spell = request.intent_type == "cast_spell"
-    resolved = _resolve_intent_activities(request, None, current)
+    resolved = resolve_intent_activities(request, None, current)
     spell = resolved.cast_spell
     # Only an active effect can give a bonus that the engine can't read.
-    payload = _build_hydration_payload(live) if any(live.active_effects.values()) else {}
-    error = _formula_error(
+    payload = hydration_payload(live) if any(live.active_effects.values()) else {}
+    error = formula_error(
         lambda: build_activity_context(
             current,
             [],
-            **_scratch_context_args(),
+            **scratch_context_args(),
             slot_level=intent.slot_level,
             base_spell_level=spell.level if spell is not None else None,
             spellcasting_ability=resolved.spellcasting_ability,
             concentration=False,
             source_passive_effects=resolved.source_passive_effects,
-            spell_book=_build_cast_spell_book(resolved.activities),
+            spell_book=build_cast_spell_book(resolved.activities),
             passive_damage_modifiers=payload.get("passive_damage_modifiers", {}),
             save_modifiers=payload.get("save_modifiers", {}),
-            scale_values=_scale_values_of(current),
-            class_levels=_class_levels(current),
-            cast_level_override=_item_cast_level_override(intent),
+            scale_values=scale_values_of(current),
+            class_levels=class_levels_of(current),
+            cast_level_override=item_cast_level_override(intent),
             activities_state_own_dc=not casts_spell,
             item_user_abilities=resolved.item_user_abilities,
             item_spell_modifier=resolved.item_spell_modifier,
-            item_uses_remaining=_item_uses_remaining(live, current.entity_id, intent),
+            item_uses_remaining=remaining_item_uses(live, current.entity_id, intent),
         ),
         resolved.activities,
     )
-    if error is None and casts_spell and any(map(_swings_a_weapon, resolved.activities)):
+    if error is None and casts_spell and any(map(swings_a_weapon, resolved.activities)):
         error = ValueError("the spell's attack is made with a weapon, which a cast does not name")
     if error is None:
         return None
@@ -1118,35 +1120,35 @@ def _unresolvable_formula_failure(
     )
 
 
-def _unreadable_bonus_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def unreadable_bonus_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """``AttackFailed(reason="no_attack")`` for an ``attack`` to which an active effect
     gives a bonus the engine can't read, ``None`` otherwise. A creature's own attack is
-    refused for it too (``_monster_act_refused``). One of ``_resolve_player_intent``'s
+    refused for it too (``monster_act_refused``). One of ``resolve_player_intent``'s
     ``pre_resolution_gates``: nothing is spent."""
     if intent.intent_type != "attack" or not any(live.active_effects.values()):
         return None
-    resolved = _resolve_intent_activities(
-        intent, None, current, stat_block_slug=_current_stat_block_slug(live, current.entity_id)
+    resolved = resolve_intent_activities(
+        intent, None, current, stat_block_slug=current_stat_block_slug(live, current.entity_id)
     )
-    weapon = _enchanted_weapon(live, current, resolved.fetched_weapon)
-    error = _formula_error(
+    weapon = enchanted_weapon(live, current, resolved.fetched_weapon)
+    error = formula_error(
         lambda: build_activity_context(
             current,
             [],
-            **_scratch_context_args(),
-            **_NO_SPELL,
+            **scratch_context_args(),
+            **NO_SPELL,
             stat_block_magnitudes=(
-                _own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
+                own_attack_magnitudes_of(live, current) if intent.stat_block_action_id else None
             ),
-            **_pc_attack_context_kwargs(
+            **pc_attack_context_kwargs(
                 live,
                 current,
                 [],
                 base_weapon=resolved.fetched_weapon,
                 weapon=weapon,
-                payload=_build_hydration_payload(live),
+                payload=hydration_payload(live),
             ),
         ),
         resolved.activities,
@@ -1158,7 +1160,7 @@ def _unreadable_bonus_failure(
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason="no_attack")
 
 
-def _reject_ready_that_never_fires(intent: PlayerIntent) -> None:
+def reject_ready_that_never_fires(intent: PlayerIntent) -> None:
     """Refuse to arm for ``"cast_spell"`` what no cast would ever fire. SRD 5.2
     Counterspell alone is "a Reaction, which you take when you see a creature within 60
     feet of yourself casting a spell"."""
@@ -1173,37 +1175,37 @@ def _reject_ready_that_never_fires(intent: PlayerIntent) -> None:
         )
 
 
-def _split_rider(intent: PlayerIntent) -> tuple[PlayerIntent, str | None]:
+def split_rider(intent: PlayerIntent) -> tuple[PlayerIntent, str | None]:
     """``intent`` without the feature riding it, and that feature."""
-    if (intent.intent_type, intent.feature_id) not in _RIDERS:
+    if (intent.intent_type, intent.feature_id) not in RIDERS:
         return intent, None
     return intent.model_copy(update={"feature_id": None}), intent.feature_id
 
 
-def _rider_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+def rider_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
 ) -> CombatEvent | None:
     """Why the feature riding ``intent`` can't, before anything is spent."""
-    if rider == _QUICKENED_SPELL:
+    if rider == QUICKENED_SPELL:
         return _quickened_failure(live, current, intent)
-    if rider != _RECKLESS_ATTACK:
+    if rider != RECKLESS_ATTACK:
         return None
     reason: Literal["feature_not_granted", "not_first_attack"]
-    if rider not in _granted_feature_slugs(current):
+    if rider not in feature_slugs_of(current):
         reason = "feature_not_granted"
-    elif _attacked_this_turn(live, current.entity_id):
+    elif attacked_this_turn(live, current.entity_id):
         reason = "not_first_attack"
     else:
         return None
     return AttackFailed(actor_id=current.entity_id, target_id=intent.target_id, reason=reason)
 
 
-def _brutal_strike_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
+def brutal_strike_failure(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent, rider: str | None
 ) -> CombatEvent | None:
     if intent.intent_type != "attack" or not intent.brutal_strike:
         return None
-    reckless = current.reckless or rider == _RECKLESS_ATTACK
+    reckless = current.reckless or rider == RECKLESS_ATTACK
     reason = brutal_strike_refusal(live, current, intent, reckless=reckless)
     weapon = get_lib_loader().get_weapon(intent.weapon_id or "")
     if reason is None and weapon is not None and not can_take_strength(weapon):
@@ -1214,25 +1216,25 @@ def _brutal_strike_failure(
 
 
 def _quickened_failure(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> CombatEvent | None:
     """SRD 5.2 Quickened Spell: "When you cast a spell that has a casting time of
     an action, you can spend 2 Sorcery Points to change the casting time to a
     Bonus Action for this casting." """
     spell = get_lib_loader().get_spell(intent.spell_id or "")
-    font = get_lib_loader().get_feature(_FONT_OF_MAGIC)
-    cap = _feature_use_cap(font, _uses_roll_data(current, _scale_values_of(current)))
+    font = get_lib_loader().get_feature(FONT_OF_MAGIC)
+    cap = feature_use_cap(font, uses_roll_data(current, scale_values_of(current)))
     reason: CastFailedReason
-    if _QUICKENED_SPELL not in _granted_feature_slugs(current):
+    if QUICKENED_SPELL not in feature_slugs_of(current):
         reason = "feature_not_granted"
     elif spell is None:
-        return None  # ``_unknown_content_failure`` refuses it
+        return None  # ``unknown_content_failure`` refuses it
     elif spell.casting_time.unit != CastingTimeUnit.ACTION:
         reason = "not_an_action_spell"
     elif current.cast_leveled_spell_this_turn:
         reason = "leveled_spell_cast"
-    elif not _feature_spend_fits_cap(
-        live, current.entity_id, _FONT_OF_MAGIC, cap=cap, cost=_QUICKENED_COST
+    elif not feature_spend_fits_cap(
+        live, current.entity_id, FONT_OF_MAGIC, cap=cap, cost=QUICKENED_COST
     ):
         reason = "no_uses_remaining"
     else:
@@ -1240,8 +1242,8 @@ def _quickened_failure(
     return CastFailed(actor_id=current.entity_id, spell_id=intent.spell_id or "", reason=reason)
 
 
-def _after_quickening_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
-    if not current.quickened_this_turn or not _leveled_spell_of(current, intent):
+def after_quickening_failure(current: Combatant, intent: PlayerIntent) -> CombatEvent | None:
+    if not current.quickened_this_turn or not leveled_spell_of(current, intent):
         return None
     return CastFailed(
         actor_id=current.entity_id,

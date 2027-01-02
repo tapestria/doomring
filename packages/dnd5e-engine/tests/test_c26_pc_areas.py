@@ -327,7 +327,7 @@ def test_mass_cure_wounds_heals_the_casters_side_by_default() -> None:
 
 def test_a_refused_item_area_keeps_its_charge() -> None:
     """An exclusion naming a creature not in the combat is refused by
-    ``_area_target_failure`` before anything is spent — the Pipes' charge
+    ``area_target_failure`` before anything is spent — the Pipes' charge
     included."""
     handle, live = start(
         [pc("char:bard", equipment=("pipes-of-haunting",), zone_id=cell_id(5, 5))],

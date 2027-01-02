@@ -85,8 +85,8 @@ def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None
     target's effect riders fire AFTER its damage, gated on that target's own save
     outcome (``EffectApplied`` then ``ConditionApplied``).
     """
-    dc = _resolve_dc(activity, ctx)
-    ability = _resolve_save_ability(activity)
+    dc = resolve_dc(activity, ctx)
+    ability = resolve_save_ability(activity)
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
 
     # Roll the damage parts ONCE, BEFORE the per-target d20 loop. Each affected
@@ -176,7 +176,7 @@ def _conditions_given(activity: SaveActivity, ctx: ActivityResolutionContext) ->
 # ── DC + ability resolution ──────────────────────────────────────────────────
 
 
-def _resolve_dc(activity: SaveActivity, ctx: ActivityResolutionContext) -> int:
+def resolve_dc(activity: SaveActivity, ctx: ActivityResolutionContext) -> int:
     """The save's DC, as ``formula.stated_dc`` reads it: a save that states none
     raises ``ValueError``.
 
@@ -198,7 +198,7 @@ def _resolve_dc(activity: SaveActivity, ctx: ActivityResolutionContext) -> int:
     return dc
 
 
-def _governing_ability(activity: SaveActivity, ctx: ActivityResolutionContext) -> str | None:
+def save_governing_ability(activity: SaveActivity, ctx: ActivityResolutionContext) -> str | None:
     """The ability ``@mod`` reads in this activity's damage (Foundry's
     ``SaveActivityData.ability``): the one an ability-code DC names, else the
     caster's spellcasting ability. A stat block's own save action prints its
@@ -208,7 +208,7 @@ def _governing_ability(activity: SaveActivity, ctx: ActivityResolutionContext) -
     return calculation if calculation in _ABILITIES else ctx.spellcasting_ability
 
 
-def _resolve_save_ability(activity: SaveActivity) -> Ability:
+def resolve_save_ability(activity: SaveActivity) -> Ability:
     """The single SRD ability the save is made against.
 
     SRD saves are single-ability; Foundry stores ``save.ability`` as a list. The
@@ -247,7 +247,7 @@ def _roll_shared_damage(
         damage_type = part_damage_type(part, activity.id, ctx)
         if damage_type is None:
             continue
-        resolved = resolve_damage_block(part, ctx, ability=_governing_ability(activity, ctx))
+        resolved = resolve_damage_block(part, ctx, ability=save_governing_ability(activity, ctx))
         rolled = rolled_damage_part(
             resolved,
             ctx.rng,

@@ -43,8 +43,8 @@ from dnd5e_engine import (
     end_combat,
     get_live,
 )
-from dnd5e_engine.combat.monster_planning import _select_monster_targets
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.monster_planning import select_monster_targets
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import (
     AttackRolled,
     CombatantLeft,
@@ -156,7 +156,7 @@ def test_a_summons_commanded_rend_knocks_out() -> None:
         )
     spirit = seat_summon(live, "char:hero", zone_id=cell_id(0, 1))
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == spirit
+    assert current_actor(live).entity_id == spirit
     act(
         handle,
         spirit,
@@ -211,7 +211,7 @@ def test_a_multiattack_with_a_ranged_part_is_refused_with_nothing_spent() -> Non
     )
     handle, live = _scripted([pc()], [captain, _frail(zone_id=cell_id(1, 1))])
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == "npc:captain"
+    assert current_actor(live).entity_id == "npc:captain"
     before = (len(live.event_log), live.rng.getstate())
     reason = _refused(
         handle,
@@ -354,7 +354,7 @@ def test_an_opportunity_attack_never_pulls_its_blow() -> None:
         target_id="mon:a",
         knock_out=True,
     )
-    assert _current_actor(live).entity_id == "mon:b"
+    assert current_actor(live).entity_id == "mon:b"
     act(handle, "mon:b", intent_type="move", target_zone_id=cell_id(0, 3))
     [aoo] = [e for e in events(live, AttackRolled) if e.is_opportunity_attack]
     assert (aoo.attacker_id, aoo.target_id) == ("char:hero", "mon:b")
@@ -388,16 +388,16 @@ def test_a_knocked_out_character_is_out_of_the_foes_pool_and_only_passes() -> No
     )
     _assert_knocked_out(live, "char:weak", "char:hero")
     assert events(live, Unconscious) == []
-    assert _current_actor(live).entity_id == "char:weak"
+    assert current_actor(live).entity_id == "char:weak"
     assert events(live, DeathSaveRolled) == []
     reason = _refused(
         handle, "char:weak", intent_type="attack", weapon_id="longsword", target_id="mon:foe"
     )
     assert reason == "actor_incapacitated"
     act(handle, "char:weak", intent_type="pass")
-    foe_now = _current_actor(live)
+    foe_now = current_actor(live)
     assert foe_now.entity_id == "mon:foe"
-    assert [c.entity_id for c in _select_monster_targets(live, foe_now)] == ["char:hero"]
+    assert [c.entity_id for c in select_monster_targets(live, foe_now)] == ["char:hero"]
     with pytest.raises(IntentRejectedError) as excinfo:
         asyncio.run(advance_monster_turn(handle, target_id="char:weak"))
     assert excinfo.value.reason == "target_invalid"
@@ -613,7 +613,7 @@ def test_a_knocked_out_character_hit_again_starts_dying() -> None:
     assert live.tracked_hp["char:pal"] == 0
     assert live.knocked_out_ids == set()
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == "char:pal"
+    assert current_actor(live).entity_id == "char:pal"
     assert [e.target_id for e in events(live, DeathSaveRolled)] == ["char:pal"]
 
 

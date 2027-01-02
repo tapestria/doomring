@@ -35,7 +35,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import PlayerIntent, get_live, preview_area
 from dnd5e_engine.areas import area_activity
-from dnd5e_engine.combat.area_aiming import _area_plan
+from dnd5e_engine.combat.area_aiming import area_plan
 from dnd5e_engine.events import AreaTargeted, AttackRolled, CastFailed, DamageApplied, SaveRolled
 from dnd5e_engine.spatial import cell_id
 from tests.c20_support import act, combatant, events, foe, pc, start
@@ -173,7 +173,7 @@ def test_a_multi_activity_item_with_no_activity_chosen_never_places_an_area() ->
     assert blast is not None
     assert blast.id == "FMTcQOb5MZKBohdN"
     assert not any(a.kind == "attack" for a in horn.activities)
-    assert _area_plan(unchosen, list(horn.activities)) is None
+    assert area_plan(unchosen, list(horn.activities)) is None
     fireball = [a for a in hat.activities if a.id == "1Oov0JtLLqUAI5g2"]
     chosen = PlayerIntent(
         intent_type="use_item",
@@ -181,7 +181,7 @@ def test_a_multi_activity_item_with_no_activity_chosen_never_places_an_area() ->
         activity_id="1Oov0JtLLqUAI5g2",
         target_id="mon:a",
     )
-    plan = _area_plan(chosen, fireball)
+    plan = area_plan(chosen, fireball)
     assert plan is not None
     assert plan.template is not None
     assert (plan.template.shape, plan.template.size_ft) == ("sphere", 20)
@@ -304,7 +304,7 @@ def _planned(override: dict):
     [cast] = [a for a in cloak.activities if a.kind == "cast"]
     cast = type(cast).model_validate(cast.model_dump(by_alias=True) | override)
     intent = PlayerIntent(intent_type="use_item", item_id=cloak.slug, direction=(1, 0))
-    plan = _area_plan(intent, [cast])
+    plan = area_plan(intent, [cast])
     assert plan is not None
     return plan.activity, area_activity(web.activities)
 

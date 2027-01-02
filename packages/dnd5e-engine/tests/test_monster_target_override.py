@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import CombatHandle, IntentRejectedError, advance_monster_turn
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
@@ -132,7 +132,7 @@ def _refusal_scene() -> tuple[CombatHandle, LiveCombat]:
     )
     assert live.knocked_out_ids == {"char:ko"}
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == "mon:foe"
+    assert current_actor(live).entity_id == "mon:foe"
     live.monster_action_uses_by_entity["mon:foe"]["fire-breath"].recharge_spent = True
     combatant(live, "mon:foe").conditions.append(
         ActiveCondition(condition="charmed", source_entity_id=CHARMER, scope="combat")
@@ -172,7 +172,7 @@ def test_any_target_on_a_summons_turn_is_refused() -> None:
     handle, live = start([pc()], seed=3, active_effects=[anchor_effect("char:hero")])
     spirit = seat_summon(live, "char:hero", zone_id=cell_id(0, 1))
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == spirit
+    assert current_actor(live).entity_id == spirit
     before = _state(live)
     assert _refused(handle, target_id="mon:foe") == "target_invalid"
     assert _state(live) == before

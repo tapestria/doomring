@@ -22,7 +22,7 @@ with any weapon in its stat block" rule.
 from __future__ import annotations
 
 from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
-from dnd5e_engine.combat.roster import _is_proficient_with_weapon
+from dnd5e_engine.combat.roster import is_proficient_with_weapon
 from dnd5e_engine.events import AttackRolled
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
@@ -46,43 +46,43 @@ def _hero(**overrides: object) -> Combatant:
     return Combatant(**base)
 
 
-# ── Unit tests: `_is_proficient_with_weapon` helper ─────────────────────
+# ── Unit tests: `is_proficient_with_weapon` helper ─────────────────────
 
 
 def test_helper_sentinel_none_means_proficient_with_anything():
     combatant = _hero(weapon_proficiencies=None)
-    assert _is_proficient_with_weapon(combatant, LONGSWORD) is True
+    assert is_proficient_with_weapon(combatant, LONGSWORD) is True
 
 
 def test_helper_weapon_none_means_proficient():
     combatant = _hero(weapon_proficiencies=[])
-    assert _is_proficient_with_weapon(combatant, None) is True
+    assert is_proficient_with_weapon(combatant, None) is True
 
 
 def test_helper_explicit_empty_list_means_not_proficient_with_a_weapon():
     combatant = _hero(weapon_proficiencies=[])
-    assert _is_proficient_with_weapon(combatant, LONGSWORD) is False
+    assert is_proficient_with_weapon(combatant, LONGSWORD) is False
 
 
 def test_helper_category_match_means_proficient():
     combatant = _hero(weapon_proficiencies=["martial_melee"])
-    assert _is_proficient_with_weapon(combatant, LONGSWORD) is True
+    assert is_proficient_with_weapon(combatant, LONGSWORD) is True
 
 
 def test_helper_slug_match_means_proficient():
     combatant = _hero(weapon_proficiencies=["longsword"])
-    assert _is_proficient_with_weapon(combatant, LONGSWORD) is True
+    assert is_proficient_with_weapon(combatant, LONGSWORD) is True
 
 
 def test_helper_wrong_category_means_not_proficient():
     combatant = _hero(weapon_proficiencies=["simple_melee"])
-    assert _is_proficient_with_weapon(combatant, LONGSWORD) is False
+    assert is_proficient_with_weapon(combatant, LONGSWORD) is False
 
 
 def test_a_magic_weapon_is_proficient_as_the_kind_it_is() -> None:
     scimitar_of_speed = get_lib_loader().get_weapon("scimitar-of-speed")
-    assert _is_proficient_with_weapon(_hero(weapon_proficiencies=["scimitar"]), scimitar_of_speed)
-    assert not _is_proficient_with_weapon(_hero(weapon_proficiencies=["rapier"]), scimitar_of_speed)
+    assert is_proficient_with_weapon(_hero(weapon_proficiencies=["scimitar"]), scimitar_of_speed)
+    assert not is_proficient_with_weapon(_hero(weapon_proficiencies=["rapier"]), scimitar_of_speed)
 
 
 # ── Unset-sentinel threading: PartyMemberSpec -> Combatant ──────────────
@@ -284,7 +284,7 @@ def test_monster_attack_unaffected_by_proficiency_gate():
 #
 # Discovered while TDD-ing this task: ``build_activity_context`` always
 # forwarded ``caster.attack_bonus`` into ``ActivityResolutionContext
-# .attack_bonus_override``, and ``activities/attack.py::_attack_bonus``
+# .attack_bonus_override``, and ``activities/attack.py::to_hit_bonus``
 # returns that override VERBATIM whenever it is not ``None`` — including
 # ``0``, the pre-C15 ``Combatant.attack_bonus`` default. That meant a bare
 # ``PartyMemberSpec`` (no ``attack_bonus=`` set — exactly C15-S01's setup)

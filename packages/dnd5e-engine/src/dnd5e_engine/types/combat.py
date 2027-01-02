@@ -85,7 +85,7 @@ class Combatant(BaseModel):
     # falls through to the real governing-ability-mod + proficiency-bonus
     # computation (SRD §Weapon Proficiency gate) instead of being silently
     # pinned to a 0 to-hit bonus. A foe's unset one takes each attack's to-hit
-    # from its stat block (``combat.roster._own_attack_magnitudes_of``). A
+    # from its stat block (``combat.roster.own_attack_magnitudes_of``). A
     # host-supplied value is used verbatim. Every direct arithmetic reader
     # (``build_context._caster_mod`` / ``_save_dc``) guards with ``or 0``.
     attack_bonus: int | None = None
@@ -266,7 +266,7 @@ class Combatant(BaseModel):
     last_damaged_by: str | None = None
     # SRD §Actions in Combat, Disengage — "Your movement doesn't provoke
     # Opportunity Attacks for the rest of the turn." Set True by
-    # ``_handle_disengage`` (combat/simple_acts.py); ``_opportunity_attackers`` then
+    # ``handle_disengage`` (combat/simple_acts.py); ``_opportunity_attackers`` then
     # lets no one, on either side, make an opportunity attack against this
     # creature for the remainder of the turn. Reset to False at the actor's own TurnStarted,
     # alongside action_available/bonus_action_available/reaction_available.
@@ -329,7 +329,7 @@ class Combatant(BaseModel):
     # SRD §Extra Attack — "you can attack twice, instead of once, whenever
     # you take the Attack action on your turn" (and thrice/four-times at
     # higher tiers). The remaining main-hand swings this Action; refreshed
-    # to ``_attacks_per_action(live, current)`` at the actor's own TurnStarted
+    # to ``attacks_per_action_of(live, current)`` at the actor's own TurnStarted
     # (a transformed creature's form count, C21) and re-read as the Action is
     # taken, decremented once per resolved main-hand attack. 1 for every
     # combatant without a qualifying Extra Attack feature (the SRD default).
@@ -356,14 +356,14 @@ class Combatant(BaseModel):
     # this turn and "until the start of your next turn": while active, any
     # attack roll made against this combatant has Disadvantage if the
     # attacker can see it (C16b: gated via ``combat.targeting.
-    # _combatant_can_see``, see ``activities/attack.py``) and it makes
+    # combatant_can_see``, see ``activities/attack.py``) and it makes
     # Dexterity saving throws with Advantage. Lost early if Incapacitated or
     # Speed 0 (SRD loss clause;
-    # see ``combat.roster._dodge_benefit_active``). Reset to False at
+    # see ``combat.roster.dodge_benefit_active``). Reset to False at
     # the actor's own TurnStarted — the exact SRD expiry point.
     dodging: bool = False
     # SRD 5.2 §Actions in Combat — Hide. Where the Hide action costs nothing
-    # (``_handle_hide``'s docstring), it is still a single attempt, not a
+    # (``handle_hide``'s docstring), it is still a single attempt, not a
     # retry loop against an unresolved DC 15 Dexterity (Stealth) check.
     # True once a gated-through Hide attempt (success OR failure) has been
     # made this turn; a second free attempt is rejected
@@ -389,7 +389,7 @@ class Combatant(BaseModel):
     # SRD 5.2 §Legendary Actions — Legendary Action Uses pool ("it regains
     # all expended uses at the start of each of its turns"): reset to
     # ``legendary_actions_max`` at the start of the monster's OWN turn
-    # (``_run_monster_turn_start``, combat/monster_acts.py) — a per-turn pool, not a
+    # (``run_monster_turn_start``, combat/monster_acts.py) — a per-turn pool, not a
     # per-day one. Hydrated at ``start_combat`` from the typed
     # ``Monster.legendary_action_uses`` (3 when a template with legendary
     # actions leaves it untyped); 0/0 for PCs and template-less foes.
@@ -397,7 +397,7 @@ class Combatant(BaseModel):
     legendary_actions_remaining: int = 0
     # SRD 5.2 §Legendary Resistance — "N/Day" pool. Per DAY: it is NOT
     # reset at turn start (nor anywhere within a combat). Hydrated via
-    # ``_legendary_resistance_max`` from the typed
+    # ``legendary_resistance_max`` from the typed
     # ``Monster.legendary_resistance_uses`` (3, 4 or 6 in the bundled
     # corpus), else the trait's ``uses_per_day`` / ``"N/Day"`` name suffix,
     # else 3.

@@ -5,17 +5,17 @@ from __future__ import annotations
 from typing import Final
 
 from dnd5e_engine.activities.d20 import HALFLING_LUCK
-from dnd5e_engine.combat.effect_projection import _aura_of_protection, _save_entry
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.effect_projection import aura_of_protection, save_entry
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import IntentRejectedError, PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.monster_acts import _eligible_legendary_actor, _take_legendary_action
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.monster_acts import eligible_legendary_actor, take_legendary_action
 from dnd5e_engine.combat.roster import (
-    _current_actor,
-    _features_in_force,
-    _find_combatant,
-    _makes_death_saves,
-    _update_combatant,
+    current_actor,
+    features_in_force,
+    find_combatant,
+    makes_death_saves,
+    update_combatant,
 )
 from dnd5e_engine.death_saves import roll_death_save
 from dnd5e_engine.events import (
@@ -34,22 +34,22 @@ from dnd5e_engine.types.combat import Combatant
 _SURVIVOR: Final = "survivor"
 
 
-def _maybe_roll_death_save(live: _LiveCombat) -> None:
+def _maybe_roll_death_save(live: LiveCombat) -> None:
     """SRD §Dying — when a PC starts their turn at 0 HP, roll a death save.
 
     Called immediately after a ``TurnStarted`` is emitted. If the active
-    combatant makes death saves (``_makes_death_saves``), its tracked HP is ≤ 0 and it is not
+    combatant makes death saves (``makes_death_saves``), its tracked HP is ≤ 0 and it is not
     yet recorded dead, roll one death save via
     ``roll_death_save``, emit the returned events
-    through ``_emit`` (so a host receives them), and apply the
+    through ``emit_event`` (so a host receives them), and apply the
     returned ``Combatant`` mutation back into the live initiative slot.
 
     The death-save state machine in ``death_saves`` owns
     the success/failure counters; this orchestrator helper is the wiring
     that turns its outcome into emitted ``CombatEvent`` instances.
     """
-    actor = _current_actor(live)
-    if not _makes_death_saves(actor):
+    actor = current_actor(live)
+    if not makes_death_saves(actor):
         return
     if actor.entity_id in live.dead_ids:
         return
@@ -62,19 +62,19 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     if actor.death_saves and actor.death_saves.get("is_stable"):
         return
     # PC is at 0 HP — roll one death save.
-    features = _features_in_force(live, actor)
-    helped = _save_entry(live, actor)
+    features = features_in_force(live, actor)
+    helped = save_entry(live, actor)
     result = roll_death_save(
         actor,
         live.rng,
         defies_death=_SURVIVOR in features,
         lucky=HALFLING_LUCK in features,
-        bonus=_aura_of_protection(live, actor),
+        bonus=aura_of_protection(live, actor),
         bonus_dice=helped.get("passive_save_bonus"),
         helped_by=helped.get("death_save_adv", ()),
     )
     for ev in result.events:
-        _emit(live, ev)
+        emit_event(live, ev)
     # Replace the combatant in initiative with the updated copy.
     for idx, c in enumerate(live.initiative):
         if c.entity_id == actor.entity_id:
@@ -88,30 +88,30 @@ def _maybe_roll_death_save(live: _LiveCombat) -> None:
     # the ``ConditionRemoved`` fold gives the turn's movement back.
     if result.outcome == "critical_success":
         live.tracked_hp[actor.entity_id] = result.combatant.hp_current
-        _emit(live, ConditionRemoved(target_id=actor.entity_id, condition="unconscious"))
-        _emit(live, ConditionApplied(target_id=actor.entity_id, condition="prone"))
+        emit_event(live, ConditionRemoved(target_id=actor.entity_id, condition="unconscious"))
+        emit_event(live, ConditionApplied(target_id=actor.entity_id, condition="prone"))
 
 
-def _begin_turn(live: _LiveCombat, *, new_round: bool) -> None:
+def begin_turn(live: LiveCombat, *, new_round: bool) -> None:
     """Open the turn ``live.current_turn_index`` now points at.
 
     The second half of the turn boundary, shared by ``start_combat`` (which has
-    no turn to end) and ``_end_turn_and_advance``. Emits the round-start pair
-    when ``new_round``, then ``TurnStarted`` (whose ``_emit`` fold performs the
+    no turn to end) and ``end_turn_and_advance``. Emits the round-start pair
+    when ``new_round``, then ``TurnStarted`` (whose ``emit_event`` fold performs the
     action-economy resets), the ``turn_start`` marker + hooks, and finally any
     pending death save.
     """
     if new_round:
-        _emit(live, RoundStarted(round_number=live.round_number))
-        _emit(
+        emit_event(live, RoundStarted(round_number=live.round_number))
+        emit_event(
             live,
             TurnPhase(actor_id=None, phase="round_start", round_number=live.round_number),
         )
         run_round_start(live)
-    actor_id = _current_actor(live).entity_id
+    actor_id = current_actor(live).entity_id
     live.turn_of_the_dead = actor_id in live.dead_ids
-    _emit(live, TurnStarted(actor_id=actor_id))
-    _emit(
+    emit_event(live, TurnStarted(actor_id=actor_id))
+    emit_event(
         live,
         TurnPhase(actor_id=actor_id, phase="turn_start", round_number=live.round_number),
     )
@@ -119,12 +119,12 @@ def _begin_turn(live: _LiveCombat, *, new_round: bool) -> None:
     _maybe_roll_death_save(live)
 
 
-def _open_turn_at_current_index(live: _LiveCombat) -> None:
+def _open_turn_at_current_index(live: LiveCombat) -> None:
     """Open the turn ``live.current_turn_index`` names, wrapping to a new
     round when the index has run past the last slot.
 
-    Shared by ``_end_turn_and_advance`` (after the ending actor's turn-end
-    phase) and ``_hand_off_departed_turn`` (a current actor that left the
+    Shared by ``end_turn_and_advance`` (after the ending actor's turn-end
+    phase) and ``hand_off_departed_turn`` (a current actor that left the
     initiative order, whose removal already moved the pointer on, C21), so
     neither path skips the next creature's turn.
     """
@@ -132,15 +132,15 @@ def _open_turn_at_current_index(live: _LiveCombat) -> None:
     if new_round:
         live.current_turn_index = 0
         live.round_number += 1
-    _begin_turn(live, new_round=new_round)
+    begin_turn(live, new_round=new_round)
 
 
-def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
+def end_turn_and_advance(live: LiveCombat, actor_id: str) -> None:
     """SRD §Action Economy — end ``actor_id``'s turn and start the next.
 
     The ONE turn-advance implementation in the engine: every path that ends a
     turn routes through here, ``start_combat`` runs the second half via
-    ``_begin_turn``, and ``_hand_off_departed_turn`` reuses both halves for a
+    ``begin_turn``, and ``hand_off_departed_turn`` reuses both halves for a
     creature that left mid-turn (C21).
 
     Event order at the boundary is fixed and pinned by
@@ -161,10 +161,10 @@ def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
     A creature that left the initiative order during its own turn (C21) is
     no longer in it: its removal already moved the pointer to the next
     creature, so ending its turn is the pending hand-off
-    (``_hand_off_departed_turn``), done once.
+    (``hand_off_departed_turn``), done once.
     """
-    if _find_combatant(live, actor_id) is None:
-        _hand_off_departed_turn(live)
+    if find_combatant(live, actor_id) is None:
+        hand_off_departed_turn(live)
         return
     _close_turn(live, actor_id)
     if live.departed_actor_id == actor_id:
@@ -176,15 +176,15 @@ def _end_turn_and_advance(live: _LiveCombat, actor_id: str) -> None:
     _open_turn_at_current_index(live)
 
 
-def _close_turn(live: _LiveCombat, actor_id: str) -> None:
+def _close_turn(live: LiveCombat, actor_id: str) -> None:
     """The first half of the turn boundary: ``actor_id``'s turn-end phase and
     hooks, ``TurnEnded``, and the legendary-action window after it."""
-    _emit(
+    emit_event(
         live,
         TurnPhase(actor_id=actor_id, phase="turn_end", round_number=live.round_number),
     )
     run_turn_end(live, actor_id)
-    _emit(live, TurnEnded(actor_id=actor_id))
+    emit_event(live, TurnEnded(actor_id=actor_id))
     if live.turn_of_the_dead:
         # No "another creature's turn" for a Legendary Action to follow.
         live.last_ended_turn = None
@@ -196,19 +196,19 @@ def _close_turn(live: _LiveCombat, actor_id: str) -> None:
     _play_legendary_actions(live)
 
 
-def _play_legendary_actions(live: _LiveCombat) -> None:
+def _play_legendary_actions(live: LiveCombat) -> None:
     """One Legendary Action of each creature that has one left and somebody to use it on."""
     if not live.plays_legendary_actions:
         return
     for monster_id in [c.entity_id for c in live.initiative if c.legendary_actions_max > 0]:
         try:
-            _take_legendary_action(live, _eligible_legendary_actor(live, monster_id))
+            take_legendary_action(live, eligible_legendary_actor(live, monster_id))
         except IntentRejectedError as refused:
             if refused.reason != "no_legendary_action":
                 raise
 
 
-def _hand_off_departed_turn(live: _LiveCombat, *, turn_began: bool = True) -> None:
+def hand_off_departed_turn(live: LiveCombat, *, turn_began: bool = True) -> None:
     """Open the next creature's turn after the current actor left the
     initiative order (C21), once the intent or legendary action that removed
     it has resolved, so all of that resolution's events precede the next
@@ -231,30 +231,30 @@ def _hand_off_departed_turn(live: _LiveCombat, *, turn_began: bool = True) -> No
     _open_turn_at_current_index(live)
 
 
-def _keep_turn(live: _LiveCombat) -> None:
+def keep_turn(live: LiveCombat) -> None:
     """The tail of an intent that keeps its actor's turn: roll the actor's
     pending death save — unless the actor left the initiative order during
     the intent, whose turn is then handed on instead (the pointer already
     names the next creature, whose own turn start rolls its death save)."""
     if live.departed_actor_id is not None:
-        _hand_off_departed_turn(live)
+        hand_off_departed_turn(live)
         return
     _maybe_roll_death_save(live)
 
 
-def _end_action(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
+def end_action(live: LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
     """End ``actor_id``'s turn after an Action-costed intent, unless an Action
     Surge extra action is still unspent — SRD 5.2: "On your turn, you can take
     one additional action" — so the turn stays open for it (an unused one
     lapses at the actor's next turn start). ``pass`` always ends the turn."""
-    actor = _find_combatant(live, actor_id)
+    actor = find_combatant(live, actor_id)
     if intent.intent_type != "pass" and actor is not None and actor.extra_actions_remaining > 0:
         _maybe_roll_death_save(live)
         return
-    _end_turn_and_advance(live, actor_id)
+    end_turn_and_advance(live, actor_id)
 
 
-def _run_uncommanded_summon_turn(live: _LiveCombat, current: Combatant) -> None:
+def run_uncommanded_summon_turn(live: LiveCombat, current: Combatant) -> None:
     """A summon's turn with no command. SRD 5.2 Summon Dragon: "It obeys your
     verbal commands (no action required by you). If you don't issue any, it
     takes the Dodge action and uses its movement to avoid danger." A summon
@@ -264,8 +264,8 @@ def _run_uncommanded_summon_turn(live: _LiveCombat, current: Combatant) -> None:
     if current.action_available and not conditions_block_actions(
         active_condition_names(current.conditions)
     ):
-        _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dodge"))
-        _update_combatant(live, actor_id, dodging=True)
+        emit_event(live, IntentSubmitted(actor_id=actor_id, intent_type="dodge"))
+        update_combatant(live, actor_id, dodging=True)
     else:
-        _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="pass"))
-    _end_turn_and_advance(live, actor_id)
+        emit_event(live, IntentSubmitted(actor_id=actor_id, intent_type="pass"))
+    end_turn_and_advance(live, actor_id)

@@ -24,7 +24,7 @@ from dnd5e_engine import (
     start_combat,
     submit_player_intent,
 )
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -73,15 +73,15 @@ def _grappled(handle: CombatHandle, live: LiveCombat) -> None:
         scope="combat",
         save_dc=12,
     )
-    _update_combatant(live, HERO, conditions=[grapple])
+    update_combatant(live, HERO, conditions=[grapple])
 
 
 def _mark_and_kill_the_foe(handle: CombatHandle, live: LiveCombat) -> None:
     """Hunter's Mark on the foe, which then drops to 0 Hit Points."""
     _submit(handle, intent_type="cast_spell", spell_id="hunters-mark", target_id=FOE)
-    _update_combatant(live, FOE, hp_current=0, is_alive=False)
+    update_combatant(live, FOE, hp_current=0, is_alive=False)
     # A new turn's Bonus Action: the cast spent this one's.
-    _update_combatant(live, HERO, bonus_action_available=True)
+    update_combatant(live, HERO, bonus_action_available=True)
 
 
 @dataclass(frozen=True)

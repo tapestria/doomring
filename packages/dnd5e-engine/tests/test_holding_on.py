@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import Adjudication, adjudicate, get_live
-from dnd5e_engine.combat.roster import _feature_use_spent
+from dnd5e_engine.combat.roster import feature_use_spent
 from dnd5e_engine.events import Death, HeldOn, SaveRolled, Unconscious
 from tests.c21_support import act, combatant, events, pc, start
 
@@ -28,7 +28,7 @@ def test_an_orc_drops_to_1_hit_point_once() -> None:
     assert combatant(live, HERO).hp_current == 1
     assert events(live, HeldOn) == [HeldOn(target_id=HERO, feature_id="relentless-endurance", hp=1)]
     assert not events(live, Unconscious)
-    assert _feature_use_spent(live, HERO, "relentless-endurance") == 1
+    assert feature_use_spent(live, HERO, "relentless-endurance") == 1
     _hit(handle, 5)
     assert combatant(live, HERO).hp_current == 0
     assert len(events(live, HeldOn)) == len(events(live, Unconscious)) == 1

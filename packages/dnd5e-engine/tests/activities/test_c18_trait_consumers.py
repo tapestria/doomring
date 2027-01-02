@@ -2,7 +2,7 @@
 Sunlight Sensitivity (attack-roll sources), Undead Fortitude (``apply_damage``),
 Swarm (``resolve_heal``). Every rule quotes the SRD 5.2 sentence it pins.
 
-Pack Tactics' orchestrator-level ally-adjacency geometry (``_pack_tactics_map``)
+Pack Tactics' orchestrator-level ally-adjacency geometry (``pack_tactics_map``)
 and its Incapacitated exclusion are unit-tested against live combat state in
 ``tests/test_c18_monster_economy_units.py``; this module pins the PURE
 resolver behaviour once the sidecar/flag is already on the context.

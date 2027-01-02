@@ -351,7 +351,7 @@ async def _shoot(
 
 
 def test_occupied_cells_lists_alive_combatants_minus_exclusions() -> None:
-    from dnd5e_engine.combat.targeting import _occupied_cells
+    from dnd5e_engine.combat.targeting import cells_occupied
 
     live = run_async(
         _shoot(
@@ -359,13 +359,13 @@ def test_occupied_cells_lists_alive_combatants_minus_exclusions() -> None:
             [_foe("mon:foe", cell(2, 0)), _foe("mon:x", cell(5, 5), initiative=2)],
         )
     )
-    assert _occupied_cells(live, exclude=()) == {cell(0, 0), cell(2, 0), cell(5, 5)}
-    assert _occupied_cells(live, exclude=("char:hero", "mon:foe")) == {cell(5, 5)}
+    assert cells_occupied(live, exclude=()) == {cell(0, 0), cell(2, 0), cell(5, 5)}
+    assert cells_occupied(live, exclude=("char:hero", "mon:foe")) == {cell(5, 5)}
     # A downed creature no longer occupies its space for cover purposes.
     next(c for c in live.initiative if c.entity_id == "mon:x").is_alive = False
-    assert _occupied_cells(live, exclude=()) == {cell(0, 0), cell(2, 0)}
+    assert cells_occupied(live, exclude=()) == {cell(0, 0), cell(2, 0)}
     next(c for c in live.initiative if c.entity_id == "mon:foe").is_alive = False
-    assert _occupied_cells(live, exclude=()) == {cell(0, 0)}
+    assert cells_occupied(live, exclude=()) == {cell(0, 0)}
 
 
 def test_ally_between_attacker_and_target_also_grants_half_cover() -> None:
@@ -724,7 +724,7 @@ def test_start_combat_with_grid_scene_does_not_warn():
 
 def test_visibility_maps_are_directional_and_read_senses() -> None:
     from dnd5e_engine.activities.passive_stats import CombatantSenses
-    from dnd5e_engine.combat.targeting import _target_visibility_maps
+    from dnd5e_engine.combat.targeting import target_visibility_maps
 
     hero = _hero(cell(0, 0), senses=CombatantSenses(darkvision=60))
     live = run_async(
@@ -736,7 +736,7 @@ def test_visibility_maps_are_directional_and_read_senses() -> None:
     )
     caster = next(c for c in live.initiative if c.entity_id == "char:hero")
     foe = next(c for c in live.initiative if c.entity_id == "mon:foe")
-    target_unseen, attacker_unseen_by = _target_visibility_maps(live, caster, [foe])
+    target_unseen, attacker_unseen_by = target_visibility_maps(live, caster, [foe])
     assert target_unseen == {"mon:foe": False}  # hero (darkvision) sees the lit foe
     assert attacker_unseen_by == {"mon:foe": True}  # foe cannot see the hero in darkness
     rolled = next(

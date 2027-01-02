@@ -21,7 +21,7 @@ from dnd5e_engine.activities.actor_stats import (
 from dnd5e_engine.activities.conjuration import SUMMONED_STAT_BLOCKS, StatBlockMagnitudes
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.activities.scale import build_scale_values, feature_owners
-from dnd5e_engine.combat.live_state import _LiveCombat, _Transform
+from dnd5e_engine.combat.live_state import LiveCombat, Transform
 from dnd5e_engine.events import Ability
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rest import FEATURE_USE_COUNTER_PREFIX
@@ -45,17 +45,17 @@ from dnd5e_engine.types.effects import ActiveEffect
 #: created the effect: ``cast:<slug>:<caster_id>`` for a spell,
 #: ``grapple:<slug>:<grappler_id>`` for a grapple (an Unarmed Strike's, or the
 #: stat-block action's that holds), ``action:<slug>:<creature_id>`` for any
-#: other condition a stat-block action causes (``_impose_action_condition``).
+#: other condition a stat-block action causes (``impose_action_condition``).
 _ENTITY_ORIGIN_PREFIXES: frozenset[str] = frozenset({"cast", "grapple", "action"})
 
 
-def _origin_entity(origin: str | None) -> str | None:
+def origin_entity(origin: str | None) -> str | None:
     """The creature an effect ``origin`` names (``_ENTITY_ORIGIN_PREFIXES``)."""
     parts = (origin or "").split(":", 2)
     return parts[2] if len(parts) == 3 and parts[0] in _ENTITY_ORIGIN_PREFIXES else None
 
 
-def _attuned_to(item: Item, wielder: Combatant) -> bool:
+def attuned_to(item: Item, wielder: Combatant) -> bool:
     """SRD 5.2 Attunement: "Some magic items require a creature to form a
     bond—called Attunement—with them before the creature can use an item's
     magical properties." True unless ``item`` requires attunement and
@@ -71,22 +71,22 @@ def can_use_mastery(wielder: Combatant, weapon: Weapon) -> bool:
         return False
     if wielder.weapon_masteries is None:
         return True
-    return names_weapon(wielder.weapon_masteries, weapon) and _is_proficient_with_weapon(
+    return names_weapon(wielder.weapon_masteries, weapon) and is_proficient_with_weapon(
         wielder, weapon
     )
 
 
-def _fell(live: _LiveCombat, actor: Combatant) -> bool:
+def fell(live: LiveCombat, actor: Combatant) -> bool:
     """Whether ``actor`` is down in the middle of its own act: its blow was thrown back
     at it (Deflect Attacks)."""
-    now = _find_combatant(live, actor.entity_id)
+    now = find_combatant(live, actor.entity_id)
     return now is None or now.hp_current <= 0
 
 
-def _size_of(live: _LiveCombat, creature: Combatant) -> CreatureSize:
+def size_of(live: LiveCombat, creature: Combatant) -> CreatureSize:
     """The size of ``creature``'s current stat block, else of its species; Medium
     for one with neither."""
-    slug = _current_stat_block_slug(live, creature.entity_id)
+    slug = current_stat_block_slug(live, creature.entity_id)
     monster = get_lib_loader().get_monster(slug) if slug else None
     if monster is not None:
         return monster.creature_size
@@ -94,10 +94,10 @@ def _size_of(live: _LiveCombat, creature: Combatant) -> CreatureSize:
     return species.size if species is not None else CreatureSize.MEDIUM
 
 
-def _stat_block_athletics(live: _LiveCombat, creature: Combatant) -> int:
+def stat_block_athletics(live: LiveCombat, creature: Combatant) -> int:
     """The Strength (Athletics) bonus ``creature``'s current stat block prints,
     its Strength modifier when it prints none."""
-    slug = _current_stat_block_slug(live, creature.entity_id)
+    slug = current_stat_block_slug(live, creature.entity_id)
     monster = get_lib_loader().get_monster(slug) if slug else None
     if monster is None:  # pragma: no cover - the action that holds is a stat block's
         return ability_modifier(creature.strength)
@@ -105,23 +105,23 @@ def _stat_block_athletics(live: _LiveCombat, creature: Combatant) -> int:
     return printed if printed is not None else ability_modifier(monster.ability_scores.str)
 
 
-def _current_actor(live: _LiveCombat) -> Combatant:
+def current_actor(live: LiveCombat) -> Combatant:
     return live.initiative[live.current_turn_index]
 
 
-def _effective_speed(c: Combatant, live: _LiveCombat | None = None) -> int:
-    """``_speed_outside_areas``, halved for a creature that stands in an Emanation.
+def effective_speed(c: Combatant, live: LiveCombat | None = None) -> int:
+    """``speed_outside_areas``, halved for a creature that stands in an Emanation.
     SRD 5.2 Spirit Guardians: "Any other creature's Speed is halved in the
     Emanation". Two of them halve it once: "the effects of the same spell cast multiple
     times don't combine"."""
-    speed = _speed_outside_areas(c, live)
+    speed = speed_outside_areas(c, live)
     slowed = live is not None and any(
         e.halves_speed and c.entity_id in e.inside for e in live.lasting_areas
     )
     return speed // 2 if slowed else speed
 
 
-def _speed_outside_areas(c: Combatant, live: _LiveCombat | None = None) -> int:
+def speed_outside_areas(c: Combatant, live: LiveCombat | None = None) -> int:
     """SRD 5.2 walking Speed under the combatant's conditions
     (``rules.conditions.project_speed``): 0 under a Speed-0 condition, else
     ``base_speed`` plus its live ``speed.walk.bonus`` effects and what a spell
@@ -161,7 +161,7 @@ def _spell_speed(walk: int, effects: Sequence[ActiveEffect]) -> int:
     changes = [
         (change.mode, value)
         for effect in effects
-        if _from_spell(effect)
+        if from_spell(effect)
         for change in effect.changes
         if change.key == MOVE_WALK_KEY and (value := _speed_value(change.value)) is not None
     ]
@@ -175,7 +175,7 @@ def _spell_speed(walk: int, effects: Sequence[ActiveEffect]) -> int:
     return max(0, int(speed))
 
 
-def _from_spell(effect: ActiveEffect) -> bool:
+def from_spell(effect: ActiveEffect) -> bool:
     return effect.source is not None and effect.source.kind == "spell"
 
 
@@ -200,11 +200,11 @@ def _walk_speed_bonus(effects: Sequence[ActiveEffect]) -> int:
     return sum(
         amount
         for change in filter_changes_by_bucket(effects, "speed.walk.bonus")
-        if change.mode == "add" and (amount := _flat_change_value(change.value)) is not None
+        if change.mode == "add" and (amount := flat_change_value(change.value)) is not None
     )
 
 
-def _dodge_benefit_active(live: _LiveCombat, c: Combatant) -> bool:
+def dodge_benefit_active(live: LiveCombat, c: Combatant) -> bool:
     """SRD 5.2 §Actions in Combat — Dodge. True while ``c``'s
     Dodge benefit is live: the combatant took the Dodge action this turn (or
     a prior turn, "until the start of your next turn") AND has not lost it
@@ -213,42 +213,42 @@ def _dodge_benefit_active(live: _LiveCombat, c: Combatant) -> bool:
     Slow-mastery Speed projection. This predicate does NOT
     itself apply the SRD "if you can see the attacker" conjunct on the
     attack-disadvantage half — callers building a ``target_dodging`` map
-    (C16b) AND this result with ``_combatant_can_see(live, dodger,
+    (C16b) AND this result with ``combatant_can_see(live, dodger,
     attacker)`` at the call site, since only the caller has the attacker in
     scope.
     """
     return (
         c.dodging
         and not conditions_block_actions(active_condition_names(c.conditions))
-        and _effective_speed(c, live) > 0
+        and effective_speed(c, live) > 0
     )
 
 
-def _movement_cap(live: _LiveCombat, c: Combatant) -> int:
+def _movement_cap(live: LiveCombat, c: Combatant) -> int:
     """The most movement ``c`` can have left: its effective Speed, once more
     for each Dash it has taken this turn."""
     dashes = live.dashes_this_turn if c.entity_id == live.current_actor_id else 0
-    return _effective_speed(c, live) * (1 + dashes)
+    return effective_speed(c, live) * (1 + dashes)
 
 
-def _clamp_movement_budget(live: _LiveCombat, entity_id: str) -> None:
+def clamp_movement_budget(live: LiveCombat, entity_id: str) -> None:
     """Re-project one combatant's ``movement_remaining`` after its conditions
     changed mid-turn: never above ``_movement_cap`` (a creature grappled
     mid-move loses the rest of its budget; the budget is never RAISED here —
-    only the turn-start reset, Dash and ``_restore_withheld_movement`` add
+    only the turn-start reset, Dash and ``restore_withheld_movement`` add
     movement). What Speed 0 takes from the current actor is withheld, not
     lost."""
-    c = _find_combatant(live, entity_id)
+    c = find_combatant(live, entity_id)
     if c is None:
         return
     cap = _movement_cap(live, c)
     if c.movement_remaining > cap:
         if cap == 0 and entity_id == live.current_actor_id:
             live.movement_withheld = c.movement_remaining
-        _update_combatant(live, entity_id, movement_remaining=cap)
+        update_combatant(live, entity_id, movement_remaining=cap)
 
 
-def _restore_withheld_movement(live: _LiveCombat, entity_id: str) -> None:
+def restore_withheld_movement(live: LiveCombat, entity_id: str) -> None:
     """Give the current actor back the movement Speed 0 withheld, once its
     Speed is above 0 again. SRD 5.2 Unconscious, Grappled, Restrained,
     Paralyzed and Petrified set Speed 0 "while you have the ... condition", so
@@ -257,17 +257,17 @@ def _restore_withheld_movement(live: _LiveCombat, entity_id: str) -> None:
     another source still holds its Speed at 0."""
     if entity_id != live.current_actor_id or live.movement_withheld == 0:
         return
-    c = _find_combatant(live, entity_id)
+    c = find_combatant(live, entity_id)
     if c is None:
         return
     cap = _movement_cap(live, c)
     if cap == 0:
         return
-    _update_combatant(live, entity_id, movement_remaining=min(cap, live.movement_withheld))
+    update_combatant(live, entity_id, movement_remaining=min(cap, live.movement_withheld))
     live.movement_withheld = 0
 
 
-def _find_combatant(live: _LiveCombat, entity_id: str) -> Combatant | None:
+def find_combatant(live: LiveCombat, entity_id: str) -> Combatant | None:
     """Locate a combatant in the live initiative by entity id."""
     for c in live.initiative:
         if c.entity_id == entity_id:
@@ -277,29 +277,29 @@ def _find_combatant(live: _LiveCombat, entity_id: str) -> Combatant | None:
 
 # What Turn Undead leaves on a creature that failed its save (the id from the
 # effect's name, "Turned").
-_TURNED_EFFECT_ID: Final = "effect:turned"
+TURNED_EFFECT_ID: Final = "effect:turned"
 
 
-def _dashed_movement(live: _LiveCombat, current: Combatant) -> int:
+def dashed_movement(live: LiveCombat, current: Combatant) -> int:
     """The movement ``current`` has left with one more Dash. What it moved beyond its
     Speed, before an Emanation halved that, comes off."""
-    dashed = _effective_speed(current, live) - live.movement_overrun
+    dashed = effective_speed(current, live) - live.movement_overrun
     live.movement_overrun = max(0, -dashed)
     return current.movement_remaining + max(0, dashed)
 
 
-def _hp_max_for(live: _LiveCombat, entity_id: str) -> int:
-    c = _find_combatant(live, entity_id)
+def hp_max_for(live: LiveCombat, entity_id: str) -> int:
+    c = find_combatant(live, entity_id)
     return 0 if c is None else c.hp_max or c.hp_current
 
 
-def _makes_death_saves(creature: Combatant) -> bool:
+def makes_death_saves(creature: Combatant) -> bool:
     """Whether it falls Unconscious at 0 Hit Points instead of dying: a character, or
     whom the host treats like one (``EncounterMemberSpec.like_a_character``)."""
     return creature.entity_type == "Character" or creature.like_a_character
 
 
-def _out_of_the_fight(live: _LiveCombat) -> frozenset[str]:
+def out_of_the_fight(live: LiveCombat) -> frozenset[str]:
     """The dead, the knocked out, and the hostiles that lie at 0 Hit Points."""
     down = {
         c.entity_id
@@ -309,14 +309,14 @@ def _out_of_the_fight(live: _LiveCombat) -> frozenset[str]:
     return live.dead_ids | live.knocked_out_ids | down
 
 
-def _target_kind_for(live: _LiveCombat, entity_id: str) -> Literal["character", "npc", "monster"]:
-    c = _find_combatant(live, entity_id)
+def target_kind_for(live: LiveCombat, entity_id: str) -> Literal["character", "npc", "monster"]:
+    c = find_combatant(live, entity_id)
     if c is not None and c.entity_type == "Character":
         return "character"
     return "npc" if c is not None and c.entity_type == "NPC" else "monster"
 
 
-def _flat_change_value(value: bool | int | str) -> int | None:
+def flat_change_value(value: bool | int | str) -> int | None:
     """The int a D20-test bonus change contributes, or ``None`` to skip it.
 
     ``check_modifiers[id]["ability_mods"/"skills"]`` and
@@ -342,24 +342,24 @@ def _flat_change_value(value: bool | int | str) -> int | None:
 _PERSISTENT_RAGE_FEATURE: Final = "persistent-rage"
 # The id ``passive_effect_to_active_effect`` gives the corpus effect named
 # "Rage"; a Rage a host seeds through ``start_combat`` carries it too.
-_RAGE_EFFECT_ID: Final = "effect:rage"
+RAGE_EFFECT_ID: Final = "effect:rage"
 
 
-def _rage_effect(live: _LiveCombat, entity_id: str) -> ActiveEffect | None:
+def rage_effect(live: LiveCombat, entity_id: str) -> ActiveEffect | None:
     """``entity_id``'s live Rage, or ``None`` when it isn't raging."""
-    return _live_effect(live, entity_id, _RAGE_EFFECT_ID)
+    return live_effect(live, entity_id, RAGE_EFFECT_ID)
 
 
-def _has_persistent_rage(live: _LiveCombat, entity_id: str) -> bool:
+def has_persistent_rage(live: LiveCombat, entity_id: str) -> bool:
     """SRD 5.2 Persistent Rage (Barbarian 15): "your Rage is so fierce that it
     now lasts for 10 minutes without you needing to do anything to extend it
     from round to round." """
-    c = _find_combatant(live, entity_id)
-    return c is not None and _PERSISTENT_RAGE_FEATURE in _granted_feature_slugs(c)
+    c = find_combatant(live, entity_id)
+    return c is not None and _PERSISTENT_RAGE_FEATURE in feature_slugs_of(c)
 
 
-def _endings_of(
-    live: _LiveCombat, entity_id: str
+def endings_of(
+    live: LiveCombat, entity_id: str
 ) -> Iterator[tuple[tuple[str, str, str], dict[str, Any]]]:
     """Each way out of what holds ``entity_id``, as long as the ones before it leave it
     alive and held."""
@@ -375,7 +375,7 @@ def _endings_of(
 BURNING: Final = "burning"
 
 
-def _flames_on(live: _LiveCombat, entity_id: str) -> list[ActiveEffect]:
+def flames_on(live: LiveCombat, entity_id: str) -> list[ActiveEffect]:
     """The effects by which ``entity_id`` is burning."""
     return [e for e in live.active_effects.get(entity_id, []) if e.name.lower() == BURNING]
 
@@ -406,7 +406,7 @@ class WayOut:
     by_others: bool
 
 
-def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
+def escapable_grapple(current: Combatant) -> ActiveCondition | None:
     """The Grappled entry an escape rolls against: the first one storing an
     escape DC. Only a Grapple stores one; a Grappled an effect imposes (a
     seeded one, or one still kept by another effect after the grapple ends)
@@ -417,22 +417,22 @@ def _escapable_grapple(current: Combatant) -> ActiveCondition | None:
     )
 
 
-class _Hold(NamedTuple):
+class Hold(NamedTuple):
     """What an action can free a creature from: the way out, and the entry of
-    ``_LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
+    ``LiveCombat.repeat_save_on_turn_end`` it ends, ``None`` for a grapple."""
 
     way: WayOut
     spell: tuple[tuple[str, str, str], dict[str, Any]] | None
 
 
-def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
+def ways_out(live: LiveCombat, held: Combatant) -> list[Hold]:
     """What an action can free ``held`` from, a grapple first.
 
     SRD 5.2 "Ending a Grapple": the escaper picks Athletics or Acrobatics, by
     whichever check modifier is higher (tie -> Athletics). The escape DC is the
     STORED one, never recomputed: the grappler's Strength may have changed since."""
-    holds: list[_Hold] = []
-    if (grapple := _escapable_grapple(held)) is not None:
+    holds: list[Hold] = []
+    if (grapple := escapable_grapple(held)) is not None:
         athletics, acrobatics = (
             check_modifier(held, "str", "athletics").total,
             check_modifier(held, "dex", "acrobatics").total,
@@ -440,8 +440,8 @@ def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
         ability: Ability = "str" if athletics >= acrobatics else "dex"
         skill = "athletics" if athletics >= acrobatics else "acrobatics"
         way = WayOut(None, ability, skill, grapple.save_dc, by_itself=True, by_others=False)
-        holds.append(_Hold(way, None))
-    for identity, spec in _endings_of(live, held.entity_id):
+        holds.append(Hold(way, None))
+    for identity, spec in endings_of(live, held.entity_id):
         ending: SpellEnding | None = spec.get("ending")
         if ending is None:
             continue
@@ -464,13 +464,13 @@ def _ways_out(live: _LiveCombat, held: Combatant) -> list[_Hold]:
             way = WayOut(spec["spell_id"], None, None, None, by_itself=False, by_others=True)
         else:
             continue
-        holds.append(_Hold(way, (identity, spec)))
-    if held.entity_id not in live.dead_ids and _flames_on(live, held.entity_id):
-        holds.append(_Hold(WayOut(BURNING, None, None, None, by_itself=True, by_others=True), None))
+        holds.append(Hold(way, (identity, spec)))
+    if held.entity_id not in live.dead_ids and flames_on(live, held.entity_id):
+        holds.append(Hold(WayOut(BURNING, None, None, None, by_itself=True, by_others=True), None))
     return holds
 
 
-def _is_proficient_with_weapon(current: Combatant, weapon: Weapon | None) -> bool:
+def is_proficient_with_weapon(current: Combatant, weapon: Weapon | None) -> bool:
     """SRD 5.2 §Weapon Proficiency — "Anyone can wield a weapon, but you must
     have proficiency with it to add your Proficiency Bonus to an attack roll
     you make with it." (packs/_source/content24/chapter-6/equipment.yml, id
@@ -493,30 +493,30 @@ def _is_proficient_with_weapon(current: Combatant, weapon: Weapon | None) -> boo
     return names_weapon(current.weapon_proficiencies, weapon)
 
 
-def _own_attacks_per_action(current: Combatant) -> int:
+def own_attacks_per_action(current: Combatant) -> int:
     """SRD 5.2 Extra Attack: one attack plus the highest qualifying tier's extra
     attacks (``rules.character.extra_attack_count``; tiers never add)."""
     if current.class_slug is None:
         return 1
-    return 1 + extra_attack_count(_granted_feature_slugs(current))
+    return 1 + extra_attack_count(feature_slugs_of(current))
 
 
-def _attacks_per_action(live: _LiveCombat, current: Combatant) -> int:
+def attacks_per_action_of(live: LiveCombat, current: Combatant) -> int:
     """The swings one Attack action gives ``current``: its form's count while
     it is transformed (C21 — the form's Multiattack, or for Wild Shape the
     higher of that and the creature's own Extra Attack, as ``_apply_transform``
     fixed it), a summon's Multiattack count at its spell's level (fixed when it
-    was seated), else its own (``_own_attacks_per_action``)."""
-    transform = _transform_of(live, current.entity_id)
+    was seated), else its own (``own_attacks_per_action``)."""
+    transform = transform_of(live, current.entity_id)
     if transform is not None:
         return transform.attacks_per_action
     summon = live.summons.get(current.entity_id)
     if summon is not None:
         return summon.attacks_per_action
-    return _own_attacks_per_action(current)
+    return own_attacks_per_action(current)
 
 
-def _class_levels(c: Combatant | PartyMemberSpec) -> dict[str, int]:
+def class_levels_of(c: Combatant | PartyMemberSpec) -> dict[str, int]:
     """Per-class levels: the host's ``classes`` map, else the one class at the
     total character level (every host before 0.6)."""
     if c.classes:
@@ -524,7 +524,7 @@ def _class_levels(c: Combatant | PartyMemberSpec) -> dict[str, int]:
     return {c.class_slug: c.character_level} if c.class_slug else {}
 
 
-def _scale_values_of(c: Combatant) -> dict[str, int | str]:
+def scale_values_of(c: Combatant) -> dict[str, int | str]:
     """``c``'s ``@scale.*`` values: each class and its subclass at that class's
     level, the species at the character level (``build_scale_values``)."""
     return build_scale_values(
@@ -533,11 +533,11 @@ def _scale_values_of(c: Combatant) -> dict[str, int | str]:
         species_slug=c.species_slug,
         level=c.character_level,
         loader=get_lib_loader(),
-        classes=_class_levels(c),
+        classes=class_levels_of(c),
     )
 
 
-def _granted_feature_slugs(caster: Combatant | PartyMemberSpec) -> frozenset[str]:
+def feature_slugs_of(caster: Combatant | PartyMemberSpec) -> frozenset[str]:
     """Feature slugs the caster's class(es) (+ subclass) + species grants at/below
     each source's own level, plus the options picked from their feature-choice
     pools (``Combatant.chosen_features``: an Eldritch Invocation, a Metamagic
@@ -553,7 +553,7 @@ def _granted_feature_slugs(caster: Combatant | PartyMemberSpec) -> frozenset[str
     the correct default).
     """
     owners = feature_owners(
-        classes=_class_levels(caster),
+        classes=class_levels_of(caster),
         subclass_slug=caster.subclass_slug,
         species_slug=caster.species_slug,
         level=caster.character_level,
@@ -563,27 +563,27 @@ def _granted_feature_slugs(caster: Combatant | PartyMemberSpec) -> frozenset[str
     return frozenset(leveled) | frozenset(caster.chosen_features)
 
 
-def _features_in_force(live: _LiveCombat, c: Combatant) -> frozenset[str]:
+def features_in_force(live: LiveCombat, c: Combatant) -> frozenset[str]:
     """The features ``c`` has in the body it has now. SRD 5.2 Wild Shape lets it retain "class
     features ... and feats", not its species' traits; a Polymorph keeps neither."""
     if c.entity_id not in live.transforms:
-        return _granted_feature_slugs(c)
-    if not _is_wild_shaped(live, c.entity_id):
+        return feature_slugs_of(c)
+    if not is_wild_shaped(live, c.entity_id):
         return frozenset()
-    return _granted_feature_slugs(c.model_copy(update={"species_slug": None}))
+    return feature_slugs_of(c.model_copy(update={"species_slug": None}))
 
 
-def _uses_roll_data(caster: Combatant, scale_values: Mapping[str, int | str]) -> UsesRollData:
+def uses_roll_data(caster: Combatant, scale_values: Mapping[str, int | str]) -> UsesRollData:
     """The caster's numbers for a ``uses.max`` formula."""
     return UsesRollData(
         proficiency_bonus=proficiency_bonus_of(caster),
         ability_modifiers={code: ability_modifier_of(caster, code) for code in ABILITY_CODES},
-        class_levels=_class_levels(caster),
+        class_levels=class_levels_of(caster),
         scale_values=scale_values,
     )
 
 
-def _feature_use_cap(feature: Any, roll_data: UsesRollData) -> int | None:
+def feature_use_cap(feature: Any, roll_data: UsesRollData) -> int | None:
     """Resolve a feature's per-rest use cap from its typed ``uses`` block.
 
     ``None`` — UNCAPPED, never gated — for no ``uses`` block, an empty
@@ -605,7 +605,7 @@ def _feature_use_counter_key(feature_id: str) -> str:
     return f"{FEATURE_USE_COUNTER_PREFIX}{feature_id}"
 
 
-def _feature_use_spent(live: _LiveCombat, entity_id: str, feature_id: str) -> int:
+def feature_use_spent(live: LiveCombat, entity_id: str, feature_id: str) -> int:
     """Uses of ``feature_id`` already spent by ``entity_id`` this rest cycle."""
     return (
         live.custom_counters_by_entity.get(entity_id, {})
@@ -614,8 +614,8 @@ def _feature_use_spent(live: _LiveCombat, entity_id: str, feature_id: str) -> in
     )
 
 
-def _increment_feature_use(
-    live: _LiveCombat, entity_id: str, feature_id: str, amount: int = 1
+def increment_feature_use(
+    live: LiveCombat, entity_id: str, feature_id: str, amount: int = 1
 ) -> None:
     """Record ``amount`` spent uses of ``feature_id`` on the caster's sidecar counter."""
     counters = live.custom_counters_by_entity.setdefault(entity_id, {})
@@ -623,23 +623,21 @@ def _increment_feature_use(
     counter["spent"] = counter.get("spent", 0) + amount
 
 
-def _turned_by(live: _LiveCombat, entity_id: str) -> list[str]:
+def turned_by(live: LiveCombat, entity_id: str) -> list[str]:
     """The creatures whose Turn Undead ``entity_id`` is under."""
     return [
         turner
         for effect in live.active_effects.get(entity_id, [])
-        if effect.id == _TURNED_EFFECT_ID and (turner := _origin_entity(effect.origin))
+        if effect.id == TURNED_EFFECT_ID and (turner := origin_entity(effect.origin))
     ]
 
 
-def _live_effect(live: _LiveCombat, entity_id: str, effect_id: str) -> ActiveEffect | None:
+def live_effect(live: LiveCombat, entity_id: str, effect_id: str) -> ActiveEffect | None:
     """``entity_id``'s live effect with id ``effect_id``, or ``None``."""
     return next((e for e in live.active_effects.get(entity_id, []) if e.id == effect_id), None)
 
 
-def _insert_into_roster(
-    live: _LiveCombat, combatant: Combatant, index: int, *, zone_id: str
-) -> None:
+def insert_into_roster(live: LiveCombat, combatant: Combatant, index: int, *, zone_id: str) -> None:
     """Seat ``combatant`` at ``index`` of the initiative order (C21).
 
     A positional insert, never a re-sort: SRD 5.2 Summon Dragon, "the
@@ -656,7 +654,7 @@ def _insert_into_roster(
     live.tracked_hp[combatant.entity_id] = combatant.hp_current
 
 
-def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
+def _purge_entity_state(live: LiveCombat, entity_id: str) -> None:
     """Drop every trace of a creature that left the initiative order (C21):
     its own per-entity state, the marks and grants it holds or sourced, the
     constructs it owns, and the effect identities that target it.
@@ -665,8 +663,8 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
     ``concentration_chain`` entry is kept): SRD 5.2 is silent on a spell whose
     target vanishes, so when that concentration ends its cascade still runs
     and may name the departed id. Its own chain is only dropped here: its
-    concentration must already have ended through ``_drop_concentration``
-    (``_leave_roster`` runs it first), or the effects it maintained on other
+    concentration must already have ended through ``drop_concentration``
+    (``leave_roster`` runs it first), or the effects it maintained on other
     creatures would outlive it with nothing left to end them.
     """
     per_entity: tuple[dict[str, Any], ...] = (
@@ -720,7 +718,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
     _purge_references_to(live, entity_id)
 
 
-def _purge_references_to(live: _LiveCombat, entity_id: str) -> None:
+def _purge_references_to(live: LiveCombat, entity_id: str) -> None:
     """Drop ``entity_id`` where it appears inside another creature's entry: a
     Help grant it gave, a Vex grant against it, a Sap mark it sourced, a Slow
     mark it sourced. An entry left empty goes with it."""
@@ -743,7 +741,7 @@ def _purge_references_to(live: _LiveCombat, entity_id: str) -> None:
             del live.slow_marks[slowed]
 
 
-def _remove_from_roster(live: _LiveCombat, entity_id: str) -> bool:
+def remove_from_roster(live: LiveCombat, entity_id: str) -> bool:
     """Splice ``entity_id`` out of the initiative order and purge its state
     (C21); return whether it was the current actor.
 
@@ -762,42 +760,42 @@ def _remove_from_roster(live: _LiveCombat, entity_id: str) -> bool:
     return was_current
 
 
-def _has_trait(live: _LiveCombat, entity_id: str, slug: str | None) -> bool:
+def has_trait(live: LiveCombat, entity_id: str, slug: str | None) -> bool:
     """Whether the stat block that ``entity_id`` has now lists the trait ``slug``."""
-    block = _current_stat_block_slug(live, entity_id) if slug is not None else None
+    block = current_stat_block_slug(live, entity_id) if slug is not None else None
     monster = get_lib_loader().get_monster(block) if block is not None else None
     return monster is not None and any(a.slug == slug for a in monster.special_abilities)
 
 
-def _current_movement_cap(live: _LiveCombat) -> int:
-    current = _find_combatant(live, live.current_actor_id or "")
+def current_movement_cap(live: LiveCombat) -> int:
+    current = find_combatant(live, live.current_actor_id or "")
     return _movement_cap(live, current) if current is not None else 0
 
 
-def _refit_movement(live: _LiveCombat, cap_before: int) -> None:
+def refit_movement(live: LiveCombat, cap_before: int) -> None:
     """The movement the current actor has left once an Emanation has halved its Speed, or
     no longer does. SRD 5.2: "subtract the distance already moved from the new speed. The
     result determines how much farther you can move"."""
-    current = _find_combatant(live, live.current_actor_id or "")
+    current = find_combatant(live, live.current_actor_id or "")
     if current is None or (change := _movement_cap(live, current) - cap_before) == 0:
         return
     left = current.movement_remaining - live.movement_overrun + change
     live.movement_overrun = max(0, -left)
-    _update_combatant(live, current.entity_id, movement_remaining=max(0, left))
+    update_combatant(live, current.entity_id, movement_remaining=max(0, left))
 
 
-def _transform_of(live: _LiveCombat, entity_id: str) -> _Transform | None:
+def transform_of(live: LiveCombat, entity_id: str) -> Transform | None:
     return live.transforms.get(entity_id)
 
 
-def _is_wild_shaped(live: _LiveCombat, entity_id: str) -> bool:
+def is_wild_shaped(live: LiveCombat, entity_id: str) -> bool:
     """``entity_id`` is in a Wild Shape form; a polymorphed creature has no
     form of its own to leave."""
-    transform = _transform_of(live, entity_id)
+    transform = transform_of(live, entity_id)
     return transform is not None and transform.source == "wild-shape"
 
 
-def _stat_block_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
+def stat_block_magnitudes_of(live: LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
     """A transformed actor's stat-block numbers: its current six scores (the
     form's physical ones; Wild Shape keeps its own INT / WIS / CHA) and the
     form's Proficiency Bonus, which its stat-block attacks use. A summon's are
@@ -813,9 +811,9 @@ def _stat_block_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBloc
     )
 
 
-def _own_attack_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
+def own_attack_magnitudes_of(live: LiveCombat, current: Combatant) -> StatBlockMagnitudes | None:
     """The numbers ``current``'s own stat-block actions roll with: a transformed
-    creature's or a summon's (``_stat_block_magnitudes_of``), else a template
+    creature's or a summon's (``stat_block_magnitudes_of``), else a template
     monster's current six scores and its stat block's Proficiency Bonus. SRD 5.2
     prints an action's to-hit, damage modifier and save DC from those: the
     Tough's Mace is "+4 ... 1d6 + 2", the Adult Red Dragon's Fire Breath DC 21.
@@ -824,7 +822,7 @@ def _own_attack_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBloc
     ``attack_bonus`` model, for a creature with no stat block and for one whose
     block prints its summoner's numbers (Draconic Spirit: "Bonus equals your
     spell attack modifier"), fought with no summoner."""
-    magnitudes = _stat_block_magnitudes_of(live, current)
+    magnitudes = stat_block_magnitudes_of(live, current)
     if (
         magnitudes is not None
         or current.proficiency_bonus_override is None
@@ -838,40 +836,40 @@ def _own_attack_magnitudes_of(live: _LiveCombat, current: Combatant) -> StatBloc
     )
 
 
-def _current_stat_block_slug(live: _LiveCombat, entity_id: str) -> str | None:
+def current_stat_block_slug(live: LiveCombat, entity_id: str) -> str | None:
     """The stat block ``entity_id`` acts from: its form's while it is
     transformed (C21), else its monster template's; ``None`` with neither (a
     PC, a template-less foe)."""
-    transform = _transform_of(live, entity_id)
+    transform = transform_of(live, entity_id)
     if transform is not None:
         return transform.form_slug
     return live.monster_slug_by_entity.get(entity_id)
 
 
-_SACRED_WEAPON_EFFECT_ID: Final = "effect:sacred_weapon"
-_SACRED_WEAPON_FLAG: Final = "sacred_weapon"
+SACRED_WEAPON_EFFECT_ID: Final = "effect:sacred_weapon"
+SACRED_WEAPON_FLAG: Final = "sacred_weapon"
 
 
-def _sacred_weapons(live: _LiveCombat) -> dict[str, str]:
+def sacred_weapons_of(live: LiveCombat) -> dict[str, str]:
     return {
-        holder: str(effect.flags[_SACRED_WEAPON_FLAG])
+        holder: str(effect.flags[SACRED_WEAPON_FLAG])
         for holder, effects in live.active_effects.items()
         for effect in effects
-        if effect.id == _SACRED_WEAPON_EFFECT_ID
+        if effect.id == SACRED_WEAPON_EFFECT_ID
     }
 
 
-def _imbued_with(live: _LiveCombat, holder_id: str, weapon: Weapon | None) -> bool:
+def imbued_with(live: LiveCombat, holder_id: str, weapon: Weapon | None) -> bool:
     """Whether ``weapon`` is the one ``holder_id`` made a Sacred Weapon."""
-    effect = _live_effect(live, holder_id, _SACRED_WEAPON_EFFECT_ID)
+    effect = live_effect(live, holder_id, SACRED_WEAPON_EFFECT_ID)
     return (
         effect is not None
         and weapon is not None
-        and effect.flags.get(_SACRED_WEAPON_FLAG) == weapon.slug
+        and effect.flags.get(SACRED_WEAPON_FLAG) == weapon.slug
     )
 
 
-def _update_combatant(live: _LiveCombat, entity_id: str, **fields: Any) -> None:
+def update_combatant(live: LiveCombat, entity_id: str, **fields: Any) -> None:
     """Write ``fields`` onto ``entity_id``'s initiative slot (``model_copy``), so
     later reads of ``live.initiative`` see them."""
     for idx, c in enumerate(live.initiative):
@@ -880,7 +878,7 @@ def _update_combatant(live: _LiveCombat, entity_id: str, **fields: Any) -> None:
             return
 
 
-def _can_take_a_reaction(reactor: Combatant) -> bool:
+def can_take_a_reaction(reactor: Combatant) -> bool:
     return (
         reactor.is_alive
         and reactor.hp_current > 0
@@ -889,7 +887,7 @@ def _can_take_a_reaction(reactor: Combatant) -> bool:
     )
 
 
-def _feature_uses_left(live: _LiveCombat, creature: Combatant, feature_id: str) -> int:
+def feature_uses_left(live: LiveCombat, creature: Combatant, feature_id: str) -> int:
     feature = get_lib_loader().get_feature(feature_id)
-    cap = _feature_use_cap(feature, _uses_roll_data(creature, _scale_values_of(creature)))
-    return max(0, (cap or 0) - _feature_use_spent(live, creature.entity_id, feature_id))
+    cap = feature_use_cap(feature, uses_roll_data(creature, scale_values_of(creature)))
+    return max(0, (cap or 0) - feature_use_spent(live, creature.entity_id, feature_id))

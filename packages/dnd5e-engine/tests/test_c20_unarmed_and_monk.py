@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
@@ -406,7 +406,7 @@ def test_attack_funding_priority(
     """One classifier, in priority order: the Light extra attack, then an owed
     Flurry strike, then the Bonus Unarmed Strike, else the Attack action."""
     handle, live = start([pc(class_slug="monk", character_level=2)], seed=1)
-    _update_combatant(live, "char:hero", **state)
+    update_combatant(live, "char:hero", **state)
     before = combatant(live)
     act(
         handle,

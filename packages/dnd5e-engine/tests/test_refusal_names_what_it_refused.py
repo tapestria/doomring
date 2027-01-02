@@ -13,7 +13,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader, MemoryAssetLoader
 
 from dnd5e_engine import IntentRejectedError
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import CastFailed, IntentSubmitted
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from tests.c20_support import act, events, foe, pc, start
@@ -65,7 +65,7 @@ def test_a_refused_item_use_names_the_item(
 def test_an_item_refused_by_the_action_economy_is_named_too() -> None:
     """A gate that knows nothing of items: the Action is already spent."""
     handle, live = start([pc()], seed=1)
-    _update_combatant(live, HERO, action_available=False, bonus_action_available=False)
+    update_combatant(live, HERO, action_available=False, bonus_action_available=False)
     act(handle, HERO, intent_type="use_item", item_id="potion-of-healing", target_id=HERO)
     [failure] = events(live, CastFailed)
     assert (failure.reason, failure.item_id) == ("no_action_economy", "potion-of-healing")

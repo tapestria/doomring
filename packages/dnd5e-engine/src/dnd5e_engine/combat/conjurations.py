@@ -33,59 +33,59 @@ from dnd5e_engine.activities.monster_actions import multiattack_count
 from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import area_template, template_placed
-from dnd5e_engine.combat.aiming import _grid_cells_by_distance, _spellcasting_ability_for
-from dnd5e_engine.combat.area_aiming import _is_map_cell
-from dnd5e_engine.combat.context import _monster_context_kwargs
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload
+from dnd5e_engine.combat.aiming import grid_cells_by_distance, spellcasting_ability_for
+from dnd5e_engine.combat.area_aiming import is_map_cell
+from dnd5e_engine.combat.context import monster_context_kwargs
+from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import (
-    _ANCHOR_FLAG,
-    _anchor_identity,
-    _drop_concentration,
-    _emit_condition_applied,
-    _emit_expiry,
-    _expire_effect,
-    _record_effect_lifecycle_links,
+    ANCHOR_FLAG,
+    anchor_identity,
+    drop_concentration,
+    emit_condition_applied,
+    emit_expiry,
+    expire_effect,
+    record_effect_lifecycle_links,
 )
-from dnd5e_engine.combat.event_folding import _emit, _resolution_emitter
+from dnd5e_engine.combat.event_folding import emit_event, resolution_emitter
 from dnd5e_engine.combat.intents import PlayerIntent
 from dnd5e_engine.combat.live_state import (
-    _Construct,
-    _LastingArea,
-    _LiveCombat,
-    _Summon,
-    _Transform,
+    Construct,
+    LastingArea,
+    LiveCombat,
+    Summon,
+    Transform,
 )
-from dnd5e_engine.combat.names import _WILD_SHAPE_EFFECT_ID, _WILD_SHAPE_FEATURE
+from dnd5e_engine.combat.names import WILD_SHAPE_EFFECT_ID, WILD_SHAPE_FEATURE
 from dnd5e_engine.combat.resources import (
-    _hydrate_monster_action_uses,
-    _legendary_action_uses_max,
-    _legendary_resistance_max,
+    hydrate_monster_action_uses,
+    legendary_action_uses_max,
+    legendary_resistance_max,
 )
 from dnd5e_engine.combat.roster import (
-    _clamp_movement_budget,
-    _class_levels,
-    _current_movement_cap,
-    _find_combatant,
-    _insert_into_roster,
-    _is_wild_shaped,
-    _origin_entity,
-    _own_attacks_per_action,
-    _refit_movement,
-    _transform_of,
-    _update_combatant,
+    clamp_movement_budget,
+    class_levels_of,
+    current_movement_cap,
+    find_combatant,
+    insert_into_roster,
+    is_wild_shaped,
+    origin_entity,
+    own_attacks_per_action,
+    refit_movement,
+    transform_of,
+    update_combatant,
 )
-from dnd5e_engine.combat.saves import _sync_legendary_resistance
+from dnd5e_engine.combat.saves import sync_legendary_resistance
 from dnd5e_engine.combat.targeting import (
-    _allied_ids,
-    _blindsight_reaches_zone,
-    _caught_in,
-    _covered_cells,
-    _in_range_with_los,
-    _occupied_cells,
-    _range_ft,
-    _ruled_by,
-    _strongest_first,
-    _walked_through,
+    allied_ids,
+    blindsight_reaches_zone,
+    caught_in,
+    cells_occupied,
+    covered_cells,
+    in_range_with_los,
+    range_block_ft,
+    ruled_by,
+    strongest_first,
+    walked_through,
 )
 from dnd5e_engine.events import (
     ActorMoved,
@@ -114,8 +114,8 @@ from dnd5e_engine.types.effects import ActiveEffect, EffectSource
 # ── Areas that last (SRD 5.2 Spirit Guardians, Web) ─────────────────────────
 
 
-def _raise_emanation(
-    live: _LiveCombat,
+def raise_emanation(
+    live: LiveCombat,
     caster: Combatant,
     spell: Spell | None,
     actx: ActivityResolutionContext | None,
@@ -130,23 +130,23 @@ def _raise_emanation(
         return
     template = area_template(save)
     assert template is not None  # each of these spells has a radius
-    spared = _allied_ids(live, caster.entity_id) if spared_ids is None else spared_ids
-    emanation = _LastingArea(
+    spared = allied_ids(live, caster.entity_id) if spared_ids is None else spared_ids
+    emanation = LastingArea(
         **_cast_as(caster, spell, actx),
         template=template,
         spared_ids=frozenset({*spared, caster.entity_id}),
         halves_speed=emanation_halves_speed(spell),
-        anchor=_anchor_identity(spell.slug, caster.entity_id),
+        anchor=anchor_identity(spell.slug, caster.entity_id),
     )
-    emanation.inside = _caught_in(live, emanation)
+    emanation.inside = caught_in(live, emanation)
     emanation.saved = emanation.inside & {target.entity_id for target in actx.targets}
-    before = _current_movement_cap(live)
+    before = current_movement_cap(live)
     _put_area(live, emanation)
-    _refit_movement(live, before)
-    _force_area_save(live, emanation, _ruled_by(live, emanation, emanation.inside))
+    refit_movement(live, before)
+    _force_area_save(live, emanation, ruled_by(live, emanation, emanation.inside))
 
 
-def _put_area(live: _LiveCombat, area: _LastingArea) -> None:
+def _put_area(live: LiveCombat, area: LastingArea) -> None:
     """Add a new area. One that its caster concentrates on takes the place of the same
     spell's before; two that need no concentration lie there together (SRD 5.2 Grease)."""
     if area.turns_left is None:
@@ -170,8 +170,8 @@ def _cast_as(caster: Combatant, spell: Spell, actx: ActivityResolutionContext) -
     }
 
 
-def _lay_ground(
-    live: _LiveCombat,
+def lay_ground(
+    live: LiveCombat,
     caster: Combatant,
     spell: Spell | None,
     actx: ActivityResolutionContext | None,
@@ -198,7 +198,7 @@ def _lay_ground(
     turns = ground.turns
     if turns is not None and live.current_actor_id == caster.entity_id:
         turns += 1  # the end of this turn counts one off
-    area = _LastingArea(
+    area = LastingArea(
         **_cast_as(caster, spell, actx),
         template=template_placed(placed.shape, placed.size_ft, at_a_point=placed.direction is None),
         ground=ground,
@@ -207,55 +207,54 @@ def _lay_ground(
         spared_ids=frozenset(placed.excluded_ids),
         turns_left=turns,
     )
-    area.inside = _caught_in(live, area)
+    area.inside = caught_in(live, area)
     if ground.once_a_turn:
         area.saved = {target.entity_id for target in actx.targets}
     _put_area(live, area)
     _after_failed_saves(live, area, pre_event_count)
 
 
-def _area_harm(area: _LastingArea) -> Activity:
+def _area_harm(area: LastingArea) -> Activity:
     """The save, or the damage, of whoever ``area`` catches."""
     spell = get_lib_loader().get_spell(area.spell_id)
     assert spell is not None  # it was cast
     if area.ground is not None:
         return ground_harm(spell)
     save = lasting_emanation(spell)
-    assert save is not None  # ``_raise_emanation`` read it
+    assert save is not None  # ``raise_emanation`` read it
     return save
 
 
-def _follow_areas(live: _LiveCombat, moved: ActorMoved | CombatantMoved | None = None) -> None:
+def follow_areas(live: LiveCombat, moved: ActorMoved | CombatantMoved | None = None) -> None:
     """After any creature has moved or arrived, or an area has: who stands in each area now,
     what movement that leaves the current actor, and the saves of whoever is newly in one.
     SRD 5.2: "whenever the Emanation enters a creature's space and whenever a creature
     enters the Emanation"."""
     if not live.lasting_areas:
         return
-    before = _current_movement_cap(live)
-    due: list[tuple[_LastingArea, set[str]]] = []
-    for area in _strongest_first(live):
-        now = _caught_in(live, area)
+    before = current_movement_cap(live)
+    due: list[tuple[LastingArea, set[str]]] = []
+    for area in strongest_first(live):
+        now = caught_in(live, area)
         caught = now - area.inside if area.ground is None or "enter" in area.ground.caught else ()
         area.inside = now
-        if moved is not None and _walked_through(area, moved):
+        if moved is not None and walked_through(area, moved):
             caught = {moved.actor_id}
-        due.append((area, _ruled_by(live, area, caught)))
-    _refit_movement(live, before)
+        due.append((area, ruled_by(live, area, caught)))
+    refit_movement(live, before)
     for area, those in due:
         _force_area_save(live, area, those, entering=True)
 
 
-def _hook_area_saves(live: _LiveCombat, actor_id: str | None) -> None:
+def hook_area_saves(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook. SRD 5.2 Spirit Guardians: "or ends its turn there". Then what
     lasts for a number of its caster's turns is a turn nearer to its end."""
     if actor_id is None:
         return
     due = [
         area
-        for area in _strongest_first(live)
-        if (area.ground is None or "end" in area.ground.caught)
-        and _ruled_by(live, area, {actor_id})
+        for area in strongest_first(live)
+        if (area.ground is None or "end" in area.ground.caught) and ruled_by(live, area, {actor_id})
     ]
     for area in due:
         _force_area_save(live, area, {actor_id})
@@ -266,12 +265,12 @@ def _hook_area_saves(live: _LiveCombat, actor_id: str | None) -> None:
                 live.lasting_areas.remove(area)
 
 
-def _hook_ground_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
+def hook_ground_at_turn_start(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook. SRD 5.2 Cloudkill: "The Sphere moves 10 feet away from you at the
     start of each of your turns"; Web: "or starts its turn there"."""
     if actor_id is None:
         return
-    for area in _strongest_first(live):
+    for area in strongest_first(live):
         here = live.actor_zone.get(area.owner_id)
         if area.ground is None or area.origin is None or here is None:
             continue
@@ -279,26 +278,26 @@ def _hook_ground_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
             drift = live.topology.push_path(here, area.origin, area.ground.drifts_ft)
             if drift:
                 area.origin = drift[-1]
-                _follow_areas(live)
+                follow_areas(live)
     due = [
         area
-        for area in _strongest_first(live)
+        for area in strongest_first(live)
         if area.ground is not None
         and "start" in area.ground.caught
-        and _ruled_by(live, area, {actor_id})
+        and ruled_by(live, area, {actor_id})
     ]
     for area in due:
         _force_area_save(live, area, {actor_id})
 
 
 def _force_area_save(
-    live: _LiveCombat, area: _LastingArea, caught: Collection[str], *, entering: bool = False
+    live: LiveCombat, area: LastingArea, caught: Collection[str], *, entering: bool = False
 ) -> None:
     """The save of those among ``caught`` that have not made it this turn, and its damage,
     rolled as at the cast: once for all of them, with the caster's own DC and the slot
     the spell was cast with."""
     ground = area.ground
-    owner = _find_combatant(live, area.owner_id)
+    owner = find_combatant(live, area.owner_id)
     spell = get_lib_loader().get_spell(area.spell_id)
     if area not in live.lasting_areas or owner is None or spell is None:
         return  # the saves of another one ended it
@@ -323,7 +322,7 @@ def _force_area_save(
     _resolve_area_harm(live, owner, area, spell, harm, targets)
 
 
-def _has_saved(live: _LiveCombat, area: _LastingArea, entity_id: str) -> bool:
+def _has_saved(live: LiveCombat, area: LastingArea, entity_id: str) -> bool:
     """Whether the creature has made the save of ``area`` this turn, or that of another casting
     of its spell that lies where it stands. One that lies elsewhere is a spell of its own."""
     here = live.actor_zone.get(entity_id)
@@ -331,41 +330,41 @@ def _has_saved(live: _LiveCombat, area: _LastingArea, entity_id: str) -> bool:
         entity_id in other.saved
         and (
             other is area
-            or (other.spell_id == area.spell_id and here in _covered_cells(live, other))
+            or (other.spell_id == area.spell_id and here in covered_cells(live, other))
         )
         for other in live.lasting_areas
     )
 
 
-def _held_by_spell(live: _LiveCombat, entity_id: str, area: _LastingArea) -> bool:
+def _held_by_spell(live: LiveCombat, entity_id: str, area: LastingArea) -> bool:
     """Whether an effect of the spell that made ``area``, by the same caster, is on this
     creature."""
     return area.ground is not None and any(
         effect.source is not None
         and effect.source.id == area.spell_id
-        and _origin_entity(effect.origin) == area.owner_id
-        and not effect.flags.get(_ANCHOR_FLAG)
+        and origin_entity(effect.origin) == area.owner_id
+        and not effect.flags.get(ANCHOR_FLAG)
         for effect in live.active_effects.get(entity_id, [])
     )
 
 
 def _resolve_area_harm(
-    live: _LiveCombat,
+    live: LiveCombat,
     owner: Combatant,
-    area: _LastingArea,
+    area: LastingArea,
     spell: Spell,
     harm: Activity,
     targets: list[Combatant],
 ) -> None:
     if not targets:
         return
-    payload = _build_hydration_payload(live)
+    payload = hydration_payload(live)
     pre_event_count = len(live.event_log)
     ctx = build_activity_context(
         owner,
         targets,
         rng=live.rng,
-        event_emitter=_resolution_emitter(live, owner),
+        event_emitter=resolution_emitter(live, owner),
         slot_level=area.slot_level,
         base_spell_level=spell.level,
         spellcasting_ability=area.spellcasting_ability,
@@ -375,18 +374,18 @@ def _resolve_area_harm(
         spell_book={},
         damage_type_choices=area.damage_type_choices,
         # As at the cast: cover counts from where the area is, wherever its caster went.
-        **_monster_context_kwargs(live, owner, targets, payload, origin_cell=area.origin),
+        **monster_context_kwargs(live, owner, targets, payload, origin_cell=area.origin),
     )
     if area.save_dc is not None:
         ctx = replace(ctx, save_dc_override=area.save_dc)
     resolve_activity(harm, ctx)
     if area.ground is not None:
-        _record_effect_lifecycle_links(live, owner, pre_event_count, actx=ctx, goes_on=True)
+        record_effect_lifecycle_links(live, owner, pre_event_count, actx=ctx, goes_on=True)
         _after_failed_saves(live, area, pre_event_count)
-    _sync_legendary_resistance(live, pre_event_count)
+    sync_legendary_resistance(live, pre_event_count)
 
 
-def _after_failed_saves(live: _LiveCombat, area: _LastingArea, pre_event_count: int) -> None:
+def _after_failed_saves(live: LiveCombat, area: LastingArea, pre_event_count: int) -> None:
     """What a failed save against ``area`` does that its spell's data has as text alone. SRD
     5.2 Sleet Storm: "have the Prone condition and lose Concentration"."""
     ground = area.ground
@@ -397,32 +396,32 @@ def _after_failed_saves(live: _LiveCombat, area: _LastingArea, pre_event_count: 
             not isinstance(event, SaveRolled)
             or event.succeeded
             or event.source_id != area.spell_id
-            or (target := _find_combatant(live, event.target_id)) is None
+            or (target := find_combatant(live, event.target_id)) is None
         ):
             continue
         if "prone" not in active_condition_names(target.conditions):
-            _emit_condition_applied(live, target, "prone")
+            emit_condition_applied(live, target, "prone")
         if ground.breaks_concentration:
-            _drop_concentration(live, target.entity_id)
+            drop_concentration(live, target.entity_id)
 
 
-def _end_transform(live: _LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
+def _end_transform(live: LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
     """End ``entity_id``'s transformation, if any, through its effect: a
     transformation its caster concentrates on (Polymorph) ends that
     concentration, the one path C13 cascades; any other (Wild Shape) expires
-    its effect directly. Either way ``_revert_transform_on_expiry`` reverts it."""
+    its effect directly. Either way ``revert_transform_on_expiry`` reverts it."""
     transform = live.transforms.get(entity_id)
     if transform is None:
         return
     identity = (entity_id, transform.effect_id, transform.origin)
     caster_id = transform.origin.split(":", 2)[-1]
     if identity in live.concentration_chain.get(caster_id, []):
-        _drop_concentration(live, caster_id, reason=reason)
+        drop_concentration(live, caster_id, reason=reason)
         return
-    _emit_expiry(live, (entity_id, transform.effect_id, transform.origin), reason)
+    emit_expiry(live, (entity_id, transform.effect_id, transform.origin), reason)
 
 
-def _revert_transform_on_expiry(live: _LiveCombat, event: EffectExpired) -> None:
+def revert_transform_on_expiry(live: LiveCombat, event: EffectExpired) -> None:
     """Revert the creature whose transformation effect just expired: restore
     every stashed field and the monster's own actions, re-clamp its movement,
     and — for Polymorph's own grant — empty its Temporary Hit Points ("These
@@ -435,7 +434,7 @@ def _revert_transform_on_expiry(live: _LiveCombat, event: EffectExpired) -> None
     ):
         return
     del live.transforms[event.target_id]
-    _update_combatant(live, event.target_id, **transform.stash)
+    update_combatant(live, event.target_id, **transform.stash)
     if transform.original_monster_slug is None:
         live.monster_slug_by_entity.pop(event.target_id, None)
     else:
@@ -444,28 +443,28 @@ def _revert_transform_on_expiry(live: _LiveCombat, event: EffectExpired) -> None
         live.monster_action_uses_by_entity.pop(event.target_id, None)
     else:
         live.monster_action_uses_by_entity[event.target_id] = transform.original_action_uses
-    _clamp_movement_budget(live, event.target_id)
+    clamp_movement_budget(live, event.target_id)
     if transform.clears_temp_hp_on_end:
         live.tracked_temp_hp[event.target_id] = 0
-        _update_combatant(live, event.target_id, temp_hp=0)
+        update_combatant(live, event.target_id, temp_hp=0)
 
 
-def _end_wild_shape(live: _LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
+def end_wild_shape(live: LiveCombat, entity_id: str, reason: EffectExpiryReason) -> None:
     """End ``entity_id``'s Wild Shape form, if it is in one. SRD 5.2: "You stay
     in that form ... until you use Wild Shape again, have the Incapacitated
     condition, or die. You can also leave the form early as a Bonus Action."
     A Polymorph form is its spell's to end."""
-    if _is_wild_shaped(live, entity_id):
+    if is_wild_shaped(live, entity_id):
         _end_transform(live, entity_id, reason)
 
 
-def _end_polymorph_on_depletion(live: _LiveCombat, target_id: str) -> None:
+def end_polymorph_on_depletion(live: LiveCombat, target_id: str) -> None:
     """SRD 5.2 Polymorph: "The spell ends early on the target if it has no
     Temporary Hit Points left." The damage fold calls this after Temporary Hit
     Points absorb a hit and before it writes Hit Points, so the rest of that
     hit lands on the creature's own Hit Points. A Wild Shape form is kept: it
     does not end with its Temporary Hit Points."""
-    transform = _transform_of(live, target_id)
+    transform = transform_of(live, target_id)
     if (
         transform is not None
         and transform.source == "polymorph"
@@ -474,12 +473,12 @@ def _end_polymorph_on_depletion(live: _LiveCombat, target_id: str) -> None:
         _end_transform(live, target_id, "temp_hp_depleted")
 
 
-def _conjuration_carrier(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def conjuration_carrier(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> ConjurationCarrier | None:
     """The pre-validated inputs an allowlisted conjuration resolves with, or
     ``None`` for every other intent (its activities stay narrative). Echoes
-    what ``_conjuration_gate_failure`` already accepted."""
+    what ``conjuration_gate_failure`` already accepted."""
     source = (
         intent.spell_id
         if intent.intent_type == "cast_spell"
@@ -491,11 +490,11 @@ def _conjuration_carrier(
     if kind == "enchant":
         return ConjurationCarrier(source_slug=source, weapon_slug=intent.weapon_id)
     if kind == "construct":
-        return ConjurationCarrier(source_slug=source, cell=_construct_cell(live, current, intent))
+        return ConjurationCarrier(source_slug=source, cell=construct_cell(live, current, intent))
     if kind == "summon":
         # SRD 5.2 Summon Dragon: the space ``_summon_cast_failure`` accepted.
         return ConjurationCarrier(
-            source_slug=source, cell=_summon_placement(live, current, intent)[0]
+            source_slug=source, cell=summon_placement(live, current, intent)[0]
         )
     if kind == "transform":
         # SRD 5.2 Wild Shape: the Beast form ``_wild_shape_failure`` accepted;
@@ -512,8 +511,8 @@ def _conjuration_carrier(
     return None
 
 
-def _end_superseded_enchantments(
-    live: _LiveCombat,
+def end_superseded_enchantments(
+    live: LiveCombat,
     caster: Combatant,
     actx: ActivityResolutionContext | None,
     pre_event_count: int,
@@ -538,7 +537,7 @@ def _end_superseded_enchantments(
         and id(effect) not in applied_now
     ]
     for effect in superseded:
-        _expire_effect(live, effect, "remove_ieffect")
+        expire_effect(live, effect, "remove_ieffect")
 
 
 # ── C21 constructs (SRD 5.2 Spiritual Weapon) ─────────────────────────────
@@ -549,9 +548,9 @@ def _construct_id(owner_id: str, spell_id: str) -> str:
     return f"construct:{owner_id}:{spell_id}"
 
 
-def _repeated_construct(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
-) -> _Construct | None:
+def repeated_construct(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
+) -> Construct | None:
     """The live construct an ``attack`` repeats: the one its ``spell_id`` names
     that ``current`` owns. The field names a force only to that force's owner;
     on any other attack it is not read."""
@@ -560,7 +559,7 @@ def _repeated_construct(
     return live.constructs.get(_construct_id(current.entity_id, intent.spell_id))
 
 
-def _construct_cell(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> str | None:
+def construct_cell(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> str | None:
     """Where a construct cast places its force. SRD 5.2 Spiritual Weapon: "The
     force appears within range in a space of your choice" — the intent's
     ``target_zone_id``; else the named target's space (the immediate attack is
@@ -571,8 +570,8 @@ def _construct_cell(live: _LiveCombat, current: Combatant, intent: PlayerIntent)
     return target_cell or live.actor_zone.get(current.entity_id)
 
 
-def _apply_construct_requests(
-    live: _LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
+def apply_construct_requests(
+    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
 ) -> None:
     """Fold step 5: seat each construct this resolution requested and make its
     immediate attack (SRD 5.2 Spiritual Weapon: "you can immediately make one
@@ -581,58 +580,58 @@ def _apply_construct_requests(
     Runs after the concentration anchor, so the construct records a live
     identity, and a same-spell recast's drop has already ended the old
     construct. A living named target is attacked; with none, the force waits."""
-    from dnd5e_engine.combat.monster_acts import _resolve_construct_attack  # cycle
+    from dnd5e_engine.combat.monster_acts import resolve_construct_attack  # cycle
 
     if actx is None:
         return
     for request in actx.construct_requests:
-        construct = _Construct(
+        construct = Construct(
             construct_id=_construct_id(request.owner_id, request.spell_id),
             owner_id=request.owner_id,
             spell_id=request.spell_id,
             cell=request.cell,
             slot_level=request.slot_level,
-            anchor=_anchor_identity(request.spell_id, request.owner_id),
+            anchor=anchor_identity(request.spell_id, request.owner_id),
             cast_round=live.round_number,
         )
         live.constructs[construct.construct_id] = construct
         for target_id in request.target_ids:
-            target = _find_combatant(live, target_id)
+            target = find_combatant(live, target_id)
             if target is not None and target_id not in live.dead_ids:
-                _resolve_construct_attack(live, caster, construct, target)
+                resolve_construct_attack(live, caster, construct, target)
 
 
-def _construct_spellcasting_ability(owner: Combatant, spell_id: str) -> str | None:
+def construct_spellcasting_ability(owner: Combatant, spell_id: str) -> str | None:
     """The ability a construct's or summon's attack uses: the owner's ability
-    for ``spell_id`` (``_spellcasting_ability_for``: its own entry in
+    for ``spell_id`` (``spellcasting_ability_for``: its own entry in
     ``spell_abilities``, else its class's), else its stat block's (a monster),
     else ``None`` (the legacy fallbacks of a classless caster)."""
-    return _spellcasting_ability_for(owner, spell_id) or owner.spellcasting_ability
+    return spellcasting_ability_for(owner, spell_id) or owner.spellcasting_ability
 
 
 # ── C21 roster summons (SRD 5.2 Summon Dragon) ─────────────────────────────
 
 
-def _is_free_cell(live: _LiveCombat, cell: str) -> bool:
+def is_free_cell(live: LiveCombat, cell: str) -> bool:
     """SRD 5.2: "A space is unoccupied if no creatures are in it and it isn't
     completely filled by objects." """
-    return _is_map_cell(live, cell) and cell not in _occupied_cells(live, exclude=())
+    return is_map_cell(live, cell) and cell not in cells_occupied(live, exclude=())
 
 
-def _sees_cell(live: _LiveCombat, creature: Combatant, cell: str, range_ft: int) -> bool:
+def sees_cell(live: LiveCombat, creature: Combatant, cell: str, range_ft: int) -> bool:
     """ "A space that you can see within range": in line of sight, not behind total
     cover, and the creature is not Blinded (SRD 5.2: "You can't see") unless its
-    Blindsight reaches there (``_blindsight_reaches_zone``)."""
-    return _in_range_with_los(
+    Blindsight reaches there (``blindsight_reaches_zone``)."""
+    return in_range_with_los(
         live.topology, live.actor_zone[creature.entity_id], cell, range_ft
     ) and (
         not is_condition_active(Condition.BLINDED, active_condition_names(creature.conditions))
-        or _blindsight_reaches_zone(live, creature, cell)
+        or blindsight_reaches_zone(live, creature, cell)
     )
 
 
-def _summon_placement(
-    live: _LiveCombat, current: Combatant, intent: PlayerIntent
+def summon_placement(
+    live: LiveCombat, current: Combatant, intent: PlayerIntent
 ) -> tuple[str | None, CastFailedReason | None]:
     """Where a summon cast seats its creature, ``(cell, None)``, or why it
     cannot, ``(None, reason)``.
@@ -641,7 +640,7 @@ def _summon_placement(
     see within range". A space is legal when the caster can measure it, it is
     within the spell's range with line of sight and not behind total cover,
     the caster is not Blinded (SRD 5.2: "You can't see") unless its Blindsight
-    reaches the space (``_blindsight_reaches_zone``), and it is one of the
+    reaches the space (``blindsight_reaches_zone``), and it is one of the
     grid's own cell ids (``col,row``) that no living creature occupies. An
     explicit ``target_zone_id`` must be legal: an invalid, non-canonical or
     occupied cell is ``"target_invalid"``, one beyond range or out of sight
@@ -651,27 +650,27 @@ def _summon_placement(
     """
     caster_cell = live.actor_zone.get(current.entity_id)
     spell = get_lib_loader().get_spell(intent.spell_id or "")
-    range_ft = _range_ft(spell.range) if spell is not None else None
+    range_ft = range_block_ft(spell.range) if spell is not None else None
     if caster_cell is None or range_ft is None:
         return None, "out_of_range"
     if intent.target_zone_id is not None:
-        if not _is_free_cell(live, intent.target_zone_id):
+        if not is_free_cell(live, intent.target_zone_id):
             return None, "target_invalid"
-        if not _sees_cell(live, current, intent.target_zone_id, range_ft):
+        if not sees_cell(live, current, intent.target_zone_id, range_ft):
             return None, "out_of_range"
         return intent.target_zone_id, None
     cell = next(
         (
             c
-            for c in _grid_cells_by_distance(live.topology, caster_cell, range_ft)
-            if _is_free_cell(live, c) and _sees_cell(live, current, c, range_ft)
+            for c in grid_cells_by_distance(live.topology, caster_cell, range_ft)
+            if is_free_cell(live, c) and sees_cell(live, current, c, range_ft)
         ),
         None,
     )
     return (cell, None) if cell is not None else (None, "out_of_range")
 
 
-def _summon_id(live: _LiveCombat, owner_id: str, stat_block_slug: str) -> str:
+def _summon_id(live: LiveCombat, owner_id: str, stat_block_slug: str) -> str:
     """``summon:<owner>:<stat block>:<n>``, ``n`` counting the owner's summons
     from 1: a recast or a re-summon never reuses an id."""
     count = live.summon_counts.get(owner_id, 0) + 1
@@ -679,7 +678,7 @@ def _summon_id(live: _LiveCombat, owner_id: str, stat_block_slug: str) -> str:
     return f"summon:{owner_id}:{stat_block_slug}:{count}"
 
 
-def _summon_insert_index(live: _LiveCombat, owner_id: str) -> int:
+def _summon_insert_index(live: LiveCombat, owner_id: str) -> int:
     """The roster slot a new summon of ``owner_id`` takes: right after its
     owner and after the owner's summons already acting there. SRD 5.2 Summon
     Dragon: "the creature shares your Initiative count, but it takes its turn
@@ -727,7 +726,7 @@ def _summon_combatant(
     )
 
 
-def _seat_summon(live: _LiveCombat, caster: Combatant, request: SummonRequest) -> None:
+def _seat_summon(live: LiveCombat, caster: Combatant, request: SummonRequest) -> None:
     """Seat the creature ``request`` summons and announce it with
     ``CombatantJoined``. Draws nothing.
 
@@ -741,7 +740,7 @@ def _seat_summon(live: _LiveCombat, caster: Combatant, request: SummonRequest) -
     # The registry test pins that every ``SUMMONS`` stat block loads with an AC.
     assert monster is not None
     assert monster.ac is not None
-    ability = _construct_spellcasting_ability(caster, request.spell_id)
+    ability = construct_spellcasting_ability(caster, request.spell_id)
     spell_attack, modifier = spell_attack_magnitudes(caster, ability)
     roll_data = SummonRollData(level=request.slot_level, mod=modifier)
     ac = monster.ac + evaluate_summon_formula(request.bonuses.ac, roll_data)
@@ -757,7 +756,7 @@ def _seat_summon(live: _LiveCombat, caster: Combatant, request: SummonRequest) -
     entity_id = _summon_id(live, caster.entity_id, monster.slug)
     index = _summon_insert_index(live, caster.entity_id)
     after = live.initiative[index - 1].entity_id
-    _insert_into_roster(
+    insert_into_roster(
         live,
         _summon_combatant(
             caster, monster, entity_id=entity_id, ac=ac, hp=hp, magnitudes=magnitudes
@@ -766,18 +765,18 @@ def _seat_summon(live: _LiveCombat, caster: Combatant, request: SummonRequest) -
         zone_id=request.cell,
     )
     live.monster_slug_by_entity[entity_id] = monster.slug
-    live.monster_action_uses_by_entity[entity_id] = _hydrate_monster_action_uses(monster)
-    live.summons[entity_id] = _Summon(
+    live.monster_action_uses_by_entity[entity_id] = hydrate_monster_action_uses(monster)
+    live.summons[entity_id] = Summon(
         entity_id=entity_id,
         owner_id=caster.entity_id,
         spell_id=request.spell_id,
         stat_block_slug=monster.slug,
         slot_level=request.slot_level,
-        anchor=_anchor_identity(request.spell_id, caster.entity_id),
+        anchor=anchor_identity(request.spell_id, caster.entity_id),
         magnitudes=magnitudes,
         attacks_per_action=count if count is not None else multiattack_count(monster),
     )
-    _emit(
+    emit_event(
         live,
         CombatantJoined(
             entity_id=entity_id,
@@ -794,8 +793,8 @@ def _seat_summon(live: _LiveCombat, caster: Combatant, request: SummonRequest) -
     )
 
 
-def _apply_summon_requests(
-    live: _LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
+def apply_summon_requests(
+    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
 ) -> None:
     """Fold step 6: seat each creature this resolution summoned. Runs after the
     concentration anchor, so the creature records a live identity, and a
@@ -809,7 +808,7 @@ def _apply_summon_requests(
 # ── C21 transformations (SRD 5.2 Wild Shape, Polymorph) ────────────────────
 
 
-def _printed_expertise(monster: Monster) -> list[str]:
+def printed_expertise(monster: Monster) -> list[str]:
     """The skills whose printed bonus holds the Proficiency Bonus twice (Priest: "Skills
     Medicine +7", with Wisdom +3 and a Proficiency Bonus of +2)."""
 
@@ -833,8 +832,8 @@ def _stat_block_fields(monster: Monster) -> dict[str, Any]:
     are replaced by the stat block of the chosen Beast") and a summoned
     creature both take all of them."""
     scores = monster.ability_scores
-    legendary_actions = _legendary_action_uses_max(monster)
-    legendary_resistances = _legendary_resistance_max(monster)
+    legendary_actions = legendary_action_uses_max(monster)
+    legendary_resistances = legendary_resistance_max(monster)
     return _physical_stat_fields(monster) | {
         "intelligence": scores.int,
         "wisdom": scores.wis,
@@ -844,7 +843,7 @@ def _stat_block_fields(monster: Monster) -> dict[str, Any]:
             a for a in ABILITY_CODES if getattr(monster.saving_throws, a) is not None
         ],
         "skill_proficiencies": [k for k, v in monster.skills.model_dump().items() if v is not None],
-        "skill_expertise": _printed_expertise(monster),
+        "skill_expertise": printed_expertise(monster),
         "spellcasting_ability": monster.spellcasting_ability,
         "legendary_actions_max": legendary_actions,
         "legendary_actions_remaining": legendary_actions,
@@ -853,7 +852,7 @@ def _stat_block_fields(monster: Monster) -> dict[str, Any]:
     }
 
 
-def _monster_senses(monster: Monster) -> CombatantSenses:
+def monster_senses(monster: Monster) -> CombatantSenses:
     """A stat block's special senses (SRD 5.2 §Senses: Blindsight, Darkvision,
     Tremorsense, Truesight), without its Passive Perception."""
     return CombatantSenses(
@@ -883,7 +882,7 @@ def _physical_stat_fields(form: Monster) -> dict[str, Any]:
             fly=form.movement.fly,
             burrow=form.movement.burrow,
         ),
-        "senses": _monster_senses(form),
+        "senses": monster_senses(form),
         "melee_reach_ft": 5,
         "damage_resistances": list(form.damage_resistances),
         "damage_immunities": list(form.damage_immunities),
@@ -930,7 +929,7 @@ def _form_stat_fields(target: Combatant, form: Monster, source: TransformSource)
 
 
 def _apply_transform(
-    live: _LiveCombat,
+    live: LiveCombat,
     target_id: str,
     form: Monster,
     *,
@@ -952,14 +951,14 @@ def _apply_transform(
     since it retains its class features.
     """
     _end_transform(live, target_id, "remove_ieffect")
-    target = _find_combatant(live, target_id)
+    target = find_combatant(live, target_id)
     if target is None:
         return
-    _emit(live, EffectApplied(effect=effect))
+    emit_event(live, EffectApplied(effect=effect))
     fields = _form_stat_fields(target, form, source)
     is_monster = target.entity_type != "Character"
     attacks = multiattack_count(form)
-    live.transforms[target_id] = _Transform(
+    live.transforms[target_id] = Transform(
         entity_id=target_id,
         form_slug=form.slug,
         source=source,
@@ -972,21 +971,21 @@ def _apply_transform(
         ),
         form_proficiency_bonus=form.proficiency_bonus,
         attacks_per_action=(
-            max(attacks, _own_attacks_per_action(target)) if source == "wild-shape" else attacks
+            max(attacks, own_attacks_per_action(target)) if source == "wild-shape" else attacks
         ),
         clears_temp_hp_on_end=(
             source == "polymorph" and temp_hp > live.tracked_temp_hp.get(target_id, 0)
         ),
     )
-    _update_combatant(live, target_id, **fields)
+    update_combatant(live, target_id, **fields)
     if is_monster:
         live.monster_slug_by_entity[target_id] = form.slug
-        live.monster_action_uses_by_entity[target_id] = _hydrate_monster_action_uses(form)
-    _clamp_movement_budget(live, target_id)
-    _emit(live, TempHpApplied(target_id=target_id, amount=temp_hp))
+        live.monster_action_uses_by_entity[target_id] = hydrate_monster_action_uses(form)
+    clamp_movement_budget(live, target_id)
+    emit_event(live, TempHpApplied(target_id=target_id, amount=temp_hp))
 
 
-def _validated_beast_form(form_id: str | None) -> Monster | None:
+def validated_beast_form(form_id: str | None) -> Monster | None:
     """The corpus Beast ``form_id`` names when a shape-shift can take it (C21:
     Wild Shape and Polymorph turn a creature into "a Beast form"): a Beast
     stat block with an Armor Class that is not a summon stat block. ``None``
@@ -1002,16 +1001,16 @@ def _validated_beast_form(form_id: str | None) -> Monster | None:
     return form
 
 
-def _apply_transform_requests(
-    live: _LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
+def apply_transform_requests(
+    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
 ) -> None:
     """Fold step 1 (C21): shape-shift every creature this resolution's
     ``transform`` activity asked for — Wild Shape, into the form
     ``_wild_shape_failure`` validated. SRD 5.2: "When you assume a Wild Shape
     form, you gain a number of Temporary Hit Points equal to your Druid
-    level." The form is not concentration; ``_end_wild_shape`` ends it."""
+    level." The form is not concentration; ``end_wild_shape`` ends it."""
     for request in actx.transform_requests if actx is not None else ():
-        form = _validated_beast_form(request.form_slug)
+        form = validated_beast_form(request.form_slug)
         if form is None:  # validated before anything was spent
             continue
         _apply_transform(
@@ -1020,18 +1019,18 @@ def _apply_transform_requests(
             form,
             source=request.source,
             effect=ActiveEffect(
-                id=_WILD_SHAPE_EFFECT_ID,
+                id=WILD_SHAPE_EFFECT_ID,
                 name="Wild Shape",
-                origin=f"cast:{_WILD_SHAPE_FEATURE}:{request.target_id}",
+                origin=f"cast:{WILD_SHAPE_FEATURE}:{request.target_id}",
                 target_id=request.target_id,
                 flags={TRANSFORM_FORM_FLAG: request.form_slug},
                 source=actx.effect_source if actx is not None else None,
             ),
-            temp_hp=_class_levels(caster).get("druid", 0),
+            temp_hp=class_levels_of(caster).get("druid", 0),
         )
 
 
-def _challenge_rating_of(live: _LiveCombat, entity_id: str) -> float | None:
+def challenge_rating_of(live: LiveCombat, entity_id: str) -> float | None:
     """The Challenge Rating a Polymorph form is measured against. SRD 5.2: "a
     Challenge Rating equal to or less than the target's (or the target's level
     if it doesn't have a Challenge Rating)" — a Character's level; a monster's
@@ -1039,12 +1038,12 @@ def _challenge_rating_of(live: _LiveCombat, entity_id: str) -> float | None:
     for a template-less creature, which is refused rather than guessed, and
     for a summoned creature, whose stat block reads "CR None" (the Draconic
     Spirit's dataset ``cr`` of 0 cannot say so)."""
-    target = _find_combatant(live, entity_id)
+    target = find_combatant(live, entity_id)
     if target is None or entity_id in live.summons:
         return None
     if target.entity_type == "Character":
         return float(target.character_level)
-    transform = _transform_of(live, entity_id)
+    transform = transform_of(live, entity_id)
     slug = (
         transform.original_monster_slug
         if transform is not None
@@ -1054,8 +1053,8 @@ def _challenge_rating_of(live: _LiveCombat, entity_id: str) -> float | None:
     return monster.cr if monster is not None else None
 
 
-def _apply_transform_riders(
-    live: _LiveCombat,
+def apply_transform_riders(
+    live: LiveCombat,
     caster: Combatant,
     actx: ActivityResolutionContext | None,
     pre_event_count: int,
@@ -1067,7 +1066,7 @@ def _apply_transform_riders(
     number of Temporary Hit Points equal to the Hit Points of the Beast form".
     A target's FIRST ``SaveRolled`` in the resolution is the spell's own; a
     later one is a roll the damage triggered (the
-    ``_apply_forced_movement_riders`` rule). The form rides the spell's
+    ``apply_forced_movement_riders`` rule). The form rides the spell's
     concentration effect (id and origin by the spell-effect convention), so
     C13 governs it; a successful save applies nothing and the concentration
     anchor follows."""
@@ -1075,7 +1074,7 @@ def _apply_transform_riders(
     rider = TRANSFORM_RIDERS.get(carrier.source_slug) if carrier is not None else None
     if carrier is None or rider is None:
         return
-    form = _validated_beast_form(carrier.form_slug)
+    form = validated_beast_form(carrier.form_slug)
     if form is None:  # validated before the slot was spent
         return
     judged: set[str] = set()

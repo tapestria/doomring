@@ -83,8 +83,8 @@ ignore = [
 
 # Baseline-and-ratchet: set at the worst function observed today
 # (submit_player_intent=23, in orchestrator.py). Ratcheted down from 56
-# after extracting the orchestrator hotspots (_emit 49→12, start_combat
-# 34→3, _build_hydration_payload 36→6). A PR past this must justify it;
+# after extracting the orchestrator hotspots (emit_event 49→12, start_combat
+# 34→3, hydration_payload 36→6). A PR past this must justify it;
 # keep ratcheting DOWN.
 [tool.ruff.lint.mccabe]
 max-complexity = 23

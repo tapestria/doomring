@@ -5,7 +5,7 @@ Mirrors ``tests/test_weapon_damage_bonus_sidecar.py``'s direct-resolver
 pattern for the resolver-level pieces (versatile, source_id/is_crit,
 weapon-tagged to-hit) and ``tests/activities/test_build_context.py`` for the
 sidecar-lift piece. The orchestrator-level grip classification
-(``_versatile_grip_applies``) and the full e2e wiring are covered by
+(``versatile_grip_applies``) and the full e2e wiring are covered by
 ``tests/e2e/test_c15_attack_rules.py::test_c15_s04_...``.
 """
 
@@ -18,7 +18,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
-from dnd5e_engine.combat.targeting import _versatile_grip_applies
+from dnd5e_engine.combat.targeting import versatile_grip_applies
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.types.combat import Combatant
@@ -153,20 +153,20 @@ def test_versatile_grip_ignored_when_weapon_is_thrown_beyond_reach():
     """
     spear = _LOADER.get_weapon("spear")
     assert spear is not None
-    assert _versatile_grip_applies(spear, None) is True
-    assert _versatile_grip_applies(spear, 5) is True
-    assert _versatile_grip_applies(spear, 6) is False
-    assert _versatile_grip_applies(spear, 20) is False
+    assert versatile_grip_applies(spear, None) is True
+    assert versatile_grip_applies(spear, 5) is True
+    assert versatile_grip_applies(spear, 6) is False
+    assert versatile_grip_applies(spear, 20) is False
 
 
 def test_versatile_grip_never_applies_without_the_property():
     dagger = _LOADER.get_weapon("dagger")
     assert dagger is not None
-    assert _versatile_grip_applies(dagger, None) is False
+    assert versatile_grip_applies(dagger, None) is False
 
 
 def test_versatile_grip_absent_weapon_is_false():
-    assert _versatile_grip_applies(None, None) is False
+    assert versatile_grip_applies(None, None) is False
 
 
 # ── (b) source_id attribution ──────────────────────────────────────────────

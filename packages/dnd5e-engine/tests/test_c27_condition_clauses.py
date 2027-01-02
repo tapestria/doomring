@@ -289,7 +289,7 @@ def test_two_runtime_effects_imposing_the_same_status_survive_independently() ->
 def test_two_runtime_effects_imposing_the_same_status_survive_a_save_ends_removal() -> None:
     # Same stacking, but E1 ends the way a repeat-save's success or a
     # concentration drop does: EffectExpired immediately followed by its own
-    # ConditionRemoved for the status it carried (``_drop_concentration``;
+    # ConditionRemoved for the status it carried (``drop_concentration``;
     # the save-ends repeat-save path). E2's independent entry must still
     # carry Paralyzed afterwards, in both stores.
     e1, e2 = _effect("e1", "paralyzed"), _effect("e2", "paralyzed")

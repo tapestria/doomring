@@ -45,7 +45,7 @@ Attack-bonus model (Foundry-structural / SRD-2024 ground truth):
   else the weapon's SRD default (melee non-finesse → STR, ranged → DEX, finesse →
   the better of STR/DEX) when a weapon is supplied; else the caster's spellcasting
   ability for a spell attack (Foundry stores ``""`` and resolves the default at
-  runtime — see ``_governing_ability`` / ``_weapon_default_ability``).
+  runtime — see ``attack_governing_ability`` / ``_weapon_default_ability``).
 
 Base weapon damage (``damage.include_base`` with a weapon supplied): each
 ``Weapon.damage_parts`` entry is rolled (crit-doubled on a crit) keyed by its
@@ -129,7 +129,7 @@ def _fighting_style_attack_bonus(ctx: ActivityResolutionContext, weapon: Weapon 
     return 0
 
 
-def _passive_to_hit_expr(
+def passive_to_hit_expr(
     activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
 ) -> str | None:
     """The signed dice expression the attacker's active effects add to this
@@ -194,17 +194,17 @@ def resolve_attack(
     (``EffectApplied`` then ``ConditionApplied``). Foundry applies attack riders on
     a HIT only — a miss applies no rider.
     """
-    governing_ability = _governing_ability(activity, ctx, weapon)
+    governing_ability = attack_governing_ability(activity, ctx, weapon)
     # SRD 5.2 Exhaustion — an attack roll is a D20 Test, so the flat
     # ``-2 x level`` penalty rides on the attack bonus (no extra draw).
     attack_bonus = (
-        _attack_bonus(activity, ctx, weapon, governing_ability)
+        to_hit_bonus(activity, ctx, weapon, governing_ability)
         + ctx.d20_test_penalty.get(ctx.caster.entity_id, 0)
         + _fighting_style_attack_bonus(ctx, weapon)
         + ctx.weapon_enchantment_to_hit
     )
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
-    attack_bonus_expr = _passive_to_hit_expr(activity, ctx, weapon)
+    attack_bonus_expr = passive_to_hit_expr(activity, ctx, weapon)
 
     # SRD §Advantage and Disadvantage — the attacker's own
     # ``flags.advantage.attack`` / ``flags.disadvantage.attack`` override
@@ -579,12 +579,12 @@ def _attack_roll_sources(
         target_id=target.entity_id,
         # C16b — SRD 5.2 Invisible "can somehow see you" carve-out: does THIS
         # target's own Blindsight/Truesight pierce the attacker's Invisible
-        # condition (``_invisibility_pierced_maps`` via the orchestrator)?
+        # condition (``invisibility_pierced_maps`` via the orchestrator)?
         attacker_invisibility_pierced=ctx.attacker_invisibility_pierced_by.get(
             target.entity_id, False
         ),
         # C16b — SRD 5.2 Frightened line-of-sight gate: does the attacker's
-        # own fear source stay in sight (``_fear_source_in_sight`` via the
+        # own fear source stay in sight (``sees_source_of_fear`` via the
         # orchestrator)? Not per-target — a property of the attacker's own
         # perception.
         fear_source_in_sight=ctx.attacker_fear_source_in_sight,
@@ -640,8 +640,8 @@ def _attack_roll_sources(
     # SRD 5.2 §Actions in Combat — Dodge: "any attack roll made against
     # you has Disadvantage if you can see the attacker". The "can see
     # the attacker" conjunct now lives in ``target_dodging`` itself —
-    # the orchestrator ANDs ``_dodge_benefit_active`` (SRD loss clause:
-    # Incapacitated / Speed 0) with ``_combatant_can_see(live, target,
+    # the orchestrator ANDs ``dodge_benefit_active`` (SRD loss clause:
+    # Incapacitated / Speed 0) with ``combatant_can_see(live, target,
     # attacker)`` before this resolver ever sees the flag (C16b).
     if ctx.target_dodging.get(target.entity_id):
         dis_sources.append("dodge")
@@ -650,7 +650,7 @@ def _attack_roll_sources(
     # target is beyond normal range" (a target beyond a weapon's LONG
     # range is illegal and never reaches this resolver at all — gated
     # upstream, ``_pc_attack_out_of_range``). Pre-resolved per-target by
-    # the orchestrator (``_target_beyond_normal_range_map``).
+    # the orchestrator (``target_beyond_normal_range_map``).
     if ctx.target_beyond_normal_range.get(target.entity_id):
         dis_sources.append("range:long")
         causes.append("long range")
@@ -658,7 +658,7 @@ def _attack_roll_sources(
     # Disadvantage on the roll if you are within 5 feet of an enemy who
     # can see you and doesn't have the Incapacitated condition." The
     # spatial/incapacitated/vision predicate is pre-resolved orchestrator
-    # -side (``_hostile_adjacent_to_attacker``) into the per-ATTACKER
+    # -side (``hostile_adjacent_to_attacker``) into the per-ATTACKER
     # ``ctx.attacker_ranged_in_melee`` flag; this pure resolver only
     # gates it on the attack itself being effectively ranged (a melee
     # swing, even with a hostile adjacent, is never penalized).
@@ -685,7 +685,7 @@ def _attack_roll_sources(
     # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
     # the start of your next turn, but attack rolls against you have Advantage
     # during that time."
-    swings = ctx.caster.reckless and _governing_ability(activity, ctx, weapon) == "str"
+    swings = ctx.caster.reckless and attack_governing_ability(activity, ctx, weapon) == "str"
     if swings or target.reckless:
         adv_sources.append("trait")
         causes.append("Reckless Attack")
@@ -719,7 +719,7 @@ def _attack_roll_sources(
     # least one of the [monster]'s allies is within 5 feet of the
     # creature and the ally doesn't have the Incapacitated condition."
     # The geometry/Incapacitated predicate is PRE-RESOLVED per-target by
-    # the orchestrator (``_pack_tactics_map``); this pure resolver only
+    # the orchestrator (``pack_tactics_map``); this pure resolver only
     # gates it on the attacker actually carrying the trait. Reuses the
     # SAME "trait" token as Heavy/Sap/Vex (no dedicated
     # ``AdvantageSource`` for mastery/trait riders).
@@ -958,7 +958,7 @@ def _martial_arts_applies(ctx: ActivityResolutionContext, weapon: Weapon | None)
     return ctx.martial_arts and is_monk_weapon(weapon)
 
 
-def _governing_ability(
+def attack_governing_ability(
     activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
 ) -> str | None:
     """The ability that governs the attack roll and base weapon damage.
@@ -1047,7 +1047,7 @@ def _attack_is_effectively_ranged(
     weapon carrying the Thrown property becomes a ranged attack only once
     it's actually being THROWN — i.e. the target is beyond the weapon's
     melee reach (5 ft, or 10 ft with the Reach property) — mirroring the
-    orchestrator's range-tier split (``_weapon_attack_range_ft``): within
+    orchestrator's range-tier split (``weapon_attack_range_ft``): within
     reach it's an ordinary melee swing (never penalized here), beyond reach
     it's a thrown ranged attack. An ordinary melee-only weapon (no Thrown)
     is never ranged. A spell or a stat block's attack has no weapon and says
@@ -1173,7 +1173,7 @@ def can_take_strength(weapon: Weapon) -> bool:
     )
 
 
-def _attack_bonus(
+def to_hit_bonus(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
     weapon: Weapon | None,
@@ -1346,11 +1346,11 @@ def _apply_on_hit_damage(
     first_type: str | None = None
 
     if activity.damage.include_base and weapon is not None:
-        first_type = _roll_base_weapon_damage(
+        first_type = roll_base_weapon_damage(
             weapon, ctx, by_type, governing_ability, is_crit=is_crit, die_floor=die_floor
         )
 
-    for part in _stat_block_damage_parts(activity, ctx, weapon):
+    for part in stat_block_damage_parts(activity, ctx, weapon):
         damage_type = part_damage_type(part, activity.id, ctx)
         if damage_type is None:
             continue
@@ -1375,7 +1375,7 @@ def _apply_on_hit_damage(
     # Rolled through ``ctx.rng`` so a dice-valued bonus lands in the same
     # seed stream (numeric bonuses are seed-inert).
     if first_type is not None:
-        for kind, bonus in _passive_damage(
+        for kind, bonus in passive_damage(
             activity,
             ctx,
             weapon,
@@ -1483,7 +1483,7 @@ def _apply_on_hit_damage(
     )
 
 
-def _passive_damage(
+def passive_damage(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
     weapon: Weapon | None,
@@ -1545,7 +1545,7 @@ def _passive_damage_exprs(
     ]
 
 
-def _stat_block_damage_parts(
+def stat_block_damage_parts(
     activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
 ) -> list[DamagePartBlock]:
     """The damage parts a hit rolls: the stat block's implicit ``@mod``
@@ -1608,7 +1608,7 @@ def _damage_source_id(
     explicit ``override`` (the Cleave chain's ``"mastery:cleave"``) wins;
     else base weapon damage attributes to the weapon's slug; a synthesized
     legacy-fixture swing (no weapon, see
-    ``combat.monster_planning._synthesize_attack_from_legacy_fields``) attributes to its
+    ``combat.monster_planning.synthesize_attack_from_legacy_fields``) attributes to its
     synthesized activity id instead. A non-weapon, non-synthesized attack
     (e.g. a spell attack) yields ``None`` — cast attribution is a
     C17+ seam.
@@ -1642,8 +1642,8 @@ def expected_weapon_damage(
     its AC times the weapon's own dice, ability modifier and magic bonus, each type of
     damage as its Resistance, Vulnerability or Immunity leaves it. What only some hits
     add (a Giant Slayer's dice against a Giant) is not in it."""
-    ability = _governing_ability(activity, ctx, weapon)
-    to_hit = _attack_bonus(activity, ctx, weapon, ability) + ctx.weapon_enchantment_to_hit
+    ability = attack_governing_ability(activity, ctx, weapon)
+    to_hit = to_hit_bonus(activity, ctx, weapon, ability) + ctx.weapon_enchantment_to_hit
     hits = min(max(21 + to_hit - target.ac, 1), 19) / 20
     if _weapon_heavy_disadvantage(weapon, ctx.caster):
         hits *= hits
@@ -1697,7 +1697,7 @@ def _roll_weapon_dice(
     return [rolled_damage_part(part, ctx.rng, crit=is_crit, die_floor=die_floor) for part in parts]
 
 
-def _roll_base_weapon_damage(
+def roll_base_weapon_damage(
     weapon: Weapon,
     ctx: ActivityResolutionContext,
     by_type: dict[str, RolledDice],

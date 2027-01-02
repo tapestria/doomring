@@ -190,7 +190,7 @@ def test_c02_s04_monster_can_dash_to_double_movement_budget():
     SRD 5.2 §Actions in Combat, Dash ("you gain extra movement for the
     current turn equal to your Speed"); engine:
     packages/dnd5e-engine/src/dnd5e_engine/combat/simple_acts.py
-    (`_handle_dash` — reachable only from `submit_player_intent`'s
+    (`handle_dash` — reachable only from `submit_player_intent`'s
     `intent.intent_type == "dash"` branch; `advance_monster_turn`'s gambit
     movement loop, in orchestrator.py, never calls it).
     """

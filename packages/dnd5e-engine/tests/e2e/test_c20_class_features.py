@@ -656,7 +656,7 @@ def test_c20_s10_lay_on_hands_pool_caps_at_5x_paladin_level_per_long_rest():
     """C20-S10: SRD 5.2 ``classes24/paladin/class-features/lay-on-hands.yml``
     — "restore a total number of Hit Points equal to five times your
     Paladin level." ``lay-on-hands.json``'s ``uses.max`` is the literal
-    string ``"5 * @classes.paladin.levels"`` — ``_feature_use_cap``
+    string ``"5 * @classes.paladin.levels"`` — ``feature_use_cap``
     only resolves literal ints and ``@scale.<owner>.<key>`` tokens, so
     this formula falls through unresolved (uncapped at runtime today).
     Lay on Hands is a Bonus Action and "You can
@@ -729,7 +729,7 @@ def test_c20_s10_lay_on_hands_pool_caps_at_5x_paladin_level_per_long_rest():
 def test_c20_s11_cunning_action_dash_is_gated_by_feature_not_class_slug():
     """C20-S11: SRD 5.2 ``classes24/rogue/class-features/cunning-action.yml``
     — "On your turn, you can take one of the following actions as a Bonus
-    Action: Dash, Disengage, or Hide." ``_handle_dash`` hardcodes
+    Action: Dash, Disengage, or Hide." ``handle_dash`` hardcodes
     ``class_slug != "rogue"``. Cunning Action is
     a Rogue level-2 feature, so a Rogue 2's bonus-action Dash succeeds while
     a Rogue 1's and a Fighter 1's are rejected with

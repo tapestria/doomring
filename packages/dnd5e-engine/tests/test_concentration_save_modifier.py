@@ -30,7 +30,7 @@ def _pc(**kw: Any) -> Combatant:
 
 
 def _fake_live() -> LiveCombat:
-    """Minimal ``_LiveCombat`` with no active effects — the projection under
+    """Minimal ``LiveCombat`` with no active effects — the projection under
     test reads only ``live.active_effects``."""
     return LiveCombat(
         handle_id="h",

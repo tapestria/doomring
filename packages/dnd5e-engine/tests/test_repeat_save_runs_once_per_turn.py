@@ -9,7 +9,7 @@ bonus action rolled the repeat save, did *not* end its turn, and rolled it again
 on its real Action: two escape attempts per turn, and (since F2c routed the save
 through ``roll_d20_test``) one extra ``rng.randint(1, 20)`` draw. Registering it
 as the ``engine:repeat-save`` ``turn_end`` hook makes the bonus-action path
-unable to reach it at all, because it never reaches ``_end_turn_and_advance``.
+unable to reach it at all, because it never reaches ``end_turn_and_advance``.
 """
 
 from __future__ import annotations

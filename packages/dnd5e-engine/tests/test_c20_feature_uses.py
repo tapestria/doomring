@@ -12,7 +12,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_roll_data
-from dnd5e_engine.combat.roster import _feature_use_cap
+from dnd5e_engine.combat.roster import feature_use_cap
 from dnd5e_engine.events import CastFailed, ConditionApplied, HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.rules.conditions import active_condition_names
@@ -50,7 +50,7 @@ def test_feature_use_cap_reads_prof_ability_and_class_level_maxes() -> None:
     )
 
     def cap(expr: str) -> int | None:
-        return _feature_use_cap(SimpleNamespace(uses=SimpleNamespace(max=expr)), roll_data)
+        return feature_use_cap(SimpleNamespace(uses=SimpleNamespace(max=expr)), roll_data)
 
     assert [
         cap("@prof"),

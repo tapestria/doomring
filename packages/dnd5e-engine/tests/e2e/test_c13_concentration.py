@@ -29,7 +29,7 @@ def test_c13_s01_second_concentration_spell_ends_the_first():
     another effect that requires Concentration."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml:5258-5261).
     A second concentration cast now cascades the drop of the caster's prior
-    concentration effect before ``_record_effect_lifecycle_links`` records
+    concentration effect before ``record_effect_lifecycle_links`` records
     the new one — the chain holds exactly one entry at a time.
 
     Script repair (assertions untouched): Bless is an Action cast and ends
@@ -124,7 +124,7 @@ def test_c13_s02_damage_triggers_concentration_check_with_con_modifier():
     or half the damage taken (round down), whichever number is higher, up
     to a maximum DC of 30."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml:5261-5266).
-    F1c gave ``_emit_apply_damage`` the real CON modifier and F2c emits the
+    F1c gave ``emit_apply_damage`` the real CON modifier and F2c emits the
     harmonised ``ConcentrationCheck``; F1c also added ``PartyMemberSpec.save_proficiencies``, so a
     CON-save-proficient caster IS expressible now (set below). C13 added the
     DC's SRD maximum-of-30 clamp — pinned separately by C13-S05 below.
@@ -211,7 +211,7 @@ def test_c13_s03_caster_reduced_to_zero_hp_ends_concentration():
     """C13-S03: SRD 5.2 — "Your Concentration ends if you have the
     Incapacitated condition or you die."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml:5266-5268).
-    ``_record_death`` now calls ``_drop_concentration`` after recording the
+    ``record_death`` now calls ``drop_concentration`` after recording the
     kill (``Death`` is emitted, then ``ConcentrationDropped``), so a caster's
     death drops their concentration effect even when it bypasses the
     failed-CON-save path.

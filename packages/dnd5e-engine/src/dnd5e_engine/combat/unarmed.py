@@ -7,35 +7,35 @@ from typing import Literal
 
 from dnd5e_engine.activities.actor_stats import check_modifier, proficiency_bonus_of, save_modifier
 from dnd5e_engine.activities.effects import is_condition_immune
-from dnd5e_engine.combat.aiming import _help_stabilizes, _martial_arts_active
-from dnd5e_engine.combat.economy import _attack_action_is_spent, _bonus_unarmed_strike_open
+from dnd5e_engine.combat.aiming import help_stabilizes, martial_arts_active
+from dnd5e_engine.combat.economy import attack_action_is_spent, bonus_unarmed_strike_open
 from dnd5e_engine.combat.effects import (
-    _emit_condition_applied,
-    _end_grapple,
-    _end_hold,
-    _expire_effect,
-    _held_by,
-    _impose_grapple,
-    _own_way_out,
-    _repeat_save,
-    _way_out_for_another,
+    emit_condition_applied,
+    end_grapple,
+    end_hold,
+    expire_effect,
+    held_by,
+    impose_grapple,
+    own_way_out,
+    repeat_save,
+    way_out_for_another,
 )
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import IntentRejectedError, PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.names import _UNARMED_STRIKE
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.names import UNARMED_STRIKE
 from dnd5e_engine.combat.pushes import push_combatant
 from dnd5e_engine.combat.roster import (
     BURNING,
-    _current_actor,
-    _escapable_grapple,
-    _find_combatant,
-    _flames_on,
-    _Hold,
-    _update_combatant,
+    Hold,
+    current_actor,
+    escapable_grapple,
+    find_combatant,
+    flames_on,
+    update_combatant,
 )
-from dnd5e_engine.combat.saves import _roll_plain_save, _roll_skill_check
-from dnd5e_engine.combat.turn import _end_action, _keep_turn
+from dnd5e_engine.combat.saves import roll_plain_save, roll_skill_check
+from dnd5e_engine.combat.turn import end_action, keep_turn
 from dnd5e_engine.events import Ability, IntentSubmitted, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX, active_condition_names
@@ -61,7 +61,7 @@ _LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
 # Out of scope (BACKLOG.md): the size gate ("a creature can grapple
 # no more than one size larger than itself"), the free-hand gate (SRD
 # requires "a hand free") and dragging a grappled creature along: a grappler
-# that moves out of range lets go (``_end_stretched_grapples``).
+# that moves out of range lets go (``end_stretched_grapples``).
 
 
 def _unarmed_option_dc(attacker: Combatant) -> int:
@@ -71,7 +71,7 @@ def _unarmed_option_dc(attacker: Combatant) -> int:
     "you can use your Dexterity modifier instead of your Strength modifier
     to determine the save DC"."""
     ability_mod = ability_modifier(attacker.strength)
-    if _martial_arts_active(attacker):
+    if martial_arts_active(attacker):
         ability_mod = max(ability_mod, ability_modifier(attacker.dexterity))
     return 8 + ability_mod + proficiency_bonus_of(attacker)
 
@@ -85,7 +85,7 @@ def _resolve_grapple_save_ability(target: Combatant) -> Ability:
 
 
 def _roll_unarmed_option_save(
-    live: _LiveCombat,
+    live: LiveCombat,
     attacker: Combatant,
     target: Combatant,
     option: Literal["grapple", "shove"],
@@ -96,7 +96,7 @@ def _roll_unarmed_option_save(
     whichever of STR/DEX has the higher save modifier (tie -> STR), via
     ``_resolve_grapple_save_ability``."""
     failing = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
-    return _roll_plain_save(
+    return roll_plain_save(
         live,
         target,
         _resolve_grapple_save_ability(target),
@@ -108,32 +108,32 @@ def _roll_unarmed_option_save(
     )
 
 
-def _after_unarmed_option(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
+def _after_unarmed_option(live: LiveCombat, actor_id: str, intent: PlayerIntent) -> None:
     """What follows a Grapple or a Shove. SRD 5.2 Unarmed Strike: "Whenever you use
     your Unarmed Strike, choose one of the following options", so it was one attack of
     the Attack action, and the turn goes on or ends as after any other."""
-    if not _attack_action_is_spent(live, _current_actor(live)) or _bonus_unarmed_strike_open(
-        live, actor_id, intent, get_lib_loader().get_weapon(_UNARMED_STRIKE)
+    if not attack_action_is_spent(live, current_actor(live)) or bonus_unarmed_strike_open(
+        live, actor_id, intent, get_lib_loader().get_weapon(UNARMED_STRIKE)
     ):
-        _keep_turn(live)
+        keep_turn(live)
         return
-    _end_action(live, actor_id, intent)
+    end_action(live, actor_id, intent)
 
 
-def _handle_grapple(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) -> None:
+def handle_grapple(live: LiveCombat, attacker: Combatant, intent: PlayerIntent) -> None:
     """SRD 5.2 Unarmed Strike — Grapple. Rolls the target's save via
-    ``_roll_unarmed_option_save`` (shared with ``_handle_shove`` — auto-fail
+    ``_roll_unarmed_option_save`` (shared with ``handle_shove`` — auto-fail
     conditions + exhaustion penalty come free; no advantage source of its
     own — a plain D20 Test), so Paralyzed/Stunned/Petrified/Unconscious
     targets auto-fail with zero draws. On failure, applies the engine-owned
     Grappled condition with the escape DC + source effect stored on the
-    ``ActiveCondition`` (see ``_impose_grapple``) — unless
+    ``ActiveCondition`` (see ``impose_grapple``) — unless
     the target is immune to it (``is_condition_immune``: the Ghost). The
     attack is already spent (budget consumed by the caller); Grapple
     resolves no other activities (``_after_unarmed_option``)."""
     assert intent.target_id is not None  # narrowed by the range gate above
     target_id = intent.target_id
-    target = _find_combatant(live, target_id)
+    target = find_combatant(live, target_id)
     assert target is not None  # narrowed by the range gate above
     save = _roll_unarmed_option_save(live, attacker, target, "grapple")
     if not save.succeeded:
@@ -141,8 +141,8 @@ def _handle_grapple(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent
             _LOGGER.info(
                 "condition_immune_suppressed status=%s target_id=%s", "grappled", target_id
             )
-        elif target_id not in _held_by(live, attacker.entity_id, "unarmed-strike"):
-            _impose_grapple(
+        elif target_id not in held_by(live, attacker.entity_id, "unarmed-strike"):
+            impose_grapple(
                 live,
                 attacker.entity_id,
                 target,
@@ -171,18 +171,18 @@ def _handle_grapple(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent
 # larger than you").
 
 
-def _handle_shove(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) -> None:
+def handle_shove(live: LiveCombat, attacker: Combatant, intent: PlayerIntent) -> None:
     """SRD 5.2 Unarmed Strike — Shove. Rolls the target's save via the same
-    ``_roll_unarmed_option_save`` helper ``_handle_grapple`` uses (auto-fail
+    ``_roll_unarmed_option_save`` helper ``handle_grapple`` uses (auto-fail
     conditions + exhaustion penalty come free; no advantage source of its
     own — a plain D20 Test). On failure: Prone (default; withheld from a
-    creature immune to it, ``_emit_condition_applied``) or a 5-ft forced push
+    creature immune to it, ``emit_condition_applied``) or a 5-ft forced push
     away from the shover, per ``intent.shove_push``. No damage either way.
     The attack is already spent (budget consumed by the caller); Shove
     resolves no other activities (``_after_unarmed_option``)."""
     assert intent.target_id is not None  # narrowed by the range gate above
     target_id = intent.target_id
-    target = _find_combatant(live, target_id)
+    target = find_combatant(live, target_id)
     assert target is not None  # narrowed by the range gate above
     save = _roll_unarmed_option_save(live, attacker, target, "shove")
     if not save.succeeded:
@@ -191,23 +191,23 @@ def _handle_shove(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) 
             assert origin_cell is not None  # the attacker is on the live grid
             push_combatant(live, target_id, origin_cell=origin_cell, distance_ft=5)
         else:
-            _emit_condition_applied(live, target, "prone")
+            emit_condition_applied(live, target, "prone")
     _after_unarmed_option(live, attacker.entity_id, intent)
 
 
-def _named_escape(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> PlayerIntent:
+def named_escape(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> PlayerIntent:
     """An ``escape_grapple`` with the spell it is from in ``spell_id``, which stays empty
     for a grapple, and a ``help`` that puts out the flames on somebody with ``BURNING``
     there; every other intent as it is. Raises
     ``IntentRejectedError("target_invalid")`` for an actor that nothing holds, or not what
     the intent names."""
-    if intent.intent_type == "help" and not _help_stabilizes(live, current.entity_id, intent):
-        freed = _way_out_for_another(live, current.entity_id, intent)
+    if intent.intent_type == "help" and not help_stabilizes(live, current.entity_id, intent):
+        freed = way_out_for_another(live, current.entity_id, intent)
         if freed is not None and freed.way.spell_id == BURNING:
             return intent.model_copy(update={"spell_id": BURNING})
     if intent.intent_type != "escape_grapple":
         return intent
-    hold = _own_way_out(live, current, intent.spell_id)
+    hold = own_way_out(live, current, intent.spell_id)
     if hold is None:
         raise IntentRejectedError(
             "target_invalid",
@@ -217,48 +217,48 @@ def _named_escape(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -
     return intent.model_copy(update={"spell_id": hold.way.spell_id})
 
 
-def _escape_hold(live: _LiveCombat, monster: Combatant) -> bool:
+def escape_hold(live: LiveCombat, monster: Combatant) -> bool:
     """A creature the engine plays spends its action on getting free of the grapple or the
-    spell that holds it (``_own_way_out``), if one does. Whether it tried."""
-    hold = _own_way_out(live, monster)
+    spell that holds it (``own_way_out``), if one does. Whether it tried."""
+    hold = own_way_out(live, monster)
     if hold is None or not monster.action_available:
         return False
-    _update_combatant(live, monster.entity_id, action_available=False)
-    _emit(
+    update_combatant(live, monster.entity_id, action_available=False)
+    emit_event(
         live,
         IntentSubmitted(
             actor_id=monster.entity_id, intent_type="escape_grapple", spell_id=hold.way.spell_id
         ),
     )
-    _break_free(live, monster, hold)
+    break_free(live, monster, hold)
     return True
 
 
-def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
+def break_free(live: LiveCombat, actor: Combatant, hold: Hold) -> None:
     """``actor``'s action against ``hold``, on itself or on somebody beside it: the check
     or the save it takes, and the end of the hold on a success. Poisoned, and Frightened
     while its source is in sight, roll the check at Disadvantage
-    (``_condition_check_sources``)."""
+    (``condition_check_sources``)."""
     way, spell = hold
     if way.spell_id == BURNING:
         if "prone" not in active_condition_names(actor.conditions):
-            _emit_condition_applied(live, actor, "prone")
-        _put_out_the_flames(live, actor.entity_id)
+            emit_condition_applied(live, actor, "prone")
+        put_out_the_flames(live, actor.entity_id)
         return
     if spell is not None and way.ability is not None and way.skill is None:
-        _repeat_save(live, *spell)
+        repeat_save(live, *spell)
         return
     if way.ability is not None and way.skill is not None:
         assert way.dc is not None  # every check has one
         modifier = check_modifier(actor, way.ability, way.skill).total
-        if not _roll_skill_check(live, actor, way.ability, way.skill, modifier, dc=way.dc):
+        if not roll_skill_check(live, actor, way.ability, way.skill, modifier, dc=way.dc):
             return
     if spell is not None:
-        _end_hold(live, *spell)
-    elif (grapple := _escapable_grapple(actor)) is not None:
-        _end_grapple(live, actor.entity_id, grapple.source_effect_id)
+        end_hold(live, *spell)
+    elif (grapple := escapable_grapple(actor)) is not None:
+        end_grapple(live, actor.entity_id, grapple.source_effect_id)
 
 
-def _put_out_the_flames(live: _LiveCombat, burning_id: str) -> None:
-    for flames in _flames_on(live, burning_id):
-        _expire_effect(live, flames, "freed")
+def put_out_the_flames(live: LiveCombat, burning_id: str) -> None:
+    for flames in flames_on(live, burning_id):
+        expire_effect(live, flames, "freed")

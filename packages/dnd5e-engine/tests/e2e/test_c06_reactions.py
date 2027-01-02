@@ -71,7 +71,7 @@ def test_c06_s01_prearmed_counterspell_forces_con_save_two_seeds():
     dissipates with no effect, and the action, Bonus Action, or Reaction
     used to cast it is wasted. If that spell was cast with a spell slot,
     the slot isn't expended." DC formula:
-    packages/dnd5e-engine/src/dnd5e_engine/activities/save.py::_resolve_dc,
+    packages/dnd5e-engine/src/dnd5e_engine/activities/save.py::resolve_dc,
     "spellcasting" branch = 8 + caster_proficiency_bonus +
     ability_mod(spellcasting_ability) — INT 18 (+4) + proficiency +3 at
     character_level 5 = dc 15, once the compounding
@@ -215,10 +215,10 @@ def test_c06_s02_countered_cast_preserves_slot_and_wastes_action():
     cast with a spell slot, the slot isn't expended."
     (packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/counterspell.json,
     description). Engine:
-    packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_uncastable_failure
+    packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::uncastable_failure
     decrements the CASTER's own spell-slot pool unconditionally at
     cast_spell intent-submission time, strictly before
-    _resolve_intent_activities ever runs — no slot-refund path exists in
+    resolve_intent_activities ever runs — no slot-refund path exists in
     src/ today, so the slot is spent whether or not the cast is later
     interrupted. The sibling no_slot branch of the same function already
     calls _advance_turn(live, actor_id) directly after a CastFailed
@@ -315,7 +315,7 @@ def test_c06_s02_countered_cast_preserves_slot_and_wastes_action():
     # Action wasted: the tail after CastFailed shows TurnEnded(enemy_caster)
     # -> TurnStarted(<next actor>), no further activity events this turn —
     # mirrors the shipped no_slot/no_action_economy CastFailed branches'
-    # own _end_turn_and_advance call.
+    # own end_turn_and_advance call.
     failed_idx = live.event_log.index(failed[0])
     # Engine F3a interleaves informational ``TurnPhase`` markers around every
     # turn boundary; they carry no rules outcome, so the "nothing happened

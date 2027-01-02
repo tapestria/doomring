@@ -1,6 +1,6 @@
 """Build an ``ActivityResolutionContext`` from live combat state.
 
-This is the bridge between the orchestrator's mutable ``_LiveCombat`` and the
+This is the bridge between the orchestrator's mutable ``LiveCombat`` and the
 pure activity resolvers. It reads the caster's real six ability scores,
 level-derived proficiency bonus, spellcasting ability and ``@scale`` values,
 folds in the passive attack/damage/save/check modifiers projected from active
@@ -119,7 +119,7 @@ def _save_dc(
 
 def _attack_bonus_override(caster: Combatant, spellcasting_ability: str | None) -> int | None:
     """The fixed to-hit a caster's attack rolls use, or ``None`` for "no
-    override" (``attack.py::_attack_bonus`` then computes ability mod +
+    override" (``attack.py::to_hit_bonus`` then computes ability mod +
     proficiency itself).
 
     A Monster casting with a resolved ``spellcasting_ability`` (the stat-
@@ -307,7 +307,7 @@ def build_activity_context(
 
     Caster magnitudes follow the approximations in the module docstring.
     ``passive_damage_modifiers`` and ``save_modifiers`` are the two dicts the
-    orchestrator's ``_build_hydration_payload`` already produces — passed IN so this
+    orchestrator's ``hydration_payload`` already produces — passed IN so this
     builder stays pure (no orchestrator import, no I/O, no double-compute). The wide
     per-target ``save_modifiers[id]`` entry is reshaped into the four typed save-sidecar
     fields; absent fields default empty, leaving the golden corpus identical.
@@ -320,7 +320,7 @@ def build_activity_context(
 
     ``target_cover`` is the PRE-RESOLVED per-target SRD 5.2 §Cover degree
     (``"none"``/``"half"``/``"three_quarters"``/``"total"``), computed by the
-    orchestrator (``_target_cover_map``, spatial-seam access there) from the
+    orchestrator (``target_cover_map``, spatial-seam access there) from the
     caster's and each target's cell via ``topology.cover_between``. This
     pure builder never touches the spatial seam; absent (``None``) → empty,
     leaving the golden corpus identical (no cover geometry ⇒ no bonus).
@@ -341,7 +341,7 @@ def build_activity_context(
     ``is_proficient_attack`` (C15) passes straight through to
     ``ActivityResolutionContext`` — the orchestrator computes it (real
     weapon-proficiency gate for the PC weapon-attack path via
-    ``_is_proficient_with_weapon``; every other call site defaults it to
+    ``is_proficient_with_weapon``; every other call site defaults it to
     ``True``, reproducing the pre-C15 hardcode for casts, features, and
     monster/reaction attacks). This pure builder never touches the loader or
     the caster's proficiency list itself.
@@ -571,7 +571,7 @@ def build_activity_context(
         item_spell_modifier=item_spell_modifier,
         item_uses_remaining=item_uses_remaining,
         # C15: ``None`` here (host never set ``PartyMemberSpec.attack_bonus``)
-        # correctly falls through in ``attack.py::_attack_bonus`` to the real
+        # correctly falls through in ``attack.py::to_hit_bonus`` to the real
         # governing-ability-mod + proficiency-bonus computation instead of a
         # pinned 0 override — no change needed at that call site, it already
         # treated ``None`` as "no override". A Monster's stat-block spell
@@ -617,7 +617,7 @@ def build_activity_context(
         target_cover=target_cover or {},
         # C16b — SRD 5.2 "Unseen Attackers and Targets": the two PRE-RESOLVED
         # per-target visibility maps, computed by the orchestrator
-        # (``_target_visibility_maps``, spatial-seam access there). This pure
+        # (``target_visibility_maps``, spatial-seam access there). This pure
         # builder never touches the spatial seam; absent (``None``) → empty,
         # leaving the golden corpus identical (no lighting ⇒ everyone seen).
         target_unseen=target_unseen or {},
@@ -625,24 +625,24 @@ def build_activity_context(
         target_distance_ft=target_distance_ft or {},
         # SRD 5.2 §Actions in Combat — Dodge: PRE-RESOLVED
         # per-target dodge-benefit flag, computed by the orchestrator
-        # (``_dodge_benefit_active``). Absent (``None``) → empty, leaving
+        # (``dodge_benefit_active``). Absent (``None``) → empty, leaving
         # the golden corpus identical (no dodge geometry).
         target_dodging=target_dodging or {},
         # C16b — SRD 5.2 Invisible "can somehow see you" carve-out: the two
         # PRE-RESOLVED per-target piercing maps, computed by the orchestrator
-        # (``_invisibility_pierced_maps``, spatial-seam access there). Absent
+        # (``invisibility_pierced_maps``, spatial-seam access there). Absent
         # (``None``) → empty, leaving the golden corpus identical (no vision
         # model ⇒ nobody pierces).
         attacker_invisibility_pierced_by=attacker_invisibility_pierced_by or {},
         target_invisibility_pierced=target_invisibility_pierced or {},
         # C16b — SRD 5.2 Frightened line-of-sight gate: PRE-RESOLVED
         # attacker-own-perception flag, computed by the orchestrator
-        # (``_fear_source_in_sight``). Default ``True`` leaves the golden
+        # (``sees_source_of_fear``). Default ``True`` leaves the golden
         # corpus identical (no vision model ⇒ the penalty always stays).
         attacker_fear_source_in_sight=attacker_fear_source_in_sight,
         # SRD 5.2 §Actions in Combat — Help: PRE-RESOLVED
         # per-target ally-of-attacker Help-grant flag, computed by the
-        # orchestrator (``_target_help_advantage_map``). Absent (``None``) ->
+        # orchestrator (``target_help_advantage_map``). Absent (``None``) ->
         # empty, leaving the golden corpus identical (no Help geometry).
         target_help_advantage=target_help_advantage or {},
         attacker_grappler_id=attacker_grappler_id,
@@ -700,7 +700,7 @@ def build_activity_context(
         cleave_candidate=cleave_candidate,
         # C18 §Monster action economy — Legendary Resistance:
         # PRE-RESOLVED per-entity armed-declaration + remaining-pool sidecars,
-        # projected by the orchestrator (``_build_hydration_payload``) as
+        # projected by the orchestrator (``hydration_payload``) as
         # disposable COPIES ``activities/save_primitive.roll_save`` mutates in
         # place on a conversion. Absent (``None``) -> empty, leaving the
         # golden corpus identical (no armed declaration ⇒ every save resolves
@@ -709,19 +709,19 @@ def build_activity_context(
         legendary_resistances_remaining_by_entity=legendary_resistances_remaining_by_entity or {},
         # C18 §Monster action economy — Pack Tactics / Sunlight Sensitivity:
         # PRE-RESOLVED per-target ally-adjacency map / scene-wide
-        # sunlight flag, projected by the orchestrator (``_pack_tactics_map``
+        # sunlight flag, projected by the orchestrator (``pack_tactics_map``
         # / ``live.scene_sunlight``). Defaults ({} / False) leave the golden
         # corpus identical (no adjacency data, no sunlit scene).
         pack_tactics_ally_adjacent=pack_tactics_ally_adjacent or {},
         # SRD 5.2 Grappler: PRE-RESOLVED per-target "Grappled by the
-        # attacker" map (``_grappled_by_map``). Absent (``None``) -> empty.
+        # attacker" map (``grappled_by_map``). Absent (``None``) -> empty.
         target_grappled_by_attacker=target_grappled_by_attacker or {},
         attacker_in_sunlight=attacker_in_sunlight,
         # C18 §Monster action economy — Undead Fortitude's
         # live write-back handshake (see ``ActivityResolutionContext.
         # undead_fortitude_holds`` docstring). Unlike every sidecar above,
         # this one is a genuine SHARED reference, not a disposable copy:
-        # the orchestrator passes its own ``_LiveCombat.undead_fortitude_
+        # the orchestrator passes its own ``LiveCombat.undead_fortitude_
         # holds`` dict object so a mutation the pure resolver makes is
         # visible back on ``live`` without any event round-trip. ``or {}``
         # would silently break that sharing the moment the dict is empty

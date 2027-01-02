@@ -11,7 +11,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.item import WeaponProperty
 
 from dnd5e_engine import BonusAttack, CombatHandle, IntentRejectedError, open_bonus_attacks
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import AttackFailed, AttackRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.orchestrator import UnknownHandleError
@@ -103,7 +103,7 @@ def test_the_light_answer_is_what_the_engine_then_does(weapon_id: str, bonus_act
     handle, live = start([pc()], seed=2)
     _swing(handle, "shortsword")
     if not bonus_action:
-        _update_combatant(live, HERO, bonus_action_available=False)
+        update_combatant(live, HERO, bonus_action_available=False)
     payment = {
         weapon: paid_by
         for paid_by, weapons in _by_payment(_open(handle)).items()
@@ -149,7 +149,7 @@ def test_a_loading_weapon_already_fired_is_not_listed() -> None:
     handle, live = start([pc()], seed=2)
     _swing(handle, "shortsword")
     assert "hand-crossbow" in _by_payment(_open(handle))["bonus_action"]
-    _update_combatant(live, HERO, loading_weapon_fired_this_turn=True)
+    update_combatant(live, HERO, loading_weapon_fired_this_turn=True)
     assert "hand-crossbow" not in _by_payment(_open(handle))["bonus_action"]
     _swing(handle, "hand-crossbow", use_bonus_action=True)
     assert [e.reason for e in events(live, AttackFailed)] == ["weapon_already_fired"]
@@ -252,7 +252,7 @@ def test_an_incapacitated_monk_has_none() -> None:
 
 def test_a_dead_monk_has_none() -> None:
     handle, live = _monk()
-    _update_combatant(live, HERO, is_alive=False)
+    update_combatant(live, HERO, is_alive=False)
     assert _open(handle) == ()
     with pytest.raises(IntentRejectedError, match="actor_dead"):
         _swing(handle, "unarmed-strike", use_bonus_action=True)
@@ -264,7 +264,7 @@ def test_a_shape_shifted_monk_has_none() -> None:
     handle, live = _monk(class_slug="druid", character_level=4, classes={"druid": 2, "monk": 2})
     act(handle, HERO, intent_type="use_feature", feature_id="wild-shape", form_id="wolf")
     assert HERO in live.transforms
-    _update_combatant(live, HERO, bonus_action_available=True)
+    update_combatant(live, HERO, bonus_action_available=True)
     assert _open(handle) == ()
     _swing(handle, "unarmed-strike", use_bonus_action=True)
     assert [e.reason for e in events(live, AttackFailed)] == ["action_unavailable"]

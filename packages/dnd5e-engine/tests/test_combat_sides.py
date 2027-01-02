@@ -20,8 +20,8 @@ import pytest
 from pydantic import BaseModel
 
 from dnd5e_engine import end_combat, start_combat
-from dnd5e_engine.combat.roster import _current_actor
-from dnd5e_engine.combat.targeting import _is_enemy
+from dnd5e_engine.combat.roster import current_actor
+from dnd5e_engine.combat.targeting import are_enemies
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -84,11 +84,11 @@ def test_a_party_side_member_is_on_the_party_side() -> None:
     assert ALLY not in live.encounter_ids
     assert live.encounter_ids == {"mon:foe", "mon:foe-2"}
     for enemy in ("mon:foe", "mon:foe-2"):
-        assert _is_enemy(live, ALLY, enemy)
-        assert _is_enemy(live, enemy, ALLY)
+        assert are_enemies(live, ALLY, enemy)
+        assert are_enemies(live, enemy, ALLY)
     for friend in ("char:hero", "char:owner", spirit):
-        assert not _is_enemy(live, ALLY, friend)
-        assert not _is_enemy(live, friend, ALLY)
+        assert not are_enemies(live, ALLY, friend)
+        assert not are_enemies(live, friend, ALLY)
 
 
 def test_a_foe_picks_the_ally_when_its_hp_is_lowest() -> None:
@@ -106,7 +106,7 @@ def test_the_ally_turn_runs_the_ai_against_a_foe_and_accepts_a_command() -> None
     far_foe = foe(zone_id=cell_id(4, 1))
     handle, live = start([pc()], seed=3, encounter=[ally(), far_foe])
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == ALLY
+    assert current_actor(live).entity_id == ALLY
     monster_turn(handle)
     moved = [e for e in events(live, ActorMoved) if e.actor_id == ALLY]
     assert moved
@@ -116,13 +116,13 @@ def test_the_ally_turn_runs_the_ai_against_a_foe_and_accepts_a_command() -> None
 
     monster_turn(handle)  # the foe's turn
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == ALLY
+    assert current_actor(live).entity_id == ALLY
     act(handle, ALLY, intent_type="pass")
     assert [e.intent_type for e in events(live, IntentSubmitted) if e.actor_id == ALLY] == [
         "attack",
         "pass",
     ]
-    assert _current_actor(live).entity_id == "mon:foe"
+    assert current_actor(live).entity_id == "mon:foe"
 
 
 def test_the_ally_dies_at_0_hp_as_a_monster_does() -> None:
@@ -141,7 +141,7 @@ def test_the_ally_dies_at_0_hp_as_a_monster_does() -> None:
     assert not events(live, DeathSaveStarted)
 
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == ALLY
+    assert current_actor(live).entity_id == ALLY
     monster_turn(handle)  # the dead ally's turn: no death save
     assert not events(live, DeathSaveRolled)
     assert [e.intent_type for e in events(live, IntentSubmitted) if e.actor_id == ALLY] == [
@@ -192,8 +192,8 @@ def _foe_kills(hero_hp: int, ally_hp: int, *, rounds: int) -> str:
             encounter=[ally(hp_current=ally_hp, hp_max=ally_hp), foe()],
         )
     for _ in range(rounds):
-        while _current_actor(live).entity_id != "mon:foe":
-            actor = _current_actor(live).entity_id
+        while current_actor(live).entity_id != "mon:foe":
+            actor = current_actor(live).entity_id
             if actor in live.dead_ids:
                 monster_turn(handle) if actor == ALLY else act(handle, actor, intent_type="pass")
             else:

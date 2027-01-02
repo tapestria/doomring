@@ -182,7 +182,7 @@ def test_c15_s03_disadvantage_tier_between_normal_and_long_range():
     your target is beyond normal range, and you can't attack a target
     beyond long range."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml,
-    id HjKXuB8ndjcqOds7). ``_weapon_attack_range_ft`` reads ONLY
+    id HjKXuB8ndjcqOds7). ``weapon_attack_range_ft`` reads ONLY
     ``weapon.range.value`` for a ranged weapon and never consults
     ``weapon.range.long`` — the whole "disadvantaged but legal" middle
     tier is unreachable, and ``col=40`` (200 ft, within light-crossbow's

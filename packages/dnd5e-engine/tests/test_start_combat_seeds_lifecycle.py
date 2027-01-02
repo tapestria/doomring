@@ -4,7 +4,7 @@ Seeding must populate more than ``live.active_effects`` and
 ``combatant.conditions``: the runtime
 concentration-drop and end-of-turn repeat-save logic reads from
 ``concentration_chain`` and ``conditions_by_effect`` (populated by
-``_record_effect_lifecycle_links`` from runtime EffectApplied events),
+``record_effect_lifecycle_links`` from runtime EffectApplied events),
 so without them a seeded concentration effect (Bless / Hold Person) would
 never trigger concentration cleanup and would never fire its repeat save.
 This test locks that seeding also populates those indexes.

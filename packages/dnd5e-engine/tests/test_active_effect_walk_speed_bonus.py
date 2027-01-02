@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
-from dnd5e_engine.combat.roster import _effective_speed
+from dnd5e_engine.combat.roster import effective_speed
 from dnd5e_engine.events import ActorMoved, MoveFailed
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
 from dnd5e_engine.testing import registry
@@ -145,9 +145,9 @@ def test_exhaustion_and_slow_apply_after_the_walk_speed_bonus() -> None:
             ]
         }
     )
-    assert _effective_speed(hero, live) == 30
+    assert effective_speed(hero, live) == 30
     live.slow_marks[_HERO] = {"mon:foe"}
-    assert _effective_speed(hero, live) == 20
+    assert effective_speed(hero, live) == 20
 
 
 def test_walk_speed_bonus_lapses_when_the_effect_expires() -> None:

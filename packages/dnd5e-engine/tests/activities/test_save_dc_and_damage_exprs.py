@@ -1,4 +1,4 @@
-"""Direct pins on ``activities/save.py::_resolve_dc`` and the damage-expression
+"""Direct pins on ``activities/save.py::resolve_dc`` and the damage-expression
 builders in ``activities/dice.py`` / ``activities/formula.py``.
 
 The end-to-end scenarios reach these only through the corpus' common shapes
@@ -20,7 +20,7 @@ from dnd5e_srd_data.schema.common import (
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_damage_block
-from dnd5e_engine.activities.save import _resolve_dc, _roll_shared_damage
+from dnd5e_engine.activities.save import _roll_shared_damage, resolve_dc
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -59,50 +59,50 @@ def _with_dc(activity: SaveActivity, calculation: str, formula: str = "") -> Sav
     return activity.model_copy(update={"save": activity.save.model_copy(update={"dc": dc})})
 
 
-# ── _resolve_dc ──────────────────────────────────────────────────────────────
+# ── resolve_dc ──────────────────────────────────────────────────────────────
 
 
 def test_spellcasting_dc_is_8_plus_prof_plus_mod(fireball_save: SaveActivity) -> None:
-    assert _resolve_dc(fireball_save, _ctx()) == 8 + 2 + 3
+    assert resolve_dc(fireball_save, _ctx()) == 8 + 2 + 3
 
 
 def test_spellcasting_dc_without_a_casting_ability_is_loud(fireball_save: SaveActivity) -> None:
     with pytest.raises(ValueError, match="spellcasting ability"):
-        _resolve_dc(fireball_save, _ctx(spellcasting_ability=None))
+        resolve_dc(fireball_save, _ctx(spellcasting_ability=None))
 
 
 def test_flat_dc_resolves_the_formula(fireball_save: SaveActivity) -> None:
-    assert _resolve_dc(_with_dc(fireball_save, "flat", "13"), _ctx()) == 13
+    assert resolve_dc(_with_dc(fireball_save, "flat", "13"), _ctx()) == 13
 
 
 def test_flat_dc_resolves_roll_data_tokens(fireball_save: SaveActivity) -> None:
     # @prof folds to the caster's proficiency bonus before evaluation.
-    assert _resolve_dc(_with_dc(fireball_save, "flat", "10 + @prof"), _ctx()) == 12
+    assert resolve_dc(_with_dc(fireball_save, "flat", "10 + @prof"), _ctx()) == 12
 
 
 def test_ability_dc_is_8_plus_prof_plus_that_ability(fireball_save: SaveActivity) -> None:
     # The stat block's own ability DC; a leftover formula is not read.
     ctx = _ctx(caster_abilities={"str": 23, "dex": 14}, caster_proficiency_bonus=3)
-    assert _resolve_dc(_with_dc(fireball_save, "str", "11"), ctx) == 8 + 3 + 6
-    assert _resolve_dc(_with_dc(fireball_save, "dex"), ctx) == 8 + 3 + 2
+    assert resolve_dc(_with_dc(fireball_save, "str", "11"), ctx) == 8 + 3 + 6
+    assert resolve_dc(_with_dc(fireball_save, "dex"), ctx) == 8 + 3 + 2
 
 
 def test_empty_calculation_resolves_the_formula(fireball_save: SaveActivity) -> None:
-    assert _resolve_dc(_with_dc(fireball_save, "", "8 + @prof"), _ctx()) == 10
+    assert resolve_dc(_with_dc(fireball_save, "", "8 + @prof"), _ctx()) == 10
 
 
 def test_empty_calculation_without_a_formula_is_loud(fireball_save: SaveActivity) -> None:
     with pytest.raises(ValueError, match="not resolvable"):
-        _resolve_dc(_with_dc(fireball_save, ""), _ctx())
+        resolve_dc(_with_dc(fireball_save, ""), _ctx())
 
 
 def test_unknown_dc_calculation_is_loud(fireball_save: SaveActivity) -> None:
     with pytest.raises(ValueError, match="not resolvable"):
-        _resolve_dc(_with_dc(fireball_save, "mystery"), _ctx())
+        resolve_dc(_with_dc(fireball_save, "mystery"), _ctx())
 
 
 def test_save_dc_override_bypasses_the_calculation(fireball_save: SaveActivity) -> None:
-    assert _resolve_dc(_with_dc(fireball_save, "mystery"), _ctx(save_dc_override=18)) == 18
+    assert resolve_dc(_with_dc(fireball_save, "mystery"), _ctx(save_dc_override=18)) == 18
 
 
 class _MaxDice(random.Random):

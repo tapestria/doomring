@@ -20,7 +20,7 @@ import random
 from typing import Any
 
 from dnd5e_engine import DeathRecord, advance_monster_turn, end_combat, get_live
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import AttackRolled, CastFailed, Death, DeathSaveRolled, SaveRolled
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.testing import rng_factory
@@ -113,7 +113,7 @@ def test_an_opportunity_attack_kill_names_the_reactor() -> None:
         handle, live = start(
             [pc(initiative=1)], seed=1, encounter=[_frail("mon:foe", initiative=20)]
         )
-    assert _current_actor(live).entity_id == "mon:foe"
+    assert current_actor(live).entity_id == "mon:foe"
     act(handle, "mon:foe", intent_type="move", target_zone_id=cell_id(3, 0))
     [aoo] = [e for e in events(live, AttackRolled) if e.is_opportunity_attack]
     assert aoo.attacker_id == "char:hero"
@@ -208,7 +208,7 @@ def test_a_legendary_action_kill_names_the_legendary_creature() -> None:
             ],
         )
     act(handle, "char:hero", intent_type="pass")
-    assert _current_actor(live).entity_id == "npc:first"
+    assert current_actor(live).entity_id == "npc:first"
     asyncio.run(advance_monster_turn(handle, legendary=True, target_id="npc:second"))
     assert [d.target_id for d in events(live, Death)] == ["npc:second"]
     assert get_live(handle).deaths == [_record("npc:second", "npc", "damage", "mon:dragon")]

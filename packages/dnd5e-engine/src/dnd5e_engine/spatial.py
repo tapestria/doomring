@@ -30,7 +30,7 @@ _COVER_RANK: dict[str, int] = {"none": 0, "half": 1, "three_quarters": 2, "total
 # source of truth for both consumers (``activities/attack.py``'s AC fold and
 # ``activities/save_primitive.py``'s Dexterity-save fold) so the two numbers
 # never drift. "total" never reaches either comparison in practice
-# (``_in_range_with_los`` rejects targeting before an activity resolves) but
+# (``in_range_with_los`` rejects targeting before an activity resolves) but
 # maps to 0 defensively rather than raising.
 _COVER_BONUS: dict[str, int] = {"none": 0, "half": 2, "three_quarters": 5, "total": 0}
 

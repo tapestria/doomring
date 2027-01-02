@@ -172,7 +172,7 @@ def roll_save(
     # dice after (folding those dice into the primitive's flat modifier would
     # mean rolling them BEFORE the d20 and would shift the seeded stream).
     roll = _roll_save_d20(ctx, target, ability, modifier, target_index=target_index, avoids=avoids)
-    total = roll.total + _passive_save_bonus(ctx, target)
+    total = roll.total + roll_passive_save_bonus(ctx, target)
     return _convert_if_legendary_resistance_armed(
         ctx,
         target,
@@ -204,7 +204,7 @@ def _convert_if_legendary_resistance_armed(
     burned every remaining use earlier in the same hydration payload's
     lifetime) converts nothing further. Both sidecar dicts are decremented in
     lockstep here; the orchestrator reconciles the authoritative ``Combatant``
-    pool afterward via ``_sync_legendary_resistance`` (the "read the events"
+    pool afterward via ``sync_legendary_resistance`` (the "read the events"
     pattern the reaction drains already use). Draws no dice.
     """
     if roll.succeeded:
@@ -299,7 +299,7 @@ def _roll_save_d20(
     return roll_d20_test(ctx.rng, modifier, sources, forced_natural=forced_natural, lucky=lucky)
 
 
-def _passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> int:
+def roll_passive_save_bonus(ctx: ActivityResolutionContext, target: Combatant) -> int:
     """Roll ``target``'s ``passive_save_bonus`` dice expression (Bless/Bane).
 
     The sidecar carries a

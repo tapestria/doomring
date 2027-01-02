@@ -10,7 +10,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import ActiveEffect, cast_options, later_activities, unread_changes
-from dnd5e_engine.combat.roster import _effective_speed
+from dnd5e_engine.combat.roster import effective_speed
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -319,7 +319,7 @@ def test_haste_doubles_a_speed_and_leaves_the_target_able_to_act() -> None:
     _, live = _cast("haste", HERO)
     assert _landed(live) == ["Hasted"]
     assert combatant(live).conditions == []
-    assert _effective_speed(combatant(live), live) == 60
+    assert effective_speed(combatant(live), live) == 60
 
 
 @pytest.mark.parametrize(("spell", "speed"), [("longstrider", 40), ("ray-of-frost", 20)])
@@ -327,7 +327,7 @@ def test_a_spell_moves_a_speed(spell: str, speed: int) -> None:
     for seed in range(1, 10):
         _, live = _cast(spell, seed=seed)
         if _landed(live):
-            assert _effective_speed(combatant(live, FOE), live) == speed
+            assert effective_speed(combatant(live, FOE), live) == speed
             return
     pytest.fail("the spell never landed")
 

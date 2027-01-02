@@ -18,31 +18,31 @@ from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.monster_actions import resolved_activities
 from dnd5e_engine.activities.teleport import TELEPORT_FEATURES, TELEPORT_SPELLS, Teleport
 from dnd5e_engine.combat.area_aiming import (
-    _activities_affect_self,
-    _activities_bear_effects,
-    _activities_target_self,
-    _area_plan,
-    _area_source_id,
-    _AreaPlan,
-    _delegated_cast,
-    _placed_area,
-    _spell_is_self_or_targetless,
+    AreaPlan,
+    activities_affect_self,
+    activities_bear_effects,
+    activities_target_self,
+    area_plan,
+    area_source_id,
+    delegated_cast,
+    placed_area,
+    spell_is_self_or_targetless,
 )
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.feature_damage import CANTRIP_OF_THE_INVOCATIONS
 from dnd5e_engine.combat.intents import PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat, _PendingReaction
-from dnd5e_engine.combat.names import _CARRIED_OUT_HERE, _FeatureInvocation
+from dnd5e_engine.combat.live_state import LiveCombat, PendingReaction
+from dnd5e_engine.combat.names import CARRIED_OUT_HERE, FeatureInvocation
 from dnd5e_engine.combat.roster import (
-    _attuned_to,
-    _class_levels,
-    _features_in_force,
-    _find_combatant,
-    _granted_feature_slugs,
-    _makes_death_saves,
+    attuned_to,
     can_use_mastery,
+    class_levels_of,
+    feature_slugs_of,
+    features_in_force,
+    find_combatant,
+    makes_death_saves,
 )
-from dnd5e_engine.combat.targeting import _occupied_cells, _within_5_ft
+from dnd5e_engine.combat.targeting import cells_occupied, within_5_ft
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import Ability, AreaTargeted
 from dnd5e_engine.lib_loader import get_lib_loader
@@ -66,15 +66,15 @@ from dnd5e_engine.types.effects import EffectSource
 _LOGGER = logging.getLogger("dnd5e_engine.orchestrator")
 
 
-def _repels(live: _LiveCombat, caster: Combatant, intent: PlayerIntent) -> bool:
+def repels(live: LiveCombat, caster: Combatant, intent: PlayerIntent) -> bool:
     return (
         intent.intent_type == "cast_spell"
         and intent.spell_id == CANTRIP_OF_THE_INVOCATIONS
-        and "repelling-blast" in _features_in_force(live, caster)
+        and "repelling-blast" in features_in_force(live, caster)
     )
 
 
-def _synthesize_attack_from_weapon(weapon: Weapon) -> AttackActivity:
+def synthesize_attack_from_weapon(weapon: Weapon) -> AttackActivity:
     """Build a base-weapon ``AttackActivity`` for a weapon with no
     activities of its own.
 
@@ -92,7 +92,7 @@ def _synthesize_attack_from_weapon(weapon: Weapon) -> AttackActivity:
     )
 
 
-def _wielded(weapon: Weapon, wielder: Combatant) -> Weapon:
+def as_wielded(weapon: Weapon, wielder: Combatant) -> Weapon:
     """``weapon`` as ``wielder`` swings it. SRD 5.2 Attunement: "Without
     becoming attuned to an item that requires Attunement, you gain only its
     nonmagical benefits". Unattuned, the weapon is the mundane weapon it is
@@ -101,12 +101,12 @@ def _wielded(weapon: Weapon, wielder: Combatant) -> Weapon:
     keep their range and ability but lose their extra damage parts, attack bonus,
     critical overrides and riders; an activity that is not an attack (a rider the
     hit triggers, an ability the wielder activates) is dropped. A weapon left
-    with no attack swings its base damage (``_synthesize_attack_from_weapon``).
+    with no attack swings its base damage (``synthesize_attack_from_weapon``).
     Its mastery property stays only if the wielder can use it
     (``can_use_mastery``)."""
     if weapon.mastery is not None and not can_use_mastery(wielder, weapon):
         weapon = weapon.model_copy(update={"mastery": None})
-    if _attuned_to(weapon, wielder):
+    if attuned_to(weapon, wielder):
         return weapon
     attacks = [
         AttackActivity(
@@ -130,14 +130,14 @@ def _wielded(weapon: Weapon, wielder: Combatant) -> Weapon:
     )
 
 
-def _help_stabilizes(live: _LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
+def help_stabilizes(live: LiveCombat, actor_id: str, intent: PlayerIntent) -> bool:
     """SRD 5.2 Stabilizing a Character: "You can take the Help action to try to
     stabilize a creature with 0 Hit Points, which requires a successful DC 10 Wisdom
     (Medicine) check." The hand is laid on: within 5 feet, as for an attack."""
     return (
         intent.spell_id is None
-        and _is_dying(live, intent.target_id)
-        and _within_5_ft(live, actor_id, intent.target_id)
+        and is_dying(live, intent.target_id)
+        and within_5_ft(live, actor_id, intent.target_id)
     )
 
 
@@ -153,7 +153,7 @@ _BODY_ARMOR: Final[dict[ArmorCategory, WornArmor]] = {
 _MARTIAL_ARTS: Final = "martial-arts"
 
 
-def _worn_armor(equipment: Sequence[str]) -> tuple[WornArmor | None, bool]:
+def armor_and_shield_worn(equipment: Sequence[str]) -> tuple[WornArmor | None, bool]:
     """Body armor category and Shield among ``equipment``: armor and Shields a
     host lists there are worn (the ``derive_sheet`` convention)."""
     loader = get_lib_loader()
@@ -170,24 +170,20 @@ def _worn_armor(equipment: Sequence[str]) -> tuple[WornArmor | None, bool]:
     return body, shield
 
 
-def _martial_arts_active(c: Combatant) -> bool:
+def martial_arts_active(c: Combatant) -> bool:
     """SRD 5.2 Martial Arts: "You gain the following benefits while you are
     unarmed or wielding only Monk weapons and you aren't wearing armor or
     wielding a Shield." The weapon half is checked per attack (``attack.py``);
     what the other hand holds is not modelled."""
-    return (
-        c.worn_armor is None
-        and not c.shield_equipped
-        and _MARTIAL_ARTS in _granted_feature_slugs(c)
-    )
+    return c.worn_armor is None and not c.shield_equipped and _MARTIAL_ARTS in feature_slugs_of(c)
 
 
 def _area_targets(
-    live: _LiveCombat, actor: Combatant, intent: PlayerIntent, plan: _AreaPlan
+    live: LiveCombat, actor: Combatant, intent: PlayerIntent, plan: AreaPlan
 ) -> list[Combatant]:
     """The creatures an intent's area affects (SRD 5.2 §Areas of Effect).
 
-    A template the engine can place is placed (``_placed_area``) and reported
+    A template the engine can place is placed (``placed_area``) and reported
     in an ``AreaTargeted``. A counted area whose creatures the intent names
     affects exactly those. A template the engine can't place (a ``wall``, a
     formula size) affects the named target only. An area that harms nobody before a
@@ -205,12 +201,12 @@ def _area_targets(
     by_id = {c.entity_id: c for c in alive}
     if not plan.places_template:
         return [by_id[i] for i in plan.named_ids if i in by_id and i not in excluded]
-    area = _placed_area(live, actor, intent, plan, plan.template)
-    _emit(
+    area = placed_area(live, actor, intent, plan, plan.template)
+    emit_event(
         live,
         AreaTargeted(
             actor_id=actor.entity_id,
-            source_id=_area_source_id(intent),
+            source_id=area_source_id(intent),
             shape=area.shape,
             size_ft=area.size_ft,
             origin=area.origin,
@@ -225,26 +221,26 @@ def _area_targets(
 # ── Teleporting (SRD 5.2 Teleportation) ─────────────────────────────────────
 
 
-def _teleport_of(intent: PlayerIntent, activities: Sequence[Any]) -> Teleport | None:
+def teleport_of(intent: PlayerIntent, activities: Sequence[Any]) -> Teleport | None:
     """The teleport an intent makes: a spell's own, that of the spell an item
     casts (Cape of the Mountebank), or a feature's."""
     if intent.intent_type == "use_feature":
         return TELEPORT_FEATURES.get(intent.feature_id or "")
     if intent.intent_type == "cast_spell":
         return TELEPORT_SPELLS.get(intent.spell_id or "")
-    delegated = _delegated_cast(intent, activities)
+    delegated = delegated_cast(intent, activities)
     return TELEPORT_SPELLS.get(delegated[0].slug) if delegated is not None else None
 
 
-def _companion_cell(live: _LiveCombat, travelers: Collection[str], destination: str) -> str | None:
+def companion_cell(live: LiveCombat, travelers: Collection[str], destination: str) -> str | None:
     """The space next to ``destination`` a companion arrives in: the first free
     one in a fixed order."""
-    taken = {destination, *_occupied_cells(live, exclude=travelers)}
-    near = _grid_cells_by_distance(live.topology, destination, 5)
+    taken = {destination, *cells_occupied(live, exclude=travelers)}
+    near = grid_cells_by_distance(live.topology, destination, 5)
     return next((cell for cell in near if cell not in taken), None)
 
 
-def _activity_item_use_cost(item_slug: str, activity: Any) -> int:
+def activity_item_use_cost(item_slug: str, activity: Any) -> int:
     """Positive literal ``itemUses`` cost of ONE activity.
 
     Symbolic or negative targets (``-3d4``, ``-@item.uses.spent``,
@@ -265,15 +261,15 @@ def _activity_item_use_cost(item_slug: str, activity: Any) -> int:
     return cost
 
 
-def _literal_int(value: str) -> int | None:
+def literal_int(value: str) -> int | None:
     try:
         return int(str(value).strip())
     except ValueError:
         return None
 
 
-def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
-    """The activity ``_item_charge_cost`` prices for this intent: the
+def item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
+    """The activity ``item_charge_cost`` prices for this intent: the
     explicitly selected activity, else the first consuming activity
     (Foundry activities are alternative invocations, never a batch).
 
@@ -286,7 +282,7 @@ def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
                 return activity
         return None
     consuming = [
-        activity for activity in item.activities if _activity_item_use_cost(item.slug, activity) > 0
+        activity for activity in item.activities if activity_item_use_cost(item.slug, activity) > 0
     ]
     if len(consuming) > 1:
         _LOGGER.warning(
@@ -297,7 +293,7 @@ def _item_charge_activity(item: Any, activity_id: str | None) -> Any | None:
     return consuming[0] if consuming else None
 
 
-def _grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int) -> list[str]:
+def grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int) -> list[str]:
     """Every valid cell within ``radius_ft`` of ``origin`` (Chebyshev), nearest
     first, ties broken by row, then column: a fixed scan order, so the same
     combat always places a summon in the same space."""
@@ -313,7 +309,7 @@ def _grid_cells_by_distance(topology: GridTopology, origin: str, radius_ft: int)
     return [cell_id(c, r) for _, r, c in ranked]
 
 
-def _stat_block_action(
+def stat_block_action(
     stat_block_slug: str | None, action_id: str | None
 ) -> tuple[Monster, MonsterAction] | None:
     """Stat block ``stat_block_slug`` and its action ``action_id``, or ``None``
@@ -327,21 +323,21 @@ def _stat_block_action(
     return None if action is None else (monster, action)
 
 
-def _cast_or_item_activities(intent: PlayerIntent, spell: Spell) -> list[Any]:
+def cast_or_item_activities(intent: PlayerIntent, spell: Spell) -> list[Any]:
     """The activities of ``spell`` a cast resolves, or the item's that casts it."""
     if intent.intent_type == "cast_spell":
         return list(cast_activities(spell, intent.activity_id))
     item = get_lib_loader().get_item(intent.item_id or "")
-    return _item_activities(item, intent.activity_id) if item is not None else []
+    return activities_of_item_use(item, intent.activity_id) if item is not None else []
 
 
-def _item_reach_ft(item: Any, activity: Any) -> int | None:
+def item_reach_ft(item: Any, activity: Any) -> int | None:
     """How far a use of ``item`` reaches; ``None`` where its data gives no distance. SRD
     5.2 Potions: "administer it to another creature within 5 feet"; a weapon's further
     power goes with a hit."""
     template = getattr(activity.target, "template", None)
     if activity.range.units == "ft":
-        return _literal_int(str(activity.range.value or ""))
+        return literal_int(str(activity.range.value or ""))
     if template is not None and template.type:
         return None
     used_up = item.uses is not None and item.uses.auto_destroy
@@ -349,20 +345,20 @@ def _item_reach_ft(item: Any, activity: Any) -> int | None:
     return 5 if activity.range.units == "touch" or on_another else None
 
 
-def _is_dying(live: _LiveCombat, entity_id: str | None) -> bool:
+def is_dying(live: LiveCombat, entity_id: str | None) -> bool:
     """Whether somebody can be made Stable: a creature that makes death saves, with 0 Hit
     Points, neither dead nor Stable. Any other dies at 0 Hit Points."""
-    target = _find_combatant(live, entity_id) if entity_id else None
+    target = find_combatant(live, entity_id) if entity_id else None
     return (
         target is not None
-        and _makes_death_saves(target)
+        and makes_death_saves(target)
         and target.is_alive
         and live.tracked_hp.get(target.entity_id, target.hp_current) <= 0
         and not DeathSaveState.from_dict(target.death_saves or {}).is_stable
     )
 
 
-def _stabilizes(intent: PlayerIntent) -> bool:
+def stabilizes(intent: PlayerIntent) -> bool:
     """SRD 5.2 Spare the Dying: "Choose a creature within range that has 0 Hit Points
     and isn't dead. The creature becomes Stable"; Healer's Kit: "you can expend one of
     its uses to stabilize an Unconscious creature that has 0 Hit Points"."""
@@ -371,7 +367,7 @@ def _stabilizes(intent: PlayerIntent) -> bool:
     )
 
 
-def _spell_cast_by(intent: PlayerIntent) -> Spell | None:
+def spell_cast_by(intent: PlayerIntent) -> Spell | None:
     """The spell a ``cast_spell`` intent names; ``None`` for any other intent and
     for an id nothing has."""
     if intent.intent_type != "cast_spell":
@@ -379,15 +375,15 @@ def _spell_cast_by(intent: PlayerIntent) -> Spell | None:
     return get_lib_loader().get_spell(intent.spell_id or "")
 
 
-def _spell_from_item(intent: PlayerIntent) -> Spell | None:
-    """The spell a ``use_item`` casts (``_delegated_cast``); ``None`` for any other intent
+def spell_from_item(intent: PlayerIntent) -> Spell | None:
+    """The spell a ``use_item`` casts (``delegated_cast``); ``None`` for any other intent
     and for an item that casts none."""
     if intent.intent_type != "use_item" or not intent.item_id:
         return None
     item = get_lib_loader().get_item(intent.item_id)
     if item is None:
         return None
-    delegated = _delegated_cast(intent, _item_activities(item, intent.activity_id))
+    delegated = delegated_cast(intent, activities_of_item_use(item, intent.activity_id))
     return delegated[0] if delegated is not None else None
 
 
@@ -399,12 +395,12 @@ _ITEM_SPELL_OPTIONS: Final = {
 }
 
 
-def _spell_option_of(intent: PlayerIntent) -> str | None:
+def spell_option_of(intent: PlayerIntent) -> str | None:
     """Which of ``cast_options`` a cast takes, by the caster or from an item."""
     if intent.intent_type == "cast_spell":
         return intent.activity_id
     fixed = _ITEM_SPELL_OPTIONS.get(intent.item_id or "")
-    spell = _spell_from_item(intent) if fixed else None
+    spell = spell_from_item(intent) if fixed else None
     if spell is None:
         return intent.spell_option_id
     return next(option.id for option in cast_options(spell) if option.name == fixed)
@@ -412,7 +408,7 @@ def _spell_option_of(intent: PlayerIntent) -> str | None:
 
 def _with_the_resistance_chosen(activity: Any, intent: PlayerIntent) -> Any:
     """The activity without the Resistances that weren't asked for."""
-    resistances = _resistances_offered(intent)
+    resistances = resistances_offered(intent)
     others = {effect for kind, effect in resistances.items() if kind != intent.damage_type}
     if not others:
         return activity
@@ -420,22 +416,22 @@ def _with_the_resistance_chosen(activity: Any, intent: PlayerIntent) -> Any:
     return activity.model_copy(update={"effects": kept})
 
 
-def _resistances_offered(intent: PlayerIntent) -> dict[str, str]:
+def resistances_offered(intent: PlayerIntent) -> dict[str, str]:
     """``resistance_choices`` of the item a ``use_item`` names."""
     item = get_lib_loader().get_item(intent.item_id or "")
     return resistance_choices(item) if intent.intent_type == "use_item" and item else {}
 
 
-def _chosen_spell_damage(intent: PlayerIntent) -> dict[str, str]:
+def chosen_spell_damage(intent: PlayerIntent) -> dict[str, str]:
     """``ActivityResolutionContext.damage_type_choices`` for a spell whose caster chooses
     the type (``damage_choices``)."""
-    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    spell = spell_cast_by(intent) or spell_from_item(intent)
     if spell is None or intent.damage_type is None or not damage_choices(spell):
         return {}
     return {activity.id: str(intent.damage_type) for activity in spell.activities}
 
 
-def _asked_level(asked: PlayerIntent | _PendingReaction, spell: Spell) -> int:
+def asked_level(asked: PlayerIntent | PendingReaction, spell: Spell) -> int:
     """The level to cast ``spell`` at: the one asked for, else its own."""
     return asked.slot_level if asked.slot_level is not None else spell.level
 
@@ -468,16 +464,16 @@ def _resolve_caster_spellcasting_ability(caster: Combatant) -> str | None:
     Rogue 3 / Cleric 2 casts with Wisdom). Returns ``None`` when no class of
     the caster's is known to the lib and has a spellcasting ability — callers
     fall back to the legacy flat approximation in that case, and a spell that
-    reads the modifier itself is refused (``_unresolvable_formula_failure``)."""
+    reads the modifier itself is refused (``unresolvable_formula_failure``)."""
     loader = get_lib_loader()
-    for class_slug in (caster.class_slug, *_class_levels(caster)):
+    for class_slug in (caster.class_slug, *class_levels_of(caster)):
         cls = loader.get_class(class_slug) if class_slug else None
         if cls is not None and cls.spellcasting.ability:
             return cls.spellcasting.ability
     return None
 
 
-def _spellcasting_ability_for(caster: Combatant, spell_slug: str) -> str | None:
+def spellcasting_ability_for(caster: Combatant, spell_slug: str) -> str | None:
     """The ability ``caster`` casts ``spell_slug`` with: its own entry in
     ``Combatant.spell_abilities`` (SRD 5.2 Magic Initiate: "Intelligence,
     Wisdom, or Charisma is your spellcasting ability for this feat's spells";
@@ -493,7 +489,7 @@ def _spellcasting_abilities_of(user: Combatant) -> tuple[str, ...]:
     spell an item casts."""
     loader = get_lib_loader()
     found: list[str] = []
-    for class_slug in _class_levels(user):
+    for class_slug in class_levels_of(user):
         cls = loader.get_class(class_slug)
         if cls is not None and cls.spellcasting.ability:
             found.append(cls.spellcasting.ability)
@@ -573,21 +569,21 @@ def _swung_activities(weapon: Weapon, target_type: str | None, *, thrown: bool) 
     return [a for a in riding if a.kind != "attack" or a is chosen]
 
 
-def _item_activities(item: Any, activity_id: str | None) -> list[Any]:
+def activities_of_item_use(item: Any, activity_id: str | None) -> list[Any]:
     """The activities a ``use_item`` of ``item`` resolves: the one
-    ``activity_id`` selects, else the one ``_item_charge_activity`` charges,
+    ``activity_id`` selects, else the one ``item_charge_activity`` charges,
     so no activity fires that was never paid for (a Wand of Binding's Hold
     Person beside the Hold Monster its charges bought). An item with no
     charge-consuming activity resolves all of them."""
     if activity_id:
         return [a for a in item.activities if a.id == activity_id]
-    charged = _item_charge_activity(item, None)
+    charged = item_charge_activity(item, None)
     return [charged] if charged is not None else list(item.activities)
 
 
-def _resolve_intent_activities(
+def resolve_intent_activities(
     intent: PlayerIntent,
-    feature_invocation: _FeatureInvocation | None,
+    feature_invocation: FeatureInvocation | None,
     caster: Combatant,
     *,
     stat_block_slug: str | None = None,
@@ -597,7 +593,7 @@ def _resolve_intent_activities(
     """Fetch the typed entity for the intent's kind from the lib loader and
     collect the activities the resolver will walk.
     ``stat_block_slug`` is the stat block an ``attack`` naming
-    ``stat_block_action_id`` swings from (``_current_stat_block_slug``);
+    ``stat_block_action_id`` swings from (``current_stat_block_slug``);
     ``target_type`` the creature type of a cast's or a swing's target, once it is known;
     ``thrown`` says that the target is beyond a swing's reach."""
     cast_spell: Spell | None = None
@@ -616,19 +612,19 @@ def _resolve_intent_activities(
     if intent.intent_type == "attack" and intent.weapon_id:
         fetched_weapon = get_lib_loader().get_weapon(intent.weapon_id)
         if fetched_weapon is not None:
-            fetched_weapon = _wielded(fetched_weapon, caster)
+            fetched_weapon = as_wielded(fetched_weapon, caster)
             activities = _swung_activities(fetched_weapon, target_type, thrown=thrown)
             # SRD §Weapon Attacks — most mundane weapons ship the AttackActivity
             # on ``Weapon.activities``; a handful of magic weapons whose attack
             # rides their base weapon ship empty activities. Synthesize one from
             # the weapon's ``damage_parts`` so a swing still resolves.
             if not fetched_weapon.activities:
-                activities = [_synthesize_attack_from_weapon(fetched_weapon)]
+                activities = [synthesize_attack_from_weapon(fetched_weapon)]
     elif intent.intent_type == "attack" and intent.stat_block_action_id:
         # A stat-block command (C21): one swing of an action on the actor's current
         # stat block, riders included, as a monster's own turn resolves it
         # (``_stat_block_attack_failure`` has already vetted the action).
-        found = _stat_block_action(stat_block_slug, intent.stat_block_action_id)
+        found = stat_block_action(stat_block_slug, intent.stat_block_action_id)
         activities = resolved_activities(found[1]) if found is not None else []
     elif intent.intent_type == "cast_spell" and intent.spell_id:
         cast_spell = get_lib_loader().get_spell(intent.spell_id)
@@ -641,7 +637,7 @@ def _resolve_intent_activities(
             # class doc, unless the spell has its own (Magic Initiate). ``None``
             # (unknown class / non-caster class) falls back to the legacy flat
             # approximation in ``build_context.py``.
-            spellcasting_ability = _spellcasting_ability_for(caster, intent.spell_id)
+            spellcasting_ability = spellcasting_ability_for(caster, intent.spell_id)
     elif intent.intent_type == "use_item" and intent.item_id:
         # An item (potion, scroll, wand) may carry its own activities — most often a
         # ``CastActivity`` that delegates to a referenced spell. Fetch the
@@ -653,7 +649,7 @@ def _resolve_intent_activities(
             effect_source = EffectSource(kind="item", id=fetched_item.slug, name=fetched_item.name)
             activities = [
                 _with_the_resistance_chosen(activity, intent)
-                for activity in _item_activities(fetched_item, intent.activity_id)
+                for activity in activities_of_item_use(fetched_item, intent.activity_id)
             ]
             item_spell_modifier = _item_spell_modifier(caster)
             # SRD 5.2 Spells Cast from Items: a spell the item casts uses the
@@ -670,12 +666,12 @@ def _resolve_intent_activities(
         assert feature_invocation is not None
         # A Rage extension or a Wild Shape leave resolves nothing: the Rage it
         # extends is already on the caster, and the form's end is committed. Nor
-        # does what the orchestrator carries out itself (``_CARRIED_OUT_HERE``).
+        # does what the orchestrator carries out itself (``CARRIED_OUT_HERE``).
         activities = (
             []
             if feature_invocation.extends_rage
             or feature_invocation.leaves_form
-            or (intent.feature_id, feature_invocation.activities[0].id) in _CARRIED_OUT_HERE
+            or (intent.feature_id, feature_invocation.activities[0].id) in CARRIED_OUT_HERE
             else feature_invocation.activities
         )
         source_passive_effects = feature_invocation.passive_effects
@@ -693,7 +689,7 @@ def _resolve_intent_activities(
     )
 
 
-def _cast_or_item_request(intent: PlayerIntent) -> PlayerIntent | None:
+def cast_or_item_request(intent: PlayerIntent) -> PlayerIntent | None:
     """``intent`` when it casts a spell or uses an item, a readied spell as the
     cast it holds (SRD 5.2 Ready: "you cast it as normal"); ``None`` for every
     other intent."""
@@ -702,7 +698,7 @@ def _cast_or_item_request(intent: PlayerIntent) -> PlayerIntent | None:
     return intent if intent.intent_type in ("cast_spell", "use_item") else None
 
 
-def _swings_a_weapon(activity: Any) -> bool:
+def swings_a_weapon(activity: Any) -> bool:
     """Whether a spell's activity is an attack whose damage is the weapon's own.
     SRD 5.2 True Strike: "you make one attack with the weapon used in the
     spell's casting"; resolved without one it would hit for nothing."""
@@ -713,7 +709,7 @@ def _swings_a_weapon(activity: Any) -> bool:
     )
 
 
-def _item_cast_level_override(intent: PlayerIntent) -> int | None:
+def item_cast_level_override(intent: PlayerIntent) -> int | None:
     """The forced cast level a ``use_item`` charges_to_spend request implies
     for the ``cast`` activity being charged, or ``None`` when no override
     applies (no charges_to_spend, or the charged activity doesn't delegate a
@@ -726,7 +722,7 @@ def _item_cast_level_override(intent: PlayerIntent) -> int | None:
     AT its own printed level by default); ``base_cost`` is the SAME
     itemUses cost ``_item_charge_gate`` priced this invocation against.
 
-    C2/M2: reuses ``_item_charge_activity`` directly (via a fresh
+    C2/M2: reuses ``item_charge_activity`` directly (via a fresh
     ``get_lib_loader().get_item`` lookup) instead of a private
     re-implementation of its selection rule, so the level override and the
     charge gate can never disagree on which activity is being charged.
@@ -736,7 +732,7 @@ def _item_cast_level_override(intent: PlayerIntent) -> int | None:
     item = get_lib_loader().get_item(intent.item_id)
     if item is None:
         return None
-    activity = _item_charge_activity(item, intent.activity_id)
+    activity = item_charge_activity(item, intent.activity_id)
     if activity is None or getattr(activity, "kind", "") != "cast":
         return None
     base_level = activity.spell.level
@@ -744,13 +740,13 @@ def _item_cast_level_override(intent: PlayerIntent) -> int | None:
         return None
     # M2: no ``or 1`` fallback — after I1/I3 this path only ever reaches a
     # "cast" kind activity with a positive itemUses cost, so
-    # ``_activity_item_use_cost``'s value is used as-is and can never
-    # disagree with what ``_resolve_charge_request`` priced.
-    base_cost = _activity_item_use_cost(item.slug, activity)
+    # ``activity_item_use_cost``'s value is used as-is and can never
+    # disagree with what ``resolve_charge_request`` priced.
+    base_cost = activity_item_use_cost(item.slug, activity)
     return int(base_level) + (intent.charges_to_spend - base_cost)
 
 
-def _what_was_cast(
+def what_was_cast(
     intent: PlayerIntent,
     activities: Sequence[Any],
     cast_spell: Spell | None,
@@ -758,7 +754,7 @@ def _what_was_cast(
 ) -> tuple[Spell | None, ActivityResolutionContext | None]:
     """``cast_spell`` and its context, or the spell with an area that lasts (Spirit
     Guardians, Web) that the item used casts, in the item's: its level and its DC."""
-    delegated = _delegated_cast(intent, activities)
+    delegated = delegated_cast(intent, activities)
     if delegated is None or actx is None:
         return cast_spell, actx
     if lasting_emanation(delegated[0]) is None and lasting_ground(delegated[0]) is None:
@@ -766,18 +762,18 @@ def _what_was_cast(
     return delegate_cast(activities[0], actx) or (cast_spell, actx)
 
 
-def _counted_cast(
+def counted_cast(
     intent: PlayerIntent, activities: list[Any], cast_spell: Spell | None
 ) -> tuple[Any, int] | None:
     """The count-bearing activity (``spellcasting.counted_activity``) a cast
     resolves and how many creatures it affects, or ``None`` when there is none.
 
     A ``cast_spell`` reads ``activities`` at its slot level, else the spell's
-    own. An item's one ``cast`` (``_delegated_cast``) reads the delegated
+    own. An item's one ``cast`` (``delegated_cast``) reads the delegated
     spell's activities at the level ``resolve_cast`` casts it: the level its
-    extra charges buy (``_item_cast_level_override``), else the item's printed
+    extra charges buy (``item_cast_level_override``), else the item's printed
     level, else the spell's own."""
-    cast = _spell_and_level(intent, activities, cast_spell)
+    cast = spell_and_level(intent, activities, cast_spell)
     if cast is None:
         return None
     spell, cast_level = cast
@@ -788,36 +784,36 @@ def _counted_cast(
     return activity, creatures_affected(spell, activity, cast_level=cast_level)
 
 
-def _spell_and_level(
+def spell_and_level(
     intent: PlayerIntent, activities: list[Any], cast_spell: Spell | None
 ) -> tuple[Spell, int] | None:
     """The spell an intent casts and the level it is cast at
-    (``_counted_cast``), or ``None``."""
+    (``counted_cast``), or ``None``."""
     if intent.intent_type == "cast_spell" and cast_spell is not None:
-        return cast_spell, _asked_level(intent, cast_spell)
-    delegated = _delegated_cast(intent, activities)
+        return cast_spell, asked_level(intent, cast_spell)
+    delegated = delegated_cast(intent, activities)
     if delegated is None:
         return None
     spell, printed_level = delegated
-    override = _item_cast_level_override(intent)
+    override = item_cast_level_override(intent)
     if override is not None:
         return spell, override
     return spell, printed_level if printed_level is not None else spell.level
 
 
-def _attacks_of_cast(
+def attacks_of_cast(
     caster: Combatant, intent: PlayerIntent, activities: list[Any], cast_spell: Spell | None
 ) -> int | None:
     """How many attack rolls the cast makes, for a spell of several beams or
     rays (``spellcasting.attack_count``)."""
-    cast = _spell_and_level(intent, activities, cast_spell)
+    cast = spell_and_level(intent, activities, cast_spell)
     if cast is None:
         return None
     spell, cast_level = cast
     return attack_count(spell, cast_level=cast_level, caster_level=caster.character_level)
 
 
-def _strikes_simultaneously(
+def strikes_simultaneously(
     intent: PlayerIntent, activities: list[Any], cast_spell: Spell | None
 ) -> bool:
     """Whether a cast is a volley whose darts all land at once. SRD 5.2 Magic
@@ -828,12 +824,12 @@ def _strikes_simultaneously(
     shape: a count that grows with the cast level on a ``damage`` activity,
     which rolls no attack and lands on every target with one shared roll. Of the
     bundled spells only Magic Missile has it, cast from a slot or an item."""
-    counted = _counted_cast(intent, activities, cast_spell)
+    counted = counted_cast(intent, activities, cast_spell)
     return counted is not None and counted[0].kind == "damage"
 
 
 def _count_scaled_targets(
-    live: _LiveCombat,
+    live: LiveCombat,
     caster: Combatant,
     intent: PlayerIntent,
     activities: list[Any],
@@ -845,21 +841,21 @@ def _count_scaled_targets(
     level above 1.").
 
     The validation half (named ids exist, count doesn't exceed the resolved N)
-    already ran in ``_over_count_targets_failure`` BEFORE the slot gate — this is a
+    already ran in ``over_count_targets_failure`` BEFORE the slot gate — this is a
     pure expander with NO rejection branch. Returns ``None`` when not applicable
     (not a cast / no count-bearing activity / not a creature count) so the caller
     falls through to the plain ``target_id`` lookup. An item that casts a
-    count-bearing spell expands the same way (``_counted_cast``).
+    count-bearing spell expands the same way (``counted_cast``).
 
     A spell of several beams or rays aims them in the order the targets are
     named, starting over when there are more of them. SRD 5.2 Scorching Ray:
     "You can hurl them at one target within range or at several."
     """
-    attacks = _attacks_of_cast(caster, intent, activities, cast_spell)
+    attacks = attacks_of_cast(caster, intent, activities, cast_spell)
     if attacks is not None:
         aimed = _named_targets(live, intent)
         return [aimed[i % len(aimed)] for i in range(attacks)] if aimed else []
-    counted = _counted_cast(intent, activities, cast_spell)
+    counted = counted_cast(intent, activities, cast_spell)
     if counted is None:
         return None
     activity, n = counted
@@ -871,19 +867,19 @@ def _count_scaled_targets(
     return targets
 
 
-def _named_ids(intent: PlayerIntent) -> list[str]:
+def ids_named_by(intent: PlayerIntent) -> list[str]:
     if intent.target_ids:
         return list(intent.target_ids)
     return [intent.target_id] if intent.target_id else []
 
 
-def _named_targets(live: _LiveCombat, intent: PlayerIntent) -> list[Combatant]:
+def _named_targets(live: LiveCombat, intent: PlayerIntent) -> list[Combatant]:
     by_id = {c.entity_id: c for c in live.initiative}
-    return [by_id[i] for i in _named_ids(intent) if i in by_id]
+    return [by_id[i] for i in ids_named_by(intent) if i in by_id]
 
 
-def _resolve_targets(
-    live: _LiveCombat,
+def resolve_targets(
+    live: LiveCombat,
     current: Combatant,
     intent: PlayerIntent,
     activities: list[Any],
@@ -898,7 +894,7 @@ def _resolve_targets(
     feature. A count-bearing activity (Magic Missile darts) expands via
     ``_count_scaled_targets`` in place of the plain ``target_id`` lookup."""
     targets: list[Combatant]
-    plan = _area_plan(intent, activities)
+    plan = area_plan(intent, activities)
     if plan is not None:
         targets = _area_targets(live, current, intent, plan)
     else:
@@ -911,12 +907,12 @@ def _resolve_targets(
         # A feature activity whose own text names no other creature (Second
         # Wind: "you ... regain Hit Points") affects its user, whatever
         # ``target_id`` names.
-        if intent.feature_id and activities and _activities_target_self(activities):
+        if intent.feature_id and activities and activities_target_self(activities):
             targets = [current]
         # So does what an item does to its user alone: a Periapt of Health's Hit Points,
         # Boots of Levitation, a Staff of Power's Retributive Strike ("you take Force
         # damage").
-        if intent.intent_type == "use_item" and _activities_affect_self(activities):
+        if intent.intent_type == "use_item" and activities_affect_self(activities):
             targets = [current]
         # SRD §Range: Self — an effect-bearing self/targetless buff (Shield,
         # Mirror Image, Disguise Self) names no foe, so the named-target filter
@@ -927,13 +923,13 @@ def _resolve_targets(
         if (
             not targets
             and intent.intent_type == "cast_spell"
-            and _activities_bear_effects(activities)
-            and _spell_is_self_or_targetless(cast_spell, intent.target_id)
+            and activities_bear_effects(activities)
+            and spell_is_self_or_targetless(cast_spell, intent.target_id)
         ):
             targets = [current]
         # A spell with range Self that has no area heals or guards its caster, from an
         # item too (False Life, Shield).
-        cast = cast_spell or _spell_from_item(intent)
+        cast = cast_spell or spell_from_item(intent)
         if (
             not targets
             and cast is not None
@@ -942,41 +938,41 @@ def _resolve_targets(
         ):
             targets = [current]
     # SRD 5.2 Calm Emotions: "Each Humanoid in a 20-foot-radius Sphere".
-    return [target for target in targets if can_affect(_whose_text(intent), target)]
+    return [target for target in targets if can_affect(whose_text(intent), target)]
 
 
-def _whose_text(intent: PlayerIntent) -> str:
+def whose_text(intent: PlayerIntent) -> str:
     """The slug of the spell or item whose text says whom ``intent`` can affect."""
-    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    spell = spell_cast_by(intent) or spell_from_item(intent)
     return spell.slug if spell is not None else intent.item_id or ""
 
 
-def _willing_ids(
+def ids_choosing_to_fail(
     intent: PlayerIntent, current: Combatant, activities: Sequence[Any]
 ) -> frozenset[str]:
     """Who chooses to fail the saves of ``intent``: those it names, and the caster of a
     spell that hurts nobody on itself alone. SRD 5.2 Potion of Growth: "you gain the
     'enlarge' effect", no save asked."""
-    spell = _spell_cast_by(intent) or _spell_from_item(intent)
+    spell = spell_cast_by(intent) or spell_from_item(intent)
     itself = (
         spell is not None
-        and set(_named_ids(intent)) <= {current.entity_id}
-        and _area_plan(intent, activities) is None
+        and set(ids_named_by(intent)) <= {current.entity_id}
+        and area_plan(intent, activities) is None
         and not any(getattr(getattr(a, "damage", None), "parts", None) for a in spell.activities)
     )
     return frozenset(intent.willing_target_ids) | ({current.entity_id} if itself else set())
 
 
-def _leveled_spell_of(current: Combatant, intent: PlayerIntent) -> bool:
+def leveled_spell_of(current: Combatant, intent: PlayerIntent) -> bool:
     """Whether ``intent`` casts a spell of level 1 or higher."""
     loader = get_lib_loader()
     if intent.intent_type == "ready":
         spell = loader.get_spell(intent.spell_id or "")
     elif intent.intent_type == "cast_spell":
-        spell = _resolve_intent_activities(intent, None, current).cast_spell
+        spell = resolve_intent_activities(intent, None, current).cast_spell
     elif intent.intent_type == "use_item":
         # An item holds its spell in a ``cast`` activity, at its own printed level.
-        for activity in _resolve_intent_activities(intent, None, current).activities:
+        for activity in resolve_intent_activities(intent, None, current).activities:
             if activity.kind == "cast":
                 held = loader.get_spell_by_uuid(activity.spell.uuid)
                 if held is not None and (activity.spell.level or held.level) > 0:

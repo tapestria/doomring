@@ -25,7 +25,7 @@ S03, which uses the same convention).
 from __future__ import annotations
 
 from dnd5e_engine import ActiveEffect, PlayerIntent, start_combat, submit_player_intent
-from dnd5e_engine.combat.targeting import _hostile_adjacent_to_attacker, _weapon_attack_range_ft
+from dnd5e_engine.combat.targeting import hostile_adjacent_to_attacker, weapon_attack_range_ft
 from dnd5e_engine.events import AttackFailed, AttackRolled
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
@@ -37,20 +37,20 @@ DAGGER = get_lib_loader().get_weapon("dagger")
 LONGSWORD = get_lib_loader().get_weapon("longsword")
 
 
-# ── Unit tests: `_weapon_attack_range_ft` band derivation ───────────────
+# ── Unit tests: `weapon_attack_range_ft` band derivation ───────────────
 
 
 def test_ranged_weapon_bands_are_value_and_long():
-    assert _weapon_attack_range_ft(LIGHT_CROSSBOW) == (80, 320)
+    assert weapon_attack_range_ft(LIGHT_CROSSBOW) == (80, 320)
 
 
 def test_melee_non_thrown_weapon_bands_are_reach_reach():
-    assert _weapon_attack_range_ft(LONGSWORD) == (5, 5)
+    assert weapon_attack_range_ft(LONGSWORD) == (5, 5)
 
 
 def test_melee_thrown_weapon_bands_are_value_and_long():
     # normal = max(reach=5, value=20) = 20; max = long = 60.
-    assert _weapon_attack_range_ft(DAGGER) == (20, 60)
+    assert weapon_attack_range_ft(DAGGER) == (20, 60)
 
 
 # ── End-to-end: PC attacks at increasing distance ────────────────────────
@@ -331,7 +331,7 @@ def test_hostile_adjacent_helper_excludes_a_hostile_that_cannot_see_the_attacker
 
     live = run_async(_inner())
     hero_combatant = next(c for c in live.initiative if c.entity_id == "char:hero")
-    assert _hostile_adjacent_to_attacker(live, hero_combatant) is False
+    assert hostile_adjacent_to_attacker(live, hero_combatant) is False
 
 
 def test_hostile_adjacent_helper_true_for_a_seeing_adjacent_hostile():
@@ -349,7 +349,7 @@ def test_hostile_adjacent_helper_true_for_a_seeing_adjacent_hostile():
 
     live = run_async(_inner())
     hero_combatant = next(c for c in live.initiative if c.entity_id == "char:hero")
-    assert _hostile_adjacent_to_attacker(live, hero_combatant) is True
+    assert hostile_adjacent_to_attacker(live, hero_combatant) is True
 
 
 # (e) MELEE attack — never penalized, even with a (necessarily adjacent) hostile.

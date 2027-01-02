@@ -3,7 +3,7 @@
 Equipped magic items (Cloak of Protection, +1 Weapon) are synthesized as
 ActiveEffect instances and passed via start_combat(active_effects=...). The
 engine's own monster-turn handlers read attack/save state from the sidecar
-projections built in _build_hydration_payload(); if those keyed only on
+projections built in hydration_payload(); if those keyed only on
 ieffect_passive_index lookups and not on ActiveEffect.changes, a PC's Cloak
 of Protection AC bonus would work on player-dispatched attacks but NOT when
 a monster's attack/save was resolved through the engine.

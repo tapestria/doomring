@@ -400,7 +400,7 @@ def test_self_centered_breath_weapon_does_not_force_close_resolves_from_position
 
     The breath weapon is a ``SaveActivity`` with ``range.units='self'`` and a
     populated ``target.template`` (90ft line); the monster never moves — the
-    save resolves from its current cell. ``_monster_attack_range_ft`` returns
+    save resolves from its current cell. ``monster_attack_range_ft`` returns
     ``None`` for self-centered / template / non-AttackActivity offensive
     activities, so the gate is skipped: no ``ActorMoved`` and the save fires.
     """
@@ -433,7 +433,7 @@ def test_self_centered_breath_weapon_does_not_force_close_resolves_from_position
 def test_ranged_save_monster_out_of_range_closes_distance():
     """A single-target ranged save (web, 60ft) GATES on its range and closes.
 
-    Regression for the Task-6 over-correction: ``_monster_attack_range_ft``
+    Regression for the Task-6 over-correction: ``monster_attack_range_ft``
     returned ``None`` for EVERY ``SaveActivity``, so a ranged single-target
     save (giant-spider web ~60ft, mummy dreadful-glare ~30ft) skipped the gate
     and fired from any distance. The web here is ``range.units='ft'``,

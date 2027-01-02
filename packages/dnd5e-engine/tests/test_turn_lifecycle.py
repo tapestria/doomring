@@ -4,7 +4,7 @@ Before F3a the engine had three hand-copied turn-advance blocks
 (``start_combat``'s opening emit, ``_advance_turn``, and the tail of
 ``advance_monster_turn``) and no seam at which a rule could say "at the start
 of your turn" / "at the end of your turn". ``dnd5e_engine.turn_lifecycle``
-adds that seam and ``_end_turn_and_advance`` collapses the three copies into
+adds that seam and ``end_turn_and_advance`` collapses the three copies into
 one path.
 
 These tests pin the three things later clusters (ongoing damage, regeneration,
@@ -85,7 +85,7 @@ def _phase_trace(live) -> list[tuple[str, str | None]]:
 
 
 class _FakeLive:
-    """Stand-in for ``_LiveCombat`` — the registry only ever passes it through."""
+    """Stand-in for ``LiveCombat`` — the registry only ever passes it through."""
 
 
 def test_hooks_run_in_registration_order():

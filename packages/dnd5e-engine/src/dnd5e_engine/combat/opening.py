@@ -10,16 +10,16 @@ from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, roll_d2
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.activities.passive_stats import CombatantSenses, interpret_passive_stats
 from dnd5e_engine.activities.scale import feature_owners
-from dnd5e_engine.combat.aiming import _worn_armor
-from dnd5e_engine.combat.conjurations import _monster_senses, _printed_expertise
-from dnd5e_engine.combat.effects import _following_hp_max
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.resources import _legendary_action_uses_max, _legendary_resistance_max
+from dnd5e_engine.combat.aiming import armor_and_shield_worn
+from dnd5e_engine.combat.conjurations import monster_senses, printed_expertise
+from dnd5e_engine.combat.effects import following_hp_max
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.resources import legendary_action_uses_max, legendary_resistance_max
 from dnd5e_engine.combat.roster import (
-    _class_levels,
-    _find_combatant,
-    _granted_feature_slugs,
-    _update_combatant,
+    class_levels_of,
+    feature_slugs_of,
+    find_combatant,
+    update_combatant,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.character import (
@@ -53,7 +53,7 @@ def _pc_condition_immunities(pc: PartyMemberSpec) -> list[str]:
     the walk-speed bonus).
     """
     immunities = list(pc.condition_immunities)
-    classes = _class_levels(pc)
+    classes = class_levels_of(pc)
     if not (classes or pc.subclass_slug or pc.species_slug):
         return immunities
     loader = get_lib_loader()
@@ -88,7 +88,7 @@ def _pc_weapon_masteries(pc: PartyMemberSpec) -> list[str] | None:
     if pc.weapon_masteries is not None:
         return list(pc.weapon_masteries)
     loader = get_lib_loader()
-    classes = [(slug, loader.get_class(slug), level) for slug, level in _class_levels(pc).items()]
+    classes = [(slug, loader.get_class(slug), level) for slug, level in class_levels_of(pc).items()]
     if not classes or any(cls is None for _, cls, _ in classes):
         return None
     return sorted(
@@ -101,7 +101,7 @@ def _pc_weapon_masteries(pc: PartyMemberSpec) -> list[str] | None:
     )
 
 
-def _build_pc_combatants(
+def build_pc_combatants(
     party: list[PartyMemberSpec],
     combatants: list[Combatant],
     actor_zone: dict[str, str],
@@ -118,7 +118,7 @@ def _build_pc_combatants(
     ``None``.
     """
     for pc in party:
-        worn_armor, shield_equipped = _worn_armor(pc.equipment)
+        worn_armor, shield_equipped = armor_and_shield_worn(pc.equipment)
         combatants.append(
             Combatant(
                 entity_id=pc.entity_id,
@@ -202,7 +202,7 @@ def _build_pc_combatants(
             }
 
 
-def _build_foe_combatants(
+def build_foe_combatants(
     encounter: list[EncounterMemberSpec],
     combatants: list[Combatant],
     actor_zone: dict[str, str],
@@ -249,7 +249,7 @@ def _build_foe_combatants(
             monster = get_lib_loader().get_monster(foe.monster_template_slug)
             if monster is not None:
                 if senses is None:
-                    senses = _monster_senses(monster)
+                    senses = monster_senses(monster)
                 if not condition_immunities:
                     condition_immunities = list(monster.condition_immunities)
                 if not vulnerabilities:
@@ -274,7 +274,7 @@ def _build_foe_combatants(
                     "skill_proficiencies": [
                         k for k, v in monster.skills.model_dump().items() if v is not None
                     ],
-                    "skill_expertise": _printed_expertise(monster),
+                    "skill_expertise": printed_expertise(monster),
                     "trait_mechanics": [
                         a.mechanic for a in monster.special_abilities if a.mechanic is not None
                     ],
@@ -284,11 +284,11 @@ def _build_foe_combatants(
                     # ``Combatant`` default).
                     "spellcasting_ability": monster.spellcasting_ability,
                 }
-                legendary_actions_max = _legendary_action_uses_max(monster)
+                legendary_actions_max = legendary_action_uses_max(monster)
                 if legendary_actions_max:
                     template_kw["legendary_actions_max"] = legendary_actions_max
                     template_kw["legendary_actions_remaining"] = legendary_actions_max
-                legendary_resistances_max = _legendary_resistance_max(monster)
+                legendary_resistances_max = legendary_resistance_max(monster)
                 if legendary_resistances_max:
                     template_kw["legendary_resistances_max"] = legendary_resistances_max
                     template_kw["legendary_resistances_remaining"] = legendary_resistances_max
@@ -329,7 +329,7 @@ def _build_foe_combatants(
             xp_value_by_entity[foe.entity_id] = foe.xp_value
 
 
-def _resolve_topology(
+def resolve_topology(
     party: list[PartyMemberSpec],
     encounter: list[EncounterMemberSpec],
     grid_scene: GridScene,
@@ -354,14 +354,14 @@ def _resolve_topology(
     return grid
 
 
-def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffect]) -> None:
+def seed_active_effects(live: LiveCombat, active_effects: Sequence[ActiveEffect]) -> None:
     """Seed ``live`` from caller-supplied ActiveEffects, mutating ``live`` in
     place: append to active_effects, parse the concentration chain (and write
     the caster's concentration_effect_id), build conditions_by_effect, and
     project active_conditions + per-combatant Combatant.conditions.
     """
     for eff in active_effects:
-        with _following_hp_max(live, eff.target_id):
+        with following_hp_max(live, eff.target_id):
             live.active_effects.setdefault(eff.target_id, []).append(eff)
 
         # Concentration chain: parse caster_id from origin convention
@@ -381,9 +381,9 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
                     chain.append(identity)
                 # The caster's own field too, or a host doesn't see that they
                 # concentrate on it.
-                holder = _find_combatant(live, caster_id)
+                holder = find_combatant(live, caster_id)
                 if holder is not None and holder.concentration_effect_id is None:
-                    _update_combatant(live, caster_id, concentration_effect_id=eff.id)
+                    update_combatant(live, caster_id, concentration_effect_id=eff.id)
 
         # SRD §Condition Immunity — the same gate the runtime
         # ``EffectApplied`` fold and ``activities/effects.py`` apply: a status
@@ -394,7 +394,7 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
         # cannot suffer. The ActiveEffect itself is still seeded (its non-
         # condition riders stay live), exactly as the emit-path keeps the
         # ``EffectApplied`` and drops only the ``ConditionApplied``.
-        target_combatant = _find_combatant(live, eff.target_id)
+        target_combatant = find_combatant(live, eff.target_id)
         statuses = [
             s
             for s in sorted(eff.statuses)
@@ -436,16 +436,16 @@ def _seed_active_effects(live: _LiveCombat, active_effects: Sequence[ActiveEffec
             for status in statuses
             if (status, eff.id) not in existing_keys
         ]
-        _update_combatant(live, eff.target_id, conditions=[*target_combatant.conditions, *added])
+        update_combatant(live, eff.target_id, conditions=[*target_combatant.conditions, *added])
 
 
-def _seeded_incapacitated_ids(active_effects: Sequence[ActiveEffect]) -> frozenset[str]:
+def seeded_incapacitated_ids(active_effects: Sequence[ActiveEffect]) -> frozenset[str]:
     """Entity ids whose SEEDED ``active_effects`` (passed into ``start_combat``,
     before any ``Combatant`` exists) carry a status that is Incapacitated or
     implies it (Paralyzed / Petrified / Stunned / Unconscious — SRD 5.2
     ``CONDITION_IMPLIES``). Reuses the same implication chain
     ``is_condition_active`` walks for the live-combat Incapacitated read
-    (``_sneak_ally_adjacent_map`` et al.), applied here to the pre-seat
+    (``sneak_ally_adjacent_map`` et al.), applied here to the pre-seat
     effect statuses rather than ``Combatant.conditions``.
     """
     ids: set[str] = set()
@@ -455,7 +455,7 @@ def _seeded_incapacitated_ids(active_effects: Sequence[ActiveEffect]) -> frozens
     return frozenset(ids)
 
 
-def _resolve_initiative(
+def resolve_initiative(
     spec: PartyMemberSpec | EncounterMemberSpec,
     rng: random.Random,
     seeded_incapacitated: frozenset[str],
@@ -464,14 +464,14 @@ def _resolve_initiative(
     Dexterity check". ``spec.initiative`` being an explicit int always wins
     (zero RNG draws — the legacy / host-supplied path). ``None`` opts into an
     engine-rolled d20 + ``_initiative_modifier``. Surprise (and Incapacitated at roll
-    time — both SRD-cited on the spec fields / ``_seeded_incapacitated_ids``)
+    time — both SRD-cited on the spec fields / ``seeded_incapacitated_ids``)
     impose Disadvantage per SRD 5.2 Surprise / the Incapacitated glossary
     entry.
     """
     if spec.initiative is not None:
         return spec.initiative
     disadvantage = spec.is_surprised or spec.entity_id in seeded_incapacitated
-    features = _granted_feature_slugs(spec) if isinstance(spec, PartyMemberSpec) else set()
+    features = feature_slugs_of(spec) if isinstance(spec, PartyMemberSpec) else set()
     sources = AdvantageSources(
         advantage=("trait",) if features & _QUICK_TO_ACT else (),
         disadvantage=("condition:attacker",) if disadvantage else (),
@@ -480,7 +480,7 @@ def _resolve_initiative(
     return roll_d20_test(rng, modifier, sources, lucky=HALFLING_LUCK in features).total
 
 
-def _with_group_initiative(
+def with_group_initiative(
     encounter: list[EncounterMemberSpec],
     rng: random.Random,
     seeded_incapacitated: frozenset[str],
@@ -494,12 +494,12 @@ def _with_group_initiative(
     for member in encounter:
         slug = member.monster_template_slug
         if member.initiative is not None or slug is None:
-            initiative = _resolve_initiative(member, rng, seeded_incapacitated)
+            initiative = resolve_initiative(member, rng, seeded_incapacitated)
         else:
             hindered = member.is_surprised or member.entity_id in seeded_incapacitated
             group = (slug, member.side, _initiative_modifier(member), hindered)
             if group not in rolled:
-                rolled[group] = _resolve_initiative(member, rng, seeded_incapacitated)
+                rolled[group] = resolve_initiative(member, rng, seeded_incapacitated)
             initiative = rolled[group]
         seated.append(member.model_copy(update={"initiative": initiative}))
     return seated
@@ -517,7 +517,7 @@ def _initiative_modifier(spec: PartyMemberSpec | EncounterMemberSpec) -> int:
     and with SRD 5.2 Alert its Proficiency Bonus: "When you roll Initiative, you
     can add your Proficiency Bonus to the roll." An encounter member with a
     resolvable ``monster_template_slug`` and its Dexterity, or the ``10`` that
-    defers to it (``_build_foe_combatants``), adds what that stat block prints
+    defers to it (``build_foe_combatants``), adds what that stat block prints
     ("Initiative +12 (22)"); any other one its Dexterity modifier."""
     if isinstance(spec, PartyMemberSpec):
         alert = proficiency_bonus(spec.character_level) if _ALERT in spec.feats else 0

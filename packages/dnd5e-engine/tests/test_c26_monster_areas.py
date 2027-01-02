@@ -166,7 +166,7 @@ def test_an_each_enemy_area_spares_the_monsters_allies() -> None:
 
 def test_a_dying_enemy_still_answers_each_enemy_in_an_emanation() -> None:
     # Baleful Command's "each enemy" still names one at 0 Hit Points: the
-    # monster's own targets (``_select_monster_targets``) score the aim, but
+    # monster's own targets (``select_monster_targets``) score the aim, but
     # every living enemy the Emanation catches answers it, 0 HP included.
     handle, live = start(
         [
@@ -335,8 +335,8 @@ def test_a_multiattacks_area_part_is_aimed_from_where_its_walk_ends() -> None:
 def test_a_monster_spell_is_aimed_within_its_own_range() -> None:
     # A Sphere spell whose activity reads 150 ft but whose own range is Self:
     # the choice and the cast both read the spell's range, so neither aims it.
-    from dnd5e_engine.combat.monster_planning import _monster_aim, _monster_area
-    from dnd5e_engine.combat.targeting import _range_ft
+    from dnd5e_engine.combat.monster_planning import monster_aim, monster_area
+    from dnd5e_engine.combat.targeting import range_block_ft
 
     fireball = BundledAssetLoader().get_spell("fireball")
     assert fireball is not None
@@ -359,9 +359,9 @@ def test_a_monster_spell_is_aimed_within_its_own_range() -> None:
         encounter=[foe(monster_template_slug="mage", zone_id=cell_id(0, 0))],
     )
     mage = combatant(live, "mon:foe")
-    area = _monster_area(self_range.activities)
+    area = monster_area(self_range.activities)
     assert area is not None
-    assert _monster_aim(live, mage, *area, _range_ft(self_range.range)) is None
-    area = _monster_area(fireball.activities)
+    assert monster_aim(live, mage, *area, range_block_ft(self_range.range)) is None
+    area = monster_area(fireball.activities)
     assert area is not None
-    assert _monster_aim(live, mage, *area, _range_ft(fireball.range)) is not None
+    assert monster_aim(live, mage, *area, range_block_ft(fireball.range)) is not None

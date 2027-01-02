@@ -86,7 +86,7 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     # ``None`` for an informational check that states none. An ability code is the
     # DC to detach a Cloaker (SRD 5.2: 14, from its STR +3 and PB +3).
     dc = stated_dc(activity.check.dc, ctx, field="check.dc")
-    skill, ability = _resolve_skill_ability(activity)
+    skill, ability = resolve_skill_ability(activity)
     actor = ctx.targets[0] if ctx.targets and not ctx.caster_checks else ctx.caster
 
     modifier = _check_modifier(ctx, actor, skill=skill, ability=ability)
@@ -122,7 +122,7 @@ def resolve_check(activity: CheckActivity, ctx: ActivityResolutionContext) -> No
     apply_activity_effects(activity, ctx, actor, save_succeeded=None, cast_level=cast_level)
 
 
-def _resolve_skill_ability(activity: CheckActivity) -> tuple[str | None, Ability]:
+def resolve_skill_ability(activity: CheckActivity) -> tuple[str | None, Ability]:
     """The (skill, ability) the check is rolled with.
 
     ``check.associated[0]`` (when present) names the skill — a Foundry 3-letter

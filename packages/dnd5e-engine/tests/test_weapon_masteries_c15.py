@@ -511,7 +511,7 @@ def test_d_sap_mark_expires_at_the_sappers_own_next_turn_start_if_unused() -> No
 # dagger / sickle / light-hammer = nick; shortsword = vex (the non-Nick
 # off-hand control below).
 
-from dnd5e_engine.combat.roster import _effective_speed  # noqa: E402
+from dnd5e_engine.combat.roster import effective_speed  # noqa: E402
 from dnd5e_engine.events import AttackFailed, CombatantMoved, DamageApplied  # noqa: E402
 
 
@@ -586,7 +586,7 @@ def test_a_slow_hit_reduces_target_speed_by_10_and_clamps_movement() -> None:
             [_pc("char:hero", "Hero", cell(0, 0))],
             [_mon("mon:foe", "Foe", cell(0, 1))],
         )
-        base = _effective_speed(_combatant(live, "mon:foe"), live)
+        base = effective_speed(_combatant(live, "mon:foe"), live)
         await submit_player_intent(
             start.handle, actor_id="char:hero", intent=_attack("club", "mon:foe")
         )
@@ -594,7 +594,7 @@ def test_a_slow_hit_reduces_target_speed_by_10_and_clamps_movement() -> None:
 
     live, base = run_async(_run())
     foe = _combatant(live, "mon:foe")
-    assert _effective_speed(foe, live) == base - 10
+    assert effective_speed(foe, live) == base - 10
     assert foe.movement_remaining <= base - 10
     assert live.slow_marks == {"mon:foe": {"char:hero"}}
 
@@ -612,7 +612,7 @@ def test_a_slow_never_stacks_beyond_10_ft() -> None:
             ],
             [_mon("mon:foe", "Foe", cell(0, 1))],
         )
-        base = _effective_speed(_combatant(live, "mon:foe"), live)
+        base = effective_speed(_combatant(live, "mon:foe"), live)
         await submit_player_intent(
             start.handle, actor_id="char:hero1", intent=_attack("club", "mon:foe")
         )
@@ -626,7 +626,7 @@ def test_a_slow_never_stacks_beyond_10_ft() -> None:
 
     live, base = run_async(_run())
     assert live.slow_marks == {"mon:foe": {"char:hero1", "char:hero2"}}
-    assert _effective_speed(_combatant(live, "mon:foe"), live) == base - 10
+    assert effective_speed(_combatant(live, "mon:foe"), live) == base - 10
 
 
 def test_a_slow_expires_at_the_source_attackers_next_turn_start() -> None:
@@ -640,7 +640,7 @@ def test_a_slow_expires_at_the_source_attackers_next_turn_start() -> None:
             [_pc("char:hero", "Hero", cell(0, 0))],
             [_mon("mon:foe", "Foe", cell(0, 1))],
         )
-        base = _effective_speed(_combatant(live, "mon:foe"), live)
+        base = effective_speed(_combatant(live, "mon:foe"), live)
         await submit_player_intent(
             start.handle, actor_id="char:hero", intent=_attack("club", "mon:foe")
         )
@@ -649,7 +649,7 @@ def test_a_slow_expires_at_the_source_attackers_next_turn_start() -> None:
         )  # club is Light
         # mon:foe's turn (no template -> auto-pass); its TurnStarted budget
         # reset must project the slowed Speed.
-        foe_speed_on_its_turn = _effective_speed(_combatant(live, "mon:foe"), live)
+        foe_speed_on_its_turn = effective_speed(_combatant(live, "mon:foe"), live)
         foe_budget_on_its_turn = _combatant(live, "mon:foe").movement_remaining
         await advance_monster_turn(start.handle)
         # Round wrap -> char:hero's TurnStarted -> mark cleared.
@@ -660,7 +660,7 @@ def test_a_slow_expires_at_the_source_attackers_next_turn_start() -> None:
     assert foe_budget_on_its_turn == base - 10
     assert live.current_actor_id == "char:hero"
     assert live.slow_marks == {}
-    assert _effective_speed(_combatant(live, "mon:foe"), live) == base
+    assert effective_speed(_combatant(live, "mon:foe"), live) == base
 
 
 def test_a_slow_hit_dealing_zero_damage_does_not_proc() -> None:
@@ -1094,7 +1094,7 @@ def test_f3_heavy_plus_sap_disadvantage_trait_source_is_not_duplicated() -> None
 
 
 def test_f4_cleave_candidate_excludes_every_primary_target_not_just_the_first() -> None:
-    """F4 — ``_cleave_candidate`` must exclude EVERY primary target, not
+    """F4 — ``find_cleave_candidate`` must exclude EVERY primary target, not
     just ``targets[0]``. mon:a, mon:b and mon:c are ALL within 5 ft of the
     hero (reach) and of each other, and mon:a and mon:b are BOTH primary
     targets of this swing. The buggy version only excludes ``targets[0]``
@@ -1103,7 +1103,7 @@ def test_f4_cleave_candidate_excludes_every_primary_target_not_just_the_first() 
     already-directly-attacked creature offered up as its own cleave
     target. The fixed version excludes every ``targets`` id, so mon:c
     (the only bystander) is the only legal candidate."""
-    from dnd5e_engine.combat.targeting import _cleave_candidate
+    from dnd5e_engine.combat.targeting import find_cleave_candidate
 
     greataxe = _LOADER.get_weapon("greataxe")
     assert greataxe is not None
@@ -1121,7 +1121,7 @@ def test_f4_cleave_candidate_excludes_every_primary_target_not_just_the_first() 
         )
         hero = _combatant(live, "char:hero")
         targets = [_combatant(live, "mon:a"), _combatant(live, "mon:b")]
-        candidate = _cleave_candidate(live, hero, greataxe, targets)
+        candidate = find_cleave_candidate(live, hero, greataxe, targets)
         return candidate
 
     candidate = run_async(_run())

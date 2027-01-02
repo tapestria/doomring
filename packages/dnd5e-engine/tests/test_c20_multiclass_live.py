@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from dnd5e_engine import CharacterBuildSpec, CombatInstance, build_party_member, get_live
 from dnd5e_engine.activities.scale import build_scale_values
-from dnd5e_engine.combat.roster import _granted_feature_slugs
+from dnd5e_engine.combat.roster import feature_slugs_of
 from dnd5e_engine.events import HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
@@ -66,7 +66,7 @@ def test_a_fighter_1_wizard_4_has_no_extra_attack_or_action_surge() -> None:
     """Extra Attack (Fighter 5) and Action Surge (Fighter 2) are out of reach
     at Fighter 1; the Wizard's level-1 feature is in."""
     handle, live = start([pc(**FIGHTER_1_WIZARD_4)], seed=1)
-    slugs = _granted_feature_slugs(combatant(live))
+    slugs = feature_slugs_of(combatant(live))
     assert {"second-wind", "arcane-recovery"} <= slugs
     assert slugs.isdisjoint({"extra-attack", "action-surge"})
     assert get_live(handle).turn.attacks_remaining == 1

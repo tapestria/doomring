@@ -271,7 +271,7 @@ def test_partial_seed_spend_accumulates():
 
 
 def _first_consuming_activity_cost(item) -> int:
-    """Mirrors ``_activity_item_use_cost``'s positive-literal rule, iterating
+    """Mirrors ``activity_item_use_cost``'s positive-literal rule, iterating
     activities in declaration order — the expected "one invocation" cost when
     no ``activity_id`` is supplied."""
     for activity in item.activities:
@@ -629,7 +629,7 @@ def _load_wand_with_spell():
     """Unlike ``_load_wand`` (item only — the delegation seam this task
     builds is exactly the thing those pre-existing tests exercise as a
     no-op), the lib here also carries the referenced spell so
-    ``_build_cast_spell_book`` resolves the wand's ``CastActivity`` uuid."""
+    ``build_cast_spell_book`` resolves the wand's ``CastActivity`` uuid."""
     item = BundledAssetLoader().get_item(WAND_SLUG)
     assert item is not None
     spell = BundledAssetLoader().get_spell(WAND_SPELL_SLUG)
@@ -762,7 +762,7 @@ def test_item_cast_without_challenge_override_resolves():
     (staff-of-fire's Fireball) must inherit the user's spell save DC
     ``build_activity_context`` computed for the top-level ``use_item``
     context, not clear it to ``None`` — clearing it makes ``resolve_save``
-    (``activities/save.py:_resolve_dc``) raise ``ValueError`` because the
+    (``activities/save.py:resolve_dc``) raise ``ValueError`` because the
     item context carries no ``spellcasting_ability`` for the
     ``"spellcasting"`` DC calculation to fall back on.
 
@@ -808,7 +808,7 @@ def test_unselected_multi_cast_item_resolves_single_activity():
     """C2: a ``use_item`` intent with NO ``activity_id`` against an item
     carrying MULTIPLE alternative cast activities (wand-of-binding: Hold
     Monster cost 5, Hold Person cost 2) must resolve exactly the ONE
-    activity ``_item_charge_activity`` selects and charges for (Hold
+    activity ``item_charge_activity`` selects and charges for (Hold
     Monster, the first consuming activity) — never every activity on the
     item. Live proof of the pre-fix bug: BOTH Hold Monster and Hold Person
     used to emit ``SaveRolled`` while only Hold Monster's 5 charges were

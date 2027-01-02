@@ -38,24 +38,24 @@ from dnd5e_srd_data.schema.common import (
 
 from dnd5e_engine.spellcasting import cast_activities
 
+from .attack import attack_governing_ability as _attack_ability
 from .attack import (
-    _attack_bonus,
-    _passive_damage,
-    _passive_to_hit_expr,
-    _roll_base_weapon_damage,
-    _stat_block_damage_parts,
+    passive_damage,
+    passive_to_hit_expr,
+    roll_base_weapon_damage,
+    stat_block_damage_parts,
+    to_hit_bonus,
 )
-from .attack import _governing_ability as _attack_ability
 from .cast import delegate_cast
-from .check import _resolve_skill_ability
+from .check import resolve_skill_ability
 from .dice import RolledDice, roll_damage_part, roll_expr
 from .effects import passive_effect_to_active_effect
 from .formula import resolve_damage_block, rolled_formula, stated_dc
 from .heal import has_healing
-from .save import _governing_ability as _save_damage_ability
-from .save import _resolve_dc as _save_dc
-from .save import _resolve_save_ability
-from .save_primitive import _passive_save_bonus
+from .save import resolve_dc as _save_dc
+from .save import resolve_save_ability
+from .save import save_governing_ability as _save_damage_ability
+from .save_primitive import roll_passive_save_bonus
 
 if TYPE_CHECKING:
     from dnd5e_srd_data.schema.common import DamagePartBlock
@@ -140,13 +140,13 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
         damage = _evaluate_attack(activity, ctx, weapon)
     elif isinstance(activity, SaveActivity):
         _save_dc(activity, ctx)
-        _resolve_save_ability(activity)
+        resolve_save_ability(activity)
         for target in ctx.targets:
-            _passive_save_bonus(ctx, target)
+            roll_passive_save_bonus(ctx, target)
         damage = _roll_parts(activity.damage.parts, ctx, _save_damage_ability(activity, ctx))
     elif isinstance(activity, CheckActivity):
         stated_dc(activity.check.dc, ctx, field="check.dc")
-        _resolve_skill_ability(activity)
+        resolve_skill_ability(activity)
     _evaluate_effects(activity, ctx)
     return damage
 
@@ -155,14 +155,14 @@ def _evaluate_attack(
     activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
 ) -> int:
     ability = _attack_ability(activity, ctx, weapon)
-    _attack_bonus(activity, ctx, weapon, ability)
-    to_hit = _passive_to_hit_expr(activity, ctx, weapon)
+    to_hit_bonus(activity, ctx, weapon, ability)
+    to_hit = passive_to_hit_expr(activity, ctx, weapon)
     if to_hit:
         roll_expr(to_hit, ctx.rng)
-    damage = sum(rolled.total for _, rolled in _passive_damage(activity, ctx, weapon, ability))
+    damage = sum(rolled.total for _, rolled in passive_damage(activity, ctx, weapon, ability))
     if activity.damage.include_base and weapon is not None:
-        _roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
-    damage += _roll_parts(_stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
+        roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
+    damage += _roll_parts(stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
     if activity.damage.critical.bonus:
         rolled_formula(activity.damage.critical.bonus, ctx, ability=ability)
     return damage

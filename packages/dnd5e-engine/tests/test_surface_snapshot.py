@@ -11,7 +11,8 @@ snapshot again::
 
 It does not pin signatures, default values, the values of constants, or any other part of
 a field's type: ``int`` may become ``str`` unseen. Of a private class that a module exports
-under a public name it pins that name alone: what the class holds stays private.
+under a public name, and of the state of a running fight, it pins that name alone: what
+they hold stays private.
 
 ``snapshots/host_imports.json`` is written by hand, from the source of two hosts: the
 names each one imports, the paths one patches by text, and the names it still imports
@@ -37,6 +38,7 @@ from pydantic import BaseModel
 
 import dnd5e_engine
 from dnd5e_engine import IntentRejectedError, events
+from dnd5e_engine.testing import LiveCombat
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 SURFACE = SNAPSHOTS / "surface.json"
@@ -187,7 +189,9 @@ def surface() -> dict:
         if not isinstance(value, type):
             if values := _literal_values(value):
                 literals[name] = sorted(values)
-        elif value.__module__.startswith("dnd5e_engine") and not value.__name__.startswith("_"):
+        elif value.__module__.startswith("dnd5e_engine") and not (
+            value.__name__.startswith("_") or value is LiveCombat
+        ):
             if issubclass(value, Enum):
                 literals[name] = {m.name: m.value for m in value}
             if found := _fields(value):

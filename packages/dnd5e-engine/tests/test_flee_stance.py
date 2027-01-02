@@ -1,4 +1,4 @@
-"""C24 — the flee stance on a grid (``_apply_monster_flee_stance``): an
+"""C24 — the flee stance on a grid (``apply_monster_flee_stance``): an
 Incapacitated monster takes none, and a fleeing monster an
 opportunity attack kills stops where it stood. Monster flee is
 DM-adjudicated AI, not SRD text; SRD 5.2 Incapacitated: "You can't take any
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import ActiveEffect, advance_monster_turn, start_combat
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import ActorMoved, AttackRolled, HealingApplied, IntentSubmitted
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
@@ -110,7 +110,7 @@ def test_a_fleeing_monster_killed_by_an_opportunity_attack_stops_and_passes() ->
     assert _goblin_moves(live) == []
     assert live.actor_zone["mon:goblin"] == cell_id(1, 0)
     assert _goblin_intents(live) == ["pass"]
-    assert _current_actor(live).entity_id == "char:hero"
+    assert current_actor(live).entity_id == "char:hero"
 
 
 @pytest.mark.parametrize(("hp", "flees"), [(5, False), (4, True)])

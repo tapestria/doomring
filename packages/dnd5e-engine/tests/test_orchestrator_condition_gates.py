@@ -503,9 +503,9 @@ class _FixedRng:
 
 def test_condition_removed_keeps_a_condition_another_live_effect_still_imposes() -> None:
     # Two effects impose "restrained"; one is dropped (EffectExpired +
-    # ConditionRemoved, the ``_drop_concentration`` order). The condition must
+    # ConditionRemoved, the ``drop_concentration`` order). The condition must
     # survive on the still-imposing effect — same multi-source stacking guard
-    # ``_emit_apply_effect_expired`` already honours.
+    # ``emit_apply_effect_expired`` already honours.
     from dnd5e_engine.events import EffectExpired
     from dnd5e_engine.testing import emit
 

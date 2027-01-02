@@ -18,7 +18,7 @@ from dnd5e_engine import (
     cell_id,
     start_combat,
 )
-from dnd5e_engine.combat.monster_planning import _synthesize_attack_from_legacy_fields
+from dnd5e_engine.combat.monster_planning import synthesize_attack_from_legacy_fields
 from dnd5e_engine.events import AttackRolled, DamageApplied, IntentSubmitted
 from dnd5e_engine.testing import registry
 
@@ -111,8 +111,8 @@ def test_synthesize_helper_parses_bonus() -> None:
         damage_dice="2d8+3",
         damage_type="cold",
     )
-    act = _synthesize_attack_from_legacy_fields(c)
+    act = synthesize_attack_from_legacy_fields(c)
     assert act is not None
     part = act.damage.parts[0]
     assert (part.number, part.denomination, part.bonus, part.types) == (2, 8, "+3", ["cold"])
-    assert _synthesize_attack_from_legacy_fields(c.model_copy(update={"damage_dice": ""})) is None
+    assert synthesize_attack_from_legacy_fields(c.model_copy(update={"damage_dice": ""})) is None

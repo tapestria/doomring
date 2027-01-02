@@ -25,27 +25,30 @@ from typing import Any, Protocol
 
 from dnd5e_engine import orchestrator
 from dnd5e_engine.combat.conjurations import _apply_transform, _end_transform
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload
+from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import (
-    _drop_concentration,
-    _leave_roster,
-    _record_effect_lifecycle_links,
+    drop_concentration,
+    leave_roster,
+    record_effect_lifecycle_links,
 )
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import PlayerIntent, ReactionTrigger
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.monster_acts import _run_monster_turn_start
+
+# The type of a running combat, for annotations. Its fields are the engine's own and change
+# without notice: ``private_state`` names the facts that stay.
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.monster_acts import run_monster_turn_start
 from dnd5e_engine.combat.movement import (
     _fire_opportunity_attacks_on_step,
     _opportunity_attackers,
-    _path_total_distance,
     _plan_flee_route,
     _walk_must_stop,
+    path_total_distance,
 )
-from dnd5e_engine.combat.reactions import _pop_pending_reaction, _register_pending_reaction
-from dnd5e_engine.combat.resources import _feature_activity_cost
-from dnd5e_engine.combat.saves import _sync_legendary_resistance
-from dnd5e_engine.combat.turn import _end_action
+from dnd5e_engine.combat.reactions import _pop_pending_reaction, register_pending_reaction
+from dnd5e_engine.combat.resources import feature_activity_cost
+from dnd5e_engine.combat.saves import sync_legendary_resistance
+from dnd5e_engine.combat.turn import end_action
 from dnd5e_engine.events import EffectApplied
 from dnd5e_engine.orchestrator import _REGISTRY, CombatHandle, _reset_registry_for_tests
 from dnd5e_engine.outcome import KnockOutRecord
@@ -84,35 +87,29 @@ __all__ = [
     "walk_must_stop",
 ]
 
-#: The type of a running combat, for annotations. Its fields are the engine's own and change
-#: without notice: ``private_state`` names the facts that stay.
-LiveCombat = _LiveCombat
-
 # Test-support: live-combat registry handle and lifecycle reset.
 registry = _REGISTRY
 reset_registry = _reset_registry_for_tests
 
 # Test-support: event-emission and sidecar-hydration helpers used by boundary
 # and end-to-end tests to drive the same code paths the per-effect handlers take.
-emit = _emit
+emit = emit_event
 
 
-# One step of a fight that no intent takes alone, for a test of that step.
+# One step of a fight that no intent takes alone, for a test of that step. What is imported
+# above under its own name is such a step too.
 
 # Turns and the initiative order.
-run_monster_turn_start = _run_monster_turn_start
-leave_roster = _leave_roster
 
 
 def end_turn(live: LiveCombat, actor_id: str, intent: PlayerIntent | None = None) -> None:
     """End ``actor_id``'s turn and open the next creature's, also when ``actor_id`` has left
     the fight during it. ``intent`` is what it did last, ``pass`` without one: after any
     other, an Action Surge not yet used keeps the turn open."""
-    _end_action(live, actor_id, intent or PlayerIntent(intent_type="pass"))
+    end_action(live, actor_id, intent or PlayerIntent(intent_type="pass"))
 
 
 # Effects and Concentration.
-drop_concentration = _drop_concentration
 
 
 def apply_cast_effects(
@@ -121,7 +118,7 @@ def apply_cast_effects(
     """Record ``effects`` as what one casting of ``caster`` applied."""
     before = len(live.event_log)
     live.event_log.extend(EffectApplied(effect=effect) for effect in effects)
-    _record_effect_lifecycle_links(live, caster, before)
+    record_effect_lifecycle_links(live, caster, before)
 
 
 # Changes of shape.
@@ -132,22 +129,18 @@ end_transform = _end_transform
 opportunity_attackers = _opportunity_attackers
 fire_opportunity_attacks_on_step = _fire_opportunity_attacks_on_step
 walk_must_stop = _walk_must_stop
-path_total_distance = _path_total_distance
 plan_flee_route = _plan_flee_route
 
 # Readied reactions.
-register_pending_reaction = _register_pending_reaction
 pop_pending_reaction = _pop_pending_reaction
 
-# What is spent.
-sync_legendary_resistance = _sync_legendary_resistance
-feature_activity_cost = _feature_activity_cost
+# What the resolvers are told.
 
 
 def build_hydration_payload(live: LiveCombat, caster: Combatant | None = None) -> dict[str, Any]:
     """What the resolvers are told about every creature. ``caster`` changes nothing any more
     and goes with the next breaking release."""
-    return _build_hydration_payload(live)
+    return hydration_payload(live)
 
 
 @contextmanager
@@ -200,7 +193,7 @@ def patch_ended_combats_kept(monkeypatch: _Patcher, kept: int) -> None:
 
 def patch_strikes_simultaneously(monkeypatch: _Patcher, rule: Callable[..., bool]) -> None:
     """Replace the test of whether a casting's darts all strike at once."""
-    _patch_the_fight(monkeypatch, "_strikes_simultaneously", rule)
+    _patch_the_fight(monkeypatch, "strikes_simultaneously", rule)
 
 
 def patch_resolve_activity(monkeypatch: _Patcher, resolve: Callable[..., Any]) -> None:

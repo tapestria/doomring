@@ -5,7 +5,7 @@ from __future__ import annotations
 from dnd5e_srd_data.schema.spell import Spell
 
 from dnd5e_engine.combat.intents import PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -20,7 +20,7 @@ from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.spellcasting import follows_a_hit
 
 
-def _current_turn_events(live: _LiveCombat, actor_id: str) -> list[CombatEvent]:
+def current_turn_events(live: LiveCombat, actor_id: str) -> list[CombatEvent]:
     """The events since ``actor_id``'s most recent ``TurnStarted`` — from a
     ``turn_end`` hook, the turn now ending. Empty before its first turn."""
     for i in range(len(live.event_log) - 1, -1, -1):
@@ -30,8 +30,8 @@ def _current_turn_events(live: _LiveCombat, actor_id: str) -> list[CombatEvent]:
     return []
 
 
-def _effect_applied_during_current_turn(
-    live: _LiveCombat, actor_id: str, identity: tuple[str, str, str]
+def effect_applied_during_current_turn(
+    live: LiveCombat, actor_id: str, identity: tuple[str, str, str]
 ) -> bool:
     """Was ``identity`` applied during the turn of ``actor_id`` that is ending?
 
@@ -50,11 +50,11 @@ def _effect_applied_during_current_turn(
         and ev.effect.target_id == target_id
         and ev.effect.id == effect_id
         and ev.effect.origin == origin
-        for ev in _current_turn_events(live, actor_id)
+        for ev in current_turn_events(live, actor_id)
     )
 
 
-def _last_hits(live: _LiveCombat, actor_id: str) -> list[AttackRolled]:
+def last_hits(live: LiveCombat, actor_id: str) -> list[AttackRolled]:
     """The hits of the last attack ``actor_id`` made this turn, a Cleave's second one too."""
     rolled: list[AttackRolled] = []
     for event in reversed(live.event_log):
@@ -65,7 +65,7 @@ def _last_hits(live: _LiveCombat, actor_id: str) -> list[AttackRolled]:
     return [event for event in rolled if event.is_hit]
 
 
-def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
+def goes_with(spell: Spell, hit: AttackRolled) -> bool:
     """Whether ``hit`` is one that ``spell`` follows (``spellcasting.follows_a_hit``)."""
     if hit.weapon_id is None:
         return False
@@ -74,16 +74,16 @@ def _goes_with(spell: Spell, hit: AttackRolled) -> bool:
     return not (ranged and follows_a_hit(spell) == "melee")
 
 
-def _hit_followed(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, spell: Spell | None
+def hit_followed(
+    live: LiveCombat, actor_id: str, intent: PlayerIntent, spell: Spell | None
 ) -> AttackRolled | None:
     """The hit whose damage ``spell`` adds to, for one such as Divine Smite."""
     if spell is None or follows_a_hit(spell) is None:
         return None
-    return next((h for h in _last_hits(live, actor_id) if h.target_id == intent.target_id), None)
+    return next((h for h in last_hits(live, actor_id) if h.target_id == intent.target_id), None)
 
 
-def _die_floor_of(live: _LiveCombat, hit: AttackRolled | None) -> int | None:
+def die_floor_of(live: LiveCombat, hit: AttackRolled | None) -> int | None:
     """The least that a damage die of ``hit`` counts, as its damage tells. SRD 5.2 Divine Smite
     is "damage from the attack", so what lifts the dice of the one lifts those of the other."""
     if hit is None:
@@ -99,7 +99,7 @@ def _die_floor_of(live: _LiveCombat, hit: AttackRolled | None) -> int | None:
     return max((group.minimum for group in dealt.roll.dice), default=None)
 
 
-def _moved_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+def moved_this_turn(live: LiveCombat, actor_id: str) -> bool:
     """Whether the creature has walked or teleported since the turn started.
     Standing up is no move, and nor is being pushed."""
     for event in reversed(live.event_log):
@@ -112,7 +112,7 @@ def _moved_this_turn(live: _LiveCombat, actor_id: str) -> bool:
     return False
 
 
-def _attacked_this_turn(live: _LiveCombat, actor_id: str) -> bool:
+def attacked_this_turn(live: LiveCombat, actor_id: str) -> bool:
     for event in reversed(live.event_log):
         if isinstance(event, TurnStarted):
             break

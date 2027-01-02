@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import ActiveEffect, CombatHandle, IntentRejectedError
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     ConditionApplied,
@@ -169,7 +169,7 @@ def test_escaping_a_grapple_with_an_action_left_gives_the_movement_back() -> Non
     act(handle, "char:brute", intent_type="grapple", target_id=_HERO)
     assert "grappled" in {c.condition for c in combatant(live).conditions}
     assert _movement(live) == 0
-    _update_combatant(live, _HERO, strength=30)  # the escape check now succeeds
+    update_combatant(live, _HERO, strength=30)  # the escape check now succeeds
     act(handle, _HERO, intent_type="use_feature", feature_id="action-surge")
     act(handle, _HERO, intent_type="escape_grapple")
     assert combatant(live).conditions == []

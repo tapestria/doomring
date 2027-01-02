@@ -8,21 +8,21 @@ from typing import Any, Final, Literal
 from dnd5e_srd_data.schema.item import ArmorCategory
 
 from dnd5e_engine.activities.actor_stats import check_modifier
-from dnd5e_engine.combat.economy import _action_payment, _extra_action_funds
-from dnd5e_engine.combat.effects import _drop_concentration, _emit_condition_applied, _emit_expiry
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.economy import action_payment, extra_action_funds
+from dnd5e_engine.combat.effects import drop_concentration, emit_condition_applied, emit_expiry
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import IntentRejectedError, PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.names import _CUNNING_ACTION, _MONKS_FOCUS, _PATIENT_DEFENSE_FREE
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.names import CUNNING_ACTION, MONKS_FOCUS, PATIENT_DEFENSE_FREE
 from dnd5e_engine.combat.roster import (
-    _dashed_movement,
-    _effective_speed,
-    _find_combatant,
-    _granted_feature_slugs,
-    _update_combatant,
+    dashed_movement,
+    effective_speed,
+    feature_slugs_of,
+    find_combatant,
+    update_combatant,
 )
-from dnd5e_engine.combat.saves import _roll_skill_check
-from dnd5e_engine.combat.targeting import _allied_ids, _combatant_can_see, _range_ft
+from dnd5e_engine.combat.saves import roll_skill_check
+from dnd5e_engine.combat.targeting import allied_ids, combatant_can_see, range_block_ft
 from dnd5e_engine.events import (
     CastFailed,
     CastFailedReason,
@@ -50,8 +50,8 @@ def _require_bonus_action_form(
     can take the Disengage action as a Bonus Action" and "You can take the Dash
     action as a Bonus Action", each without a Focus Point."""
     actor_id = current.entity_id
-    granted = _granted_feature_slugs(current)
-    if _CUNNING_ACTION not in granted and (action == "Hide" or _MONKS_FOCUS not in granted):
+    granted = feature_slugs_of(current)
+    if CUNNING_ACTION not in granted and (action == "Hide" or MONKS_FOCUS not in granted):
         without = "Cunning Action" if action == "Hide" else "Cunning Action or Monk's Focus"
         raise IntentRejectedError(
             "no_action_economy",
@@ -65,14 +65,14 @@ def _require_bonus_action_form(
 
 
 # Cunning Action's activities (Foundry ids) -> the action each takes.
-_CUNNING_ACTION_ACTIVITIES: Final[Mapping[str, Literal["dash", "disengage", "hide"]]] = {
+CUNNING_ACTION_ACTIVITIES: Final[Mapping[str, Literal["dash", "disengage", "hide"]]] = {
     "NtS3iThuWWwm8O62": "dash",
     "AeCciDTvw3kS583a": "disengage",
     "NiI5qEhg9TepZxMh": "hide",
 }
 
 
-def _cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIntent | None:
+def cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIntent | None:
     """A ``use_feature`` of a granted Cunning Action's Dash, Disengage or Hide
     activity, as the ``dash`` / ``disengage`` / ``hide`` intent with
     ``use_bonus_action``: the same handlers, gates and events as those intents,
@@ -82,13 +82,13 @@ def _cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIn
     too."""
     if intent.intent_type != "use_feature":
         return None
-    if intent.feature_id == _CUNNING_ACTION:
-        action = _CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
-    elif (intent.feature_id, intent.activity_id) == _PATIENT_DEFENSE_FREE:
+    if intent.feature_id == CUNNING_ACTION:
+        action = CUNNING_ACTION_ACTIVITIES.get(intent.activity_id or "")
+    elif (intent.feature_id, intent.activity_id) == PATIENT_DEFENSE_FREE:
         action = "disengage"
     else:
         return None
-    if action is None or intent.feature_id not in _granted_feature_slugs(current):
+    if action is None or intent.feature_id not in feature_slugs_of(current):
         return None
     return intent.model_copy(
         update={
@@ -100,18 +100,18 @@ def _cunning_action_intent(current: Combatant, intent: PlayerIntent) -> PlayerIn
     )
 
 
-def _disengage_as_bonus_action(live: _LiveCombat, current: Combatant) -> None:
+def _disengage_as_bonus_action(live: LiveCombat, current: Combatant) -> None:
     """Cunning Action's Disengage: the Bonus Action instead of the Action, with
     the same effect — movement provokes no Opportunity Attacks for the rest of
     the turn."""
     _require_bonus_action_form(current, "Disengage")
-    _update_combatant(
+    update_combatant(
         live, current.entity_id, bonus_action_available=False, disengaging_this_turn=True
     )
-    _emit(live, IntentSubmitted(actor_id=current.entity_id, intent_type="disengage"))
+    emit_event(live, IntentSubmitted(actor_id=current.entity_id, intent_type="disengage"))
 
 
-def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def handle_dash(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """SRD §Combat — Dash: double the actor's movement budget for this turn.
 
     Adds ``base_speed`` to ``movement_remaining`` and consumes either the
@@ -130,7 +130,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     if intent.use_bonus_action:
         _require_bonus_action_form(current, "Dash")
         budget_consumed = "bonus_action"
-    elif not (current.action_available or _extra_action_funds(current, "dash")):
+    elif not (current.action_available or extra_action_funds(current, "dash")):
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={actor_id!r} has no Action remaining for Dash",
@@ -139,16 +139,16 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
         budget_consumed = "action"
 
     # SRD 5.2 Dash adds the creature's (current) Speed; a Speed of 0 "can't increase".
-    new_movement = _dashed_movement(live, current)
+    new_movement = dashed_movement(live, current)
     payment: dict[str, Any] = (
         {"bonus_action_available": False}
         if budget_consumed == "bonus_action"
-        else _action_payment(current, "dash")
+        else action_payment(current, "dash")
     )
-    _update_combatant(live, actor_id, **payment, movement_remaining=new_movement)
+    update_combatant(live, actor_id, **payment, movement_remaining=new_movement)
     live.dashes_this_turn += 1
-    _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="dash"))
-    _emit(
+    emit_event(live, IntentSubmitted(actor_id=actor_id, intent_type="dash"))
+    emit_event(
         live,
         DashTaken(
             actor_id=actor_id,
@@ -158,7 +158,7 @@ def _handle_dash(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     )
 
 
-def _handle_shield(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def handle_shield(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """SRD 5.2 Armor: a Shield takes the Utilize action to don or doff. The actor
     keeps the turn. ``PlayerIntent.defenses`` holds what the change makes of the sheet."""
     actor_id, slug, defenses = current.entity_id, intent.item_id or "", intent.defenses
@@ -174,7 +174,7 @@ def _handle_shield(live: _LiveCombat, current: Combatant, intent: PlayerIntent) 
         raise IntentRejectedError(
             "shield_unavailable", f"actor_id={actor_id!r} can't {intent.intent_type} {slug!r}"
         )
-    payment = _action_payment(current, intent.intent_type)
+    payment = action_payment(current, intent.intent_type)
     if not payment:
         raise IntentRejectedError(
             "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for a Shield"
@@ -182,7 +182,7 @@ def _handle_shield(live: _LiveCombat, current: Combatant, intent: PlayerIntent) 
     equipment = [*current.equipment, slug] if dons else list(current.equipment)
     if not dons:
         equipment.remove(slug)
-    _update_combatant(
+    update_combatant(
         live,
         actor_id,
         **payment,
@@ -192,27 +192,29 @@ def _handle_shield(live: _LiveCombat, current: Combatant, intent: PlayerIntent) 
         ac_on_top=defenses.ac_on_top,
         base_speed=defenses.base_speed,
     )
-    _emit(live, IntentSubmitted(actor_id=actor_id, intent_type=intent.intent_type, item_id=slug))
+    emit_event(
+        live, IntentSubmitted(actor_id=actor_id, intent_type=intent.intent_type, item_id=slug)
+    )
 
 
-def _handle_drop_concentration(live: _LiveCombat, current: Combatant) -> None:
+def handle_drop_concentration(live: LiveCombat, current: Combatant) -> None:
     """SRD 5.2 §Concentration — "The creator can end Concentration at any
     time (no action required)." (Foundry actor.mjs:1065-1108
     ``endConcentration``: callable at any time, no action-economy gate.)
 
     Emits ``IntentSubmitted`` then cascades the drop via
-    ``_drop_concentration``. Touches NO Action / Bonus Action / Reaction /
+    ``drop_concentration``. Touches NO Action / Bonus Action / Reaction /
     movement budget and keeps the actor on turn. Idempotent: a caster with
     no active concentration gets only the ``IntentSubmitted`` marker.
     """
-    _emit(
+    emit_event(
         live,
         IntentSubmitted(actor_id=current.entity_id, intent_type="drop_concentration"),
     )
-    _drop_concentration(live, current.entity_id)
+    drop_concentration(live, current.entity_id)
 
 
-def _walled_off_from_enemies(live: _LiveCombat, entity_id: str) -> bool:
+def _walled_off_from_enemies(live: LiveCombat, entity_id: str) -> bool:
     """A wall or other solid thing stands between ``entity_id`` and every
     living enemy: Total Cover from each (SRD 5.2 §Point of Origin: "To block a
     line, an obstruction must provide Total Cover"). False with no enemy left
@@ -220,7 +222,7 @@ def _walled_off_from_enemies(live: _LiveCombat, entity_id: str) -> bool:
     cell = live.actor_zone.get(entity_id)
     if cell is None:
         return False
-    allies = _allied_ids(live, entity_id)
+    allies = allied_ids(live, entity_id)
     enemy_cells = [
         zone
         for c in live.initiative
@@ -233,7 +235,7 @@ def _walled_off_from_enemies(live: _LiveCombat, entity_id: str) -> bool:
     )
 
 
-def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def handle_hide(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """SRD 5.2 §Actions in Combat — Hide.
 
     *"You must succeed on a DC 15 Dexterity (Stealth) check while you're
@@ -252,7 +254,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     "An area of darkness is Heavily Obscured."), or a wall must stand between
     the hider and every enemy (``_walled_off_from_enemies``). The
     "out of any enemy's line of sight" conjunct then scans every living,
-    non-Incapacitated hostile via ``_combatant_can_see`` — but ONLY when
+    non-Incapacitated hostile via ``combatant_can_see`` — but ONLY when
     the hider's cell cover is not already Three-Quarters/Total, since
     per-cell cover is omnidirectional and already breaks every enemy's
     line of sight (SRD 5.2 §Cover). A failed gate raises
@@ -260,7 +262,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     stream perturbation on rejection).
 
     The Stealth check carries the hider's Poisoned / Frightened
-    Disadvantage (``_condition_check_sources``).
+    Disadvantage (``condition_check_sources``).
 
     On success (unless the hider is immune to Invisible): emits
     ``ConditionApplied(condition="invisible")`` (the C12
@@ -289,7 +291,7 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     actor_id = current.entity_id
     if intent.use_bonus_action:
         _require_bonus_action_form(current, "Hide")
-    elif live.hide_takes_action and not _action_payment(current, "hide"):
+    elif live.hide_takes_action and not action_payment(current, "hide"):
         raise IntentRejectedError(
             "no_action_economy", f"actor_id={actor_id!r} has no Action remaining for Hide"
         )
@@ -319,13 +321,13 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # hider's cell already breaks every enemy's line; the conjunct bites only
     # for a hider relying on obscurement/darkness alone.
     if cover not in ("three_quarters", "total"):
-        hider_side = _allied_ids(live, actor_id)
+        hider_side = allied_ids(live, actor_id)
         for hostile in live.initiative:
             if hostile.entity_id in hider_side or not hostile.is_alive:
                 continue
             if conditions_block_actions(active_condition_names(hostile.conditions)):
                 continue
-            if _combatant_can_see(live, hostile, current):
+            if combatant_can_see(live, hostile, current):
                 raise IntentRejectedError(
                     "target_invalid",
                     f"actor_id={actor_id!r} is within line of sight of {hostile.entity_id!r}: "
@@ -335,24 +337,24 @@ def _handle_hide(live: _LiveCombat, current: Combatant, intent: PlayerIntent) ->
     # F3 — this attempt has cleared the cover gate and is now committed to
     # rolling; record it BEFORE the roll so a same-turn retry (success or
     # failure) is rejected regardless of this attempt's outcome.
-    _update_combatant(live, actor_id, hide_attempted_this_turn=True)
+    update_combatant(live, actor_id, hide_attempted_this_turn=True)
     if intent.use_bonus_action:
-        _update_combatant(live, actor_id, bonus_action_available=False)
+        update_combatant(live, actor_id, bonus_action_available=False)
     elif live.hide_takes_action:
-        _update_combatant(live, actor_id, **_action_payment(current, "hide"))
+        update_combatant(live, actor_id, **action_payment(current, "hide"))
 
-    _emit(
+    emit_event(
         live,
         IntentSubmitted(actor_id=actor_id, intent_type="hide"),
     )
 
     stealth = check_modifier(current, "dex", "stealth").total
-    succeeded = _roll_skill_check(live, current, "dex", "stealth", stealth, dc=15)
-    if succeeded and _emit_condition_applied(live, current, "invisible"):
+    succeeded = roll_skill_check(live, current, "dex", "stealth", stealth, dc=15)
+    if succeeded and emit_condition_applied(live, current, "invisible"):
         live.hidden_entities.add(actor_id)
 
 
-def _handle_stand_up(live: _LiveCombat, current: Combatant) -> None:
+def handle_stand_up(live: LiveCombat, current: Combatant) -> None:
     """SRD 5.2 Prone, "Restricted Movement": *"you can spend an amount of
     movement equal to half your Speed (round down) to right yourself and
     thereby end the condition. If your Speed is 0, you can't right
@@ -360,14 +362,14 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant) -> None:
 
     Touches NO Action/Bonus Action budget (turn-KEEPING, like Hide/Dash) —
     only movement. Gates, in order: the actor must be Prone
-    (``IntentRejectedError("target_invalid")``, mirrors ``_named_escape``'s
+    (``IntentRejectedError("target_invalid")``, mirrors ``named_escape``'s
     "nothing to do this from" shape); effective Speed must be nonzero
     (``"speed_zero"``); the remaining movement budget must cover half Speed,
     rounded down (``"insufficient_movement"``). Every
     rejection draws no dice and leaves the Prone condition (and movement
     budget) untouched. On success, decrements ``movement_remaining`` by the
     cost and emits ``IntentSubmitted``, then ``ConditionRemoved(prone)``
-    through ``_emit`` — a plain fold, since Prone (unlike Grappled) carries no
+    through ``emit_event`` — a plain fold, since Prone (unlike Grappled) carries no
     stored ``save_dc``."""
     actor_id = current.entity_id
     if not any(ac.condition == "prone" for ac in current.conditions):
@@ -375,7 +377,7 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant) -> None:
             "target_invalid",
             f"actor_id={actor_id!r} is not Prone; nothing to stand up from",
         )
-    speed = _effective_speed(current, live)
+    speed = effective_speed(current, live)
     if speed == 0:
         raise IntentRejectedError(
             "speed_zero",
@@ -388,12 +390,12 @@ def _handle_stand_up(live: _LiveCombat, current: Combatant) -> None:
             f"actor_id={actor_id!r} has {current.movement_remaining} ft remaining, "
             f"needs {cost} ft (half Speed) to stand up",
         )
-    _update_combatant(live, actor_id, movement_remaining=current.movement_remaining - cost)
-    _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="stand_up"))
-    _emit(live, ConditionRemoved(target_id=actor_id, condition="prone"))
+    update_combatant(live, actor_id, movement_remaining=current.movement_remaining - cost)
+    emit_event(live, IntentSubmitted(actor_id=actor_id, intent_type="stand_up"))
+    emit_event(live, ConditionRemoved(target_id=actor_id, condition="prone"))
 
 
-def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def handle_disengage(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """SRD §Actions in Combat, Disengage — *"Your movement doesn't provoke
     Opportunity Attacks for the rest of the turn."*
 
@@ -411,14 +413,14 @@ def _handle_disengage(live: _LiveCombat, current: Combatant, intent: PlayerInten
         _disengage_as_bonus_action(live, current)
         return
     actor_id = current.entity_id
-    payment = _action_payment(current, "disengage")
+    payment = action_payment(current, "disengage")
     if not payment:
         raise IntentRejectedError(
             "no_action_economy",
             f"actor_id={actor_id!r} has no Action remaining for Disengage",
         )
-    _update_combatant(live, actor_id, **payment, disengaging_this_turn=True)
-    _emit(live, IntentSubmitted(actor_id=actor_id, intent_type="disengage"))
+    update_combatant(live, actor_id, **payment, disengaging_this_turn=True)
+    emit_event(live, IntentSubmitted(actor_id=actor_id, intent_type="disengage"))
 
 
 # The move_mark seam must align with the effect the typed cast emits. The typed
@@ -432,7 +434,7 @@ _MOVE_MARK_EFFECT_ID = "effect:hunter's_mark"
 _MOVE_MARK_SPELL_SLUG = "hunters-mark"
 
 
-async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: PlayerIntent) -> None:
+async def handle_move_mark(live: LiveCombat, caster: Combatant, intent: PlayerIntent) -> None:
     """Retarget the caster's live Hunter's Mark to a new combatant.
 
     SRD §Hunter's Mark — bonus action affordance triggered when the
@@ -448,7 +450,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     """
 
     def refuse(reason: CastFailedReason) -> None:
-        _emit(
+        emit_event(
             live,
             CastFailed(actor_id=caster.entity_id, spell_id=_MOVE_MARK_EFFECT_NAME, reason=reason),
         )
@@ -462,7 +464,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     old_mark_entries = [entry for entry in chain if entry[1] == _MOVE_MARK_EFFECT_ID]
     old_targets = {target_id for target_id, _eid, _origin in old_mark_entries}
     new_target_id = intent.target_id
-    new_target = _find_combatant(live, new_target_id or "")
+    new_target = find_combatant(live, new_target_id or "")
     if (
         not old_targets
         or new_target_id is None
@@ -484,9 +486,9 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
     # (self/touch/special are not a metric distance). A missing
     # spell or non-feet range disables the gate exactly as the old
     # ``.get("range_ft")`` None did. Mirrors the casting-time/range gating
-    # pattern in _resolve_player_intent.
+    # pattern in resolve_player_intent.
     move_mark_spell = get_lib_loader().get_spell(_MOVE_MARK_SPELL_SLUG)
-    range_ft = _range_ft(move_mark_spell.range) if move_mark_spell is not None else None
+    range_ft = range_block_ft(move_mark_spell.range) if move_mark_spell is not None else None
     if range_ft is not None:
         caster_zone = live.actor_zone.get(caster.entity_id)
         target_zone = live.actor_zone.get(new_target_id)
@@ -499,9 +501,9 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
             return
 
     # Consume the bonus action.
-    _update_combatant(live, caster.entity_id, bonus_action_available=False)
+    update_combatant(live, caster.entity_id, bonus_action_available=False)
 
-    _emit(
+    emit_event(
         live,
         IntentSubmitted(
             actor_id=caster.entity_id,
@@ -513,16 +515,16 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
 
     # Expire the old mark(s) on every prior target. Effect-lifecycle
     # discipline: state mutations flow through EffectExpired /
-    # EffectApplied via _emit, so a host that mirrors effects sees both.
+    # EffectApplied via emit_event, so a host that mirrors effects sees both.
     for old_mark in old_mark_entries:
-        _emit_expiry(live, old_mark, "moved")
+        emit_expiry(live, old_mark, "moved")
 
     # Re-target the persistent concentration chain so the rider-damage
     # projection finds the new marked target. Hunters-mark is the only
     # concentration effect this caster carries after move_mark; replace
     # any prior hunters-mark identity tuples wholesale.
     #
-    # This bypasses ``_record_effect_lifecycle_links``'s one-at-a-time
+    # This bypasses ``record_effect_lifecycle_links``'s one-at-a-time
     # enforcement (the "cascade the prior chain and drop it" branch)
     # DELIBERATELY: the initial Hunter's Mark cast already went through
     # ``cast_spell`` and set up the chain/counter there; a move_mark
@@ -549,7 +551,7 @@ async def _handle_move_mark(live: _LiveCombat, caster: Combatant, intent: Player
         flags={"concentration": True},
         source=EffectSource(kind="spell", id=_MOVE_MARK_SPELL_SLUG, name=_MOVE_MARK_EFFECT_NAME),
     )
-    _emit(
+    emit_event(
         live,
         EffectApplied(effect=new_effect),
     )

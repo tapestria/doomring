@@ -122,7 +122,7 @@ Three pieces, tier-1 field + new consumer:
 - **Field:** `Combatant.condition_immunities: list[str]` and matching
   `PartyMemberSpec`/`EncounterMemberSpec.condition_immunities`, mirroring the
   existing `damage_resistances`/`damage_immunities` pattern, threaded through
-  `_build_pc_combatants`/`_build_foe_combatants`.
+  `build_pc_combatants`/`build_foe_combatants`.
 - **Producer:** a `_CI_KEY = "system.traits.ci.value"` branch in
   `interpret_passive_stats`, appending to a new
   `DerivedPassiveStats.condition_immunities` tuple; `build_party_member`
@@ -170,7 +170,7 @@ The consumer (`apply.py`, `vulnerabilities = set(sidecar.get("vulnerabilities",
 - **Field:** `Combatant.damage_vulnerabilities: list[str]` and
   `EncounterMemberSpec.damage_vulnerabilities`, mirroring the resistances/
   immunities fields.
-- **Template hydration:** `_build_foe_combatants` hydrates
+- **Template hydration:** `build_foe_combatants` hydrates
   `damage_vulnerabilities` from the monster template
   (`get_lib_loader().get_monster(slug).damage_vulnerabilities`) when the spec
   leaves the field empty — so a `monster_template_slug="skeleton"` foe picks up

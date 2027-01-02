@@ -4,7 +4,7 @@
 ``activities/d20.py::roll_d20_test``, so SRD 5.2 Exhaustion's flat D20 Test
 penalty (``rules/conditions.py::d20_test_penalty``), the Prone/Grappled
 condition rows (``conditions_grant_advantage_on_attack``) and the Dodge
-action's disadvantage (``_dodge_benefit_active``) all reach it, while a
+action's disadvantage (``dodge_benefit_active``) all reach it, while a
 condition-free attack still draws exactly ONE d20 (the documented "normal
 mode is one draw" invariant).
 

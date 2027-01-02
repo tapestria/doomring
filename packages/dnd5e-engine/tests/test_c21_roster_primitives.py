@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from dnd5e_engine import ActiveEffect, CombatHandle, PlayerIntent
-from dnd5e_engine.combat.roster import _current_actor, _insert_into_roster, _remove_from_roster
+from dnd5e_engine.combat.roster import current_actor, insert_into_roster, remove_from_roster
 from dnd5e_engine.events import (
     CombatantLeft,
     RechargeRolled,
@@ -94,7 +94,7 @@ def _newcomer() -> Combatant:
 def _seated(index: int, seed: int = 1) -> tuple[CombatHandle, LiveCombat]:
     """``_combat`` with the newcomer inserted at ``index`` before any turn ends."""
     handle, live = _combat(seed)
-    _insert_into_roster(live, _newcomer(), index, zone_id=NEW_ZONE)
+    insert_into_roster(live, _newcomer(), index, zone_id=NEW_ZONE)
     return handle, live
 
 
@@ -122,11 +122,11 @@ def test_insert_at_every_index_keeps_the_current_actor() -> None:
             _, live = _combat()
             live.current_turn_index = current
             order = roster(live)
-            actor = _current_actor(live).entity_id
+            actor = current_actor(live).entity_id
             logged = len(live.event_log)
-            _insert_into_roster(live, _newcomer(), index, zone_id=NEW_ZONE)
+            insert_into_roster(live, _newcomer(), index, zone_id=NEW_ZONE)
             case = f"insert at {index} while {current} is current"
-            assert _current_actor(live).entity_id == actor, case
+            assert current_actor(live).entity_id == actor, case
             assert roster(live) == [*order[:index], NEW, *order[index:]], case
             assert live.actor_zone[NEW] == NEW_ZONE, case
             assert live.tracked_hp[NEW] == 30, case
@@ -143,8 +143,8 @@ def test_remove_at_every_index_keeps_the_turn_order() -> None:
             order = roster(live)
             removed = order[index]
             case = f"remove {index} while {current} is current"
-            assert _remove_from_roster(live, removed) is False, case
-            assert _current_actor(live).entity_id == order[current], case
+            assert remove_from_roster(live, removed) is False, case
+            assert current_actor(live).entity_id == order[current], case
             assert roster(live) == [e for e in order if e != removed], case
 
 
@@ -152,7 +152,7 @@ def test_removing_the_current_actor_ends_its_turn_after_the_resolution() -> None
     handle, live = _seated(2)  # hero, A, the newcomer, B, C
     act(handle, HERO, intent_type="pass")
     monster_turn(handle)  # A
-    assert _current_actor(live).entity_id == NEW
+    assert current_actor(live).entity_id == NEW
     logged = len(live.event_log)
     leave_roster(live, NEW, "zero_hp")
     assert live.event_log[logged:] == [CombatantLeft(entity_id=NEW, reason="zero_hp")]
@@ -175,7 +175,7 @@ def test_removing_the_last_slot_while_current_wraps_to_a_new_round() -> None:
     act(handle, HERO, intent_type="pass")
     for _ in range(3):
         monster_turn(handle)  # A, B, C
-    assert _current_actor(live).entity_id == NEW
+    assert current_actor(live).entity_id == NEW
     logged = len(live.event_log)
     leave_roster(live, NEW, "spell_ended")
     end_turn(live, NEW)
@@ -202,7 +202,7 @@ def test_ending_a_departed_actors_turn_hands_it_on_once() -> None:
     end_turn(live, NEW)
     end_turn(live, NEW, PlayerIntent(intent_type="attack", target_id=HERO))
     assert len(live.event_log) == logged
-    assert _current_actor(live).entity_id == "mon:b"
+    assert current_actor(live).entity_id == "mon:b"
 
 
 def test_a_second_departure_before_the_hand_off_skips_nobody() -> None:
@@ -216,7 +216,7 @@ def test_a_second_departure_before_the_hand_off_skips_nobody() -> None:
     leave_roster(live, "mon:b", "zero_hp")
     end_turn(live, NEW)
     assert [e.actor_id for e in events(live, TurnEnded)][-1:] == [NEW]
-    assert _current_actor(live).entity_id == "mon:c"
+    assert current_actor(live).entity_id == "mon:c"
     assert live.current_actor_id == "mon:c"
 
 
@@ -326,14 +326,14 @@ def test_monster_turn_start_runs_for_each_monster_after_a_mid_round_removal() ->
             ),
         ],
     )
-    _insert_into_roster(live, _newcomer(), 1, zone_id=NEW_ZONE)  # hero, newcomer, A, mephit
+    insert_into_roster(live, _newcomer(), 1, zone_id=NEW_ZONE)  # hero, newcomer, A, mephit
     live.monster_action_uses_by_entity["mon:mephit"]["fire-breath"].recharge_spent = True
     act(handle, HERO, intent_type="pass")
     act(handle, NEW, intent_type="pass")
-    run_monster_turn_start(live, _current_actor(live))  # A's turn starts
+    run_monster_turn_start(live, current_actor(live))  # A's turn starts
     leave_roster(live, NEW, "zero_hp")
     end_turn(live, "mon:a")
-    mephit = _current_actor(live)
+    mephit = current_actor(live)
     assert mephit.entity_id == "mon:mephit"
     assert live.current_turn_index == 2  # the slot A's turn start ran for
     run_monster_turn_start(live, mephit)
@@ -348,10 +348,10 @@ def test_primitives_draw_nothing() -> None:
     act(handle, HERO, intent_type="pass")  # A is current
     state = live.rng.getstate()
     late = _newcomer().model_copy(update={"entity_id": "mon:late"})
-    _insert_into_roster(live, late, 1, zone_id=NEW_ZONE)  # before the current actor
-    _remove_from_roster(live, "mon:late")
+    insert_into_roster(live, late, 1, zone_id=NEW_ZONE)  # before the current actor
+    remove_from_roster(live, "mon:late")
     end_turn(live, "mon:a")  # the newcomer's turn opens
     leave_roster(live, NEW, "zero_hp")  # the current actor leaves
     end_turn(live, NEW)  # its turn ends and B's opens
-    assert _current_actor(live).entity_id == "mon:b"
+    assert current_actor(live).entity_id == "mon:b"
     assert live.rng.getstate() == state

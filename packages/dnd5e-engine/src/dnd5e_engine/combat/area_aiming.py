@@ -21,9 +21,9 @@ from dnd5e_engine.areas import (
     select_affected,
 )
 from dnd5e_engine.combat.intents import PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
-from dnd5e_engine.combat.roster import _granted_feature_slugs
-from dnd5e_engine.combat.targeting import _allied_ids, _combatant_can_see, _is_enemy, _range_ft
+from dnd5e_engine.combat.live_state import LiveCombat
+from dnd5e_engine.combat.roster import feature_slugs_of
+from dnd5e_engine.combat.targeting import allied_ids, are_enemies, combatant_can_see, range_block_ft
 from dnd5e_engine.events import IntentType
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.spatial import cell_id, parse_cell
@@ -32,7 +32,7 @@ from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.views import AreaPreview
 
 
-def _harms_later(spell: Spell) -> bool:
+def spell_harms_later(spell: Spell) -> bool:
     """Whether the area of ``spell`` does nothing yet to who stands there at the cast. SRD
     5.2 Web: "The first time a creature enters the webs on a turn or starts its turn there"."""
     ground = lasting_ground(spell)
@@ -48,15 +48,15 @@ def _harms_later(spell: Spell) -> bool:
 # (``AreaTargeted``).
 
 # The intents that resolve activities: the ones whose area, or whose
-# excluded_target_ids, the gate checks. An attack never places an area (_area_plan).
-_AREA_INTENTS: Final[frozenset[IntentType]] = frozenset(
+# excluded_target_ids, the gate checks. An attack never places an area (area_plan).
+AREA_INTENTS: Final[frozenset[IntentType]] = frozenset(
     {"attack", "cast_spell", "use_item", "use_feature"}
 )
 
 
 @dataclass(frozen=True)
-class _AreaPlan:
-    """How an intent's area activity resolves (``_area_plan``)."""
+class AreaPlan:
+    """How an intent's area activity resolves (``area_plan``)."""
 
     activity: Any
     #: ``None`` for a template the engine can't place (a ``wall``, a formula size).
@@ -71,7 +71,7 @@ class _AreaPlan:
     named_ids: tuple[str, ...]
     #: Whether its text leaves the actor out wherever the area lies.
     spares_actor: bool
-    #: Whether it does nothing yet to who stands there now (``_harms_later``).
+    #: Whether it does nothing yet to who stands there now (``spell_harms_later``).
     harms_later: bool
 
     @property
@@ -93,7 +93,7 @@ class _AreaPlan:
 _AREAS_SPARING_THE_CASTER: Final = frozenset({"entangle"})
 
 
-def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | None:
+def area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> AreaPlan | None:
     """The intent's area activity and how it resolves, or ``None`` when its
     activities resolve against a named target.
 
@@ -112,7 +112,7 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
 
     An item whose one resolved activity casts a spell (a Wand of Fireballs, a
     Necklace of Fireballs bead) places that spell's area, as the spell would
-    (``_delegated_cast``), or the area the item states for it
+    (``delegated_cast``), or the area the item states for it
     (``_with_item_template``).
     """
     if intent.intent_type == "attack":
@@ -120,7 +120,7 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
     if intent.intent_type == "use_item" and not intent.activity_id and len(activities) > 1:
         return None
     wrapper: CastActivity | None = None
-    delegated = _delegated_cast(intent, activities)
+    delegated = delegated_cast(intent, activities)
     if delegated is not None:
         lasting = lasting_emanation(delegated[0])
         [wrapper], activities = activities, [lasting] if lasting else delegated[0].activities
@@ -135,11 +135,11 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
     if intent.intent_type == "cast_spell":
         spell = get_lib_loader().get_spell(intent.spell_id or "")
     if wrapper is not None and wrapper.range.override:
-        range_ft = _range_ft(wrapper.range)
+        range_ft = range_block_ft(wrapper.range)
     elif spell is not None:
-        range_ft = _range_ft(spell.range)
+        range_ft = range_block_ft(spell.range)
     else:
-        range_ft = _range_ft(activity.range)
+        range_ft = range_block_ft(activity.range)
     # A direction alone asks for a Cube from the actor's own space.
     at_a_point = range_ft is not None and (
         intent.direction is None or intent.target_zone_id is not None
@@ -151,14 +151,14 @@ def _area_plan(intent: PlayerIntent, activities: Sequence[Any]) -> _AreaPlan | N
             named = tuple(intent.target_ids)
         elif count == 1 and intent.target_id:
             named = (intent.target_id,)
-    return _AreaPlan(
+    return AreaPlan(
         activity=activity,
         template=area_template(activity, at_a_point=at_a_point),
         range_ft=range_ft,
         count=count,
         named_ids=named,
         spares_actor=spell is not None and spell.slug in _AREAS_SPARING_THE_CASTER,
-        harms_later=spell is not None and _harms_later(spell),
+        harms_later=spell is not None and spell_harms_later(spell),
     )
 
 
@@ -180,7 +180,7 @@ def _with_item_template(activity: Any, wrapper: CastActivity) -> Any:
     return activity.model_copy(update=update)
 
 
-def _aimed_cell(live: _LiveCombat, intent: PlayerIntent) -> str | None:
+def _aimed_cell(live: LiveCombat, intent: PlayerIntent) -> str | None:
     """The cell an area is aimed at: the one the intent names, else its target's."""
     if intent.target_zone_id is not None:
         return intent.target_zone_id
@@ -188,7 +188,7 @@ def _aimed_cell(live: _LiveCombat, intent: PlayerIntent) -> str | None:
 
 
 def _aoe_direction(
-    live: _LiveCombat, caster_id: str, intent: PlayerIntent, template: AreaTemplate
+    live: LiveCombat, caster_id: str, intent: PlayerIntent, template: AreaTemplate
 ) -> tuple[int, int] | None:
     """Aim vector for a directional template: the intent's ``direction``, else
     the one that covers the cell it is aimed at (``aim_through``); ``None`` when
@@ -202,8 +202,8 @@ def _aoe_direction(
     return aim_through(live.topology, template, caster_cell, cell)
 
 
-def _area_origin(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
+def area_origin(
+    live: LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
 ) -> str:
     """The area's SRD 5.2 point of origin: the cell a Sphere, a Cylinder or a Cube
     within range is aimed at (Fireball, Web), else the actor's cell (Burning Hands,
@@ -214,20 +214,20 @@ def _area_origin(
     return actor_cell
 
 
-def _area_cover_origin(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, activities: Sequence[Any]
+def area_cover_origin(
+    live: LiveCombat, actor_id: str, intent: PlayerIntent, activities: Sequence[Any]
 ) -> str | None:
     """SRD 5.2 §Cover — "if a target is behind an area of effect's point of
     origin, measure cover from that point": the placed area's origin, or
     ``None`` (the actor's cell) when the intent places no template."""
-    plan = _area_plan(intent, activities)
+    plan = area_plan(intent, activities)
     if plan is None or plan.template is None or not plan.places_template:
         return None
-    return _area_origin(live, actor_id, intent, plan.template)
+    return area_origin(live, actor_id, intent, plan.template)
 
 
-def _sculpts_around(
-    live: _LiveCombat, caster: Combatant, intent: PlayerIntent, plan: _AreaPlan
+def sculpts_around(
+    live: LiveCombat, caster: Combatant, intent: PlayerIntent, plan: AreaPlan
 ) -> bool:
     """SRD 5.2 Sculpt Spells: "When you cast an Evocation spell that affects other
     creatures that you can see, you can choose a number of them equal to 1 plus the
@@ -242,20 +242,20 @@ def _sculpts_around(
         or spell is None
         or spell.school != "evo"
         or plan.activity.kind != "save"
-        or _SCULPT_SPELLS not in _granted_feature_slugs(caster)
+        or _SCULPT_SPELLS not in feature_slugs_of(caster)
     ):
         return False
     return (
         len(chosen) <= 1 + (intent.slot_level or spell.level)
         and caster.entity_id not in chosen
         and all(
-            _combatant_can_see(live, caster, c) for c in live.initiative if c.entity_id in chosen
+            combatant_can_see(live, caster, c) for c in live.initiative if c.entity_id in chosen
         )
     )
 
 
-def _names_outside(
-    live: _LiveCombat, intent: PlayerIntent, plan: _AreaPlan, template: AreaTemplate
+def names_outside(
+    live: LiveCombat, intent: PlayerIntent, plan: AreaPlan, template: AreaTemplate
 ) -> bool:
     """Whether a counted area at a named cell names a creature that isn't in it."""
     if intent.target_zone_id is None or not plan.named_ids:
@@ -264,11 +264,11 @@ def _names_outside(
     return any(live.actor_zone.get(named) not in cells for named in plan.named_ids)
 
 
-def _area_unaimed(
-    live: _LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
+def area_unaimed(
+    live: LiveCombat, actor_id: str, intent: PlayerIntent, template: AreaTemplate
 ) -> bool:
     """Whether an area that needs an aim has none, or one off the map."""
-    if intent.target_zone_id is not None and not _is_map_cell(live, intent.target_zone_id):
+    if intent.target_zone_id is not None and not is_map_cell(live, intent.target_zone_id):
         return True
     if template.directional:
         return _aoe_direction(live, actor_id, intent, template) is None
@@ -279,7 +279,7 @@ def _area_unaimed(
     )
 
 
-def _activities_bear_effects(activities: Sequence[Any]) -> bool:
+def activities_bear_effects(activities: Sequence[Any]) -> bool:
     """True iff any activity carries effect riders (``effects[]``).
 
     A self-buff (Shield, Mirror Image, Disguise Self) hangs its mechanical
@@ -290,7 +290,7 @@ def _activities_bear_effects(activities: Sequence[Any]) -> bool:
     return any(getattr(a, "effects", None) for a in activities)
 
 
-def _activities_target_self(activities: Sequence[Any]) -> bool:
+def activities_target_self(activities: Sequence[Any]) -> bool:
     """True iff every activity's ``target.affects.type`` is ``"self"``, or it
     is a check, which its user makes (Fast Hands: "Make a Dexterity (Sleight
     of Hand) check").
@@ -307,13 +307,13 @@ def _activities_target_self(activities: Sequence[Any]) -> bool:
     )
 
 
-def _activities_affect_self(activities: Sequence[Any]) -> bool:
+def activities_affect_self(activities: Sequence[Any]) -> bool:
     """True iff there is an activity and each one's ``target.affects.type`` is
     ``"self"``."""
     return bool(activities) and all(a.target.affects.type == "self" for a in activities)
 
 
-def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str | None) -> bool:
+def spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str | None) -> bool:
     """True iff a cast resolves onto the caster rather than a named foe.
 
     Two shapes qualify: a spell whose typed ``range.units`` is ``self``/``touch``
@@ -329,7 +329,7 @@ def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str 
         return True
     return named_target_id is None and not (
         cast_spell is not None
-        and _range_ft(cast_spell.range) is not None
+        and range_block_ft(cast_spell.range) is not None
         and any(activity.target.template.type for activity in cast_spell.activities)
     )
 
@@ -339,11 +339,11 @@ def _spell_is_self_or_targetless(cast_spell: Spell | None, named_target_id: str 
 _AREA_CREATURE_TYPES: Final[Mapping[str, str]] = {"Undead": "undead"}
 
 
-def _placed_area(
-    live: _LiveCombat,
+def placed_area(
+    live: LiveCombat,
     actor: Combatant,
     intent: PlayerIntent,
-    plan: _AreaPlan,
+    plan: AreaPlan,
     template: AreaTemplate,
 ) -> AreaPreview:
     """Where an intent's template lies and whom it affects: the one selection
@@ -357,8 +357,8 @@ def _placed_area(
     the caster included only where the geometry and the choice say so —
     Fireball still hits the caster in its own radius.
     """
-    origin = _area_origin(live, actor.entity_id, intent, template)
-    # The ``_area_target_failure`` gate already refused an unaimed Cone, Cube
+    origin = area_origin(live, actor.entity_id, intent, template)
+    # The ``area_target_failure`` gate already refused an unaimed Cone, Cube
     # or Line before anything was spent.
     direction = (
         _aoe_direction(live, actor.entity_id, intent, template) if template.directional else None
@@ -373,7 +373,7 @@ def _placed_area(
         and live.actor_zone.get(c.entity_id) in cells
         and not (plan.spares_actor and c.entity_id == actor.entity_id)
     ]
-    allies = _allied_ids(live, actor.entity_id)
+    allies = allied_ids(live, actor.entity_id)
     selection = select_affected(
         in_area,
         affects_type=plan.activity.target.affects.type,
@@ -381,7 +381,7 @@ def _placed_area(
         count=plan.count,
         harmful=is_harmful([plan.activity]),
         excluded_ids=intent.excluded_target_ids,
-        is_enemy=lambda other: _is_enemy(live, actor.entity_id, other),
+        is_enemy=lambda other: are_enemies(live, actor.entity_id, other),
         is_ally=allies.__contains__,
     )
     return AreaPreview(
@@ -395,7 +395,7 @@ def _placed_area(
     )
 
 
-def _area_source_id(intent: PlayerIntent) -> str:
+def area_source_id(intent: PlayerIntent) -> str:
     """The slug of what makes the area: the spell, item or feature the intent
     names."""
     source = {
@@ -409,7 +409,7 @@ def _area_source_id(intent: PlayerIntent) -> str:
 _SCULPT_SPELLS: Final = "sculpt-spells"
 
 
-def _is_map_cell(live: _LiveCombat, cell: str) -> bool:
+def is_map_cell(live: LiveCombat, cell: str) -> bool:
     """One of the grid's own cell ids (``col,row``) that nothing blocks.
     ``is_valid_cell`` parses with ``int()``, which also reads "1, 1": a creature
     placed there would match no other position check."""
@@ -419,7 +419,7 @@ def _is_map_cell(live: _LiveCombat, cell: str) -> bool:
         return False
 
 
-def _delegated_cast(
+def delegated_cast(
     intent: PlayerIntent, activities: Sequence[Any]
 ) -> tuple[Spell, int | None] | None:
     """The spell a ``use_item`` casts, and the item's own printed cast level
@@ -429,7 +429,7 @@ def _delegated_cast(
     SRD 5.2 Wand of Fireballs: "you can expend ... charges to cast Fireball";
     the item's one cast targets as the spell it casts (its area, its darts).
     The lookup is the one the ``cast`` handler's spell book uses
-    (``_build_cast_spell_book``)."""
+    (``build_cast_spell_book``)."""
     if intent.intent_type != "use_item" or len(activities) != 1:
         return None
     [activity] = activities

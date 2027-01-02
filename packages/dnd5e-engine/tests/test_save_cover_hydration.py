@@ -3,7 +3,7 @@ save even when the resolving activity carries a measured AoE template
 (Acid Splash's SRD 5.2 5-ft-radius Sphere) and the point of origin
 coincides with the single creature it affects.
 
-``_target_cover_map`` / ``_area_cover_origin`` shift the cover point-of-origin
+``target_cover_map`` / ``area_cover_origin`` shift the cover point-of-origin
 to the AoE's burst point for every templated cast (SRD 5.2 §Cover — "an area
 of effect ... measure cover from the point of origin"), pinned for a genuine
 multi-target burst by ``tests/test_c16_orchestrator.py::
@@ -12,7 +12,7 @@ test_aoe_cover_is_measured_from_the_point_of_origin_not_the_caster`` (a
 affects — Acid Splash resolving to a single foe — ``cover_between``'s line
 walk (which always excludes its own origin endpoint) degenerates to a single
 excluded point and would silently drop a tag sitting on that shared cell.
-``_target_cover_map`` special-cases ``origin == target_zone`` to read the tag
+``target_cover_map`` special-cases ``origin == target_zone`` to read the tag
 directly off that cell (``GridTopology.cover_on_cell``) instead. This module
 pins the OBSERVABLE BEHAVIOUR — the tag reaches the save, and Sacred Flame's
 ``ignore_cover`` strips it — not the internal mechanism, so it stays green

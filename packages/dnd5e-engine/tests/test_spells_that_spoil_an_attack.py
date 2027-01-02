@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import CombatHandle
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AttackRolled,
@@ -275,7 +275,7 @@ def test_those_types_cannot_frighten_the_protected(kind: str) -> None:
             target_id=FRIEND,
         )
         _turn_over(handle, live, FRIEND)
-        _update_combatant(live, FRIEND, wisdom=1)
+        update_combatant(live, FRIEND, wisdom=1)
         act(
             handle,
             HERO,
@@ -338,7 +338,7 @@ def test_without_the_charm_a_pattern_does_nothing_else(kind: str) -> None:
             target_id=FRIEND,
         )
         _turn_over(handle, live, FRIEND)
-        _update_combatant(live, FRIEND, wisdom=1)
+        update_combatant(live, FRIEND, wisdom=1)
         act(
             handle,
             HERO,

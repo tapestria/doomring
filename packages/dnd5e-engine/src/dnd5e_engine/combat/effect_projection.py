@@ -27,24 +27,24 @@ from dnd5e_engine.activities.effects import (
     wards_from,
 )
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.roster import (
-    _RAGE_EFFECT_ID,
-    _class_levels,
-    _dodge_benefit_active,
-    _features_in_force,
-    _flat_change_value,
-    _from_spell,
-    _granted_feature_slugs,
+    RAGE_EFFECT_ID,
+    class_levels_of,
+    dodge_benefit_active,
+    feature_slugs_of,
+    features_in_force,
+    flat_change_value,
+    from_spell,
 )
 from dnd5e_engine.combat.targeting import (
-    _allied_ids,
-    _combatant_can_see,
-    _condition_check_sources,
-    _fear_source_in_sight,
-    _is_enemy,
-    _perceives_beyond_sight,
-    _target_visibility_maps,
+    allied_ids,
+    are_enemies,
+    combatant_can_see,
+    condition_check_sources,
+    perceives_beyond_sight,
+    sees_source_of_fear,
+    target_visibility_maps,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import (
@@ -65,15 +65,15 @@ from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 
 
-def _on_hit_extra_damage(
-    live: _LiveCombat, attacker: Combatant
+def extra_damage_on_marked(
+    live: LiveCombat, attacker: Combatant
 ) -> dict[str, tuple[DamagePartBlock, ...]]:
     """Per creature ``attacker`` has Hunter's Mark or Hex on, the damage each
     of its attack rolls that hit adds (``spellcasting.on_hit_extra_damage``).
     Read from the live effects, so it follows a moved mark and ends with the
     spell; Hex lands several effects and still adds its damage once. SRD 5.2 Foe
     Slayer: "The damage die of your Hunter's Mark is a d10 rather than a d6." """
-    slays = "foe-slayer" in _features_in_force(live, attacker)
+    slays = "foe-slayer" in features_in_force(live, attacker)
     extra: dict[str, tuple[DamagePartBlock, ...]] = {}
     for target_id, effects in live.active_effects.items():
         slugs = {
@@ -97,22 +97,22 @@ def _on_hit_extra_damage(
     return extra
 
 
-def _shown_up_by(
-    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
+def shown_up_by(
+    live: LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
 ) -> dict[str, str]:
     """Per creature among ``targets`` whom a spell makes easy to hit for ``attacker``, the
     spell's name (``activities.effects.shows_up``)."""
     found = {}
     for target in targets:
         if effects := live.active_effects.get(target.entity_id):
-            seen = _combatant_can_see(live, attacker, target)
+            seen = combatant_can_see(live, attacker, target)
             if spells := [spell for effect in effects if (spell := shows_up(effect, seen=seen))]:
                 found[target.entity_id] = spells[0]
     return found
 
 
-def _what_wards(
-    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
+def what_wards(
+    live: LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
 ) -> dict[str, Any]:
     """What the spells on ``targets``, and on ``attacker``, take from its attack rolls: the
     arguments of ``build_activity_context``."""
@@ -124,7 +124,7 @@ def _what_wards(
     # SRD 5.2 Mirror Image: "A creature is unaffected by this spell if it has the Blinded
     # condition, Blindsight, or Truesight." It has that condition "while trying to see something in
     # a Heavily Obscured space", Darkness among them.
-    unseen, _ = _target_visibility_maps(live, attacker, targets)
+    unseen, _ = target_visibility_maps(live, attacker, targets)
     sees_through = (
         attacker.senses.blindsight
         or attacker.senses.truesight
@@ -134,10 +134,10 @@ def _what_wards(
         "blurred_ids": frozenset(
             target.entity_id
             for target in targets
-            if target.entity_id in blurred and not _perceives_beyond_sight(live, attacker, target)
+            if target.entity_id in blurred and not perceives_beyond_sight(live, attacker, target)
         ),
         "warded_ids": frozenset(
-            target.entity_id for target in targets if _is_warded(live, target, attacker)
+            target.entity_id for target in targets if is_warded(live, target, attacker)
         ),
         "duplicates": {}
         if sees_through
@@ -152,7 +152,7 @@ def _what_wards(
     }
 
 
-def _is_warded(live: _LiveCombat, target: Combatant, other: Combatant | None) -> bool:
+def is_warded(live: LiveCombat, target: Combatant, other: Combatant | None) -> bool:
     """Whether Protection from Evil and Good keeps ``target`` from ``other``."""
     effects = live.active_effects.get(target.entity_id, [])
     return other is not None and any(
@@ -160,8 +160,8 @@ def _is_warded(live: _LiveCombat, target: Combatant, other: Combatant | None) ->
     )
 
 
-def _settled_saves(
-    live: _LiveCombat,
+def saves_settled_by_text(
+    live: LiveCombat,
     caster: Combatant,
     slug: str,
     targets: Sequence[Combatant],
@@ -172,7 +172,7 @@ def _settled_saves(
     written into ``save_modifiers``."""
     settled: dict[str, tuple[bool, str]] = {}
     for target in targets:
-        fought = _is_enemy(live, caster.entity_id, target.entity_id)
+        fought = are_enemies(live, caster.entity_id, target.entity_id)
         clause = save_clause(slug, target, fought=fought)
         if clause is None:
             continue
@@ -197,10 +197,10 @@ _EXTRA_DAMAGE_FEATURES: Final = {"paladin": "radiant-strikes"}
 def _extra_damage_features(c: Combatant) -> list[ActiveEffect]:
     """The effects of the ``_EXTRA_DAMAGE_FEATURES`` that ``c`` has. Nobody invokes them,
     so they are not among the combat's own active effects."""
-    of_class = [slug for name, slug in _EXTRA_DAMAGE_FEATURES.items() if name in _class_levels(c)]
+    of_class = [slug for name, slug in _EXTRA_DAMAGE_FEATURES.items() if name in class_levels_of(c)]
     if not of_class:
         return []
-    granted = _granted_feature_slugs(c)
+    granted = feature_slugs_of(c)
     features = [get_lib_loader().get_feature(slug) for slug in of_class if slug in granted]
     return [
         passive_effect_to_active_effect(passive, target_id=c.entity_id, caster_id=c.entity_id)
@@ -210,13 +210,13 @@ def _extra_damage_features(c: Combatant) -> list[ActiveEffect]:
     ]
 
 
-def _hp_max_raise(effects: Sequence[ActiveEffect]) -> int:
+def hp_max_raise(effects: Sequence[ActiveEffect]) -> int:
     """What the effects on a creature add to its Hit Point maximum. Aid alone does it in the
     SRD 5.2, and "the effects of the same spell cast multiple times don't combine": the
     highest counts."""
     return max(
         (
-            _flat_change_value(change.value) or 0
+            flat_change_value(change.value) or 0
             for effect in effects
             for change in effect.changes
             if change.key == HP_MAX_KEY and change.mode == "add"
@@ -361,7 +361,7 @@ def _is_read(change: ActiveEffectChange, effect: ActiveEffect) -> bool:
     if key == _FOUNDRY_AC_FORMULA_KEY:
         return change.value == "mage"
     if key == MOVE_WALK_KEY:
-        return _from_spell(effect) and change.mode in ("add", "multiply", "downgrade")
+        return from_spell(effect) and change.mode in ("add", "multiply", "downgrade")
     if key.endswith(".mirrorImages"):
         return is_duplicate(effect)
     if key.startswith(("flags.advantage.", "flags.disadvantage.")):
@@ -394,11 +394,11 @@ def _set_ac_gain(c: Combatant, active: Sequence[ActiveEffect]) -> int:
         floor
         for change in changes
         if change.key == _FOUNDRY_AC_FLOOR_KEY
-        and (floor := _flat_change_value(change.value)) is not None
+        and (floor := flat_change_value(change.value)) is not None
     ]
     if floors:
         added = sum(
-            _flat_change_value(change.value) or 0
+            flat_change_value(change.value) or 0
             for change in changes
             if change.key in _FOUNDRY_AC_BONUS_KEYS and change.mode == "add"
         )
@@ -418,7 +418,7 @@ def _fold_d20_test_bonus(
     ``abilities.check`` bonus reaches both the six ability-check modifiers and
     every proficient skill; ``abilities.skill`` reaches skills only.
     """
-    amount = _flat_change_value(change.value)
+    amount = flat_change_value(change.value)
     if amount is None:
         return
     key = change.key
@@ -451,7 +451,7 @@ def _join_bonus(entry: dict[str, Any], field: str, signed: str) -> None:
 
 def _damage_bonus_sidecar(key: str, effect: ActiveEffect) -> str:
     """The sidecar for ``effect``'s bonus to damage under ``key``."""
-    if key == "system.bonuses.mwak.damage" and effect.id == _RAGE_EFFECT_ID:
+    if key == "system.bonuses.mwak.damage" and effect.id == RAGE_EFFECT_ID:
         return "passive_strength_damage_bonus"
     source = effect.source
     if key == "system.bonuses.mwak.damage" and source is not None and source.id in _WEAPONS_ALONE:
@@ -514,14 +514,14 @@ def _fold_active_effect_changes(
             if change.mode != "add":
                 continue
             if change.key in _FOUNDRY_SAVE_MODE_KEYS:
-                step = _flat_change_value(change.value) or 0
+                step = flat_change_value(change.value) or 0
                 side = "passive_save_adv" if step > 0 else "passive_save_dis"
                 ability = _FOUNDRY_SAVE_MODE_KEYS[change.key]
                 per_target_entry.setdefault(side, []).append(ability)
                 _name_save_mode(per_target_entry, ability, active_effect.name)
                 continue
             if change.key == _FOUNDRY_DEATH_SAVE_MODE_KEY:
-                if (_flat_change_value(change.value) or 0) > 0:
+                if (flat_change_value(change.value) or 0) > 0:
                     per_target_entry.setdefault("death_save_adv", []).append(active_effect.name)
                 continue
             # F1d — the three D20-test buckets land on INT sidecars, so they are
@@ -592,7 +592,7 @@ def _fold_active_effect_changes(
 
 def _project_target_modifiers(
     c: Combatant,
-    live: _LiveCombat,
+    live: LiveCombat,
     passive_damage_modifiers: dict[str, dict[str, Any]],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Project one combatant's per-target save/check entries, folding SRD
@@ -607,7 +607,7 @@ def _project_target_modifiers(
     damage_proj = project_passive_damage_modifiers(cond_names)
     save_proj = project_passive_save_modifiers(cond_names)
     check_proj = project_passive_check_modifiers(
-        cond_names, fear_source_in_sight=_fear_source_in_sight(live, c)
+        cond_names, fear_source_in_sight=sees_source_of_fear(live, c)
     )
     # Merge per-creature damage_resistances / damage_immunities (from the
     # monster/character stat block) into the condition-derived projection.
@@ -688,7 +688,7 @@ def _project_target_modifiers(
     hindered_checks = bool(check_proj["passive_check_dis"])
     check_entry["disadvantage"] = hindered_checks
     check_entry["disadvantage_causes"] = (
-        list(_condition_check_sources(live, c).causes) if hindered_checks else []
+        list(condition_check_sources(live, c).causes) if hindered_checks else []
     )
 
     active = [
@@ -719,13 +719,13 @@ _ADVANTAGE_TO_AVOID: Final = {
 }
 
 
-def _avoided_with_advantage(live: _LiveCombat, c: Combatant) -> list[str]:
+def avoided_with_advantage(live: LiveCombat, c: Combatant) -> list[str]:
     """The conditions ``c`` has Advantage on saves to avoid or end. A shape-shifted
     creature has none: species traits aren't among what SRD 5.2 Wild Shape and
     Polymorph let it retain."""
     if c.species_slug is None:
         return []
-    granted = _features_in_force(live, c)
+    granted = features_in_force(live, c)
     return [condition for trait, condition in _ADVANTAGE_TO_AVOID.items() if trait in granted]
 
 
@@ -740,7 +740,7 @@ _ADVANTAGE_ON_SAVES: Final = {
 _AURA_OF_PROTECTION: Final = "aura-of-protection"
 
 
-def _aura_of_protection(live: _LiveCombat, c: Combatant) -> int:
+def aura_of_protection(live: LiveCombat, c: Combatant) -> int:
     """What the best Aura of Protection around ``c`` adds to its saving throws. SRD 5.2: "You
     and your allies in the aura gain a bonus to saving throws equal to your Charisma modifier
     (minimum bonus of +1)"; "a creature can benefit from only one Aura of Protection at a
@@ -748,9 +748,9 @@ def _aura_of_protection(live: _LiveCombat, c: Combatant) -> int:
     best = 0
     cell = live.actor_zone.get(c.entity_id)
     for paladin in live.initiative:
-        if "paladin" not in _class_levels(paladin) or not paladin.is_alive:
+        if "paladin" not in class_levels_of(paladin) or not paladin.is_alive:
             continue
-        features = _features_in_force(live, paladin)
+        features = features_in_force(live, paladin)
         if _AURA_OF_PROTECTION not in features or conditions_block_actions(
             active_condition_names(paladin.conditions)
         ):
@@ -760,24 +760,24 @@ def _aura_of_protection(live: _LiveCombat, c: Combatant) -> int:
         if paladin.entity_id == c.entity_id or (
             cell is not None
             and center is not None
-            and c.entity_id in _allied_ids(live, paladin.entity_id)
+            and c.entity_id in allied_ids(live, paladin.entity_id)
             and live.topology.within_range(center, cell, reach)
         ):
             best = max(best, 1, ability_modifier_of(paladin, "cha"))
     return best
 
 
-def _add_what_helps_saves(live: _LiveCombat, c: Combatant, entry: dict[str, Any]) -> None:
+def _add_what_helps_saves(live: LiveCombat, c: Combatant, entry: dict[str, Any]) -> None:
     """Add to ``c``'s save entry what neither its conditions nor its active effects say."""
     # SRD 5.2 Dodge: "you make Dexterity saving throws with Advantage". Unlike the attack
     # half of the benefit it asks for no sight of whoever forces the save.
-    if _dodge_benefit_active(live, c):
+    if dodge_benefit_active(live, c):
         entry["passive_save_adv"].append("DEX")
         _name_save_mode(entry, "DEX", "Dodge")
-    if avoided := _avoided_with_advantage(live, c):
+    if avoided := avoided_with_advantage(live, c):
         entry["save_adv_against"] = avoided
     if c.entity_type == "Character":
-        features = entry["features"] = _features_in_force(live, c)
+        features = entry["features"] = features_in_force(live, c)
         blocked = conditions_block_actions(active_condition_names(c.conditions))
         for feature, abilities in _ADVANTAGE_ON_SAVES.items():
             if feature not in features or (feature == _DANGER_SENSE and blocked):
@@ -785,19 +785,19 @@ def _add_what_helps_saves(live: _LiveCombat, c: Combatant, entry: dict[str, Any]
             for ability in abilities:
                 entry["passive_save_adv"].append(ability)
                 _name_save_mode(entry, ability, feature.replace("-", " ").title())
-    if bonus := _aura_of_protection(live, c):
+    if bonus := aura_of_protection(live, c):
         entry["saves"] = {ability: mod + bonus for ability, mod in entry["saves"].items()}
 
 
-def _save_entry(live: _LiveCombat, c: Combatant) -> dict[str, Any]:
-    """``c``'s entry of ``save_modifiers`` (``_build_hydration_payload``), for a save that no
+def save_entry(live: LiveCombat, c: Combatant) -> dict[str, Any]:
+    """``c``'s entry of ``save_modifiers`` (``hydration_payload``), for a save that no
     activity forces."""
     entry, _ = _project_target_modifiers(c, live, {})
     _add_what_helps_saves(live, c, entry)
     return entry
 
 
-def _build_hydration_payload(live: _LiveCombat) -> dict[str, Any]:
+def hydration_payload(live: LiveCombat) -> dict[str, Any]:
     """What ``build_activity_context`` needs to know of every creature in the combat, each
     map keyed by ``entity_id``: ``passive_damage_modifiers``, ``save_modifiers``,
     ``check_modifiers``, ``d20_test_penalty`` and what is left of Legendary Resistance.
@@ -829,7 +829,7 @@ def _build_hydration_payload(live: _LiveCombat) -> dict[str, Any]:
 
     # C18 §Monster action economy — Legendary Resistance. Fresh
     # COPIES per resolution: ``activities/save_primitive.roll_save`` mutates
-    # both dicts in place on a conversion, and ``_sync_legendary_resistance``
+    # both dicts in place on a conversion, and ``sync_legendary_resistance``
     # reads the resulting ``LegendaryResistanceUsed`` events afterward rather
     # than these dicts directly, so mutating a throwaway copy here is safe.
     legendary_resistance_armed = dict(live.legendary_resistance_armed)

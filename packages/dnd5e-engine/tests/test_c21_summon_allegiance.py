@@ -25,16 +25,16 @@ from dnd5e_engine import (
     start_combat,
 )
 from dnd5e_engine.activities.passive_stats import CombatantSenses
-from dnd5e_engine.combat.roster import _current_actor, _update_combatant
+from dnd5e_engine.combat.roster import current_actor, update_combatant
 from dnd5e_engine.combat.targeting import (
-    _allied_ids,
-    _cleave_candidate,
-    _hostile_adjacent_to_attacker,
-    _is_enemy,
-    _pack_tactics_map,
     _side_of,
-    _sneak_ally_adjacent_map,
-    _target_help_advantage_map,
+    allied_ids,
+    are_enemies,
+    find_cleave_candidate,
+    hostile_adjacent_to_attacker,
+    pack_tactics_map,
+    sneak_ally_adjacent_map,
+    target_help_advantage_map,
 )
 from dnd5e_engine.events import (
     ActorMoved,
@@ -122,12 +122,12 @@ def _begin(
 def test_a_summon_fights_on_its_owners_side() -> None:
     _, live = _summoned()
     assert _side_of(live, SPIRIT) is live.party_ids
-    assert _is_enemy(live, "mon:foe", SPIRIT)
-    assert _is_enemy(live, SPIRIT, "mon:foe")
-    assert not _is_enemy(live, OWNER, SPIRIT)
-    assert _allied_ids(live, OWNER) == _allied_ids(live, SPIRIT) == {OWNER, SPIRIT}
-    assert _allied_ids(live, "mon:foe") == {"mon:foe"}
-    assert _allied_ids(live, "mon:nobody") == set()
+    assert are_enemies(live, "mon:foe", SPIRIT)
+    assert are_enemies(live, SPIRIT, "mon:foe")
+    assert not are_enemies(live, OWNER, SPIRIT)
+    assert allied_ids(live, OWNER) == allied_ids(live, SPIRIT) == {OWNER, SPIRIT}
+    assert allied_ids(live, "mon:foe") == {"mon:foe"}
+    assert allied_ids(live, "mon:nobody") == set()
 
 
 def test_summons_never_enter_the_side_sets_or_the_outcome() -> None:
@@ -177,8 +177,8 @@ def _help_follows_the_owner(live: LiveCombat, handle: CombatHandle) -> None:
     owner, spirit, enemy = (combatant(live, e) for e in (OWNER, SPIRIT, "mon:foe"))
     live.help_grants["mon:foe"] = [OWNER]
     live.help_grants[OWNER] = [SPIRIT]
-    assert _target_help_advantage_map(live, SPIRIT, [enemy]) == {"mon:foe": True}
-    assert _target_help_advantage_map(live, "mon:foe", [owner, spirit]) == {}
+    assert target_help_advantage_map(live, SPIRIT, [enemy]) == {"mon:foe": True}
+    assert target_help_advantage_map(live, "mon:foe", [owner, spirit]) == {}
 
 
 def _cleave_skips_the_summon(live: LiveCombat, handle: CombatHandle) -> None:
@@ -186,24 +186,24 @@ def _cleave_skips_the_summon(live: LiveCombat, handle: CombatHandle) -> None:
     assert greataxe is not None
     assert greataxe.mastery == "cleave"
     owner, spirit, enemy = (combatant(live, e) for e in (OWNER, SPIRIT, "mon:foe"))
-    assert _cleave_candidate(live, owner, greataxe, [enemy]) is None
-    assert _cleave_candidate(live, enemy, greataxe, [owner]) == spirit
+    assert find_cleave_candidate(live, owner, greataxe, [enemy]) is None
+    assert find_cleave_candidate(live, enemy, greataxe, [owner]) == spirit
 
 
 def _adjacency_counts_the_summon(live: LiveCombat, handle: CombatHandle) -> None:
     owner, enemy = combatant(live, OWNER), combatant(live, "mon:foe")
-    assert _sneak_ally_adjacent_map(live, owner, [enemy]) == {"mon:foe": True}
-    assert _pack_tactics_map(live, owner, [enemy]) == {"mon:foe": True}
-    assert _sneak_ally_adjacent_map(live, enemy, [owner]) == {}
-    assert _pack_tactics_map(live, enemy, [owner]) == {}
+    assert sneak_ally_adjacent_map(live, owner, [enemy]) == {"mon:foe": True}
+    assert pack_tactics_map(live, owner, [enemy]) == {"mon:foe": True}
+    assert sneak_ally_adjacent_map(live, enemy, [owner]) == {}
+    assert pack_tactics_map(live, enemy, [owner]) == {}
 
 
 def _a_summon_is_no_hostile_in_close_combat(live: LiveCombat, handle: CombatHandle) -> None:
     live.actor_zone["mon:foe"] = cell_id(9, 9)  # only the spirit is within 5 ft
-    assert _hostile_adjacent_to_attacker(live, combatant(live, OWNER)) is False
-    assert _hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is False
+    assert hostile_adjacent_to_attacker(live, combatant(live, OWNER)) is False
+    assert hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is False
     live.actor_zone["mon:foe"] = cell_id(1, 1)
-    assert _hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is True
+    assert hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is True
 
 
 ALLY_SITES: dict[str, Callable[[LiveCombat, CombatHandle], None]] = {
@@ -299,7 +299,7 @@ def test_zero_hp_removes_the_summon_without_a_death() -> None:
     assert not [e for e in events(live, Unconscious) if e.target_id == SPIRIT]
     assert not [e for e in events(live, ConditionApplied) if e.target_id == SPIRIT]
     assert live.concentration_chain[OWNER] == [ANCHOR]  # the caster keeps concentrating
-    assert _current_actor(live).entity_id == OWNER  # round 2: nobody was skipped
+    assert current_actor(live).entity_id == OWNER  # round 2: nobody was skipped
     outcome = asyncio.run(end_combat(handle)).outcome
     assert (outcome.deaths, outcome.xp_awarded) == ([], {})
 
@@ -318,7 +318,7 @@ def test_a_hit_that_drops_a_summon_finishes_without_error() -> None:
         monster_template_slug="hill-giant",
     )
     handle, live = _summoned(hp=1, encounter=[giant])
-    _update_combatant(live, SPIRIT, ac=1)  # every swing that is no natural 1 hits
+    update_combatant(live, SPIRIT, ac=1)  # every swing that is no natural 1 hits
     act(handle, OWNER, intent_type="pass")
     act(handle, SPIRIT, intent_type="pass")
     monster_turn(handle)
@@ -327,7 +327,7 @@ def test_a_hit_that_drops_a_summon_finishes_without_error() -> None:
     assert events(live, CombatantLeft) == [CombatantLeft(entity_id=SPIRIT, reason="zero_hp")]
     assert not events(live, Death)
     assert roster(live) == [OWNER, "mon:giant"]
-    assert (_current_actor(live).entity_id, live.round_number) == (OWNER, 2)
+    assert (current_actor(live).entity_id, live.round_number) == (OWNER, 2)
 
 
 def _drop_intent(live: LiveCombat, handle: CombatHandle) -> None:
@@ -395,7 +395,7 @@ def test_a_new_concentration_spell_dismisses_the_summon() -> None:
     ]
     assert live.concentration_chain[OWNER] == [anchor_identity("fog-cloud", OWNER)]
     assert roster(live) == [OWNER, "mon:foe"]
-    assert _current_actor(live).entity_id == "mon:foe"  # the cast ended the summoner's turn
+    assert current_actor(live).entity_id == "mon:foe"  # the cast ended the summoner's turn
 
 
 def test_a_summon_dropped_on_its_own_move_hands_the_turn_on() -> None:
@@ -409,7 +409,7 @@ def test_a_summon_dropped_on_its_own_move_hands_the_turn_on() -> None:
     )
     seat_summon(live, OWNER, zone_id=cell_id(1, 0), hp=1)
     act(handle, OWNER, intent_type="pass")
-    assert _current_actor(live).entity_id == SPIRIT
+    assert current_actor(live).entity_id == SPIRIT
     logged = len(live.event_log)
     act(handle, SPIRIT, intent_type="move", target_zone_id=cell_id(0, 2))
     tail = live.event_log[logged:]
@@ -421,7 +421,7 @@ def test_a_summon_dropped_on_its_own_move_hands_the_turn_on() -> None:
     ]
     assert live.last_ended_turn == (1, SPIRIT)
     assert not [e for e in tail if isinstance(e, (ActorMoved, Death))]
-    assert (roster(live), _current_actor(live).entity_id) == ([OWNER, "mon:foe"], "mon:foe")
+    assert (roster(live), current_actor(live).entity_id) == ([OWNER, "mon:foe"], "mon:foe")
     with pytest.raises(IntentRejectedError) as rejected:
         act(handle, SPIRIT, intent_type="pass")
     assert rejected.value.reason == "actor_not_in_initiative"
@@ -454,7 +454,7 @@ def test_a_legendary_action_that_drops_the_current_summon_opens_no_window() -> N
     )
     seat_summon(live, OWNER, zone_id=cell_id(3, 3), hp=3)
     act(handle, OWNER, intent_type="pass")
-    assert _current_actor(live).entity_id == SPIRIT
+    assert current_actor(live).entity_id == SPIRIT
     first = len(live.event_log)
     asyncio.run(advance_monster_turn(handle, legendary=True))
     tail = live.event_log[first:]

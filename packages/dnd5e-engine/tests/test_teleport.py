@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import CombatHandle, GridScene, start_combat
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -169,7 +169,7 @@ def test_dimension_door_leaves_nobody_behind_unasked(why: str) -> None:
         blocked_cells=walled if why == "no room" else [],
     )
     if why == "dead":
-        _update_combatant(live, ALLY, is_alive=False)
+        update_combatant(live, ALLY, is_alive=False)
     _cast(handle, "dimension-door", cell_id(9, 0), target_id=ALLY)
     assert [e.reason for e in events(live, CastFailed)] == ["target_invalid"]
     assert _nothing_spent(live)

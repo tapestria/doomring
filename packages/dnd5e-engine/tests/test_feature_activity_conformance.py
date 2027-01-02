@@ -34,7 +34,7 @@ from dnd5e_engine import (
     submit_player_intent,
 )
 from dnd5e_engine.build_spec import AbilityScores
-from dnd5e_engine.combat.roster import _granted_feature_slugs, _live_effect, _update_combatant
+from dnd5e_engine.combat.roster import feature_slugs_of, live_effect, update_combatant
 from dnd5e_engine.events import (
     AttackFailed,
     AttackRolled,
@@ -124,11 +124,11 @@ def _hit_the_foe(live: LiveCombat) -> None:
 
 
 def _hit_with_a_flurry(live: LiveCombat) -> None:
-    _update_combatant(live, HERO, open_hand_on=FOE)
+    update_combatant(live, HERO, open_hand_on=FOE)
 
 
 def _foe_is_undead(live: LiveCombat) -> None:
-    _update_combatant(live, FOE, creature_type="undead")
+    update_combatant(live, FOE, creature_type="undead")
 
 
 def _poison_hero(live: LiveCombat) -> None:
@@ -307,7 +307,7 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     # within 60 feet of yourself".
     ("bardic-inspiration", "dnd5eactivity000"): Resolves(
         check=_all(
-            lambda live: _live_effect(live, FOE, "effect:inspired") is not None,
+            lambda live: live_effect(live, FOE, "effect:inspired") is not None,
             _paid("bonus_action"),
             _spent("bardic-inspiration", 1),
         )
@@ -476,9 +476,7 @@ EXPECTED: dict[tuple[str, str], Resolves | Refuses] = {
     # Blows, you can impose one of the following effects": Addle, Push, Topple.
     ("open-hand-technique", "1jdSaWanuRrdkVs3"): Resolves(
         setup=_hit_with_a_flurry,
-        check=_all(
-            _paid("none"), lambda live: _live_effect(live, FOE, "effect:addled") is not None
-        ),
+        check=_all(_paid("none"), lambda live: live_effect(live, FOE, "effect:addled") is not None),
     ),
     ("open-hand-technique", "XoaS0RtDCGAqrQsf"): Resolves(
         setup=_hit_with_a_flurry, events=(SaveRolled,), check=_paid("none")
@@ -799,7 +797,7 @@ def _cases() -> Iterator[Any]:
     seen: set[str] = set()
     for class_slug, level, species_slug in _builds():
         _, live = _start(_member(class_slug, level, species_slug), {})
-        for feature_slug in sorted(_granted_feature_slugs(_hero(live)) - seen):
+        for feature_slug in sorted(feature_slugs_of(_hero(live)) - seen):
             seen.add(feature_slug)
             yield from _param((class_slug, level, species_slug, (), None), feature_slug)
     for class_slug, level, species_slug, subclass_slug, feature_slug in _picks():
@@ -1149,7 +1147,7 @@ def test_bardic_inspiration_reaches_a_creature_that_hears_but_cannot_see() -> No
     handle, live = _start(_member("bard", 1), wall, _foe((2, 0)))
     _invoke(handle, feature_id="bardic-inspiration", target_id=FOE)
     assert not [e for e in live.event_log if isinstance(e, CastFailed)]
-    assert _live_effect(live, FOE, "effect:inspired") is not None
+    assert live_effect(live, FOE, "effect:inspired") is not None
 
 
 def test_divine_spark_needs_sight_of_its_target() -> None:

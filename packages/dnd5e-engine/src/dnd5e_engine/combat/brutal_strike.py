@@ -14,12 +14,12 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Final, Literal
 
-from dnd5e_engine.combat.roster import _features_in_force, _scale_values_of
+from dnd5e_engine.combat.roster import features_in_force, scale_values_of
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, EffectSource
 
 if TYPE_CHECKING:
     from dnd5e_engine.combat.intents import BrutalStrikeEffect, PlayerIntent
-    from dnd5e_engine.combat.live_state import _LiveCombat
+    from dnd5e_engine.combat.live_state import LiveCombat
     from dnd5e_engine.types.combat import Combatant
 
 FORCEFUL_BLOW: Final = "forceful-blow"
@@ -71,13 +71,13 @@ def brutal_strike_choice(features: Collection[str]) -> tuple[tuple[BrutalStrikeE
 
 
 def brutal_strike_refusal(
-    live: _LiveCombat, attacker: Combatant, intent: PlayerIntent, *, reckless: bool
+    live: LiveCombat, attacker: Combatant, intent: PlayerIntent, *, reckless: bool
 ) -> BrutalStrikeRefusal | None:
     """Why ``attacker`` can't make the attack of ``intent`` a Brutal Strike. ``reckless``: its
     Reckless Attack is in force, or starts with this attack."""
     if not intent.brutal_strike:
         return None
-    can, most = brutal_strike_choice(_features_in_force(live, attacker))
+    can, most = brutal_strike_choice(features_in_force(live, attacker))
     if not {*intent.brutal_strike} <= {*can}:
         return "feature_not_granted"
     if len(intent.brutal_strike) > most:
@@ -92,7 +92,7 @@ def brutal_strike_refusal(
 def brutal_strike_dice(attacker: Combatant, intent: PlayerIntent) -> str | None:
     if not intent.brutal_strike:
         return None
-    return str(_scale_values_of(attacker)["barbarian.brutal-strike"])
+    return str(scale_values_of(attacker)["barbarian.brutal-strike"])
 
 
 def left_by(blow: BrutalStrikeEffect, attacker_id: str, target_id: str) -> list[ActiveEffect]:

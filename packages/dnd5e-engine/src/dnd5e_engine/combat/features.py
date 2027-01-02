@@ -14,53 +14,53 @@ from dnd5e_engine.activities.actor_stats import ability_modifier_of
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.activities.scale import feature_owners
-from dnd5e_engine.combat.conjurations import _end_wild_shape
-from dnd5e_engine.combat.economy import _ATTACK_REPLACING_ACTIVITIES, _DAMAGE_RESISTANCE_TRAIT
-from dnd5e_engine.combat.effects import _drop_concentration, _expire_effect, _remove_condition
-from dnd5e_engine.combat.event_folding import _emit
+from dnd5e_engine.combat.conjurations import end_wild_shape
+from dnd5e_engine.combat.economy import ATTACK_REPLACING_ACTIVITIES, DAMAGE_RESISTANCE_TRAIT
+from dnd5e_engine.combat.effects import drop_concentration, expire_effect, lift_condition
+from dnd5e_engine.combat.event_folding import emit_event
 from dnd5e_engine.combat.intents import PlayerIntent
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.names import (
-    _ADDLE,
-    _HEIGHTENED_FOCUS,
-    _OPEN_HAND,
-    _PATIENT_DEFENSE_POINT,
-    _POOL_OF,
-    _PUSH,
-    _RAGE_FEATURE,
-    _SACRED_WEAPON,
-    _SEAR_UNDEAD,
-    _STEADY_AIM,
-    _STEP_OF_THE_WIND_POINT,
-    _STUNNED_EFFECT_REF,
-    _STUNNING_STRIKE,
-    _TOPPLE,
-    _TURN_UNDEAD,
-    _WILD_SHAPE_FEATURE,
-    _FeatureInvocation,
+    ADDLE,
+    HEIGHTENED_FOCUS,
+    OPEN_HAND,
+    PATIENT_DEFENSE_POINT,
+    POOL_OF,
+    PUSH,
+    RAGE_FEATURE,
+    SACRED_WEAPON,
+    SEAR_UNDEAD,
+    STEADY_AIM,
+    STEP_OF_THE_WIND_POINT,
+    STUNNED_EFFECT_REF,
+    STUNNING_STRIKE,
+    TOPPLE,
+    TURN_UNDEAD,
+    WILD_SHAPE_FEATURE,
+    FeatureInvocation,
 )
 from dnd5e_engine.combat.resources import (
-    _feature_activity_cost,
-    _scales_by_amount,
-    _take_spell_slot,
+    feature_activity_cost,
+    scales_by_amount,
+    take_spell_slot,
 )
 from dnd5e_engine.combat.roster import (
-    _SACRED_WEAPON_EFFECT_ID,
-    _SACRED_WEAPON_FLAG,
-    _class_levels,
-    _current_actor,
-    _dashed_movement,
-    _feature_use_cap,
-    _feature_use_spent,
-    _find_combatant,
-    _granted_feature_slugs,
-    _increment_feature_use,
-    _is_wild_shaped,
-    _live_effect,
-    _rage_effect,
-    _scale_values_of,
-    _update_combatant,
-    _uses_roll_data,
+    SACRED_WEAPON_EFFECT_ID,
+    SACRED_WEAPON_FLAG,
+    class_levels_of,
+    current_actor,
+    dashed_movement,
+    feature_slugs_of,
+    feature_use_cap,
+    feature_use_spent,
+    find_combatant,
+    increment_feature_use,
+    is_wild_shaped,
+    live_effect,
+    rage_effect,
+    scale_values_of,
+    update_combatant,
+    uses_roll_data,
 )
 from dnd5e_engine.events import CastFailedReason, DashTaken, EffectApplied, TempHpApplied
 from dnd5e_engine.lib_loader import get_lib_loader
@@ -76,7 +76,7 @@ _SUPREME_HEALING: Final = "supreme-healing"
 _CHANNEL_DIVINITY_CLERIC: Final = "channel-divinity-cleric"
 
 
-def _heals_at_most(
+def healing_is_maximized(
     caster: Combatant, spell: Spell | None, slot_spent: int | None, feature_id: str | None
 ) -> bool:
     """Whether the dice of this healing or these Temporary Hit Points all show their highest
@@ -90,13 +90,13 @@ def _heals_at_most(
         and spell.slug in caster.at_will_casts
         and not slot_spent
     )
-    return vigor or _SUPREME_HEALING in _granted_feature_slugs(caster)
+    return vigor or _SUPREME_HEALING in feature_slugs_of(caster)
 
 
-_POTENT_CANTRIP: Final = "potent-cantrip"
+POTENT_CANTRIP: Final = "potent-cantrip"
 
-_DISCIPLE_OF_LIFE: Final = "disciple-of-life"
-_BLESSED_HEALER: Final = "blessed-healer"
+DISCIPLE_OF_LIFE: Final = "disciple-of-life"
+BLESSED_HEALER: Final = "blessed-healer"
 
 # The kinds of a ``special``-activation activity that costs nothing: it only
 # marks or grants (Action Surge's extra action, Sacred Weapon's enchantment).
@@ -106,8 +106,8 @@ _BLESSED_HEALER: Final = "blessed-healer"
 _FREE_SPECIAL_ACTIVITY_KINDS: Final[frozenset[str]] = frozenset({"utility", "enchant"})
 
 
-def _record_rage_extension(
-    live: _LiveCombat, actor_id: str, feature_invocation: _FeatureInvocation | None
+def record_rage_extension(
+    live: LiveCombat, actor_id: str, feature_invocation: FeatureInvocation | None
 ) -> None:
     """Mark a committed Bonus-Action Rage extension for this turn's
     ``engine:rage-extension`` hook; a no-op for every other intent."""
@@ -115,11 +115,11 @@ def _record_rage_extension(
         live.rage_bonus_extensions.add(actor_id)
 
 
-def _end_concentration_on_rage(
-    live: _LiveCombat,
+def end_concentration_on_rage(
+    live: LiveCombat,
     actor_id: str,
     intent: PlayerIntent,
-    feature_invocation: _FeatureInvocation | None,
+    feature_invocation: FeatureInvocation | None,
 ) -> None:
     """SRD 5.2 Rage: "No Concentration or Spells. You can't maintain
     Concentration, and you can't cast spells." A committed Rage that starts
@@ -128,21 +128,21 @@ def _end_concentration_on_rage(
     readied spell, and every armed reaction releases a spell, which a raging
     creature can't cast. A no-op for every other intent."""
     if (
-        intent.feature_id == _RAGE_FEATURE
+        intent.feature_id == RAGE_FEATURE
         and feature_invocation is not None
         and not feature_invocation.extends_rage
     ):
-        _drop_concentration(live, actor_id)
+        drop_concentration(live, actor_id)
         live.pending_reactions[:] = [r for r in live.pending_reactions if r.owner_id != actor_id]
 
 
-def _leave_wild_shape(
-    live: _LiveCombat, actor_id: str, feature_invocation: _FeatureInvocation | None
+def leave_wild_shape(
+    live: LiveCombat, actor_id: str, feature_invocation: FeatureInvocation | None
 ) -> None:
     """End the form of a committed Bonus-Action Wild Shape leave; a no-op for
     every other intent."""
     if feature_invocation is not None and feature_invocation.leaves_form:
-        _end_wild_shape(live, actor_id, "remove_ieffect")
+        end_wild_shape(live, actor_id, "remove_ieffect")
 
 
 # Activations that take a minute or longer, or happen at a rest: SRD 5.2
@@ -158,8 +158,8 @@ _OUT_OF_COMBAT_ACTIVATIONS: Final[frozenset[str]] = frozenset(
 # Every other feature activity is refused, with ``unsupported_activity``,
 # before anything is spent; ``BACKLOG.md`` records why for each group.
 # ``resolved_feature_activities`` publishes it, with Cunning Action's activities
-# (``_CUNNING_ACTION_ACTIVITIES``), which run as their standard actions.
-_RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
+# (``CUNNING_ACTION_ACTIVITIES``), which run as their standard actions.
+RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("action-surge", "jtpVG47zPBUI0CZ5"),
         ("bardic-inspiration", "dnd5eactivity000"),  # Inspire
@@ -174,15 +174,15 @@ _RESOLVED_FEATURE_ACTIVITIES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("lay-on-hands", "gXZh9aGHcywV9huC"),  # Heal
         ("lay-on-hands", "K6UeXQwTyDHWvis8"),  # Remove Poison
         ("monks-focus", "2ghJTBhilLrFn9xT"),  # Flurry of Blows
-        _PATIENT_DEFENSE_POINT,
-        _STEP_OF_THE_WIND_POINT,
-        _STEADY_AIM,
-        _SACRED_WEAPON,
-        _STUNNING_STRIKE,
-        _TURN_UNDEAD,
-        _ADDLE,
-        _PUSH,
-        _TOPPLE,
+        PATIENT_DEFENSE_POINT,
+        STEP_OF_THE_WIND_POINT,
+        STEADY_AIM,
+        SACRED_WEAPON,
+        STUNNING_STRIKE,
+        TURN_UNDEAD,
+        ADDLE,
+        PUSH,
+        TOPPLE,
         ("rage", "dnd5eactivity000"),
         ("second-wind", "zumaUC11cpntqme1"),
         ("wholeness-of-body", "CoatPmjognJHbfZ6"),
@@ -199,7 +199,7 @@ def _feature_spellcasting_ability(caster: Combatant, feature_id: str) -> str | N
     class without Spellcasting."""
     loader = get_lib_loader()
     owners = feature_owners(
-        classes=_class_levels(caster),
+        classes=class_levels_of(caster),
         subclass_slug=caster.subclass_slug,
         species_slug=caster.species_slug,
         level=caster.character_level,
@@ -223,7 +223,7 @@ def _resolve_feature_invocation(
     slot_level: int | None,
     raging: bool,
     leaving_form: bool,
-) -> _FeatureInvocation | CastFailedReason:
+) -> FeatureInvocation | CastFailedReason:
     """Resolve a USE_FEATURE intent to its single concrete activity, or to the
     reason it is refused.
 
@@ -240,16 +240,16 @@ def _resolve_feature_invocation(
     refuse (``activity_not_selected``; never guess).
 
     An activity no combat round holds (``_OUT_OF_COMBAT_ACTIVATIONS``) refuses
-    ``not_in_combat``; any other activity outside ``_RESOLVED_FEATURE_ACTIVITIES``
+    ``not_in_combat``; any other activity outside ``RESOLVED_FEATURE_ACTIVITIES``
     refuses ``unsupported_activity``.
 
     Rage / Second Wind activate as a Bonus Action (``activation.type ==
     "bonus"``); that does NOT end the turn, so the actor may rage then swing on
     the same turn. ``raging``: the caster already has a live Rage (see
-    ``_FeatureInvocation.extends_rage``). ``leaving_form``: the caster is in a
-    Wild Shape form and names none (see ``_FeatureInvocation.leaves_form``).
+    ``FeatureInvocation.extends_rage``). ``leaving_form``: the caster is in a
+    Wild Shape form and names none (see ``FeatureInvocation.leaves_form``).
     """
-    if feature_id not in _granted_feature_slugs(caster):
+    if feature_id not in feature_slugs_of(caster):
         _LOGGER.warning(
             "feature_not_in_repertoire feature_id=%s class_slug=%s subclass_slug=%s "
             "species_slug=%s level=%d",
@@ -286,21 +286,21 @@ def _resolve_feature_invocation(
     activation = getattr(selected.activation, "type", None)
     if activation in _OUT_OF_COMBAT_ACTIVATIONS:
         return "not_in_combat"
-    if (feature_id, selected.id) not in _RESOLVED_FEATURE_ACTIVITIES:
+    if (feature_id, selected.id) not in RESOLVED_FEATURE_ACTIVITIES:
         _LOGGER.warning(
             "feature_activity_unsupported feature_id=%s activity_id=%s", feature_id, selected.id
         )
         return "unsupported_activity"
-    scaling_value = (pool_points or 1) if _scales_by_amount(selected) else None
+    scaling_value = (pool_points or 1) if scales_by_amount(selected) else None
     # The per-rest cap resolves against the caster's real ScaleValue map, so a
     # ``@scale.*`` maximum (Second Wind's ``@scale.fighter.second-wind``, 3 at
     # Fighter 5) gives its level-scaled cap rather than a conservative floor.
-    scale_values = _scale_values_of(caster)
+    scale_values = scale_values_of(caster)
     pool = next(
-        (_POOL_OF[t.target] for t in selected.consumption.targets if t.target in _POOL_OF), None
+        (POOL_OF[t.target] for t in selected.consumption.targets if t.target in POOL_OF), None
     )
     capped = get_lib_loader().get_feature(pool) if pool else feature
-    invocation = _FeatureInvocation(
+    invocation = FeatureInvocation(
         activities=[selected],
         # Rage's melee damage bonus and resistances ride a PassiveEffect on the
         # feature; threading it lets the UtilityActivity's effect rider resolve
@@ -309,39 +309,39 @@ def _resolve_feature_invocation(
         effect_source=EffectSource(kind="feature", id=feature.slug, name=feature.name),
         is_bonus_action=activation == "bonus",
         is_free_action=(activation == "special" and selected.kind in _FREE_SPECIAL_ACTIVITY_KINDS)
-        or (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT
+        or (feature_id, selected.id) == FONT_OF_MAGIC_CONVERT
         # Part of the hit it follows.
-        or feature_id in (_STUNNING_STRIKE[0], _OPEN_HAND),
-        use_cap=_feature_use_cap(capped, _uses_roll_data(caster, scale_values)),
+        or feature_id in (STUNNING_STRIKE[0], OPEN_HAND),
+        use_cap=feature_use_cap(capped, uses_roll_data(caster, scale_values)),
         pool=pool,
-        use_cost=_feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
+        use_cost=feature_activity_cost(all_activities, selected, scaling_value=scaling_value),
         scaling_value=scaling_value,
         spellcasting_ability=_feature_spellcasting_ability(caster, feature_id),
     )
-    if (feature_id, selected.id) == _STUNNING_STRIKE:
+    if (feature_id, selected.id) == STUNNING_STRIKE:
         assert isinstance(selected, SaveActivity)
-        stunned = [e for e in selected.effects if e.id == _STUNNED_EFFECT_REF]
+        stunned = [e for e in selected.effects if e.id == STUNNED_EFFECT_REF]
         invocation = replace(
             invocation,
             activities=[selected.model_copy(update={"effects": stunned})],
-            passive_effects=[e for e in feature.passive_effects if e.id == _STUNNED_EFFECT_REF],
+            passive_effects=[e for e in feature.passive_effects if e.id == STUNNED_EFFECT_REF],
         )
-    if (feature_id, selected.id) == _TURN_UNDEAD:
+    if (feature_id, selected.id) == TURN_UNDEAD:
         assert isinstance(selected, SaveActivity)
         invocation = replace(invocation, activities=[_turn_undead(caster, selected)])
-    if (feature_id, selected.id) == _FONT_OF_MAGIC_CREATE:
-        # A slot the table refuses costs nothing here: ``_feature_activity_failure``
+    if (feature_id, selected.id) == FONT_OF_MAGIC_CREATE:
+        # A slot the table refuses costs nothing here: ``feature_activity_failure``
         # refuses it, as ``invalid_slot_level``, before anything is spent.
-        invocation = replace(invocation, use_cost=_font_of_magic_slot_cost(caster, slot_level) or 0)
-    elif (feature_id, selected.id) == _FONT_OF_MAGIC_CONVERT:
-        # The conversion regains points (``_apply_feature_resources``); it spends none.
+        invocation = replace(invocation, use_cost=font_of_magic_slot_cost(caster, slot_level) or 0)
+    elif (feature_id, selected.id) == FONT_OF_MAGIC_CONVERT:
+        # The conversion regains points (``apply_feature_resources``); it spends none.
         invocation = replace(invocation, use_cost=0)
-    if raging and feature_id == _RAGE_FEATURE:
+    if raging and feature_id == RAGE_FEATURE:
         # SRD 5.2 Rage: "Take a Bonus Action to extend your Rage." Already
         # raging, the invocation extends it: the Bonus Action, no use, nothing
         # applied.
         return replace(invocation, use_cost=0, extends_rage=True)
-    if leaving_form and feature_id == _WILD_SHAPE_FEATURE:
+    if leaving_form and feature_id == WILD_SHAPE_FEATURE:
         return replace(invocation, use_cost=0, leaves_form=True)
     return invocation
 
@@ -351,12 +351,12 @@ def _turn_undead(cleric: Combatant, activity: SaveActivity) -> SaveActivity:
     Sear Undead's activity carries that area in the dataset, so it is read from there,
     and for a cleric who has Sear Undead its damage too: "a number of d8s equal to your
     Wisdom modifier (minimum of 1d8)", in full to each Undead that fails."""
-    sear = get_lib_loader().get_feature(_SEAR_UNDEAD)
+    sear = get_lib_loader().get_feature(SEAR_UNDEAD)
     assert sear is not None
     area = sear.activities[0]
     assert isinstance(area, SaveActivity)
     update: dict[str, Any] = {"target": area.target, "range": area.range}
-    if _SEAR_UNDEAD in _granted_feature_slugs(cleric):
+    if SEAR_UNDEAD in feature_slugs_of(cleric):
         dice = f"{max(1, ability_modifier_of(cleric, 'wis'))}d8"
         [part] = area.damage.parts
         custom = part.custom.model_copy(update={"formula": dice})
@@ -365,9 +365,9 @@ def _turn_undead(cleric: Combatant, activity: SaveActivity) -> SaveActivity:
     return activity.model_copy(update=update)
 
 
-def _intent_feature_invocation(
-    live: _LiveCombat, caster: Combatant, intent: PlayerIntent
-) -> _FeatureInvocation | CastFailedReason:
+def intent_feature_invocation(
+    live: LiveCombat, caster: Combatant, intent: PlayerIntent
+) -> FeatureInvocation | CastFailedReason:
     """``_resolve_feature_invocation`` for the feature ``intent`` names, with
     what ``caster``'s live state says of its Rage and its form. A Stunning
     Strike on a creature immune to Stunned keeps its save and carries no effect:
@@ -378,11 +378,11 @@ def _intent_feature_invocation(
         intent.activity_id,
         pool_points=intent.pool_points,
         slot_level=intent.slot_level,
-        raging=_rage_effect(live, caster.entity_id) is not None,
-        leaving_form=intent.form_id is None and _is_wild_shaped(live, caster.entity_id),
+        raging=rage_effect(live, caster.entity_id) is not None,
+        leaving_form=intent.form_id is None and is_wild_shaped(live, caster.entity_id),
     )
-    if intent.feature_id == _STUNNING_STRIKE[0] and intent.target_id:
-        target = _find_combatant(live, intent.target_id)
+    if intent.feature_id == STUNNING_STRIKE[0] and intent.target_id:
+        target = find_combatant(live, intent.target_id)
         if (
             not isinstance(invocation, str)
             and target is not None
@@ -396,18 +396,18 @@ def _intent_feature_invocation(
 # SRD 5.2 Bardic Inspiration. The die a creature holds is the "Inspired" effect
 # the Inspire activity applies to it (id from its name, origin
 # ``cast:inspired:<bard>``).
-_BARDIC_INSPIRATION: Final = "bardic-inspiration"
+BARDIC_INSPIRATION: Final = "bardic-inspiration"
 _INSPIRED_EFFECT_ID: Final = "effect:inspired"
 _INSPIRED_ORIGIN_PREFIX: Final = "cast:inspired:"
 
 
-def _inspiration_effect(live: _LiveCombat, entity_id: str) -> ActiveEffect | None:
+def inspiration_effect(live: LiveCombat, entity_id: str) -> ActiveEffect | None:
     """The Bardic Inspiration die ``entity_id`` holds — SRD 5.2: "A creature can
     have only one Bardic Inspiration die at a time."""
-    return _live_effect(live, entity_id, _INSPIRED_EFFECT_ID)
+    return live_effect(live, entity_id, _INSPIRED_EFFECT_ID)
 
 
-def _granted_die(live: _LiveCombat, holder: Combatant) -> str | None:
+def granted_die(live: LiveCombat, holder: Combatant) -> str | None:
     """The Bardic Inspiration die ``holder`` can roll, as ``"1d6"`` … ``"1d12"``.
 
     It is "one of your Bardic Inspiration dice": the granting bard's
@@ -415,22 +415,22 @@ def _granted_die(live: _LiveCombat, holder: Combatant) -> str | None:
     not in this combat cannot be sized, so it is not redeemable (``None``, like
     no die at all).
     """
-    effect = _inspiration_effect(live, holder.entity_id)
+    effect = inspiration_effect(live, holder.entity_id)
     if effect is None:
         return None
-    bard = _find_combatant(live, effect.origin.removeprefix(_INSPIRED_ORIGIN_PREFIX))
+    bard = find_combatant(live, effect.origin.removeprefix(_INSPIRED_ORIGIN_PREFIX))
     if bard is None:
         return None
-    die = _scale_values_of(bard).get("bard.inspiration.die")
+    die = scale_values_of(bard).get("bard.inspiration.die")
     return f"1{die}" if isinstance(die, str) else None
 
 
-def _redeemed_die(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) -> str | None:
+def redeemed_die(live: LiveCombat, attacker: Combatant, intent: PlayerIntent) -> str | None:
     """The die this ``attack`` asks to roll on a miss (``redeem_granted_die``);
     ``None`` when it asks for none, and for every other intent type."""
     if intent.intent_type != "attack" or intent.redeem_granted_die is None:
         return None
-    return _granted_die(live, attacker)
+    return granted_die(live, attacker)
 
 
 # SRD 5.2 Font of Magic, as (feature, activity id): "Creating Spell Slots. As a
@@ -438,9 +438,9 @@ def _redeemed_die(live: _LiveCombat, attacker: Combatant, intent: PlayerIntent) 
 # slot" and "Converting Spell Slots to Sorcery Points. You can expend a spell
 # slot to gain a number of Sorcery Points equal to the slot's level (no action
 # required)."
-_FONT_OF_MAGIC: Final = "font-of-magic"
-_FONT_OF_MAGIC_CREATE: Final = (_FONT_OF_MAGIC, "rYDgagyWjp6f3jtO")
-_FONT_OF_MAGIC_CONVERT: Final = (_FONT_OF_MAGIC, "qAphJay1yKd7VWxH")
+FONT_OF_MAGIC: Final = "font-of-magic"
+FONT_OF_MAGIC_CREATE: Final = (FONT_OF_MAGIC, "rYDgagyWjp6f3jtO")
+FONT_OF_MAGIC_CONVERT: Final = (FONT_OF_MAGIC, "qAphJay1yKd7VWxH")
 # The Creating Spell Slots table: slot level -> (Sorcery Point cost, minimum
 # Sorcerer level). "You can create a spell slot no higher than level 5."
 _FONT_OF_MAGIC_SLOTS: Final[Mapping[int, tuple[int, int]]] = {
@@ -452,36 +452,36 @@ _FONT_OF_MAGIC_SLOTS: Final[Mapping[int, tuple[int, int]]] = {
 }
 # SRD 5.2 Lay on Hands: "You can also expend 5 Hit Points from the pool of
 # healing power to remove the Poisoned condition from the creature".
-_LAY_ON_HANDS_REMOVE_POISON: Final = ("lay-on-hands", "K6UeXQwTyDHWvis8")
+LAY_ON_HANDS_REMOVE_POISON: Final = ("lay-on-hands", "K6UeXQwTyDHWvis8")
 
 
-def _font_of_magic_slot_cost(caster: Combatant, slot_level: int | None) -> int | None:
+def font_of_magic_slot_cost(caster: Combatant, slot_level: int | None) -> int | None:
     """Sorcery Points a slot of ``slot_level`` costs ``caster``, or ``None``
     when the Creating Spell Slots table lacks the level or ``caster``'s
     Sorcerer level is below its minimum."""
     cost, min_level = _FONT_OF_MAGIC_SLOTS.get(slot_level or 0, (0, 0))
-    if not cost or _class_levels(caster).get("sorcerer", 0) < min_level:
+    if not cost or class_levels_of(caster).get("sorcerer", 0) < min_level:
         return None
     return cost
 
 
-def _imbue_weapon(live: _LiveCombat, actor_id: str, weapon_id: str) -> None:
+def _imbue_weapon(live: LiveCombat, actor_id: str, weapon_id: str) -> None:
     """SRD 5.2 Sacred Weapon, "For 10 minutes or until you use this feature
     again". The weapon's light and ending it early are not modelled."""
-    older = _live_effect(live, actor_id, _SACRED_WEAPON_EFFECT_ID)
+    older = live_effect(live, actor_id, SACRED_WEAPON_EFFECT_ID)
     if older is not None:
-        _expire_effect(live, older, "remove_ieffect")
-    _emit(
+        expire_effect(live, older, "remove_ieffect")
+    emit_event(
         live,
         EffectApplied(
             effect=ActiveEffect(
-                id=_SACRED_WEAPON_EFFECT_ID,
+                id=SACRED_WEAPON_EFFECT_ID,
                 name="Sacred Weapon",
                 origin=f"cast:sacred_weapon:{actor_id}",
                 target_id=actor_id,
                 duration=ActiveEffectDuration(rounds=100),
-                flags={_SACRED_WEAPON_FLAG: weapon_id},
-                source=EffectSource(kind="feature", id=_SACRED_WEAPON[0], name="Sacred Weapon"),
+                flags={SACRED_WEAPON_FLAG: weapon_id},
+                source=EffectSource(kind="feature", id=SACRED_WEAPON[0], name="Sacred Weapon"),
             )
         ),
     )
@@ -498,8 +498,8 @@ def _offered_damage_types(activity: Any) -> tuple[str, ...]:
     return ()
 
 
-def _feature_damage_type(
-    current: Combatant, intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+def feature_damage_type(
+    current: Combatant, intent: PlayerIntent, feature_invocation: FeatureInvocation | None
 ) -> str | None | Literal[False]:
     """The damage type a feature activity deals when its damage offers a choice:
     the Draconic Ancestry in ``current.chosen_traits`` for Breath Weapon ("the
@@ -513,9 +513,9 @@ def _feature_damage_type(
     if not offered:
         return None if intent.damage_type is None else False
     ancestry = None
-    if (intent.feature_id, intent.activity_id) in _ATTACK_REPLACING_ACTIVITIES:
+    if (intent.feature_id, intent.activity_id) in ATTACK_REPLACING_ACTIVITIES:
         ancestry = next(
-            (t for t in offered if f"{_DAMAGE_RESISTANCE_TRAIT}{t}" in current.chosen_traits),
+            (t for t in offered if f"{DAMAGE_RESISTANCE_TRAIT}{t}" in current.chosen_traits),
             None,
         )
     if intent.damage_type is not None and (
@@ -525,12 +525,12 @@ def _feature_damage_type(
     return ancestry or intent.damage_type
 
 
-def _feature_damage_type_choices(
-    current: Combatant, intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+def feature_damage_type_choices(
+    current: Combatant, intent: PlayerIntent, feature_invocation: FeatureInvocation | None
 ) -> dict[str, str]:
     """``ActivityResolutionContext.damage_type_choices`` for a feature activity:
-    its id to ``_feature_damage_type``'s type; empty otherwise."""
-    chosen = _feature_damage_type(current, intent, feature_invocation)
+    its id to ``feature_damage_type``'s type; empty otherwise."""
+    chosen = feature_damage_type(current, intent, feature_invocation)
     if feature_invocation is None or not isinstance(chosen, str):
         return {}
     return {feature_invocation.activities[0].id: chosen}
@@ -544,8 +544,8 @@ _FEATURE_HEALING_MINIMUMS: Final[Mapping[tuple[str, str], int]] = {
 }
 
 
-def _feature_healing_minimums(
-    intent: PlayerIntent, feature_invocation: _FeatureInvocation | None
+def feature_healing_minimums(
+    intent: PlayerIntent, feature_invocation: FeatureInvocation | None
 ) -> dict[str, int]:
     """``ActivityResolutionContext.healing_minimums`` for a feature activity
     with a floor in ``_FEATURE_HEALING_MINIMUMS``; empty otherwise."""
@@ -556,7 +556,7 @@ def _feature_healing_minimums(
     return {} if minimum is None else {activity_id: minimum}
 
 
-def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
+def apply_feature_resources(live: LiveCombat, current: Combatant, intent: PlayerIntent) -> None:
     """Commit what a feature activity does to slots, pools and conditions,
     which no activity kind resolves; a no-op for every other intent.
 
@@ -570,52 +570,52 @@ def _apply_feature_resources(live: _LiveCombat, current: Combatant, intent: Play
     """
     actor_id = current.entity_id
     selected = (intent.feature_id, intent.activity_id)
-    if selected in (_PATIENT_DEFENSE_POINT, _STEP_OF_THE_WIND_POINT):
-        _take_monks_focus(live, actor_id, patient=selected == _PATIENT_DEFENSE_POINT)
+    if selected in (PATIENT_DEFENSE_POINT, STEP_OF_THE_WIND_POINT):
+        _take_monks_focus(live, actor_id, patient=selected == PATIENT_DEFENSE_POINT)
         return
-    if intent.feature_id == _STUNNING_STRIKE[0]:
-        _update_combatant(live, actor_id, stunning_strike_used_this_turn=True)
+    if intent.feature_id == STUNNING_STRIKE[0]:
+        update_combatant(live, actor_id, stunning_strike_used_this_turn=True)
         return
-    if intent.feature_id == _OPEN_HAND:
-        _update_combatant(live, actor_id, open_hand_on=None)
+    if intent.feature_id == OPEN_HAND:
+        update_combatant(live, actor_id, open_hand_on=None)
         return
-    if intent.feature_id == _SACRED_WEAPON[0]:
+    if intent.feature_id == SACRED_WEAPON[0]:
         _imbue_weapon(live, actor_id, intent.weapon_id or "")
         return
-    if intent.feature_id == _STEADY_AIM[0]:
-        _update_combatant(live, actor_id, steady_aim=True, speed_held=True, movement_remaining=0)
+    if intent.feature_id == STEADY_AIM[0]:
+        update_combatant(live, actor_id, steady_aim=True, speed_held=True, movement_remaining=0)
         return
-    if selected == _FONT_OF_MAGIC_CREATE and intent.slot_level is not None:
+    if selected == FONT_OF_MAGIC_CREATE and intent.slot_level is not None:
         pool = live.spell_slots_by_entity.setdefault(actor_id, {})
         pool[intent.slot_level] = int(pool.get(intent.slot_level, 0)) + 1
-    elif selected == _FONT_OF_MAGIC_CONVERT and intent.slot_level is not None:
-        _take_spell_slot(live, actor_id, intent.slot_level)
-        spent = _feature_use_spent(live, actor_id, _FONT_OF_MAGIC)
-        _increment_feature_use(live, actor_id, _FONT_OF_MAGIC, -min(spent, intent.slot_level))
-    elif selected == _LAY_ON_HANDS_REMOVE_POISON and intent.target_id:
-        _remove_condition(live, intent.target_id, "poisoned")
+    elif selected == FONT_OF_MAGIC_CONVERT and intent.slot_level is not None:
+        take_spell_slot(live, actor_id, intent.slot_level)
+        spent = feature_use_spent(live, actor_id, FONT_OF_MAGIC)
+        increment_feature_use(live, actor_id, FONT_OF_MAGIC, -min(spent, intent.slot_level))
+    elif selected == LAY_ON_HANDS_REMOVE_POISON and intent.target_id:
+        lift_condition(live, intent.target_id, "poisoned")
 
 
-def _take_monks_focus(live: _LiveCombat, actor_id: str, *, patient: bool) -> None:
+def _take_monks_focus(live: LiveCombat, actor_id: str, *, patient: bool) -> None:
     """SRD 5.2 Monk's Focus, with a Focus Point, as one Bonus Action. Patient
     Defense: "both the Disengage and the Dodge actions". Step of the Wind: "both
     the Disengage and Dash actions". Heightened Focus adds to Patient Defense
     "Temporary Hit Points equal to two rolls of your Martial Arts die"; taking a
     creature along with Step of the Wind, and the doubled jump, are not
     modelled."""
-    _update_combatant(live, actor_id, disengaging_this_turn=True)
-    monk = _current_actor(live)
+    update_combatant(live, actor_id, disengaging_this_turn=True)
+    monk = current_actor(live)
     if patient:
-        _update_combatant(live, actor_id, dodging=True)
-        die = _scale_values_of(monk).get("monk.die")
-        if isinstance(die, str) and _HEIGHTENED_FOCUS in _granted_feature_slugs(monk):
+        update_combatant(live, actor_id, dodging=True)
+        die = scale_values_of(monk).get("monk.die")
+        if isinstance(die, str) and HEIGHTENED_FOCUS in feature_slugs_of(monk):
             two = roll_expr(f"2{die}" if die.startswith("d") else die, live.rng)
-            _emit(live, TempHpApplied(target_id=actor_id, amount=two))
+            emit_event(live, TempHpApplied(target_id=actor_id, amount=two))
         return
-    movement = _dashed_movement(live, monk)
-    _update_combatant(live, actor_id, movement_remaining=movement)
+    movement = dashed_movement(live, monk)
+    update_combatant(live, actor_id, movement_remaining=movement)
     live.dashes_this_turn += 1
-    _emit(
+    emit_event(
         live,
         DashTaken(
             actor_id=actor_id,

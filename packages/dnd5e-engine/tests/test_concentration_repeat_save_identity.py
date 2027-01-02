@@ -61,7 +61,7 @@ def _topology() -> GridScene:
 
 def test_two_blesses_track_independent_identity():
     """Two Bless effects with different origins on different targets must be
-    kept distinct in _LiveCombat.active_effects under (target_id, id, origin)
+    kept distinct in LiveCombat.active_effects under (target_id, id, origin)
     identity."""
 
     bless_a = ActiveEffect(

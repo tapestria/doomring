@@ -769,7 +769,7 @@ def test_armed_use_is_kept_for_a_successful_save():
 def test_repeat_save_path_honours_an_armed_use():
     """SRD §Hold Monster's end-of-turn repeat save bypasses the typed
     activity resolver entirely (``_run_end_of_turn_saves`` rolls its own
-    d20) — the orchestrator-level ``_consume_armed_legendary_resistance`` helper
+    d20) — the orchestrator-level ``consume_armed_legendary_resistance`` helper
     must honour an armed declaration there too."""
 
     async def go():
@@ -832,11 +832,11 @@ def test_grapple_of_an_armed_dragon_converts_the_failed_save():
 
 
 def test_concentration_check_double_decrement_is_prevented_with_two_armed_uses():
-    """``_consume_armed_legendary_resistance`` fires from
-    INSIDE ``resolve_activity`` (via ``_emit_apply_damage``) on the
+    """``consume_armed_legendary_resistance`` fires from
+    INSIDE ``resolve_activity`` (via ``emit_apply_damage``) on the
     concentration-check path, so its ``LegendaryResistanceUsed`` lands inside
     the very ``[pre_event_count, ...)`` window an enclosing
-    ``_sync_legendary_resistance`` call scans afterward. With TWO armed uses
+    ``sync_legendary_resistance`` call scans afterward. With TWO armed uses
     the (pre-fix) bug silently drops one for free; the single-authoritative-
     writer fix must leave exactly one use spent per failed check."""
 
@@ -1000,7 +1000,7 @@ def test_undead_fortitude_saves_the_zombie_at_one_hp_on_the_live_path():
     REAL ``start_combat``/``submit_player_intent`` loop (not just the pure
     ``apply_damage`` harness): a successful save must leave the bearer ALIVE
     at 1 HP, with no ``Death`` event and not in ``dead_ids`` — the exact bug
-    the reviewer's finding pinned (``_emit_apply_damage`` independently
+    the reviewer's finding pinned (``emit_apply_damage`` independently
     recomputing HP from ``tracked_hp`` and the event's full, unmodified
     ``amount``, then unconditionally firing ``Death`` at ≤0)."""
     live = _run(_undead_fortitude_fight(constitution=40))[1]

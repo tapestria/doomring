@@ -35,7 +35,7 @@ from dnd5e_engine import (
     start_combat,
     submit_player_intent,
 )
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import (
     AttackRolled,
     ConditionApplied,
@@ -143,7 +143,7 @@ def _act(handle: CombatHandle, actor_id: str, **intent: Any) -> None:
 
 
 def _foe_turn(handle: CombatHandle, actor_id: str, **kwargs: Any) -> None:
-    assert _current_actor(registry[handle.handle_id]).entity_id == actor_id
+    assert current_actor(registry[handle.handle_id]).entity_id == actor_id
     run_async(advance_monster_turn(handle, **kwargs))
 
 

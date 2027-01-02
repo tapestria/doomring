@@ -445,7 +445,7 @@ def test_ritual_in_combat_is_rejected_without_spending_a_slot():
 
 def test_ritual_in_combat_does_not_trigger_a_readied_counterspell():
     """The ``as_ritual`` rejection must run BEFORE the Counterspell drain
-    (``_uncastable_failure``) — an illegal in-combat ritual intent must
+    (``uncastable_failure``) — an illegal in-combat ritual intent must
     not burn an opponent's readied Counterspell reaction or its slot."""
 
     async def _go():

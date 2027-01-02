@@ -9,44 +9,44 @@ from dnd5e_srd_data.schema.spell import SpellEnding
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import is_condition_immune
-from dnd5e_engine.combat.conjurations import _end_polymorph_on_depletion, _end_wild_shape
-from dnd5e_engine.combat.context import _NO_SPELL
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload
+from dnd5e_engine.combat.conjurations import end_polymorph_on_depletion, end_wild_shape
+from dnd5e_engine.combat.context import NO_SPELL
+from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.effects import (
-    _ENDS_ON_DAMAGE_FLAG,
-    _death_ward_on,
-    _drop_concentration,
-    _end_hold,
-    _end_turning_by,
-    _expire_effect,
-    _is_own_unconscious_entry,
-    _leave_roster,
-    _release_grapple_victims_of,
-    _repeat_save,
+    ENDS_ON_DAMAGE_FLAG,
+    death_ward_on,
+    drop_concentration,
+    end_hold,
+    end_turning_by,
+    expire_effect,
+    is_own_unconscious_entry,
+    leave_roster,
+    release_grapple_victims_of,
+    repeat_save,
 )
-from dnd5e_engine.combat.event_folding import _dropping_to_zero_hp, _emit, _publish
-from dnd5e_engine.combat.live_state import _LiveCombat, _OpenHit
-from dnd5e_engine.combat.names import _HUNTERS_MARK
+from dnd5e_engine.combat.event_folding import dropping_to_zero_hp, emit_event, publish
+from dnd5e_engine.combat.live_state import LiveCombat, OpenHit
+from dnd5e_engine.combat.names import HUNTERS_MARK
 from dnd5e_engine.combat.roster import (
-    _class_levels,
-    _endings_of,
-    _feature_use_spent,
-    _feature_uses_left,
-    _features_in_force,
-    _find_combatant,
-    _hp_max_for,
-    _increment_feature_use,
-    _makes_death_saves,
-    _rage_effect,
-    _target_kind_for,
-    _update_combatant,
+    class_levels_of,
+    endings_of,
+    feature_use_spent,
+    feature_uses_left,
+    features_in_force,
+    find_combatant,
+    hp_max_for,
+    increment_feature_use,
+    makes_death_saves,
+    rage_effect,
+    target_kind_for,
+    update_combatant,
 )
 from dnd5e_engine.combat.saves import (
-    _consume_armed_legendary_resistance,
-    _emit_legendary_resistance_used,
-    _roll_save_d20,
+    consume_armed_legendary_resistance,
+    emit_legendary_resistance_used,
+    roll_save_d20,
 )
-from dnd5e_engine.combat.targeting import _allied_ids, _marked_by
+from dnd5e_engine.combat.targeting import allied_ids, marked_by
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
     ConcentrationCheck,
@@ -73,18 +73,18 @@ _RELENTLESS_RAGE: Final = "relentless-rage"
 _RELENTLESS_HUNTER: Final = "relentless-hunter"
 
 
-def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: str | None) -> None:
+def emit_apply_damage(live: LiveCombat, event: DamageApplied, *, dealer_id: str | None) -> None:
     """Fold a ``DamageApplied`` into running state: temp-HP absorption, HP
     tracking + initiative sync, ``last_damaged_by`` attribution, and, once the
     hit's last ``DamageApplied`` is in (``hit_continues``), what the whole hit
     causes: the concentration CON save cascade and the drop to 0 Hit Points. A
-    death or knock-out this damage causes credits ``dealer_id`` (``_emit``)."""
+    death or knock-out this damage causes credits ``dealer_id`` (``emit_event``)."""
     if live.volley is not None:
         live.volley.held.setdefault(event.target_id, [])
     tracked = live.tracked_hp.get(event.target_id)
     if tracked is None:
         return
-    hit = live.open_hit or _OpenHit(hp_before=tracked)
+    hit = live.open_hit or OpenHit(hp_before=tracked)
     live.open_hit = hit if event.hit_continues else None
     # Temp HP absorbs first (SRD §Temporary Hit Points).
     temp = live.tracked_temp_hp.get(event.target_id, 0)
@@ -95,7 +95,7 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
         remaining -= absorbed
     # SRD 5.2 Polymorph ends the moment its Temporary Hit Points are gone; the
     # rest of this hit then lands on the creature's own Hit Points.
-    _end_polymorph_on_depletion(live, event.target_id)
+    end_polymorph_on_depletion(live, event.target_id)
     new_hp = max(0, tracked - remaining)
     # C18 §Monster action economy — SRD 5.2 stat-block trait
     # "Undead Fortitude": "On a successful save, the [monster] drops to 1
@@ -112,7 +112,7 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
         new_hp = max(1, new_hp)
     warded = None
     if new_hp <= 0 < hit.hp_before and not (event.hit_continues or event.knock_out):
-        warded = _death_ward_on(live, event.target_id)
+        warded = death_ward_on(live, event.target_id)
         new_hp = 1 if warded else _holds_on(live, event.target_id, hit, remaining)
     # SRD 5.2 Knocking Out a Creature: "When you would reduce a creature to 0
     # Hit Points with a melee attack, you can instead reduce the creature to 1
@@ -148,22 +148,22 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
     # Self-damage is excluded so Hellish Rebuke's validation can't ping-pong.
     if dealer_id and dealer_id != event.target_id:
         update_payload["last_damaged_by"] = dealer_id
-    _update_combatant(live, event.target_id, **update_payload)
+    update_combatant(live, event.target_id, **update_payload)
     hit.damage += event.amount
     hit.damage_after_temp += remaining
     if event.hit_continues:
         return
     if warded is not None:
-        _expire_effect(live, warded, "expended")
+        expire_effect(live, warded, "expended")
     if hit.damage > 0:
         for effect in list(live.active_effects.get(event.target_id, [])):
-            if effect.flags.get(_ENDS_ON_DAMAGE_FLAG):
-                _expire_effect(live, effect, "damage")
+            if effect.flags.get(ENDS_ON_DAMAGE_FLAG):
+                expire_effect(live, effect, "damage")
         _answer_damage(live, event.target_id, dealer_id)
     # "The creature then has the Unconscious condition": a creature immune to
     # it is left at 1 Hit Point and is not knocked out (SRD 5.2 Immunity: "it
     # doesn't affect you in any way").
-    target_now = _find_combatant(live, event.target_id) if hit.pulled else None
+    target_now = find_combatant(live, event.target_id) if hit.pulled else None
     knocked_out = target_now is not None and not is_condition_immune(target_now, "unconscious")
     # SRD §Concentration on Damage — *"You must make a Constitution
     # saving throw … DC = 10 or half the damage taken, whichever is
@@ -177,13 +177,13 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
     # Done BEFORE death synthesis so a dropped-conc + slain caster
     # still surface the cascade before the Death event.
     caster_chain = live.concentration_chain.get(event.target_id)
-    concentrator = _find_combatant(live, event.target_id) if caster_chain else None
+    concentrator = find_combatant(live, event.target_id) if caster_chain else None
     if concentrator is not None and hit.damage > 0 and not _hunts_relentlessly(live, concentrator):
         dc = min(30, max(10, hit.damage // 2))
         # SRD 5.2 Eldritch Mind: "Advantage on Constitution saving throws that you make
         # to maintain Concentration".
-        keen = _ELDRITCH_MIND in _features_in_force(live, concentrator)
-        rolled = _roll_save_d20(live, concentrator, "con", favor=("trait",) if keen else ())
+        keen = _ELDRITCH_MIND in features_in_force(live, concentrator)
+        rolled = roll_save_d20(live, concentrator, "con", favor=("trait",) if keen else ())
         assert rolled is not None  # no condition fails a Constitution save
         roll, roll_total = rolled
         succeeded = roll_total >= dc
@@ -194,11 +194,11 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
         # ``LegendaryResistanceUsed`` is emitted after it — via the same
         # shared helpers the repeat save uses.
         lr_remaining = (
-            _consume_armed_legendary_resistance(live, concentrator) if not succeeded else None
+            consume_armed_legendary_resistance(live, concentrator) if not succeeded else None
         )
         if lr_remaining is not None:
             succeeded = True
-        _emit(
+        emit_event(
             live,
             ConcentrationCheck(
                 target_id=event.target_id,
@@ -213,10 +213,10 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
             ),
         )
         if lr_remaining is not None:
-            _emit_legendary_resistance_used(live, event.target_id, lr_remaining)
+            emit_legendary_resistance_used(live, event.target_id, lr_remaining)
         if not succeeded:
-            _drop_concentration(live, event.target_id)
-    with _dropping_to_zero_hp(live, event.target_id):
+            drop_concentration(live, event.target_id)
+    with dropping_to_zero_hp(live, event.target_id):
         if knocked_out:
             _knock_out(live, event.target_id, attacker_id=dealer_id)
         elif new_hp <= 0 and event.target_id not in live.dead_ids:
@@ -225,7 +225,7 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
                 # SRD 5.2 Summon Dragon: "The creature disappears when it drops to
                 # 0 Hit Points" — no death, death save or XP. Its caster keeps
                 # concentrating (the SRD is silent; a host can drop it).
-                _leave_roster(live, event.target_id, "zero_hp")
+                leave_roster(live, event.target_id, "zero_hp")
             elif _falls_unconscious(live, event.target_id, hit, dealer_id):
                 _apply_zero_hp_to_character(
                     live,
@@ -236,44 +236,44 @@ def _emit_apply_damage(live: _LiveCombat, event: DamageApplied, *, dealer_id: st
                 )
             else:
                 # SRD 5.2 "Monster Death" — a monster dies the instant it drops to
-                # 0 HP. Recursion guard: _emit re-enters here for the Death, but
-                # ``_record_death`` ignores a creature already dead, and Death's
+                # 0 HP. Recursion guard: emit_event re-enters here for the Death, but
+                # ``record_death`` ignores a creature already dead, and Death's
                 # only running-state effect is to record the death.
                 death_event = Death(target_id=event.target_id, reason="damage")
-                _record_death(live, death_event, killer_id=dealer_id)
-                _publish(live, death_event)
+                record_death(live, death_event, killer_id=dealer_id)
+                publish(live, death_event)
 
 
-def _hunts_relentlessly(live: _LiveCombat, concentrator: Combatant) -> bool:
+def _hunts_relentlessly(live: LiveCombat, concentrator: Combatant) -> bool:
     """SRD 5.2 Relentless Hunter: "Taking damage can't break your Concentration on
     Hunter's Mark"."""
-    return _RELENTLESS_HUNTER in _features_in_force(live, concentrator) and bool(
-        _marked_by(live, concentrator.entity_id, _HUNTERS_MARK)
+    return _RELENTLESS_HUNTER in features_in_force(live, concentrator) and bool(
+        marked_by(live, concentrator.entity_id, HUNTERS_MARK)
     )
 
 
-def _is_kept_up(live: _LiveCombat, event: DamageApplied) -> bool:
+def is_kept_up(live: LiveCombat, event: DamageApplied) -> bool:
     """Whether Death Ward or Relentless Endurance keeps this hit from bringing its target to 0
     Hit Points."""
     hit = live.open_hit
     before = live.tracked_hp.get(event.target_id, 0) if hit is None else hit.hp_before
     if before <= 0 or event.knock_out:
         return False
-    target = _find_combatant(live, event.target_id)
-    return _death_ward_on(live, event.target_id) is not None or (
+    target = find_combatant(live, event.target_id)
+    return death_ward_on(live, event.target_id) is not None or (
         target is not None
         and _has_left(live, target, _RELENTLESS_ENDURANCE)
-        and event.amount - before < _hp_max_for(live, event.target_id)
+        and event.amount - before < hp_max_for(live, event.target_id)
     )
 
 
-def _has_left(live: _LiveCombat, creature: Combatant, feature_id: str) -> bool:
-    return feature_id in _features_in_force(live, creature) and bool(
-        _feature_uses_left(live, creature, feature_id)
+def _has_left(live: LiveCombat, creature: Combatant, feature_id: str) -> bool:
+    return feature_id in features_in_force(live, creature) and bool(
+        feature_uses_left(live, creature, feature_id)
     )
 
 
-def _holds_on(live: _LiveCombat, target_id: str, hit: _OpenHit, remaining: int) -> int:
+def _holds_on(live: LiveCombat, target_id: str, hit: OpenHit, remaining: int) -> int:
     """The Hit Points a creature has after a hit that leaves it none, once its own features
     had their say. SRD 5.2 Relentless Rage: "If you drop to 0 Hit Points while your Rage is
     active and don't die outright, you can make a DC 10 Constitution saving throw. If you
@@ -281,17 +281,17 @@ def _holds_on(live: _LiveCombat, target_id: str, hit: _OpenHit, remaining: int) 
     Each time you use this feature after the first, the DC increases by 5." Relentless
     Endurance drops its bearer "to 1 Hit Point instead". Nobody would rather fall, so both are
     used as they can be, first the one that comes back with a Short Rest."""
-    target = _find_combatant(live, target_id)
+    target = find_combatant(live, target_id)
     over = hit.damage_after_temp + remaining - hit.hp_before
-    if target is None or over >= _hp_max_for(live, target_id):
+    if target is None or over >= hp_max_for(live, target_id):
         return 0
-    if _has_left(live, target, _RELENTLESS_RAGE) and _rage_effect(live, target_id):
-        dc = 10 + 5 * _feature_use_spent(live, target_id, _RELENTLESS_RAGE)
-        _increment_feature_use(live, target_id, _RELENTLESS_RAGE)
-        rolled = _roll_save_d20(live, target, "con")
+    if _has_left(live, target, _RELENTLESS_RAGE) and rage_effect(live, target_id):
+        dc = 10 + 5 * feature_use_spent(live, target_id, _RELENTLESS_RAGE)
+        increment_feature_use(live, target_id, _RELENTLESS_RAGE)
+        rolled = roll_save_d20(live, target, "con")
         assert rolled is not None  # no condition fails a Constitution save
         roll, total = rolled
-        _publish(
+        publish(
             live,
             SaveRolled(
                 target_id=target_id,
@@ -311,28 +311,28 @@ def _holds_on(live: _LiveCombat, target_id: str, hit: _OpenHit, remaining: int) 
             ),
         )
         if total >= dc:
-            hp = 2 * _class_levels(target).get("barbarian", 0)
-            _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_RAGE, hp=hp))
+            hp = 2 * class_levels_of(target).get("barbarian", 0)
+            publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_RAGE, hp=hp))
             return hp
     if _has_left(live, target, _RELENTLESS_ENDURANCE):
-        _increment_feature_use(live, target_id, _RELENTLESS_ENDURANCE)
-        _publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_ENDURANCE, hp=1))
+        increment_feature_use(live, target_id, _RELENTLESS_ENDURANCE)
+        publish(live, HeldOn(target_id=target_id, feature_id=_RELENTLESS_ENDURANCE, hp=1))
         return 1
     return 0
 
 
 def _falls_unconscious(
-    live: _LiveCombat, target_id: str, hit: _OpenHit, dealer_id: str | None
+    live: LiveCombat, target_id: str, hit: OpenHit, dealer_id: str | None
 ) -> bool:
     """Whether the hit that leaves ``target_id`` at 0 Hit Points is a matter of death
     saves, and no death at once."""
-    target = _find_combatant(live, target_id)
-    if target is None or not _makes_death_saves(target):
+    target = find_combatant(live, target_id)
+    if target is None or not makes_death_saves(target):
         return False
     return hit.damage_after_temp <= 0 or not _slain_by_a_character(live, target, dealer_id)
 
 
-def _knock_out(live: _LiveCombat, target_id: str, *, attacker_id: str | None) -> None:
+def _knock_out(live: LiveCombat, target_id: str, *, attacker_id: str | None) -> None:
     """SRD 5.2 Knocking Out a Creature: "The creature then has the Unconscious
     condition." The pulled blow already left it at 1 Hit Point. ``KnockedOut``
     names ``attacker_id``, the creature that dealt the blow, then Unconscious applies every
@@ -345,28 +345,28 @@ def _knock_out(live: _LiveCombat, target_id: str, *, attacker_id: str | None) ->
     live.knock_outs.append(
         KnockOutRecord(
             target_id=target_id,
-            target_kind=_target_kind_for(live, target_id),
+            target_kind=target_kind_for(live, target_id),
             attacker_id=attacker_id,
         )
     )
-    _emit(live, KnockedOut(target_id=target_id, attacker_id=attacker_id))
-    target = _find_combatant(live, target_id)
+    emit_event(live, KnockedOut(target_id=target_id, attacker_id=attacker_id))
+    target = find_combatant(live, target_id)
     if target is None:
         return
     if "unconscious" not in active_condition_names(target.conditions):
-        _emit(live, ConditionApplied(target_id=target_id, condition="unconscious"))
+        emit_event(live, ConditionApplied(target_id=target_id, condition="unconscious"))
         return
-    _hold_own_unconscious(live, target_id)
+    hold_own_unconscious(live, target_id)
 
 
-def _hold_own_unconscious(live: _LiveCombat, entity_id: str) -> None:
+def hold_own_unconscious(live: LiveCombat, entity_id: str) -> None:
     """Give ``entity_id`` an Unconscious entry no effect owns, when an effect
     already holds it Unconscious: a knock-out or a drop to 0 Hit Points keeps
     the creature Unconscious after that effect ends
-    (``_is_own_unconscious_entry``). No event: the creature already has the
+    (``is_own_unconscious_entry``). No event: the creature already has the
     condition."""
-    c = _find_combatant(live, entity_id)
-    if c is None or any(_is_own_unconscious_entry(live, entity_id, ac) for ac in c.conditions):
+    c = find_combatant(live, entity_id)
+    if c is None or any(is_own_unconscious_entry(live, entity_id, ac) for ac in c.conditions):
         return
     entry = ActiveCondition(
         condition="unconscious",
@@ -374,11 +374,11 @@ def _hold_own_unconscious(live: _LiveCombat, entity_id: str) -> None:
         scope="combat",
         applied_round=live.round_number,
     )
-    _update_combatant(live, entity_id, conditions=[*c.conditions, entry])
+    update_combatant(live, entity_id, conditions=[*c.conditions, entry])
     live.active_conditions.setdefault(entity_id, set()).add("unconscious")
 
 
-def _end_knock_out(live: _LiveCombat, target_id: str) -> bool:
+def _end_knock_out(live: LiveCombat, target_id: str) -> bool:
     """Drop ``target_id`` from the knocked-out creatures (it woke or dropped
     to 0 Hit Points); ``True`` when it was one."""
     if target_id not in live.knocked_out_ids:
@@ -389,7 +389,7 @@ def _end_knock_out(live: _LiveCombat, target_id: str) -> bool:
 
 
 def _apply_zero_hp_to_character(
-    live: _LiveCombat,
+    live: LiveCombat,
     event: DamageApplied,
     *,
     hp_before: int,
@@ -418,23 +418,23 @@ def _apply_zero_hp_to_character(
     of its own so the effect ending does not wake it. A death here credits
     ``dealer_id``, the creature that dealt the damage.
     """
-    target = _find_combatant(live, event.target_id)
+    target = find_combatant(live, event.target_id)
     if target is None:
         return
-    hp_max = _hp_max_for(live, event.target_id)
+    hp_max = hp_max_for(live, event.target_id)
     remainder = damage_after_temp - hp_before if hp_before > 0 else damage_after_temp
     if remainder >= hp_max and target.entity_type == "Character":
         death_event = Death(target_id=event.target_id, reason="instant_kill")
-        _record_death(live, death_event, killer_id=dealer_id)
-        _publish(live, death_event)
+        record_death(live, death_event, killer_id=dealer_id)
+        publish(live, death_event)
         return
     if hp_before > 0:
         if "unconscious" not in active_condition_names(target.conditions):
-            _emit(live, Unconscious(target_id=event.target_id))
-            _emit(live, ConditionApplied(target_id=event.target_id, condition="unconscious"))
+            emit_event(live, Unconscious(target_id=event.target_id))
+            emit_event(live, ConditionApplied(target_id=event.target_id, condition="unconscious"))
         else:
-            _emit(live, Unconscious(target_id=event.target_id))
-            _hold_own_unconscious(live, event.target_id)
+            emit_event(live, Unconscious(target_id=event.target_id))
+            hold_own_unconscious(live, event.target_id)
         return
     # SRD 5.2 charges a failure for damage TAKEN: an immune damage type (or a
     # hit fully absorbed by temp HP) reaches this fold with nothing left, and
@@ -447,31 +447,31 @@ def _apply_zero_hp_to_character(
     # as TWO death-save failures instead of one. ``DamageApplied.is_crit``
     # (this event) now carries that flag straight from the attack resolver.
     outcome = state.apply_damage_while_unconscious(event.is_crit)
-    _update_combatant(live, event.target_id, death_saves=state.to_dict())
+    update_combatant(live, event.target_id, death_saves=state.to_dict())
     if outcome == "dead":
         death_event = Death(target_id=event.target_id, reason="death_saves")
-        _record_death(live, death_event, killer_id=dealer_id)
-        _publish(live, death_event)
+        record_death(live, death_event, killer_id=dealer_id)
+        publish(live, death_event)
 
 
-def _makes_bloodied(live: _LiveCombat, event: DamageApplied) -> bool:
+def makes_bloodied(live: LiveCombat, event: DamageApplied) -> bool:
     """Whether ``event`` takes a creature to half its Hit Points or fewer, and not to 0."""
-    before, half = live.tracked_hp.get(event.target_id, 0), _hp_max_for(live, event.target_id) / 2
+    before, half = live.tracked_hp.get(event.target_id, 0), hp_max_for(live, event.target_id) / 2
     left = before - max(0, event.amount - live.tracked_temp_hp.get(event.target_id, 0))
-    left = max(1, left) if _is_kept_up(live, event) else left
+    left = max(1, left) if is_kept_up(live, event) else left
     return before > half >= left > 0
 
 
-def _regained(live: _LiveCombat, event: HealingApplied) -> int:
+def regained(live: LiveCombat, event: HealingApplied) -> int:
     """How many Hit Points ``event`` gives back: up to the maximum, and none to a
     dead creature."""
     tracked = live.tracked_hp.get(event.target_id)
     if tracked is None or event.target_id in live.dead_ids:
         return 0
-    return min(event.amount, _hp_max_for(live, event.target_id) - tracked)
+    return min(event.amount, hp_max_for(live, event.target_id) - tracked)
 
 
-def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
+def emit_apply_healing(live: LiveCombat, event: HealingApplied) -> None:
     """Fold a ``HealingApplied`` into running state: HP tracking (capped at
     max), initiative sync, and the 0→positive revive (clear death saves +
     unconscious condition), which also wakes a knocked-out creature.
@@ -482,7 +482,7 @@ def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
     tracked = live.tracked_hp.get(event.target_id)
     if tracked is None or event.target_id in live.dead_ids:
         return
-    new_hp = tracked + _regained(live, event)
+    new_hp = tracked + regained(live, event)
     live.tracked_hp[event.target_id] = new_hp
     # SRD §Death Saves — "If a creature with 0 hit points regains any
     # hit points, it becomes conscious again." When tracked HP
@@ -496,7 +496,7 @@ def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
     # it regains any Hit Points" — any heal wakes it as a revive does.
     woken = event.amount > 0 and _end_knock_out(live, event.target_id)
     revived = (tracked == 0 and new_hp > 0) or woken
-    target = _find_combatant(live, event.target_id)
+    target = find_combatant(live, event.target_id)
     update: dict[str, Any] = {"hp_current": new_hp}
     wakes = False
     if revived and target is not None:
@@ -520,13 +520,13 @@ def _emit_apply_healing(live: _LiveCombat, event: HealingApplied) -> None:
                 )
             )
         update |= {"death_saves": {}, "conditions": kept}
-    _update_combatant(live, event.target_id, **update)
+    update_combatant(live, event.target_id, **update)
     if wakes:
-        _emit(live, ConditionRemoved(target_id=event.target_id, condition="unconscious"))
-        _emit(live, ConditionApplied(target_id=event.target_id, condition="prone"))
+        emit_event(live, ConditionRemoved(target_id=event.target_id, condition="unconscious"))
+        emit_event(live, ConditionApplied(target_id=event.target_id, condition="prone"))
 
 
-def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
+def emit_apply_temp_hp(live: LiveCombat, event: TempHpApplied) -> None:
     """Fold a ``TempHpApplied`` into running state: max-not-additive temp-HP
     tracking + initiative slot sync."""
     # SRD §Temporary Hit Points — new amount replaces existing if higher,
@@ -536,33 +536,33 @@ def _emit_apply_temp_hp(live: _LiveCombat, event: TempHpApplied) -> None:
     live.tracked_temp_hp[event.target_id] = new_temp
     # Sync the initiative slot's temp_hp so downstream readers
     # (hydration, passive projection) observe the post-grant state.
-    _update_combatant(live, event.target_id, temp_hp=new_temp)
+    update_combatant(live, event.target_id, temp_hp=new_temp)
 
 
-def _slain_by_a_character(live: _LiveCombat, target: Combatant, dealer_id: str | None) -> bool:
+def _slain_by_a_character(live: LiveCombat, target: Combatant, dealer_id: str | None) -> bool:
     """Whether a hostile treated like a character dies of this damage at once: it is a
     character's, or that of a character's summon, whose player could have spared it."""
     if target.entity_type == "Character" or target.entity_id not in live.encounter_ids:
         return False
     summon = live.summons.get(dealer_id or "")
-    dealer = _find_combatant(live, summon.owner_id if summon is not None else dealer_id or "")
+    dealer = find_combatant(live, summon.owner_id if summon is not None else dealer_id or "")
     return dealer is not None and dealer.entity_type == "Character"
 
 
-def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> None:
+def record_death(live: LiveCombat, event: Death, *, killer_id: str | None) -> None:
     """Mark the entity dead and append its DeathRecord. Every death passes
     here (damage to 0, massive damage, a third failed death save): it is the
     one place a live creature becomes dead, and ``Combatant.is_alive`` the one
-    place that is stored (``_LiveCombat.dead_ids`` reads it). No path sets it
+    place that is stored (``LiveCombat.dead_ids`` reads it). No path sets it
     back: nothing the engine resolves returns the dead to life.
 
     Killer attribution: ``killer_id`` is the creature that dealt the killing
-    damage (the actor of the resolution that emitted it, ``_emit``), whoever's
+    damage (the actor of the resolution that emitted it, ``emit_event``), whoever's
     turn it is: an opportunity attack's reactor, a legendary action's monster,
     a commanded summon, the owner of a spell's construct. A death by death
     saves credits the creature whose damage at 0 Hit Points added the final
     failure (``_apply_zero_hp_to_character``), and ``None`` when the failing
-    save was rolled on the dying creature's own turn (``_emit``'s ``Death``
+    save was rolled on the dying creature's own turn (``emit_event``'s ``Death``
     fold); ``None`` too for a creature that killed itself.
     Synthesized deaths from ``DamageApplied`` reuse this path.
     """
@@ -570,12 +570,12 @@ def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> 
         return
     if live.tracked_hp.get(event.target_id, 0) > 0:
         live.fell_this_turn.add(event.target_id)
-    _update_combatant(live, event.target_id, is_alive=False)
+    update_combatant(live, event.target_id, is_alive=False)
     _end_knock_out(live, event.target_id)
     live.deaths_recorded.append(
         DeathRecord(
             target_id=event.target_id,
-            target_kind=_target_kind_for(live, event.target_id),
+            target_kind=target_kind_for(live, event.target_id),
             location_id=live.scene_location_id,
             reason=event.reason,
             killer_id=killer_id if killer_id != event.target_id else None,
@@ -583,42 +583,42 @@ def _record_death(live: _LiveCombat, event: Death, *, killer_id: str | None) -> 
     )
     # SRD 5.2 §Concentration — "Your Concentration ends if ... you die."
     # Idempotent for non-concentrating dead (empty-chain no-op), and safe
-    # inside the _emit fold: the cascade emits no DamageApplied/Death, so
+    # inside the emit_event fold: the cascade emits no DamageApplied/Death, so
     # it cannot recurse into death synthesis.
-    _drop_concentration(live, event.target_id)
-    _release_grapple_victims_of(live, event.target_id)
+    drop_concentration(live, event.target_id)
+    release_grapple_victims_of(live, event.target_id)
     # SRD 5.2 Wild Shape: "...or die"; shape-shifting: "You revert to your true
     # form if you die."
-    _end_wild_shape(live, event.target_id, "source_dead")
-    _end_turning_by(live, event.target_id, "source_dead")
+    end_wild_shape(live, event.target_id, "source_dead")
+    end_turning_by(live, event.target_id, "source_dead")
 
 
-def _answer_damage(live: _LiveCombat, entity_id: str, dealer_id: str | None) -> None:
+def _answer_damage(live: LiveCombat, entity_id: str, dealer_id: str | None) -> None:
     """What damage does to the spells that hold ``entity_id``. SRD 5.2 Hypnotic
     Pattern: "The spell ends for an affected creature if it takes any damage";
     Suggestion: "until you or your allies deal damage to the target"; Dominate
     Person: "Whenever the target takes damage, it repeats the save"."""
-    target = _find_combatant(live, entity_id)
-    if live.tracked_hp[entity_id] <= 0 and not (target and _makes_death_saves(target)):
+    target = find_combatant(live, entity_id)
+    if live.tracked_hp[entity_id] <= 0 and not (target and makes_death_saves(target)):
         return
-    for identity, spec in _endings_of(live, entity_id):
+    for identity, spec in endings_of(live, entity_id):
         ending: SpellEnding | None = spec.get("ending")
         if ending is None:
             continue
-        by_casters_side = dealer_id in _allied_ids(live, spec["caster_id"])
+        by_casters_side = dealer_id in allied_ids(live, spec["caster_id"])
         if ending.ends_on_damage == "any" or (
             ending.ends_on_damage == "casters_side" and by_casters_side
         ):
-            _end_hold(live, identity, spec, reason="damage")
+            end_hold(live, identity, spec, reason="damage")
         elif ending.save is not None and "damage" in ending.save.when:
-            _repeat_save(live, identity, spec, better=ending.save.advantage_on_damage)
+            repeat_save(live, identity, spec, better=ending.save.advantage_on_damage)
 
 
-def _deal_plain_damage(
-    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
+def deal_plain_damage(
+    live: LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
 ) -> None:
     """Damage that no attack, spell or activity deals."""
-    payload = _build_hydration_payload(live)
+    payload = hydration_payload(live)
     apply_damage(
         target,
         {damage_type: amount},
@@ -626,8 +626,8 @@ def _deal_plain_damage(
             target,
             [target],
             rng=live.rng,
-            event_emitter=lambda event: _emit(live, event),
-            **_NO_SPELL,
+            event_emitter=lambda event: emit_event(live, event),
+            **NO_SPELL,
             passive_damage_modifiers=payload["passive_damage_modifiers"],
             save_modifiers=payload["save_modifiers"],
             undead_fortitude_holds=live.undead_fortitude_holds,

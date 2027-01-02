@@ -72,8 +72,8 @@ _BREACHES = [
     (
         Guard.LAYERING,
         "combat.roster",
-        "def f():\n    from dnd5e_engine.combat.event_folding import _emit",
-        {"circle: combat.event_folding._emit": 1},
+        "def f():\n    from dnd5e_engine.combat.event_folding import emit_event",
+        {"circle: combat.event_folding.emit_event": 1},
     ),
     (
         Guard.LAYERING,
@@ -104,8 +104,8 @@ _BREACHES = [
     (
         Guard.PRIVATE_IMPORTS,
         "combat.targeting",
-        "import dnd5e_engine.combat.roster\ndnd5e_engine.combat.roster._has_trait(live)",
-        {"combat.roster._has_trait": 1},
+        "import dnd5e_engine.combat.movement\ndnd5e_engine.combat.movement._walk_must_stop(live)",
+        {"combat.movement._walk_must_stop": 1},
     ),
     (
         Guard.CONTEXT_BUILDS,
@@ -183,7 +183,7 @@ def test_every_collection_of_a_fight_is_declared() -> None:
     declared = {*purge.PER_CREATURE, *purge.NOT_PURGED}
     assert not set(purge.PER_CREATURE) & set(purge.NOT_PURGED)
     assert purge.collection_fields(LiveCombat) == declared, (
-        "a collection of _LiveCombat goes in PER_CREATURE, and the purge clears it, "
+        "a collection of LiveCombat goes in PER_CREATURE, and the purge clears it, "
         "or in NOT_PURGED with its reason (tests/architecture/purge.py)"
     )
 

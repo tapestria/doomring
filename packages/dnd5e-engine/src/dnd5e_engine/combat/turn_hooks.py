@@ -11,39 +11,39 @@ from dnd5e_srd_data.schema.spell import SpellEnding
 
 from dnd5e_engine.activities.actor_stats import ability_modifier_of
 from dnd5e_engine.activities.dice import roll_expr
-from dnd5e_engine.combat.aiming import _spellcasting_ability_for
-from dnd5e_engine.combat.conjurations import _hook_area_saves, _hook_ground_at_turn_start
+from dnd5e_engine.combat.aiming import spellcasting_ability_for
+from dnd5e_engine.combat.conjurations import hook_area_saves, hook_ground_at_turn_start
 from dnd5e_engine.combat.effects import (
-    _SECONDS_PER_ROUND,
-    _SIZES,
-    _drop_concentration,
-    _emit_condition_applied,
-    _emit_expiry,
-    _end_rage,
-    _expire_effect,
-    _repeat_save,
+    SECONDS_PER_ROUND,
+    SIZES,
+    drop_concentration,
+    emit_condition_applied,
+    emit_expiry,
+    end_rage,
+    expire_effect,
+    repeat_save,
 )
-from dnd5e_engine.combat.event_folding import _emit
-from dnd5e_engine.combat.harm import _deal_plain_damage
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.combat.event_folding import emit_event
+from dnd5e_engine.combat.harm import deal_plain_damage
+from dnd5e_engine.combat.live_state import LiveCombat
 from dnd5e_engine.combat.roster import (
     BURNING,
-    _endings_of,
-    _find_combatant,
-    _flames_on,
-    _has_persistent_rage,
-    _origin_entity,
-    _rage_effect,
-    _size_of,
+    endings_of,
+    find_combatant,
+    flames_on,
+    has_persistent_rage,
+    origin_entity,
+    rage_effect,
+    size_of,
 )
-from dnd5e_engine.combat.targeting import _is_enemy
-from dnd5e_engine.combat.turn_log import _current_turn_events, _effect_applied_during_current_turn
+from dnd5e_engine.combat.targeting import are_enemies
+from dnd5e_engine.combat.turn_log import current_turn_events, effect_applied_during_current_turn
 from dnd5e_engine.events import Ability, AttackRolled, CombatEvent, SaveRolled, TempHpApplied
 from dnd5e_engine.rules.conditions import active_condition_names
 from dnd5e_engine.types.effects import UNTIL_END_OF_TURN
 
 
-def _hook_expire_reaction_effects(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_expire_reaction_effects(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook — SRD Shield / one-round reaction buffs.
 
     An effect this actor cast off-turn (via the reaction queue) with a
@@ -60,10 +60,10 @@ def _hook_expire_reaction_effects(live: _LiveCombat, actor_id: str | None) -> No
         if any(
             (eff.id, eff.origin) == identity[1:] for eff in live.active_effects.get(identity[0], [])
         ):
-            _emit_expiry(live, identity, "duration")
+            emit_expiry(live, identity, "duration")
 
 
-def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_expire_at_turn_start(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook. SRD 5.2 "until the start of your next turn", of the
     creature that ``flags["until_start_of_next_turn_of"]`` names (Ray of Frost's
     slower Speed, Sunbeam's Blinded)."""
@@ -76,34 +76,34 @@ def _hook_expire_at_turn_start(live: _LiveCombat, actor_id: str | None) -> None:
         if effect.flags.get("until_start_of_next_turn_of") == actor_id
     ]
     for effect in ending:
-        _expire_effect(live, effect, "duration")
+        expire_effect(live, effect, "duration")
 
 
-def _hook_heroism(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_heroism(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook. SRD 5.2 Heroism: "gains Temporary Hit Points equal to your
     spellcasting ability modifier at the start of each of its turns"."""
     for effect in live.active_effects.get(actor_id or "", []):
         if effect.source is None or effect.source.id != "heroism":
             continue
-        caster = _find_combatant(live, _origin_entity(effect.origin) or "")
-        ability = _spellcasting_ability_for(caster, "heroism") if caster is not None else None
+        caster = find_combatant(live, origin_entity(effect.origin) or "")
+        ability = spellcasting_ability_for(caster, "heroism") if caster is not None else None
         amount = ability_modifier_of(caster, cast(Ability, ability)) if caster and ability else 0
         if amount > 0:
-            _emit(live, TempHpApplied(target_id=effect.target_id, amount=amount))
+            emit_event(live, TempHpApplied(target_id=effect.target_id, amount=amount))
         return
 
 
-def _hook_burning(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_burning(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_start`` hook. SRD 5.2 Burning: "A burning creature or object takes 1d4 Fire
     damage at the start of each of its turns"."""
-    creature = _find_combatant(live, actor_id or "")
-    if creature is None or actor_id in live.dead_ids or not _flames_on(live, creature.entity_id):
+    creature = find_combatant(live, actor_id or "")
+    if creature is None or actor_id in live.dead_ids or not flames_on(live, creature.entity_id):
         return
-    _deal_plain_damage(live, creature, roll_expr("1d4", live.rng), "fire", source_id=BURNING)
+    deal_plain_damage(live, creature, roll_expr("1d4", live.rng), "fire", source_id=BURNING)
 
 
 def _for_the_actor(
-    run: Callable[[_LiveCombat, str], None], live: _LiveCombat, actor_id: str | None
+    run: Callable[[LiveCombat, str], None], live: LiveCombat, actor_id: str | None
 ) -> None:
     """``run`` as a ``TurnHook``. A ``partial`` of this, and no closure, is what
     ``freeze_combat`` can pickle."""
@@ -111,28 +111,28 @@ def _for_the_actor(
         run(live, actor_id)
 
 
-def _hook_shared_space(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_shared_space(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook: SRD 5.2 Moving around Other Creatures, "If you somehow end a turn in
     a space with another creature, you have the Prone condition unless you are Tiny or are of a
     larger size than the other creature." Not with a swarm: "The swarm can occupy another
     creature's space and vice versa"."""
-    actor = _find_combatant(live, actor_id) if actor_id is not None else None
+    actor = find_combatant(live, actor_id) if actor_id is not None else None
     if actor is None or not actor.is_alive or "prone" in active_condition_names(actor.conditions):
         return
-    size = _SIZES.index(_size_of(live, actor))
+    size = SIZES.index(size_of(live, actor))
     for other in live.initiative:
         if (
             other is not actor
             and other.is_alive
             and live.actor_zone.get(other.entity_id) == live.actor_zone.get(actor.entity_id)
-            and 0 < size <= _SIZES.index(_size_of(live, other))
+            and 0 < size <= SIZES.index(size_of(live, other))
             and not any(MonsterTraitMechanic.SWARM in c.trait_mechanics for c in (actor, other))
         ):
-            _emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
+            emit_condition_applied(live, actor, "prone", in_the_space_of=other.entity_id)
             return
 
 
-def _hook_concentration_expiry(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_concentration_expiry(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook — SRD 5.2 §Concentration maximum duration.
 
     Decrements the caster-keyed rounds counter at the CASTER's own turn end
@@ -146,16 +146,16 @@ def _hook_concentration_expiry(live: _LiveCombat, actor_id: str | None) -> None:
     if remaining > 1:
         live.concentration_rounds_remaining[actor_id] = remaining - 1
         return
-    _drop_concentration(live, actor_id, reason="duration")
+    drop_concentration(live, actor_id, reason="duration")
 
 
-def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_expire_vex_grants(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook — SRD 5.2 §Weapon Mastery / Vex:
     "before the end of your NEXT turn". Decrements every rounds-remaining
     counter under the ENDING actor's own ``live.vex_grants`` entry (this
     actor is the GRANTOR, never the grantee); a counter reaching 0 drops —
     the grant fired the moment its holder made ITS next attack roll against
-    that target (``_pop_vex_grants``) before this can ever be reached in
+    that target (``pop_vex_grants``) before this can ever be reached in
     the common case, so this hook is chiefly the "never attacked again"
     lapse path. No RNG."""
     if actor_id is None:
@@ -170,18 +170,18 @@ def _hook_expire_vex_grants(live: _LiveCombat, actor_id: str | None) -> None:
             held.pop(actor_id, None)
 
 
-def _extends_rage(live: _LiveCombat, actor_id: str, event: CombatEvent) -> bool:
+def _extends_rage(live: LiveCombat, actor_id: str, event: CombatEvent) -> bool:
     """One of SRD 5.2 Rage's roll extensions: "Make an attack roll against an
     enemy. Force an enemy to make a saving throw." ``SaveRolled`` names no
     source, so an enemy's save rolled during the barbarian's own turn counts as
     one it forced. An enemy's ``ConcentrationCheck`` does not: the attack or
     save that dealt the damage already extends Rage."""
     if isinstance(event, AttackRolled):
-        return event.attacker_id == actor_id and _is_enemy(live, actor_id, event.target_id)
-    return isinstance(event, SaveRolled) and _is_enemy(live, actor_id, event.target_id)
+        return event.attacker_id == actor_id and are_enemies(live, actor_id, event.target_id)
+    return isinstance(event, SaveRolled) and are_enemies(live, actor_id, event.target_id)
 
 
-def _hook_rage_extension(live: _LiveCombat, actor_id: str | None) -> None:
+def _hook_rage_extension(live: LiveCombat, actor_id: str | None) -> None:
     """``turn_end`` hook — SRD 5.2 Rage: "The Rage lasts until the end of your
     next turn ... Each time the Rage is extended, it lasts until the end of
     your next turn." At the barbarian's own turn end its Rage survives when
@@ -189,24 +189,24 @@ def _hook_rage_extension(live: _LiveCombat, actor_id: str | None) -> None:
     ``_extends_rage`` accepts — and otherwise ends with
     ``reason="not_extended"``. A Rage seeded through ``start_combat`` wasn't
     entered this turn, so its first turn must extend it. A Persistent Rage
-    (Barbarian 15) needs no extension (``_has_persistent_rage``). No RNG."""
+    (Barbarian 15) needs no extension (``has_persistent_rage``). No RNG."""
     if actor_id is None:
         return
     extended_by_bonus_action = actor_id in live.rage_bonus_extensions
     live.rage_bonus_extensions.discard(actor_id)
-    rage = _rage_effect(live, actor_id)
+    rage = rage_effect(live, actor_id)
     if (
         rage is None
         or extended_by_bonus_action
-        or _effect_applied_during_current_turn(live, actor_id, (actor_id, rage.id, rage.origin))
-        or any(_extends_rage(live, actor_id, ev) for ev in _current_turn_events(live, actor_id))
-        or _has_persistent_rage(live, actor_id)
+        or effect_applied_during_current_turn(live, actor_id, (actor_id, rage.id, rage.origin))
+        or any(_extends_rage(live, actor_id, ev) for ev in current_turn_events(live, actor_id))
+        or has_persistent_rage(live, actor_id)
     ):
         return
-    _end_rage(live, actor_id, "not_extended")
+    end_rage(live, actor_id, "not_extended")
 
 
-def _register_default_turn_hooks(live: _LiveCombat) -> None:
+def register_default_turn_hooks(live: LiveCombat) -> None:
     """Register the engine's built-in turn-boundary hooks on ``live``.
 
     Registration order IS execution order.
@@ -233,7 +233,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
 
     Monster-side "start of turn" mechanics (recharge rolls, regeneration,
     legendary-action reset) do NOT append here — they run once per driven
-    turn from ``_run_monster_turn_start``, called at the top of
+    turn from ``run_monster_turn_start``, called at the top of
     ``advance_monster_turn``, after the engine has opened the turn. Later
     ongoing-damage-style clusters that genuinely fire on the engine's own
     ``TurnStarted``/``TurnEnded`` boundary append here rather than editing the
@@ -242,7 +242,7 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     live.lifecycle.register(
         "turn_end", partial(_for_the_actor, _run_end_of_turn_saves), key="engine:repeat-save"
     )
-    live.lifecycle.register("turn_end", _hook_area_saves, key="engine:emanation")
+    live.lifecycle.register("turn_end", hook_area_saves, key="engine:emanation")
     live.lifecycle.register(
         "turn_end", partial(_for_the_actor, _tick_durations_at_turn_end), key="engine:duration-tick"
     )
@@ -265,10 +265,10 @@ def _register_default_turn_hooks(live: _LiveCombat) -> None:
     )
     live.lifecycle.register("turn_start", _hook_heroism, key="engine:heroism")
     live.lifecycle.register("turn_start", _hook_burning, key="engine:burning")
-    live.lifecycle.register("turn_start", _hook_ground_at_turn_start, key="engine:ground")
+    live.lifecycle.register("turn_start", hook_ground_at_turn_start, key="engine:ground")
 
 
-def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
+def _tick_durations_at_turn_end(live: LiveCombat, actor_id: str) -> None:
     """Decrement ``ActiveEffect.duration.rounds`` on the actor's owned
     maintained effects at turn-end and emit ``EffectExpired``
     (reason=duration) when a count reaches zero.
@@ -289,7 +289,7 @@ def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
     or a future seed pattern that doesn't carry a caster), fall back to
     the target-turn-end tick so they still expire eventually.
 
-    Pure on ``live.active_effects``: ``_emit`` consumes the
+    Pure on ``live.active_effects``: ``emit_event`` consumes the
     ``EffectExpired`` we emit and removes the effect from the
     registry. We snapshot identities first so in-loop emissions don't
     invalidate the iteration.
@@ -309,7 +309,7 @@ def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             # Foundry packs carry a ``duration.rounds`` purely for the
             # turn-tracker display (and some packs ship a too-short value,
             # e.g. Bane's ``rounds: 1``), so ticking it would expire the
-            # spell prematurely. The concentration cascade (_drop_concentration
+            # spell prematurely. The concentration cascade (drop_concentration
             # on a failed CON save / caster death) and the per-turn repeat
             # save own these effects' lifetimes.
             if eff.flags.get("concentration"):
@@ -337,14 +337,14 @@ def _tick_durations_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             # A one-round spell effect is there for the round after the cast, so
             # it must reach the target's turn. Most say themselves on whose turn
             # they end, and carry a flag in place of this counter.
-            if eff.origin.startswith("cast:") and _effect_applied_during_current_turn(
+            if eff.origin.startswith("cast:") and effect_applied_during_current_turn(
                 live, actor_id, identity
             ):
                 continue
             to_expire.append(identity)
 
     for identity in to_expire:
-        _emit_expiry(live, identity, "duration")
+        emit_expiry(live, identity, "duration")
 
 
 def _duration_tick_matches_actor(*, origin: str, target_id: str, actor_id: str) -> bool:
@@ -359,17 +359,17 @@ def _duration_tick_matches_actor(*, origin: str, target_id: str, actor_id: str) 
     so it still expires eventually.
     """
     if origin.startswith(("cast:", "action:")):
-        return _origin_entity(origin) == actor_id
+        return origin_entity(origin) == actor_id
     return target_id == actor_id
 
 
-def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
+def _expire_timed_effects_at_turn_end(live: LiveCombat, actor_id: str) -> None:
     """F3b — the three duration shapes ``_tick_durations_at_turn_end`` does not own.
 
     Registered as the ``engine:timed-effect-expiry`` ``turn_end`` hook, right
     after the ``rounds`` tick. Every branch emits
     ``EffectExpired(reason="duration")`` and, like the round tick, snapshots the
-    identities first so in-loop ``_emit`` calls (which pop the effect out of
+    identities first so in-loop ``emit_event`` calls (which pop the effect out of
     ``live.active_effects``) cannot invalidate the iteration. No RNG.
 
     ``turns`` — SRD durations counted in the *subject's* turns ("until the end
@@ -391,7 +391,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
     ``flags["until_end_of_next_turn_of"] = <actor_id>`` — "until the end of
     your next turn". Expires at that actor's next turn end, with a one-turn
     grace when the effect was applied during that same actor's turn
-    (``_effect_applied_during_current_turn``).
+    (``effect_applied_during_current_turn``).
 
     ``flags["until_end_of_turn"]`` — whoever's turn ends.
 
@@ -426,7 +426,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
                     origin=eff.origin or "", target_id=target_id, actor_id=actor_id
                 )
             ):
-                whole_rounds = -(-duration.seconds // _SECONDS_PER_ROUND)
+                whole_rounds = -(-duration.seconds // SECONDS_PER_ROUND)
                 rounds_left = whole_rounds - 1
                 if rounds_left > 0:
                     duration = duration.model_copy(update={"rounds": rounds_left})
@@ -437,7 +437,7 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
             if (
                 not expired
                 and eff.flags.get("until_end_of_next_turn_of") == actor_id
-                and not _effect_applied_during_current_turn(
+                and not effect_applied_during_current_turn(
                     live, actor_id, (target_id, eff.id, eff.origin)
                 )
             ):
@@ -452,20 +452,20 @@ def _expire_timed_effects_at_turn_end(live: _LiveCombat, actor_id: str) -> None:
                 target_effects[idx] = eff.model_copy(update={"duration": duration})
 
     for identity in to_expire:
-        _emit_expiry(live, identity, "duration")
+        emit_expiry(live, identity, "duration")
 
 
-def _run_end_of_turn_saves(live: _LiveCombat, actor_id: str) -> None:
+def _run_end_of_turn_saves(live: LiveCombat, actor_id: str) -> None:
     """The saves ``actor_id`` repeats as its turn ends, one for each spell or
     stat-block action that holds it. SRD 5.2 Hold Person: "At the end of each of
     its turns, the target repeats the save, ending the spell on itself on a
     success"."""
-    for identity, spec in _endings_of(live, actor_id):
+    for identity, spec in endings_of(live, actor_id):
         if _repeats_now(live, identity, spec):
-            _repeat_save(live, identity, spec)
+            repeat_save(live, identity, spec)
 
 
-def _repeats_now(live: _LiveCombat, identity: tuple[str, str, str], spec: dict[str, Any]) -> bool:
+def _repeats_now(live: LiveCombat, identity: tuple[str, str, str], spec: dict[str, Any]) -> bool:
     """Whether the save of ``spec`` comes at the end of the turn that is ending."""
     ending: SpellEnding | None = spec.get("ending")
     if ending is None:
@@ -473,7 +473,7 @@ def _repeats_now(live: _LiveCombat, identity: tuple[str, str, str], spec: dict[s
     else:
         when = list(ending.save.when) if ending.save is not None else []
     if "next_turn_end" in when:
-        return not _effect_applied_during_current_turn(live, identity[0], identity)
+        return not effect_applied_during_current_turn(live, identity[0], identity)
     if "turn_end_out_of_sight" in when:
         here, caster = (live.actor_zone.get(i) for i in (identity[0], spec["caster_id"]))
         if here is None or caster is None:

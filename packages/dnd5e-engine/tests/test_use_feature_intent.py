@@ -307,20 +307,20 @@ class _StubFeature:
 
 
 def test_feature_use_cap_parses_literal_integer_max():
-    from dnd5e_engine.combat.roster import _feature_use_cap
+    from dnd5e_engine.combat.roster import feature_use_cap
 
-    assert _feature_use_cap(_StubFeature(_StubUses("1")), UsesRollData()) == 1
-    assert _feature_use_cap(_StubFeature(_StubUses("3")), UsesRollData()) == 3
+    assert feature_use_cap(_StubFeature(_StubUses("1")), UsesRollData()) == 1
+    assert feature_use_cap(_StubFeature(_StubUses("3")), UsesRollData()) == 3
 
 
 def test_feature_use_cap_resolves_scale_max_against_scale_values():
     """A ``@scale.<owner>.<key>`` max resolves to its real, level-scaled value via
     the caster's ScaleValue map — Second Wind at Fighter L5 → 3 (table {1:2,4:3,10:4})."""
-    from dnd5e_engine.combat.roster import _feature_use_cap
+    from dnd5e_engine.combat.roster import feature_use_cap
 
     scale_values = {"fighter.second-wind": 3}
     assert (
-        _feature_use_cap(
+        feature_use_cap(
             _StubFeature(_StubUses("@scale.fighter.second-wind")),
             UsesRollData(scale_values=scale_values),
         )
@@ -328,7 +328,7 @@ def test_feature_use_cap_resolves_scale_max_against_scale_values():
     )
     # Level 1 fighter (cap 2) via a different projected map.
     assert (
-        _feature_use_cap(
+        feature_use_cap(
             _StubFeature(_StubUses("@scale.fighter.second-wind")),
             UsesRollData(scale_values={"fighter.second-wind": 2}),
         )
@@ -343,22 +343,22 @@ def test_feature_use_cap_uncapped_for_unresolvable_symbolic_max():
     ``max(1, @abilities.cha.mod)`` and an absent ``@scale`` token stay
     uncapped, as does an empty max. With a caster's numbers the first two cap
     (``tests/test_rules_uses.py``)."""
-    from dnd5e_engine.combat.roster import _feature_use_cap
+    from dnd5e_engine.combat.roster import feature_use_cap
 
-    assert _feature_use_cap(_StubFeature(_StubUses("@prof")), UsesRollData()) is None
+    assert feature_use_cap(_StubFeature(_StubUses("@prof")), UsesRollData()) is None
     assert (
-        _feature_use_cap(_StubFeature(_StubUses("max(1, @abilities.cha.mod)")), UsesRollData())
+        feature_use_cap(_StubFeature(_StubUses("max(1, @abilities.cha.mod)")), UsesRollData())
         is None
     )
-    assert _feature_use_cap(_StubFeature(_StubUses("")), UsesRollData()) is None
+    assert feature_use_cap(_StubFeature(_StubUses("")), UsesRollData()) is None
     # @scale token whose owner/key the caster's map does not carry → uncapped.
     assert (
-        _feature_use_cap(_StubFeature(_StubUses("@scale.fighter.second-wind")), UsesRollData())
+        feature_use_cap(_StubFeature(_StubUses("@scale.fighter.second-wind")), UsesRollData())
         is None
     )
 
 
 def test_feature_use_cap_is_none_for_uncapped_feature():
-    from dnd5e_engine.combat.roster import _feature_use_cap
+    from dnd5e_engine.combat.roster import feature_use_cap
 
-    assert _feature_use_cap(_StubFeature(None), UsesRollData()) is None
+    assert feature_use_cap(_StubFeature(None), UsesRollData()) is None

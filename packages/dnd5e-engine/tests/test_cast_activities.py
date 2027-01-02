@@ -21,7 +21,7 @@ from dnd5e_engine import get_live
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.cast import resolve_cast
 from dnd5e_engine.activities.preflight import unresolvable_formula
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     CombatEvent,
     ConcentrationDropped,
@@ -147,7 +147,7 @@ def test_a_curse_or_a_mark_moves_on_without_a_slot_once_its_creature_fell(
     handle, live = start([hero], seed=1, encounter=[foe(), *others])
 
     def cast(target: str) -> int:
-        _update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
+        update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
         act(handle, HERO, intent_type="cast_spell", spell_id=spell, target_id=target)
         return live.spell_slots_by_entity[HERO][1]
 
@@ -178,7 +178,7 @@ def test_a_curse_cast_in_the_turn_its_creature_fell_takes_a_slot() -> None:
     live.spell_slots_by_entity[HERO] = {1: 3}
     act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id=FOE)
     emit(live, Death(target_id=FOE, reason="instant_kill"), dealer_id=HERO)
-    _update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
+    update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
     act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id="mon:a")
     assert live.spell_slots_by_entity[HERO] == {1: 1}
 

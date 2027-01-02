@@ -2,7 +2,7 @@
 
 The whole effect lifecycle keys on the resolver-emitted effect *id*
 (``effect:<name-slug>``): ``concentration_chain`` / ``conditions_by_effect`` use
-``effect.id``. ``_drop_concentration`` was the lone divergent site: it emitted
+``effect.id``. ``drop_concentration`` was the lone divergent site: it emitted
 ``ConcentrationDropped.effect_name`` as ``eff.name`` ("Bane") when the effect was
 still in ``active_effects`` but as the id ("effect:bane") otherwise — two different
 representations from one emit site, neither matching the id the rest of the

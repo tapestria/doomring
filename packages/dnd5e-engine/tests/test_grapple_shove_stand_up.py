@@ -31,8 +31,8 @@ from dnd5e_engine import (
     advance_monster_turn,
     submit_player_intent,
 )
-from dnd5e_engine.combat.roster import _effective_speed, _find_combatant
-from dnd5e_engine.combat.targeting import _condition_source_entity
+from dnd5e_engine.combat.roster import effective_speed, find_combatant
+from dnd5e_engine.combat.targeting import condition_source_entity
 from dnd5e_engine.events import (
     CheckRolled,
     CombatantMoved,
@@ -119,7 +119,7 @@ class TestGrappleSave:
     def test_grapple_within_reach_rolls_save_and_ends_turn_on_failure(self):
         """(a) A level-5 STR-18 brute's grapple vs an adjacent target rolls a
         DC 15 save; on failure it applies Grappled with the stored escape DC,
-        the grappler resolves via ``_condition_source_entity``, the target's
+        the grappler resolves via ``condition_source_entity``, the target's
         speed drops to 0, and the brute's turn ends."""
 
         async def _run():
@@ -143,14 +143,14 @@ class TestGrappleSave:
         assert rolled.dc == 15
         applied = [e for e in events_of(live, ConditionApplied) if e.target_id == "char:target"]
         assert any(e.condition == "grappled" for e in applied)
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         cond = next(ac for ac in target.conditions if ac.condition == "grappled")
         assert cond.save_dc == 15
-        assert _condition_source_entity(live, target, "grappled") == "char:brute"
-        from dnd5e_engine.combat.roster import _effective_speed
+        assert condition_source_entity(live, target, "grappled") == "char:brute"
+        from dnd5e_engine.combat.roster import effective_speed
 
-        assert _effective_speed(target) == 0
+        assert effective_speed(target) == 0
         assert live.current_actor_id != "char:brute"
 
 
@@ -246,12 +246,12 @@ class TestEscapeGrapple:
         assert rolled.dc == 15
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
         assert any(e.condition == "grappled" for e in removed)
-        from dnd5e_engine.combat.roster import _effective_speed
+        from dnd5e_engine.combat.roster import effective_speed
 
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert not any(ac.condition == "grappled" for ac in target.conditions)
-        assert _effective_speed(target) > 0
+        assert effective_speed(target) > 0
 
     def test_grappling_a_held_creature_again_takes_no_second_escape(self):
         async def _run():
@@ -282,7 +282,7 @@ class TestEscapeGrapple:
 
         live = run_async(_run())
         assert len(events_of(live, CheckRolled)) == 1
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert not any(ac.condition == "grappled" for ac in target.conditions)
 
@@ -311,7 +311,7 @@ class TestEscapeGrapple:
             )
             live = registry[start.handle.handle_id]
             if exhaustion_level is not None:
-                target = _find_combatant(live, "char:target")
+                target = find_combatant(live, "char:target")
                 assert target is not None
                 for idx, c in enumerate(live.initiative):
                     if c.entity_id == "char:target":
@@ -389,7 +389,7 @@ class TestGrappleAutoReleaseOnIncapacitatedGrappler:
         live = run_async(_run())
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
         assert any(e.condition == "grappled" for e in removed)
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert not any(ac.condition == "grappled" for ac in target.conditions)
 
@@ -510,7 +510,7 @@ class TestStandUp:
         live = run_async(_run())
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
         assert any(e.condition == "prone" for e in removed)
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert not any(ac.condition == "prone" for ac in target.conditions)
         # Default base_speed 30 -> half Speed 15 spent, 15 left.
@@ -549,7 +549,7 @@ class TestStandUp:
             live = registry[start.handle.handle_id]
             emit(live, ConditionApplied(target_id="char:target", condition="grappled"))
             emit(live, ConditionApplied(target_id="char:target", condition="prone"))
-            assert _effective_speed(_find_combatant(live, "char:target")) == 0
+            assert effective_speed(find_combatant(live, "char:target")) == 0
             with pytest.raises(IntentRejectedError) as exc_info:
                 await submit_player_intent(
                     start.handle,
@@ -560,7 +560,7 @@ class TestStandUp:
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "speed_zero"
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert any(ac.condition == "prone" for ac in target.conditions)
 
@@ -589,7 +589,7 @@ class TestStandUp:
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "insufficient_movement"
-        target = _find_combatant(live, "char:target")
+        target = find_combatant(live, "char:target")
         assert target is not None
         assert any(ac.condition == "prone" for ac in target.conditions)
         assert target.movement_remaining == 5

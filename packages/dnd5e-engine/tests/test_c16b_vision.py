@@ -1,4 +1,4 @@
-"""C16b — vision & light CONSUMERS: the composite ``_combatant_can_see``
+"""C16b — vision & light CONSUMERS: the composite ``combatant_can_see``
 predicate and every SRD 5.2 "can see" conjunct it feeds (Dodge, Ranged
 Attacks in Close Combat, Opportunity Attacks, Hide, Frightened, Invisible).
 Every rule quotes the SRD 5.2 sentence it pins."""
@@ -9,7 +9,7 @@ import pytest
 
 from dnd5e_engine import IntentRejectedError, PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.activities.passive_stats import CombatantSenses
-from dnd5e_engine.combat.targeting import _combatant_can_see, _pierces_invisibility
+from dnd5e_engine.combat.targeting import _pierces_invisibility, combatant_can_see
 from dnd5e_engine.events import ActorMoved, AttackRolled, CheckRolled, MoveFailed
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
@@ -96,7 +96,7 @@ def _run(coro):
 def test_combatant_can_see_lit_scene_defaults_true():
     _handle, live = _start([_hero()], [_foe()], GridScene(width=10, height=10))
     assert (
-        _combatant_can_see(live, _combatant(live, "char:hero"), _combatant(live, "mon:foe")) is True
+        combatant_can_see(live, _combatant(live, "char:hero"), _combatant(live, "mon:foe")) is True
     )
 
 
@@ -105,11 +105,11 @@ def test_blinded_viewer_cannot_see_without_special_sense():
     _handle, live = _start([_hero()], [_foe()], GridScene(width=10, height=10))
     _give_condition(live, "char:hero", "blinded")
     hero, foe = _combatant(live, "char:hero"), _combatant(live, "mon:foe")
-    assert _combatant_can_see(live, hero, foe) is False
+    assert combatant_can_see(live, hero, foe) is False
     _give_senses(live, "char:hero", blindsight=10)
-    assert _combatant_can_see(live, hero, foe) is True  # "even if you have the Blinded condition"
+    assert combatant_can_see(live, hero, foe) is True  # "even if you have the Blinded condition"
     _give_senses(live, "char:hero", blindsight=0)
-    assert _combatant_can_see(live, hero, foe) is False  # out of range
+    assert combatant_can_see(live, hero, foe) is False  # out of range
 
 
 def test_invisible_target_unseen_unless_blindsight_or_truesight():
@@ -117,21 +117,21 @@ def test_invisible_target_unseen_unless_blindsight_or_truesight():
     _handle, live = _start([_hero()], [_foe()], GridScene(width=10, height=10))
     _give_condition(live, "mon:foe", "invisible")
     hero, foe = _combatant(live, "char:hero"), _combatant(live, "mon:foe")
-    assert _combatant_can_see(live, hero, foe) is False
+    assert combatant_can_see(live, hero, foe) is False
     _give_senses(live, "char:hero", darkvision=60)
-    assert _combatant_can_see(live, hero, foe) is False
+    assert combatant_can_see(live, hero, foe) is False
     _give_senses(live, "char:hero", truesight=30)
-    assert _combatant_can_see(live, hero, foe) is True
+    assert combatant_can_see(live, hero, foe) is True
     _give_senses(live, "char:hero", blindsight=30)
-    assert _combatant_can_see(live, hero, foe) is True
+    assert combatant_can_see(live, hero, foe) is True
 
 
 def test_composite_defers_to_scene_vision_for_darkness():
     grid = GridScene(width=10, height=10, lighting={cell(1, 0): "dark"})
     _handle, live = _start([_hero()], [_foe()], grid)
     hero, foe = _combatant(live, "char:hero"), _combatant(live, "mon:foe")
-    assert _combatant_can_see(live, hero, foe) is False
-    assert _combatant_can_see(live, foe, hero) is True  # directional
+    assert combatant_can_see(live, hero, foe) is False
+    assert combatant_can_see(live, foe, hero) is True  # directional
 
 
 def test_untracked_position_is_always_seen():
@@ -139,7 +139,7 @@ def test_untracked_position_is_always_seen():
     hero, foe = _combatant(live, "char:hero"), _combatant(live, "mon:foe")
     del live.actor_zone["mon:foe"]
     _give_condition(live, "char:hero", "blinded")
-    assert _combatant_can_see(live, hero, foe) is True
+    assert combatant_can_see(live, hero, foe) is True
 
 
 # ── Task 1: Ranged Attacks in Close Combat "who can see you" ─────────────
@@ -247,7 +247,7 @@ def test_opportunity_attack_not_triggered_when_reactor_cannot_see_mover():
 def test_opportunity_attack_has_advantage_when_mover_cannot_see_reactor():
     """Unseen Attackers and Targets on the AoO roll: the
     "unseen" row on the AoO advantage list uses raw scene vision only (same
-    as ``_target_visibility_maps``), NOT the ``_combatant_can_see`` composite,
+    as ``target_visibility_maps``), NOT the ``combatant_can_see`` composite,
     so it must fire from the reactor standing in a dark cell that the mover
     (no darkvision) genuinely cannot see into, not merely from the mover
     being Blinded. The reactor stands in the dark 0,0 and the mover in the
@@ -380,7 +380,7 @@ def test_opportunity_attack_against_invisible_mover_seen_by_blindsight_is_normal
     """AoO path threads the same booleans: reactor with blindsight vs an
     Invisible mover → no condition:target disadvantage on the AoO. Same-seed
     A/B: run A (no special sense) never triggers the AoO at all — the
-    trigger gate (``_combatant_can_see``) itself requires a special sense to
+    trigger gate (``combatant_can_see``) itself requires a special sense to
     see an Invisible mover, SRD 5.2 "a creature that you can see". Run B
     (blindsight 30) triggers the AoO and pierces the SAME Invisible
     condition for the condition-derived disadvantage row, so
@@ -656,14 +656,14 @@ def test_truesight_does_not_pierce_the_blinded_condition():
     _give_condition(live, "char:hero", "blinded")
     hero, foe = _combatant(live, "char:hero"), _combatant(live, "mon:foe")
     _give_senses(live, "char:hero", truesight=30)
-    assert _combatant_can_see(live, hero, foe) is False
+    assert combatant_can_see(live, hero, foe) is False
     _give_senses(live, "char:hero", truesight=30, blindsight=10)
-    assert _combatant_can_see(live, hero, foe) is True
+    assert combatant_can_see(live, hero, foe) is True
 
 
 def test_pierces_invisibility_requires_blindsight_when_viewer_is_blinded():
     """M1 fix: ``_pierces_invisibility`` must gate Truesight on Blinded the
-    same way ``_combatant_can_see`` does. SRD 5.2 Blinded: "You can't see".
+    same way ``combatant_can_see`` does. SRD 5.2 Blinded: "You can't see".
     Truesight is enhanced vision ("your vision pierces through" Darkness and
     Invisibility), not an exemption from Blinded; only Blindsight works
     "even if you have the Blinded condition"."""

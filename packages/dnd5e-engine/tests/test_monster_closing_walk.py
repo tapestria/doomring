@@ -7,7 +7,7 @@ larger or smaller than you." and "You can't willingly end a move in a space
 occupied by another creature."
 
 The engine applies a simpler rule, the same one a ``move`` intent follows
-(``_handle_move``): the space of an ally or of an Incapacitated creature may be
+(``handle_move``): the space of an ally or of an Incapacitated creature may be
 passed through, and every other creature's space blocks the walk. No walk ends on an occupied cell. A walk
 that meets no creature goes the same way it always did.
 """

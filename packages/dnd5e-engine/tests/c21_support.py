@@ -16,7 +16,7 @@ from dnd5e_engine import (
     submit_player_intent,
 )
 from dnd5e_engine.activities.conjuration import StatBlockMagnitudes
-from dnd5e_engine.combat.roster import _insert_into_roster
+from dnd5e_engine.combat.roster import insert_into_roster
 from dnd5e_engine.events import CombatantJoined
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
@@ -195,7 +195,7 @@ def seat_summon(
         creature_type="dragon",
     )
     index = [c.entity_id for c in live.initiative].index(owner_id) + 1
-    _insert_into_roster(live, spirit, index, zone_id=zone_id)
+    insert_into_roster(live, spirit, index, zone_id=zone_id)
     live.monster_slug_by_entity[entity_id] = "draconic-spirit"
     live.summons[entity_id] = replace(
         _a_cast_spirit(),

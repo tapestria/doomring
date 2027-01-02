@@ -12,7 +12,7 @@ import asyncio
 from typing import Any
 
 from dnd5e_engine import start_combat
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import AttackRolled
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
@@ -127,7 +127,7 @@ def test_an_incapacitated_reactor_or_one_without_its_reaction_never_reacts() -> 
     )
 
     live = _start([_hero()], [_foe()])
-    _update_combatant(live, "char:hero", reaction_available=False)
+    update_combatant(live, "char:hero", reaction_available=False)
     assert (
         opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
@@ -138,7 +138,7 @@ def test_an_incapacitated_reactor_or_one_without_its_reaction_never_reacts() -> 
 
 def test_a_disengaging_mover_provokes_no_one() -> None:
     live = _start([_hero()], [_foe()])
-    _update_combatant(live, "mon:foe", disengaging_this_turn=True)
+    update_combatant(live, "mon:foe", disengaging_this_turn=True)
     assert (
         opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
@@ -206,6 +206,6 @@ def test_a_walk_stops_at_zero_hp_or_zero_speed() -> None:
     assert walk_must_stop(live, "char:hero") is True
 
     live = _start([_hero()], [_foe()])
-    _update_combatant(live, "char:hero", hp_current=0)
+    update_combatant(live, "char:hero", hp_current=0)
     assert walk_must_stop(live, "char:hero") is True
     assert walk_must_stop(live, "char:nobody") is True

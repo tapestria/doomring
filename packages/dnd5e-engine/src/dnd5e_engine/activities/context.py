@@ -160,7 +160,7 @@ class ActivityResolutionContext:
     # Per-target additive save bonus, keyed entity_id -> a signed dice-expression
     # STRING (e.g. ``"+1d4"`` for Bless, ``"-1d4"`` for Bane; stacked sources
     # pre-joined as ``"a + b"``), projected from the orchestrator's hydration
-    # (``_build_hydration_payload``); rolled through ``ctx.rng`` so the
+    # (``hydration_payload``); rolled through ``ctx.rng`` so the
     # bless/bane d4 lands in the same seed stream as the save d20. Absent target →
     # +0 (no bonus). Empty default keeps the golden corpus identical.
     passive_save_bonus: dict[str, str] = field(default_factory=dict)
@@ -202,7 +202,7 @@ class ActivityResolutionContext:
     # melee-damage analogue of ``passive_attack_bonus``: Foundry's
     # ``system.bonuses.mwak.damage`` (melee weapon attack damage) buffs the
     # attacker's MELEE weapon damage only — NOT ranged or spell. Folded from the
-    # caster's active effects in the orchestrator's ``_build_hydration_payload``
+    # caster's active effects in the orchestrator's ``hydration_payload``
     # and consumed in ``attack.py:_apply_on_hit_damage`` gated to a melee weapon.
     # Absent attacker → +0. Empty default keeps the golden corpus identical.
     passive_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
@@ -228,7 +228,7 @@ class ActivityResolutionContext:
     # (ranged weapon attack damage) — the ranged analog of
     # ``passive_melee_damage_bonus`` (Rage's melee-only ``mwak.damage``).
     # Folded from the caster's active effects in the orchestrator's
-    # ``_build_hydration_payload`` and consumed in
+    # ``hydration_payload`` and consumed in
     # ``attack.py:_apply_on_hit_damage`` gated to a ranged weapon. Absent
     # attacker -> +0. Empty default keeps the golden corpus identical.
     passive_ranged_damage_bonus: dict[str, str] = field(default_factory=dict)
@@ -275,7 +275,7 @@ class ActivityResolutionContext:
     spared_failure_damage: frozenset[str] = frozenset()
     # Per-TARGET SRD 5.2 §Cover degree ("none"/"half"/"three_quarters"/
     # "total"), keyed entity_id -> degree. Computed once per activity
-    # resolution by the orchestrator (``_target_cover_map``) from the
+    # resolution by the orchestrator (``target_cover_map``) from the
     # caster's and target's cells via ``SpatialTopology.cover_between``.
     # Consumed in ``attack.py`` (folds +2/+5 onto the target's AC before the
     # hit comparison) and ``save.py``/``save_primitive.py`` (folds the SAME
@@ -284,7 +284,7 @@ class ActivityResolutionContext:
     # Empty default keeps the golden corpus identical (no cover geometry).
     target_cover: dict[str, CoverDegree] = field(default_factory=dict)
     # C16b — SRD 5.2 "Unseen Attackers and Targets". Per-target visibility
-    # projected by the orchestrator (``_target_visibility_maps`` via
+    # projected by the orchestrator (``target_visibility_maps`` via
     # ``SpatialTopology.can_see`` + ``Combatant.senses``). ``target_unseen[id]``
     # True ⇒ the attacker cannot see that target ⇒ ``"unseen"`` disadvantage;
     # ``attacker_unseen_by[id]`` True ⇒ that target cannot see the attacker ⇒
@@ -293,7 +293,7 @@ class ActivityResolutionContext:
     target_unseen: dict[str, bool] = field(default_factory=dict)
     attacker_unseen_by: dict[str, bool] = field(default_factory=dict)
     # Per-TARGET attacker→target distance in feet (``SpatialTopology.distance_ft``),
-    # computed once per resolution by the orchestrator (``_target_distance_map``).
+    # computed once per resolution by the orchestrator (``target_distance_map``).
     # Consumed by ``attack.py`` for the SRD 5.2 Prone target row (advantage
     # within 5 ft, disadvantage otherwise). Absent target -> unknown -> that row
     # stays inert.
@@ -303,7 +303,7 @@ class ActivityResolutionContext:
     # beyond long range." Per-TARGET flag — True iff the attacker→target
     # distance is beyond the weapon's NORMAL band but still within its MAX
     # (long) band, projected once per resolution by the orchestrator from
-    # ``_weapon_attack_range_ft`` + the live distance. The MAX-band reject
+    # ``weapon_attack_range_ft`` + the live distance. The MAX-band reject
     # itself happens upstream (``_pc_attack_out_of_range``), before this
     # context is even built, so a target reaching ``attack.py`` with this
     # flag set is always a LEGAL, merely disadvantaged, attack. Consumed in
@@ -315,7 +315,7 @@ class ActivityResolutionContext:
     # see you and doesn't have the Incapacitated condition." Per-ATTACKER
     # (not per-target) flag — True iff a qualifying hostile is adjacent to
     # THIS caster, projected once per resolution by the orchestrator
-    # (``_hostile_adjacent_to_attacker``). Consumed in ``attack.py``, which
+    # (``hostile_adjacent_to_attacker``). Consumed in ``attack.py``, which
     # folds it into disadvantage only for an attack that is itself
     # effectively ranged (ranged-category weapon, or a thrown melee weapon
     # beyond its own reach) — an ordinary melee swing is never penalized.
@@ -325,12 +325,12 @@ class ActivityResolutionContext:
     # SRD 5.2 §Actions in Combat — Dodge. Per-TARGET whether the
     # Dodge benefit is currently active (``dodging`` AND not Incapacitated
     # AND Speed > 0 — the SRD loss clause), projected once per resolution by
-    # the orchestrator (``_dodge_benefit_active``). Consumed in
+    # the orchestrator (``dodge_benefit_active``). Consumed in
     # ``attack.py``, which folds it into disadvantage on an attack roll
     # against that target. SRD also conditions the attack-disadvantage half
     # of Dodge on "if you can see the attacker" — this map's value is now
     # "dodging AND the dodger can see this attacker" (C16b: computed
-    # orchestrator-side via ``_combatant_can_see`` before the map is built);
+    # orchestrator-side via ``combatant_can_see`` before the map is built);
     # the DEX-save advantage half has no such conjunct and is folded
     # separately via ``passive_save_adv`` in the hydration payload. Empty
     # default keeps the golden corpus identical (no dodge geometry).
@@ -339,7 +339,7 @@ class ActivityResolutionContext:
     # per-TARGET, does that target's own Blindsight/Truesight reach the
     # ATTACKER (and line of sight hold) — i.e. does the target pierce the
     # attacker's Invisible condition? Projected once per resolution by the
-    # orchestrator (``_invisibility_pierced_maps`` / ``_pierces_invisibility``).
+    # orchestrator (``invisibility_pierced_maps`` / ``_pierces_invisibility``).
     # Consumed in ``attack.py``, passed as
     # ``conditions_grant_advantage_on_attack(..., attacker_invisibility_pierced=...)``
     # to drop the attacker's Invisible advantage against that one target.
@@ -358,7 +358,7 @@ class ActivityResolutionContext:
     # per-target map: Frightened's disadvantage is a property of the
     # attacker's own perception, not of which target is being attacked.
     # Projected once per resolution by the orchestrator
-    # (``_fear_source_in_sight``). Consumed in ``attack.py`` as
+    # (``sees_source_of_fear``). Consumed in ``attack.py`` as
     # ``conditions_grant_advantage_on_attack(..., fear_source_in_sight=...)``
     # on the ATTACKER-side call only. Default ``True`` keeps the golden
     # corpus identical (no vision model wired ⇒ penalty always stays).
@@ -500,8 +500,8 @@ class ActivityResolutionContext:
     # public seam) consulted by ``activities/save_primitive.roll_save`` the
     # next time THAT entity's save fails. Keyed by the SAVING entity's
     # ``entity_id`` -> the number of armed-but-not-yet-consumed uses (mirrors
-    # ``_LiveCombat.legendary_resistance_armed``, projected fresh by
-    # ``_build_hydration_payload`` for every resolution). Empty default keeps
+    # ``LiveCombat.legendary_resistance_armed``, projected fresh by
+    # ``hydration_payload`` for every resolution). Empty default keeps
     # every combat without an armed declaration byte-identical.
     legendary_resistance_armed: dict[str, int] = field(default_factory=dict)
     # The same entity's REMAINING per-day pool (mirrors
@@ -510,21 +510,21 @@ class ActivityResolutionContext:
     # already exhausted by another resolution earlier in the SAME hydration
     # payload's lifetime. Decremented in lockstep with ``legendary_resistance_
     # armed`` by the conversion; the orchestrator reconciles the authoritative
-    # ``Combatant`` field afterward via ``_sync_legendary_resistance``. Empty
+    # ``Combatant`` field afterward via ``sync_legendary_resistance``. Empty
     # default keeps every non-bearer byte-identical.
     legendary_resistances_remaining_by_entity: dict[str, int] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Pack Tactics":
     # "Advantage on an attack roll against a creature if at least one of the
     # [monster]'s allies is within 5 feet of the creature and the ally
     # doesn't have the Incapacitated condition." Per-TARGET flag, PRE-
-    # RESOLVED by the orchestrator (``_pack_tactics_map``, a spatial-seam
+    # RESOLVED by the orchestrator (``pack_tactics_map``, a spatial-seam
     # consumer mirroring ``sneak_attack_ally_adjacent``'s geometry) so this
     # pure resolver never touches ``spatial.py`` itself. Absent target ⇒ no
     # qualifying ally. Empty default keeps every non-bearer byte-identical.
     pack_tactics_ally_adjacent: dict[str, bool] = field(default_factory=dict)
     # SRD 5.2 Grappler: "You have Advantage on attack rolls against a creature
     # Grappled by you." Per-TARGET flag, PRE-RESOLVED by the orchestrator
-    # (``combat.targeting._grappled_by_map``): is that target Grappled by the attacker?
+    # (``combat.targeting.grappled_by_map``): is that target Grappled by the attacker?
     # ``attack.py`` applies it only to an attacker with the feat. Empty default
     # keeps the golden corpus identical.
     target_grappled_by_attacker: dict[str, bool] = field(default_factory=dict)
@@ -544,9 +544,9 @@ class ActivityResolutionContext:
     # would drop it to 0 (and ``target.hp_current`` is set to 1 on this same
     # snapshot Combatant, for a caller that inspects it directly — the pure/
     # golden-corpus harness). The orchestrator threads THE SAME dict object
-    # it stores on ``_LiveCombat.undead_fortitude_holds`` into every context
+    # it stores on ``LiveCombat.undead_fortitude_holds`` into every context
     # build (not a disposable copy — a genuine shared reference), so
-    # ``_emit_apply_damage`` can pop this flag at the exact synchronous
+    # ``emit_apply_damage`` can pop this flag at the exact synchronous
     # moment it is about to fold the very ``DamageApplied`` this save just
     # produced into the authoritative ``tracked_hp``/Death decision, and
     # floor the live HP at 1 instead of firing Death. A private
@@ -561,7 +561,7 @@ class ActivityResolutionContext:
     # SRD 5.2 §Two-Weapon Fighting / Light property — "you don't add your
     # ability modifier to the extra attack's damage unless that modifier is
     # negative." Set True by the orchestrator only for an off-hand swing;
-    # ``_roll_base_weapon_damage`` (attack.py) zeroes a POSITIVE
+    # ``roll_base_weapon_damage`` (attack.py) zeroes a POSITIVE
     # governing-ability mod when this is set — a negative mod still applies.
     # False default keeps every other swing (main-hand, monster, spell)
     # byte-identical to before this field existed.
@@ -572,7 +572,7 @@ class ActivityResolutionContext:
     # (``PlayerIntent.two_handed``) AND the weapon carries
     # ``WeaponProperty.VERSATILE`` AND the swing is a melee attack (a
     # two-handed grip on a thrown/ranged use of the weapon is ignored).
-    # ``_roll_base_weapon_damage`` (attack.py) rolls ``Weapon.versatile_damage``
+    # ``roll_base_weapon_damage`` (attack.py) rolls ``Weapon.versatile_damage``
     # instead of ``Weapon.damage_parts`` when this is set. False default keeps
     # every other swing byte-identical to before this field existed.
     use_versatile_damage: bool = False
@@ -585,7 +585,7 @@ class ActivityResolutionContext:
     # immediately before resolution; consumed in ``attack.py``, which folds
     # it into advantage via the existing ``"trait"`` AdvantageSource (no
     # dedicated mastery-rider token exists — the Literal is closed). The
-    # one-use pop (mirrors ``target_help_advantage``'s ``_pop_help_grant``) is
+    # one-use pop (mirrors ``target_help_advantage``'s ``pop_help_grant``) is
     # an orchestrator-side write after resolution.
     # Empty default keeps the golden corpus identical (no mastery geometry).
     attacker_vex_advantage: dict[str, str] = field(default_factory=dict)
@@ -666,7 +666,7 @@ class ActivityResolutionContext:
     summon_requests: list[SummonRequest] = field(default_factory=list)
     # SRD 5.2 Magic Weapon: "a +1 bonus to attack rolls and damage rolls". The
     # part of an enchanted weapon's bonus a host-pinned to-hit would drop
-    # (``_attack_bonus`` returns a pinned override verbatim, before the
+    # (``to_hit_bonus`` returns a pinned override verbatim, before the
     # weapon's ``magical_bonus``); 0 unless the attacker's bonus is pinned.
     weapon_enchantment_to_hit: int = 0
     # SRD 5.2 Wild Shape / Polymorph: the transformed creature's stat-block
@@ -689,7 +689,7 @@ class ActivityResolutionContext:
     # reduces it to 0, so Undead Fortitude's save is rolled as usual.
     knock_out_exempt_ids: frozenset[str] = frozenset()
     # The creatures the engine knocks out with a melee attack that it decides by
-    # itself (``combat.monster_planning._knocked_out_unasked``), whatever ``knock_out`` says.
+    # itself (``combat.monster_planning.knocked_out_unasked``), whatever ``knock_out`` says.
     knock_out_ids: frozenset[str] = frozenset()
     # The spellcasting ability modifier of a creature using an item, which a
     # spell the item casts adds where it names no ability of its own (Cure
@@ -728,7 +728,7 @@ class ActivityResolutionContext:
     # Extra damage the caster deals each time it hits a creature with an attack
     # roll, by target ``entity_id``: SRD 5.2 Hunter's Mark, "you deal an extra
     # 1d6 Force damage to the target whenever you hit it with an attack roll",
-    # and Hex. Projected by ``combat/effect_projection.py::_on_hit_extra_damage``.
+    # and Hex. Projected by ``combat/effect_projection.py::extra_damage_on_marked``.
     on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
     # The creatures under the caster's own Hunter's Mark.
     hunted_ids: frozenset[str] = frozenset()
@@ -766,11 +766,11 @@ class ActivityResolutionContext:
     # attack total, its AC, whether the roll would hit another AC)`` to the bonus
     # to AC the target's Reaction gives it now, 0 for none. SRD 5.2 Shield: "a +5
     # bonus to AC, including against the triggering attack". The orchestrator's
-    # ``_shield_reaction``; ``None`` asks nobody.
+    # ``shield_reaction``; ``None`` asks nobody.
     hit_reaction: Callable[[Combatant, int, int, Callable[[int], bool]], int] | None = None
     # Asked before damage lands on a creature. SRD 5.2 Deflect Attacks: "you can take a
     # Reaction to reduce the attack's total damage against you". The orchestrator's
-    # ``_damage_reaction``; ``None`` asks nobody.
+    # ``damage_reaction_for``; ``None`` asks nobody.
     damage_reaction: DamageReaction | None = None
     # Who fails every save asked here without rolling: SRD 5.2 Saving Throws, "If
     # you don't want to resist the effect, you can choose to fail the save without

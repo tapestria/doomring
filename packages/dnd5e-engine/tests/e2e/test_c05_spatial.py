@@ -27,7 +27,7 @@ def test_c05_s01_wall_segment_blocks_line_of_sight_gating_ranged_attack():
     packages/dnd5e-engine/src/dnd5e_engine/spatial.py
     (`GridTopology.has_line_of_sight` — v1 always returns `True`),
     packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py
-    (`_in_range_with_los` — `within_range(a, b, range_ft) and
+    (`in_range_with_los` — `within_range(a, b, range_ft) and
     has_line_of_sight(a, b)`; the false-LoS gate is already proven wired by
     `test_false_line_of_sight_gates_pc_attack` in
     packages/dnd5e-engine/tests/test_orchestrator_grid_combat.py — only the
@@ -174,7 +174,7 @@ def test_c05_s03_total_cover_makes_target_untargetable():
     cover can't be targeted directly."*); engine: same gap as C05-S02 —
     packages/dnd5e-engine/src/dnd5e_engine/activities/attack.py has no
     cover consumer at all, and
-    packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::_in_range_with_los
+    packages/dnd5e-engine/src/dnd5e_engine/combat/targeting.py::in_range_with_los
     has only two conjuncts (`within_range`,
     `has_line_of_sight`) — no cover-derived third conjunct exists.
     """
@@ -285,7 +285,7 @@ def test_c05_s05_difficult_terrain_doubles_movement_cost_refusing_move():
     (`GridTopology.edge_distance` — always returns the flat
     `cell_size_ft`, no terrain-cost term),
     packages/dnd5e-engine/src/dnd5e_engine/combat/movement.py
-    (`_handle_move`, line ~2626 — `distance_ft =
+    (`handle_move`, line ~2626 — `distance_ft =
     live.topology.edge_distance(current_zone, target_zone_id)`; `if
     current.movement_remaining < distance_ft: MoveFailed(reason=
     "insufficient_movement")` — the `"insufficient_movement"` literal

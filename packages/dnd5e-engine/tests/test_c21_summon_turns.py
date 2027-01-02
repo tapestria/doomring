@@ -23,7 +23,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import CombatHandle, advance_monster_turn, end_combat, get_live
 from dnd5e_engine.activities.conjuration import TRANSFORM_FORM_FLAG
-from dnd5e_engine.combat.roster import _stat_block_magnitudes_of
+from dnd5e_engine.combat.roster import stat_block_magnitudes_of
 from dnd5e_engine.events import (
     AttackFailed,
     AttackRolled,
@@ -269,7 +269,7 @@ def test_transformed_numbers_are_unchanged() -> None:
         ),
         temp_hp=1,
     )
-    magnitudes = _stat_block_magnitudes_of(live, combatant(live))
+    magnitudes = stat_block_magnitudes_of(live, combatant(live))
     assert magnitudes is not None
     assert (magnitudes.attack_bonus, magnitudes.attack_damage_bonus) == (None, 0)
     act(handle, "char:hero", intent_type="attack", stat_block_action_id="bite", target_id="mon:foe")

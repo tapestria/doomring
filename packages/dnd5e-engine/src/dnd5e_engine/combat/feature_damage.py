@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.actor_stats import ability_modifier_of
-from dnd5e_engine.combat.roster import _class_levels, _features_in_force
+from dnd5e_engine.combat.roster import class_levels_of, features_in_force
 
 if TYPE_CHECKING:
     from dnd5e_srd_data import Spell, Weapon
 
     from dnd5e_engine.combat.intents import PlayerIntent
-    from dnd5e_engine.combat.live_state import _LiveCombat
+    from dnd5e_engine.combat.live_state import LiveCombat
     from dnd5e_engine.types.combat import Combatant
 
 # SRD 5.2 Potent Spellcasting: "Add your Wisdom modifier to the damage you deal with any
@@ -37,13 +37,13 @@ _STRIKES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
 CANTRIP_OF_THE_INVOCATIONS: Final = "eldritch-blast"
 
 
-def spell_damage_bonus(live: _LiveCombat, caster: Combatant, spell: Spell | None) -> int:
+def spell_damage_bonus(live: LiveCombat, caster: Combatant, spell: Spell | None) -> int:
     """What ``caster`` adds to every damage roll of ``spell``. SRD 5.2 Agonizing Blast:
     "Choose one of your known Warlock cantrips that deals damage. You can add your Charisma
     modifier to that spell's damage rolls"."""
     if spell is None or spell.level != 0:
         return 0
-    features = _features_in_force(live, caster)
+    features = features_in_force(live, caster)
     bonus = sum(
         max(0, ability_modifier_of(caster, "wis"))
         for feature, class_slug in _POTENT_SPELLCASTING.items()
@@ -54,24 +54,24 @@ def spell_damage_bonus(live: _LiveCombat, caster: Combatant, spell: Spell | None
     return bonus
 
 
-def spell_damage_bonus_once(live: _LiveCombat, caster: Combatant, spell: Spell | None) -> int:
+def spell_damage_bonus_once(live: LiveCombat, caster: Combatant, spell: Spell | None) -> int:
     """What ``caster`` adds to one damage roll of ``spell``. SRD 5.2 Empowered Evocation:
     "Whenever you cast a Wizard spell from the Evocation school, you can add your Intelligence
     modifier to one damage roll of that spell"."""
     if spell is None or spell.school != "evo" or "wizard" not in spell.classes:
         return 0
-    if "wizard" not in _class_levels(caster):
+    if "wizard" not in class_levels_of(caster):
         return 0
-    if "empowered-evocation" not in _features_in_force(live, caster):
+    if "empowered-evocation" not in features_in_force(live, caster):
         return 0
     return max(0, ability_modifier_of(caster, "int"))
 
 
-def affinity(live: _LiveCombat, caster: Combatant, spell: Spell | None) -> tuple[str, int] | None:
+def affinity(live: LiveCombat, caster: Combatant, spell: Spell | None) -> tuple[str, int] | None:
     """The damage type of ``caster``'s Elemental Affinity, and what it adds to one damage roll
     of a spell that deals it. SRD 5.2: "when you cast a spell that deals damage of that type,
     you can add your Charisma modifier to one damage roll of that spell"."""
-    if spell is None or "elemental-affinity" not in _features_in_force(live, caster):
+    if spell is None or "elemental-affinity" not in features_in_force(live, caster):
         return None
     chosen = (t.partition(":")[2] for t in caster.chosen_traits if t.startswith("affinity:"))
     bonus = max(0, ability_modifier_of(caster, "cha"))
@@ -79,7 +79,7 @@ def affinity(live: _LiveCombat, caster: Combatant, spell: Spell | None) -> tuple
 
 
 def strike(
-    live: _LiveCombat, attacker: Combatant, intent: PlayerIntent, weapon: Weapon | None
+    live: LiveCombat, attacker: Combatant, intent: PlayerIntent, weapon: Weapon | None
 ) -> tuple[str, str] | None:
     """The dice and the type Divine Strike or Primal Strike adds to the next hit of
     ``attacker``: "Once on each of your turns when you hit a creature with an attack roll using
@@ -87,7 +87,7 @@ def strike(
     if attacker.strike_spent_this_turn or live.current_actor_id != attacker.entity_id:
         return None
     armed = weapon is not None and weapon.slug != "unarmed-strike"
-    features = _features_in_force(live, attacker)
+    features = features_in_force(live, attacker)
     for feature, (improved, types) in _STRIKES.items():
         as_a_beast = intent.stat_block_action_id and feature == "elemental-fury-primal-strike"
         if feature in features and (armed or as_a_beast):

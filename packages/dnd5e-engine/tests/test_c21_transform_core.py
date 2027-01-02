@@ -19,7 +19,7 @@ from dnd5e_engine.activities.conjuration import (
     TransformSource,
 )
 from dnd5e_engine.activities.monster_actions import multiattack_count
-from dnd5e_engine.combat.roster import _stat_block_magnitudes_of
+from dnd5e_engine.combat.roster import stat_block_magnitudes_of
 from dnd5e_engine.events import (
     AttackFailed,
     CastFailed,
@@ -324,9 +324,9 @@ def test_the_context_uses_the_stat_block_magnitudes() -> None:
 def test_stat_block_magnitudes_of_a_transformed_actor() -> None:
     """The badger's body, the druid's mind, the form's PB."""
     _, live = start([_minded_druid()], seed=1)
-    assert _stat_block_magnitudes_of(live, combatant(live, DRUID)) is None
+    assert stat_block_magnitudes_of(live, combatant(live, DRUID)) is None
     _shape(live, DRUID, "giant-badger")
-    assert _stat_block_magnitudes_of(live, combatant(live, DRUID)) == StatBlockMagnitudes(
+    assert stat_block_magnitudes_of(live, combatant(live, DRUID)) == StatBlockMagnitudes(
         ability_scores={"str": 13, "dex": 10, "con": 17, "int": 12, "wis": 16, "cha": 8},
         proficiency_bonus=2,
     )

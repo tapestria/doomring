@@ -2,7 +2,7 @@
 
 A host's own resolvers that run alongside the engine (a flee check, an
 investigation check) need the in-combat active effects.
-The engine owns _LiveCombat.active_effects as the single source of
+The engine owns LiveCombat.active_effects as the single source of
 truth; this helper is the read-only public access.
 """
 

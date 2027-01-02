@@ -249,7 +249,7 @@ def _recover_uses(
     ``"day"``/``"dusk"``), matching Foundry's item ``uses.recovery`` rules.
 
     ``counters`` is a single entity's ``custom_counters`` mapping (as carried on
-    ``_LiveCombat.custom_counters_by_entity[entity_id]``); only keys under
+    ``LiveCombat.custom_counters_by_entity[entity_id]``); only keys under
     ``prefix`` (``feature_use:`` or ``item_use:``) are tracked, each with a
     ``{"spent": n}`` shape. Returns ``{"<slug>": <new spent count>, ...}`` for the
     host to write back — pure, it does not mutate ``counters``.

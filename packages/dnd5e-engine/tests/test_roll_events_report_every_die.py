@@ -13,7 +13,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import resolve_legendary_resistance
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
     AttackRolled,
     CheckRolled,
@@ -146,7 +146,7 @@ def test_a_save_turned_by_legendary_resistance_keeps_its_dice() -> None:
     caster = wizard(initiative=25, spells_known=["sacred-flame"])
     lich = foe(monster_template_slug="lich")
     handle, live = start([caster], seed=1, encounter=[lich])
-    _update_combatant(live, FOE, dexterity=1, save_proficiencies=[])
+    update_combatant(live, FOE, dexterity=1, save_proficiencies=[])
     resolve_legendary_resistance(handle, FOE)
     rng = _record(live)
     act(handle, WIZ, intent_type="cast_spell", spell_id="sacred-flame", target_id=FOE)
@@ -184,7 +184,7 @@ def test_a_repeat_save_reports_its_die(ability: str, count: int) -> None:
     """Paralyzed: "You automatically fail Strength and Dexterity saving
     throws"."""
     handle, live = start([wizard(initiative=25)], seed=1)
-    _update_combatant(live, FOE, wisdom=1)
+    update_combatant(live, FOE, wisdom=1)
     hold_person(handle, FOE)
     [[spec]] = live.repeat_save_on_turn_end.values()
     spec["ability"] = ability
@@ -205,7 +205,7 @@ def test_a_check_reports_every_die() -> None:
         condition="poisoned", source_entity_id="implied:effect", scope="combat"
     )
     handle, live = start([pc()], seed=1)
-    _update_combatant(live, HERO, conditions=[grapple, poison])
+    update_combatant(live, HERO, conditions=[grapple, poison])
     rng = _record(live)
     act(handle, HERO, intent_type="escape_grapple")
     [check] = events(live, CheckRolled)
@@ -215,7 +215,7 @@ def test_a_check_reports_every_die() -> None:
 
 def test_a_concentration_check_reports_its_die() -> None:
     handle, live = start([wizard(initiative=25)], seed=1)
-    _update_combatant(live, FOE, wisdom=1)
+    update_combatant(live, FOE, wisdom=1)
     hold_person(handle, FOE)
     rng = _record(live)
     emit(live, DamageApplied(target_id=WIZ, amount=4, damage_type="fire", is_overkill=False))

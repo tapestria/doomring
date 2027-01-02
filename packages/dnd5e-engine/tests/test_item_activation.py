@@ -31,7 +31,7 @@ from dnd5e_srd_data.schema.common import (
 )
 from dnd5e_srd_data.schema.item import ItemUses
 
-from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.roster import current_actor
 from dnd5e_engine.events import AttackRolled, CastFailed, HealingApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from tests.c20_support import act, combatant, events, foe, pc, start
@@ -169,7 +169,7 @@ def test_a_bonus_action_item_keeps_the_turn_and_leaves_the_action() -> None:
     act(handle, "char:hero", intent_type="use_item", item_id="draught", target_id="char:hero")
     assert [e.target_id for e in events(live, HealingApplied)] == ["char:hero"]
     hero = combatant(live)
-    assert _current_actor(live).entity_id == "char:hero"
+    assert current_actor(live).entity_id == "char:hero"
     assert hero.bonus_action_available is False
     assert hero.action_available is True
     act(handle, "char:hero", intent_type="attack", weapon_id="spear", target_id="mon:foe")
@@ -184,7 +184,7 @@ def test_a_second_bonus_action_item_in_one_turn_is_refused() -> None:
     assert [e.reason for e in events(live, CastFailed)] == ["no_action_economy"]
     assert len(events(live, HealingApplied)) == 1
     assert live.custom_counters_by_entity["char:hero"]["item_use:draught"] == {"spent": 1}
-    assert _current_actor(live).entity_id == "char:hero"
+    assert current_actor(live).entity_id == "char:hero"
 
 
 def test_an_action_item_still_ends_the_turn() -> None:
@@ -192,7 +192,7 @@ def test_an_action_item_still_ends_the_turn() -> None:
     handle, live = start([_hurt_hero()], seed=1)
     act(handle, "char:hero", intent_type="use_item", item_id="draught", target_id="char:hero")
     assert [e.target_id for e in events(live, HealingApplied)] == ["char:hero"]
-    assert _current_actor(live).entity_id == "mon:foe"
+    assert current_actor(live).entity_id == "mon:foe"
 
 
 def test_drinking_a_potion_of_healing_keeps_the_turn() -> None:
@@ -205,5 +205,5 @@ def test_drinking_a_potion_of_healing_keeps_the_turn() -> None:
         target_id="char:hero",
     )
     assert [e.target_id for e in events(live, HealingApplied)] == ["char:hero"]
-    assert _current_actor(live).entity_id == "char:hero"
+    assert current_actor(live).entity_id == "char:hero"
     assert combatant(live).action_available is True

@@ -1,8 +1,0 @@
-{
-  "combat.live_state._LiveCombat": 1,
-  "combat.roster._granted_feature_slugs": 1,
-  "combat.targeting._allied_ids": 1,
-  "combat.targeting._combatant_can_see": 1,
-  "combat.targeting._is_enemy": 1,
-  "combat.targeting._range_ft": 1
-}

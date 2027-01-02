@@ -1,7 +1,7 @@
 """Plan 4 — public LiveCombatView read-model returned by get_live.
 
 The host consumes a stable projection of live combat state, never the
-private _LiveCombat. This locks field coverage and snapshot isolation.
+private LiveCombat. This locks field coverage and snapshot isolation.
 """
 
 from __future__ import annotations
@@ -124,7 +124,7 @@ def test_custom_counters_snapshot_is_three_levels_deep():
 
 
 def _make_live() -> LiveCombat:
-    """Construct a minimal _LiveCombat for testing view projections."""
+    """Construct a minimal LiveCombat for testing view projections."""
     import random
 
     from dnd5e_engine.spatial import GridTopology

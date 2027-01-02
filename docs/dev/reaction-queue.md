@@ -7,7 +7,7 @@ together rather than piecemeal; this note is that shared design.
 
 Since 0.10.0 a host can also be asked at the moment, through `start_combat`'s
 `choose_reaction` (see [Reactions](../concepts/reactions.md)). It reuses the resolution
-described here (`_resolve_readied_spell_cast`, `_counterspelled`) without the queue. The
+described here (`_resolve_readied_spell_cast`, `counterspelled`) without the queue. The
 rest of this note is about the queue.
 
 **Hard governing constraint: queued reactions are pre-armed auto-fire.** There is no mid-resolution host round-trip anywhere
@@ -67,16 +67,16 @@ all).
 
 ```python
 @dataclass(frozen=True)
-class _PendingReaction:
+class PendingReaction:
     owner_id: str
     trigger: ReactionTrigger
     spell_id: str | None
     slot_level: int | None
 ```
 
-`_LiveCombat` gains:
+`LiveCombat` gains:
 
-- `pending_reactions: list[_PendingReaction]` — the queue itself. A `"ready"`
+- `pending_reactions: list[PendingReaction]` — the queue itself. A `"ready"`
   intent appends one entry (replacing any prior entry for the same owner —
   a combatant has at most one action per turn, so at most one freshly-armed
   reaction at a time). List, not a per-owner dict, so multiple different
@@ -96,13 +96,13 @@ actor itself, matches `only_owner_id` when given (the `hit_by_attack` /
 `targeted_by_magic_missile` triggers are owned by the creature actually
 under attack/targeted — a bystander's readied reaction never fires for
 someone else's hit), is alive, has `reaction_available`, and holds a
-`_PendingReaction` for `trigger`. The match is removed from the queue and
+`PendingReaction` for `trigger`. The match is removed from the queue and
 returned; a reaction is drained (and spent) exactly once. `None` when
 nothing qualifies — the triggering action proceeds untouched, which is the
 overwhelmingly common case and must stay cheap (a linear scan over a queue
 that is empty for almost every intent).
 
-`_drain_targeted_reactions(live, *, trigger, triggering_actor_id, targets)`
+`drain_targeted_reactions(live, *, trigger, triggering_actor_id, targets)`
 is the per-target-list wrapper `hit_by_attack` / `targeted_by_magic_missile`
 share: for each target in the triggering action's resolved target list, pop
 + fully resolve one matching reaction (below), returning the set of target
@@ -113,7 +113,7 @@ that set — see below).
 
 Three call sites drain the queue, each for a different trigger:
 
-1. **`submit_player_intent`, `cast_spell` branch, BEFORE `_spend_spell_slot`**
+1. **`submit_player_intent`, `cast_spell` branch, BEFORE `spend_spell_slot`**
    — `trigger="cast_spell"`, `triggering_actor_id` = the caster. This is
    Counterspell's hook. Every gate that refuses a cast, a missing slot
    included, has already run, and what the spell is cast with (the Action, the
@@ -121,16 +121,16 @@ Three call sites drain the queue, each for a different trigger:
    "the action, Bonus Action, or Reaction used to cast it is wasted"; only the
    slot has not been spent yet.
 2. **`submit_player_intent`, `cast_spell`/`attack` branches, right after
-   `_resolve_targets`** — `trigger="hit_by_attack"` for an `"attack"` intent,
+   `resolve_targets`** — `trigger="hit_by_attack"` for an `"attack"` intent,
    `trigger="targeted_by_magic_missile"` for a `spell_id == "magic-missile"`
    cast, both scoped to the resolved `targets` list. This is Shield's hook
    for the PC-attacker / PC-attacked and PC-caster / PC-targeted directions.
-3. **`advance_monster_turn`, right before `_build_hydration_payload`** (the
+3. **`advance_monster_turn`, right before `hydration_payload`** (the
    monster attack path) — `trigger="hit_by_attack"`, `targets=[chosen_target]`
    (the PC the monster is about to attack). This is Shield's hook for the
    monster-attacker / PC-defender direction — the one a pinned scenario actually pins.
 
-A fourth, unrelated interaction point — `_handle_move` (the PC move
+A fourth, unrelated interaction point — `handle_move` (the PC move
 handler) — fires the monster-reactor opportunity attack (see below). It
 does **not** go through `pending_reactions` at all (see "Why AoO is not a
 queued reaction").
@@ -174,21 +174,21 @@ resolver, with the interrupted caster as sole target.
    exactly one `SaveRolled` (no damage, no effect riders — Counterspell's
    own `damage.parts` / `effects` are both empty).
 4. `succeeded=True` → return `False` (not countered); the caller proceeds
-   to `_spend_spell_slot` and resolves the triggering spell exactly as if
+   to `spend_spell_slot` and resolves the triggering spell exactly as if
    no reaction had fired.
 5. `succeeded=False` → emit `CastFailed(actor_id=<interrupted caster>,
    spell_id=<their spell>, reason="countered")` and return `True` — the
-   caller returns immediately, **before** `_spend_spell_slot` ever runs for
+   caller returns immediately, **before** `spend_spell_slot` ever runs for
    the triggering spell. The caster has lost what it cast the spell with and
    nothing else. After a Bonus Action or a Reaction its turn goes on. After an
    Action the turn ends as it does when the spell works, unless an Action
-   Surge's extra action is left (`_end_action`). Only a slot is
+   Surge's extra action is left (`end_action`). Only a slot is
    spared (SRD 5.2: "If that spell was cast with a spell slot, the slot isn't
    expended"): a spell its caster's slotless cast pays for (Magic Initiate)
-   still spends that cast (`_spend_countered_slotless_cast`).
+   still spends that cast (`spend_countered_slotless_cast`).
 
 A creature the engine plays follows the same rule: `_resolve_monster_cast`
-asks `_counterspelled` and returns when the spell is stopped, and
+asks `counterspelled` and returns when the spell is stopped, and
 `advance_monster_turn` goes on with the rest of the turn. A countered Action
 leaves the Bonus Action, and a countered Bonus Action spell is not tried again.
 
@@ -196,11 +196,11 @@ leaves the Bonus Action, and a countered Bonus Action spell is not tried again.
 submission" entry)
 
 Two options were on the table (per the BACKLOG entry): move
-`_spend_spell_slot`'s decrement to resolution-time, or
+`spend_spell_slot`'s decrement to resolution-time, or
 add a refund path that undoes an already-applied decrement. **Chosen: a
 third option, already implied by a pinned scenario — drain the
-reaction queue even earlier than `_spend_spell_slot`, so a countered cast
-never reaches the gate at all.** `_spend_spell_slot` itself is completely
+reaction queue even earlier than `spend_spell_slot`, so a countered cast
+never reaches the gate at all.** `spend_spell_slot` itself is completely
 unmodified. Rationale: a refund path needs to reverse a decrement + risks
 double-refund bugs across `_advance_turn` call variations; moving the gate
 later would ripple through every other cast-time check that currently runs
@@ -234,13 +234,13 @@ re-litigated by a future reader.
 C17 added an `eligible=` predicate to `_pop_pending_reaction` (the shared
 queue-pop primitive both Counterspell and readied-cast drains call): a
 candidate reaction that matches the trigger and owner is only popped when
-`eligible(reactor, pending)` also returns `True`. `_counterspelled`'s own
+`eligible(reactor, pending)` also returns `True`. `counterspelled`'s own
 `_eligible` closure checks two things: something pays for the spell at the
 readied level (`_readied_cast_eligible`, against BOTH slot pools, see below);
-and `_in_range_with_los(topology, reactor_zone, caster_zone, range.value)`
+and `in_range_with_los(topology, reactor_zone, caster_zone, range.value)`
 with Counterspell's own range. The armed spell is always Counterspell: a
 `"ready"` that names another spell, or none, for the `"cast_spell"` trigger is
-refused (`_reject_ready_that_never_fires`). A reactor or caster with no
+refused (`reject_ready_that_never_fires`). A reactor or caster with no
 tracked cell skips the range check entirely — "no geometry ⇒ no penalty" is
 the engine-wide convention, unchanged. A
 candidate that fails `eligible` is left in `live.pending_reactions` (still
@@ -253,8 +253,8 @@ consumed in the first place.
 
 Every slot-consuming site in this module — the Counterspell drain, a
 readied-cast resolve (Shield), and the on-turn cast gate — now routes
-through `_slot_available(live, entity_id, slot_level)` /
-`_take_spell_slot(live, entity_id, slot_level)` rather than reading
+through `slot_available(live, entity_id, slot_level)` /
+`take_spell_slot(live, entity_id, slot_level)` rather than reading
 `live.spell_slots_by_entity` directly. SRD §Multiclassing lets either pool
 cast either prepared spell (which spells are prepared is a separate gate,
 `PartyMemberSpec.spells_prepared`), so both
@@ -341,7 +341,7 @@ a case nothing here exercises.
 > above) — an explicit SRD *spell-specific* carve-out, not a general force
 > resistance/immunity the creature otherwise has.
 
-`_drain_targeted_reactions(..., trigger="targeted_by_magic_missile", ...)`
+`drain_targeted_reactions(..., trigger="targeted_by_magic_missile", ...)`
 returns the set of target ids whose Shield reaction just fired. When the
 triggering cast's `spell_id == "magic-missile"`, `submit_player_intent`
 injects a **transient** `"force"` entry into
@@ -359,13 +359,13 @@ the smallest change that satisfies it.
 
 ### Slot gating on the readied-cast path (C17)
 
-Shield's own hook, `_drain_targeted_reactions`, passes `eligible=lambda
+Shield's own hook, `drain_targeted_reactions`, passes `eligible=lambda
 reactor, pending: _readied_cast_eligible(live, reactor, pending)` into
 every `_pop_pending_reaction` call it makes. `_readied_cast_eligible` is
 the readied-cast mirror of Counterspell's `_eligible` closure above, minus
 the range check (Shield's own canonical activity carries no `range`): a
 cantrip-level readied spell (`level == 0`) is always eligible; a leveled
-one needs an unexpended slot at its readied level via `_slot_available`
+one needs an unexpended slot at its readied level via `slot_available`
 (same Spellcasting-then-Pact-Magic order as everywhere else — see the
 Counterspell section's "Two-pool slot consumption"). A zero-slot reactor's
 readied Shield is skipped exactly like an ineligible Counterspell — left
@@ -384,13 +384,13 @@ mover_id, from_cell, to_cell)` lists who a step provokes (an enemy whose reach
 the step leaves, that can see the mover), and `_fire_opportunity_attacks_on_step`
 makes those attacks before the step — "the attack occurs right before it
 leaves your reach" — through the activity context, and tells the walk whether to
-stop. `_handle_move`, the closing walk and the flee walk all call it per step.
+stop. `handle_move`, the closing walk and the flee walk all call it per step.
 
 ### Disengage (real handler; closes the discovered turn-ending fall-through)
 
 `"disengage"` becomes a fourth turn-non-ending early-return branch in
 `submit_player_intent`, alongside `"move"` / `"move_mark"` / `"dash"`:
-`_handle_disengage` validates + consumes the Action (Disengage **is** your
+`handle_disengage` validates + consumes the Action (Disengage **is** your
 Action — distinct from Dash's Action/Bonus-Action dual economy), sets a new
 per-turn `Combatant.disengaging_this_turn: bool = False` flag to `True`,
 emits `IntentSubmitted(intent_type="disengage")`, and — critically — does

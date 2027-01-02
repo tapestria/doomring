@@ -6,7 +6,7 @@ and you make Dexterity saving throws with Advantage. You lose these benefits
 if you have the Incapacitated condition or if your Speed is 0."
 
 The "if you can see the attacker" conjunct on the attack-disadvantage half is
-now gated (C16b: ``combat/targeting.py::_combatant_can_see``, folded into
+now gated (C16b: ``combat/targeting.py::combatant_can_see``, folded into
 ``ActivityResolutionContext.target_dodging`` before ``activities/attack.py``
 sees it) — see ``tests/test_c16b_vision.py`` for the vision-gated coverage.
 
@@ -151,7 +151,7 @@ class TestDodgeAttackDisadvantage:
                 intent=PlayerIntent(intent_type="dodge"),
             )
             # The monster's turn resolves synchronously into the dodger's own
-            # next TurnStarted (``_end_turn_and_advance`` -> ``_begin_turn``),
+            # next TurnStarted (``end_turn_and_advance`` -> ``begin_turn``),
             # which is the exact SRD expiry point — no further intent needed.
             await advance_monster_turn(start.handle)
             return registry[start.handle.handle_id]
@@ -772,7 +772,7 @@ class TestHideFailedCheck:
 
 # ── Hide is retryable-until-success ────────────────────────────────────────
 #
-# ``_handle_hide`` is zero-cost and turn-keeping with no
+# ``handle_hide`` is zero-cost and turn-keeping with no
 # repeat gate, which lets a host loop ``hide`` intents until the DC 15 check
 # lands. Fix: one Hide attempt per turn — ``Combatant.hide_attempted_this_
 # turn`` gates a second same-turn attempt with

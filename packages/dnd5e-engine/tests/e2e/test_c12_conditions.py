@@ -24,7 +24,7 @@ def test_c12_s01_incapacitated_blocks_attack_intent():
     """C12-S01: SRD 5.2 Conditions, Incapacitated — "You can't take any
     action, Bonus Action, or Reaction."
     (packs/_source/content24/appendices/rules-glossary.yml:1291).
-    ``_validate_intent_preconditions`` reads no conditions today, so the
+    ``validate_intent_preconditions`` reads no conditions today, so the
     attack silently resolves instead of being rejected.
     """
     from dnd5e_engine import IntentRejectedError
@@ -268,7 +268,7 @@ def test_c12_s03_prone_target_melee_advantage_ranged_disadvantage():
 def test_c12_s04_grappled_actor_has_speed_zero():
     """C12-S04: SRD 5.2 Conditions, Grappled — "Your Speed is 0 and can't
     increase." (packs/_source/content24/appendices/rules-glossary.yml:1251).
-    ``_handle_move`` never reads ``conditions``/``movement_remaining``
+    ``handle_move`` never reads ``conditions``/``movement_remaining``
     gating for Grappled, so a normally-legal 5 ft move still succeeds.
     """
 

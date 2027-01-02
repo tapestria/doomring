@@ -496,7 +496,7 @@ def test_c16_s06_multicell_move_succeeds_with_terrain_cost_or_fails_unreachable_
     id E9fzdKGx4UxrtOG7), combined with §Difficult Terrain's doubled
     entry cost (id hFW5BR2yHHwwgurD) and §Moving Around Other Creatures —
     "You can't willingly end a move in a space occupied by another
-    creature." (id 9ZWCknaXCOdhyOrX). ``_handle_move`` only accepts a
+    creature." (id 9ZWCknaXCOdhyOrX). ``handle_move`` only accepts a
     SINGLE adjacent-cell hop today — any non-adjacent ``target_zone_id``
     (including a perfectly legal 3-square straight line) rejects with
     ``MoveFailed(reason="not_adjacent")``; ``"unreachable"`` does not
@@ -745,7 +745,7 @@ def test_c16_s08_target_in_darkness_without_darkvision_grants_attack_disadvantag
     see is made at Disadvantage" (Unseen Attackers and Targets).
     ``GridScene`` (specs.py) carries ``lighting`` / ``default_lighting``
     / ``obscurement_cells``, and ``GridTopology.can_see`` reads them
-    together with the viewer's senses; ``_target_visibility_maps``
+    together with the viewer's senses; ``target_visibility_maps``
     (combat/targeting.py) threads the result into the attack resolver as the
     ``unseen`` advantage source. The lit run therefore resolves on a
     single d20 and the dark run at Disadvantage. Before C16b the scene

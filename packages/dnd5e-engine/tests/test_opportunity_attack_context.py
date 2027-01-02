@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
-from dnd5e_engine.combat.roster import _find_combatant, _update_combatant
+from dnd5e_engine.combat.roster import find_combatant, update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -262,7 +262,7 @@ def test_sneak_attack_is_once_per_turn_of_any_creature() -> None:
         ],
         [_monster(initiative=1)],
     )
-    _update_combatant(live, "char:rogue", sneak_attack_spent_this_turn=True)
+    update_combatant(live, "char:rogue", sneak_attack_spent_this_turn=True)
     _act(handle, "char:rogue", intent_type="pass")
 
     def rogue():
@@ -291,7 +291,7 @@ def test_a_pushing_opportunity_attack_ends_the_walk_where_the_mover_lands() -> N
         e for e in live.event_log if isinstance(e, ActorMoved) and e.actor_id == "mon:foe"
     ] == []
     assert live.actor_zone["mon:foe"] == cell_id(3, 0)
-    foe = _find_combatant(live, "mon:foe")
+    foe = find_combatant(live, "mon:foe")
     assert foe is not None
     assert foe.movement_remaining == 30
 
@@ -375,7 +375,7 @@ def test_a_slowing_opportunity_attack_cuts_the_walk_short() -> None:
     handle, live = _start([_hero(strength=16, equipment=("club",))], [_monster()])
     _act(handle, "mon:foe", intent_type="move", target_zone_id=cell_id(6, 0))
     assert live.actor_zone["mon:foe"] == cell_id(5, 0)
-    foe = _find_combatant(live, "mon:foe")
+    foe = find_combatant(live, "mon:foe")
     assert foe is not None
     assert foe.movement_remaining == 0
     moves = [

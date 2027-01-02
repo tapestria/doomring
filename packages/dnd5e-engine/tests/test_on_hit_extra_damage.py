@@ -14,7 +14,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import CombatHandle
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.testing import LiveCombat, drop_concentration, emit
@@ -147,7 +147,7 @@ def test_a_moved_mark_takes_the_damage_with_it() -> None:
         DamageApplied(target_id=FOE, amount=500, damage_type="cold", is_overkill=False),
         dealer_id=HERO,
     )
-    _update_combatant(live, HERO, bonus_action_available=True)
+    update_combatant(live, HERO, bonus_action_available=True)
     act(handle, HERO, intent_type="move_mark", target_id=OTHER)
     assert combatant(live, FOE).hp_current == 0
     _swing(handle, OTHER)

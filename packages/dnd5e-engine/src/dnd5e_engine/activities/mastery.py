@@ -9,7 +9,7 @@ orchestrator to fold into live combat state — or, for
 cleave / nick, are resolved elsewhere entirely:
 
 * **graze** — on a MISS, deal damage equal to the attacker's governing-ability
-  modifier (the SAME ability ``attack._governing_ability`` returns), of the
+  modifier (the SAME ability ``attack.attack_governing_ability`` returns), of the
   weapon's damage type. No dice, no normal damage mod stacking — just the flat
   mod, and nothing when the mod is <= 0. Routed through ``apply.apply_damage`` so
   the target's resistance / immunity / vulnerability apply.

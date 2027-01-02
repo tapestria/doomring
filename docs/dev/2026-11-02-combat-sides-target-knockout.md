@@ -49,7 +49,7 @@ knocked-out creature or an ally afterwards.
   (`orchestrator.py:5237-5248`).
 - **Allies** (SRD 5.2 Summon Dragon, already modelled): "The creature is an ally
   to you and your allies." The engine's notion of a side — `_side_of`,
-  `_allied_ids`, `_is_enemy` (`orchestrator.py:1064-1095`) — is what every ally
+  `allied_ids`, `are_enemies` (`orchestrator.py:1064-1095`) — is what every ally
   rule reads (Help, Pack Tactics, Sneak Attack's adjacent ally, area aim).
 
 ## Current behavior
@@ -60,13 +60,13 @@ All paths below are in `packages/dnd5e-engine/src/dnd5e_engine/`.
 
 - `start_combat` seats two sets: `party_ids` from the `PartyMemberSpec` list and
   `encounter_ids` from the `EncounterMemberSpec` list (`orchestrator.py:7914-7915`;
-  `_LiveCombat` at `orchestrator.py:3159-3160`). `EncounterMemberSpec`
+  `LiveCombat` at `orchestrator.py:3159-3160`). `EncounterMemberSpec`
   (`specs.py:231`) is documented as "One hostile (monster or NPC) entering combat"
   and carries `entity_type: Literal["Monster", "NPC"]`.
 - Allegiance is derived from those sets: `_side_of` returns the set an id belongs
-  to, a summon inheriting its owner's (`orchestrator.py:1064-1077`); `_is_enemy`
+  to, a summon inheriting its owner's (`orchestrator.py:1064-1077`); `are_enemies`
   is "different side" (`:1090-1095`). The monster target pool is every living
-  enemy minus a charmer (`_select_monster_targets`, `:2615-2631`).
+  enemy minus a charmer (`select_monster_targets`, `:2615-2631`).
 - Some readers treat `party_ids` as "the characters" rather than "the party's
   side": the 0-HP fold sends a `party_ids` member down the character path
   (Unconscious and death saves) and everyone else to a `Death`
@@ -77,7 +77,7 @@ All paths below are in `packages/dnd5e-engine/src/dnd5e_engine/`.
   reserved to `encounter_ids` (`:2924`, `:3582`).
 - `advance_monster_turn` refuses a `Character` actor and otherwise runs the AI
   for whoever is current (`:13108-13113`); `submit_player_intent` accepts any
-  actor in the initiative order on its own turn (`_validate_intent_preconditions`,
+  actor in the initiative order on its own turn (`validate_intent_preconditions`,
   `:9093-9133`) — that is how a summon is commanded today.
 - `LiveCombatView` exposes `party_ids` and `encounter_ids` (`views.py:89-90`).
 
@@ -85,13 +85,13 @@ All paths below are in `packages/dnd5e-engine/src/dnd5e_engine/`.
 
 - `advance_monster_turn(handle, *, legendary=False, actor_id=None)`
   (`orchestrator.py:13051`). On a normal turn it builds `enemies =
-  _select_monster_targets(live, current)` and takes `chosen_target =
-  _lowest_hp_target(enemies)` — lowest current HP, first in initiative order on a
+  select_monster_targets(live, current)` and takes `chosen_target =
+  lowest_hp_target(enemies)` — lowest current HP, first in initiative order on a
   tie (`:13154-13158`, `:2634-2637`). `chosen_target` then drives the closing
   walk, `IntentSubmitted.target_id`, a stat-block cast and the attack parts
   (`:13184-13350`). An action that places an area is aimed independently, where it
-  affects the most enemies minus allies (`_resolve_monster_parts`, `:2446-2475`).
-- A legendary action takes the same lowest-HP pick (`_take_legendary_action`,
+  affects the most enemies minus allies (`resolve_monster_parts`, `:2446-2475`).
+- A legendary action takes the same lowest-HP pick (`take_legendary_action`,
   `:3106`).
 - A summon's uncommanded turn never reaches targeting: it Dodges (`:13124-13126`).
 - Every seam refusal is a typed `IntentRejectedError(reason, detail)` with a
@@ -100,7 +100,7 @@ All paths below are in `packages/dnd5e-engine/src/dnd5e_engine/`.
 
 ### Dropping to 0 Hit Points
 
-- `_emit_apply_damage` folds every `DamageApplied` (`orchestrator.py:5115`): temp
+- `emit_apply_damage` folds every `DamageApplied` (`orchestrator.py:5115`): temp
   HP, the new tracked HP, Undead Fortitude's "1 Hit Point instead"
   (`:5143-5147`), concentration, then at `new_hp <= 0`: a summon leaves
   (`:5232-5236`), a `party_ids` member takes the character path
@@ -117,7 +117,7 @@ All paths below are in `packages/dnd5e-engine/src/dnd5e_engine/`.
   distance_ft)` (`attack.py:757`) tells a thrown melee weapon beyond reach from an
   ordinary swing.
 - Healing wakes only the 0 → positive transition, clearing death saves and
-  Unconscious and leaving the creature Prone (`_emit_apply_healing`,
+  Unconscious and leaving the creature Prone (`emit_apply_healing`,
   `:5314-5357`).
 - The combat ends with `victory` when every `encounter_ids` member is dead,
   `defeat_tpk` when every `party_ids` member is, `flee` when every living foe has
@@ -155,13 +155,13 @@ class EncounterMemberSpec(BaseModel):
   be non-empty" check becomes "at least one encounter member fights on the
   encounter side" (`ValueError`, same message family as `:7847-7850`); `party`
   must still be non-empty.
-- The two sets stay the sides. `_side_of`, `_allied_ids`, `_is_enemy`, the help
+- The two sets stay the sides. `_side_of`, `allied_ids`, `are_enemies`, the help
   grants, Pack Tactics, Sneak Attack's adjacent ally, the monster area aim and the
   opportunity-attack reactor filter (`:12812-12820`) all follow without change.
   A foe's target pool is "every living enemy", so a party-side ally is a legal
   foe target and, being a monster, is the lowest-HP pick when its HP is lowest.
 - An ally's turn is driven exactly like a foe's: `advance_monster_turn` runs the
-  AI for it, and its target pool is the encounter side (the `_is_enemy` filter
+  AI for it, and its target pool is the encounter side (the `are_enemies` filter
   does this already). A host that wants the ally to do nothing, or to act on its
   own decision, submits its intents through `submit_player_intent(handle,
   ally_id, intent)` as it commands a summon — `pass`, `move`, `attack` with
@@ -169,7 +169,7 @@ class EncounterMemberSpec(BaseModel):
   `behavior_profile` as it does to a foe.
 - **Readers that mean "a character" switch to `entity_type == "Character"`**, the
   test every other character-only rule already uses (`_maybe_roll_death_save`,
-  `:5536`; `_target_kind_for`, `:5579`):
+  `:5536`; `target_kind_for`, `:5579`):
   - the 0-HP fold (`:5237`): a `Character` takes the character path; every other
     creature, allies included, gets `Death(reason="damage")` — an ally dies as a
     foe does, with a `DeathRecord` whose `target_kind` is `"npc"` or
@@ -214,7 +214,7 @@ async def advance_monster_turn(
 with its stat-block cast. `None` (the default) keeps the lowest-HP pick.
 
 **Legality.** A `target_id` is legal iff it is in the actor's own target pool,
-`_select_monster_targets(live, current)` (`orchestrator.py:2615-2631`): in the
+`select_monster_targets(live, current)` (`orchestrator.py:2615-2631`): in the
 initiative order, an enemy of the actor (a party-side creature or a summon that
 side owns, for a foe), alive with more than 0 Hit Points, not knocked out (§3),
 and not the actor's charmer. There is no separate reach or sight test: the pool
@@ -228,7 +228,7 @@ IntentRejectedError("target_invalid", f"target_id={target_id!r} is not a legal t
 ```
 
 **No fallback, no side effects on refusal.** The check runs before
-`_run_monster_turn_start` (`:13118`), so a refused call rolls no recharge, draws
+`run_monster_turn_start` (`:13118`), so a refused call rolls no recharge, draws
 no die, emits no event and leaves the turn where it was: the host corrects its
 choice and calls again. This mirrors how `submit_player_intent` refuses before
 spending anything.
@@ -240,13 +240,13 @@ with `target_invalid`: uncommanded it Dodges and never attacks; a host that want
 it to attack commands it through `submit_player_intent`.
 
 **Legendary actions.** `legendary=True` honours `target_id` the same way:
-`_take_legendary_action` (`:3076`) takes the validated creature in place of its
+`take_legendary_action` (`:3076`) takes the validated creature in place of its
 lowest-HP pick (`:3106`), under the same pool test; `actor_id` picks the monster
 as before. With no legal target the existing `no_legendary_action` refusal stands.
 
 **Areas.** The override chooses the creature a single-target attack or cast is
 made against. An action that places an area keeps the engine's aim — the
-placement affecting the most enemies minus allies (`_resolve_monster_parts`,
+placement affecting the most enemies minus allies (`resolve_monster_parts`,
 `:2446-2475`) — whether or not that area covers `target_id`. Aiming an area is
 a different choice from picking a creature, and no host has asked for it.
 
@@ -304,13 +304,13 @@ class DamageApplied(BaseModel):
     knock_out: bool = False
 ```
 
-**The fold** (`_emit_apply_damage`, `orchestrator.py:5232`): when `new_hp <= 0`,
+**The fold** (`emit_apply_damage`, `orchestrator.py:5232`): when `new_hp <= 0`,
 the target is not dead and not a summon, and `event.knock_out` is true:
 
 1. tracked HP and `hp_current` become 1 — the SRD's "instead";
 2. `KnockedOut(target_id, attacker_id=<the creature that dealt the blow>)` is emitted, then
    `ConditionApplied(target_id, "unconscious")` through
-   `_fold_condition_onto_combatant`, so every Unconscious rule applies at once:
+   `fold_condition_onto_combatant`, so every Unconscious rule applies at once:
    Incapacitated (its turn can only `pass`, `move` fails with `speed_zero`), Prone,
    Advantage against it and the auto-crit within 5 feet;
 3. the id joins `live.knocked_out_ids`;
@@ -344,7 +344,7 @@ not the top-level `__all__`.
 
 **While knocked out.**
 
-- The creature is **out of the fight**: `_select_monster_targets` excludes
+- The creature is **out of the fight**: `select_monster_targets` excludes
   `knocked_out_ids` as it excludes 0-HP creatures, so no foe picks it and no host
   may name it as a target (§2); `_derive_ended_reason` counts it with the dead on
   its side (§1). A fight whose every foe is knocked out ends in `victory`.
@@ -353,9 +353,9 @@ not the top-level `__all__`.
   fight ends is worth its `xp_value` exactly as a dead one is.
 - Its own turn comes round: a monster takes the Incapacitated `pass`
   (`:13135-13141`); a character's host submits `pass`. Regeneration at a
-  monster's turn start (`_run_monster_turn_start`) heals it, and so wakes it,
+  monster's turn start (`run_monster_turn_start`) heals it, and so wakes it,
   which is the SRD's "regains any Hit Points".
-- **Waking.** `_emit_apply_healing` (`:5314`): any `HealingApplied` with
+- **Waking.** `emit_apply_healing` (`:5314`): any `HealingApplied` with
   `amount > 0` on a creature in `knocked_out_ids` removes it from the set and
   ends Unconscious the way a revive does — `ConditionRemoved("unconscious")`,
   then Prone if not already Prone (`:5341-5357`). The 0 → positive branch is
@@ -412,7 +412,7 @@ on `advance_monster_turn`. Both are additive later; neither has a consumer.
 |---|---|---|
 | `EncounterMemberSpec.side` | a `Side` literal | pydantic `ValidationError` |
 | `start_combat` sides | at least one `side="encounter"` member | `ValueError` |
-| `advance_monster_turn(target_id=)` | in `_select_monster_targets(live, actor)` | `IntentRejectedError("target_invalid")`, nothing spent |
+| `advance_monster_turn(target_id=)` | in `select_monster_targets(live, actor)` | `IntentRejectedError("target_invalid")`, nothing spent |
 | `advance_monster_turn(target_id=)` on a summon's turn | never legal | `IntentRejectedError("target_invalid")` |
 | `advance_monster_turn(target_id=)` on a character's turn | existing check first | `IntentRejectedError("not_actor_turn")` |
 | `PlayerIntent.knock_out` on `attack` | every attack it resolves is a melee attack | `IntentRejectedError("knock_out_not_melee")`, nothing spent |
@@ -457,7 +457,7 @@ the SRD rule it pins.
 
 **`tests/test_combat_sides.py`**
 
-- a `side="party"` NPC is in `party_ids`, not `encounter_ids`; `_is_enemy`
+- a `side="party"` NPC is in `party_ids`, not `encounter_ids`; `are_enemies`
   pairs it against every foe and with every character and party summon;
 - a foe's lowest-HP pick is the ally when its HP is lowest (`IntentSubmitted`
   and `AttackRolled` name it);
@@ -541,9 +541,9 @@ in parallel. `make check` at the root is the gate for each, `mkdocs build
 | Item | Files | Depends on |
 |---|---|---|
 | **A. Sides** — `Side`, `EncounterMemberSpec.side`, the two `start_combat` seatings and the non-empty check, the three `entity_type == "Character"` switches (`:5237`, `:7981`, `:13416`), `tests/test_combat_sides.py` | `specs.py`, `orchestrator.py` (seating, folds, outcome), new test | — |
-| **B. Target override** — the keyword, the pre-turn-start validation, the legendary path, `tests/test_monster_target_override.py` | `orchestrator.py` (`advance_monster_turn`, `_take_legendary_action`), new test | — |
+| **B. Target override** — the keyword, the pre-turn-start validation, the legendary path, `tests/test_monster_target_override.py` | `orchestrator.py` (`advance_monster_turn`, `take_legendary_action`), new test | — |
 | **C. Knock-out, resolver side** — `ActivityResolutionContext.knock_out`, `apply_damage(knock_out=)`, the melee predicate in `resolve_attack`, `DamageApplied.knock_out`, `KnockedOut` in the union and registry | `activities/context.py`, `activities/apply.py`, `activities/attack.py`, `events.py` | — |
-| **D. Knock-out, orchestrator side** — `PlayerIntent.knock_out`, the `knock_out_not_melee` refusal, the context flag at the attack site, the fold, waking, `knocked_out_ids` in `_select_monster_targets` and `_derive_ended_reason`, `LiveCombatView.knocked_out_ids`, `KnockOutRecord` and `CombatOutcome.knock_outs`, `__init__.py`, `tests/test_knock_out.py`, the public-surface guard | `orchestrator.py`, `views.py`, `outcome.py`, `__init__.py`, tests | C; shares `orchestrator.py` with A and B, so lands after them |
+| **D. Knock-out, orchestrator side** — `PlayerIntent.knock_out`, the `knock_out_not_melee` refusal, the context flag at the attack site, the fold, waking, `knocked_out_ids` in `select_monster_targets` and `_derive_ended_reason`, `LiveCombatView.knocked_out_ids`, `KnockOutRecord` and `CombatOutcome.knock_outs`, `__init__.py`, `tests/test_knock_out.py`, the public-surface guard | `orchestrator.py`, `views.py`, `outcome.py`, `__init__.py`, tests | C; shares `orchestrator.py` with A and B, so lands after them |
 | **E. End-to-end scenario** | `tests/e2e/test_c31_sides_targets_knockout.py` | A, B, D |
 | **F. Bridge parity** — `allies: list[str] = []` on `_CombatStartRequest` seated through `_build_encounter_specs(side="party")`; an optional `target_id` body on `/v1/combat/{cid}/advance-monster`; a `KnockedOut` formatter in `narrate.py`; tests | `packages/nat20-bridge/src/nat20_bridge/routes_combat.py`, `narrate.py`, tests | A, B, D |
 | **G. Docs and closeout** — `docs/concepts/combat.md` (a "Sides" section after "Summoned creatures"; knock-out under the 0-HP rules), `docs/concepts/monsters.md` (the targeting line), `docs/capabilities.md` rows and the matrix probes, `docs/api.md` members, `docs/migration/v0.7-to-v0.8.md`, the three changelogs, BACKLOG.md (first aid; knock-out by spell attack or by a monster; a legendary ally), the lockstep 0.8.0 bump and floors | docs, `CHANGELOG.md` ×3, `BACKLOG.md`, `pyproject.toml` ×3, `uv.lock` | everything |

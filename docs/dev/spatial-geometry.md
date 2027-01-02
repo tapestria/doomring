@@ -28,7 +28,7 @@ prior "always True" behavior.
 
 This directly grounds SRD 5.2 §Areas of Effect's blocking rule (an
 obstruction blocks a line only by providing Total Cover — i.e. a wall) and is
-the geometry the existing `_in_range_with_los` gate (`combat/targeting.py`) was
+the geometry the existing `in_range_with_los` gate (`combat/targeting.py`) was
 already wired to consume; no consumer-side change was needed, only the
 geometry backing it.
 
@@ -55,7 +55,7 @@ Consumers:
   grants "a bonus to AC **and Dexterity saving throws**" — it is a bonus to
   the covered creature's own roll, not a DC adjustment). Non-DEX saves are
   unaffected.
-- `combat.targeting._in_range_with_los` gains a third conjunct,
+- `combat.targeting.in_range_with_los` gains a third conjunct,
   `topology.cover_between(a, b) != "total"` — total cover makes a target
   untargetable (SRD 5.2 §Cover: "can't be targeted directly"), reusing the
   existing `AttackFailed(reason="out_of_range")` surface every other
@@ -63,7 +63,7 @@ Consumers:
 
 Both bonuses are threaded through a new `ActivityResolutionContext.target_cover:
 dict[str, str]` sidecar, computed once per activity resolution by the
-orchestrator (`_target_cover_map`, mirroring the existing
+orchestrator (`target_cover_map`, mirroring the existing
 `passive_damage_modifiers`-style sidecar convention) from the caster's and
 each target's cell via `topology.cover_between` — the two resolvers
 never import the spatial seam directly.
@@ -170,7 +170,7 @@ not true before C16.
 
 `shortest_path(a, b, *, avoid=(), slow=(), never_nearer_to=None)` is Dijkstra over legal steps
 priced by `edge_distance`, skipping every cell in `avoid` and counting those in `slow` as
-Difficult Terrain (the orchestrator's `_spaces_in_the_way` passes the cells of enemies, and of
+Difficult Terrain (the orchestrator's `spaces_in_the_way` passes the cells of enemies, and of
 Incapacitated ones, SRD 5.2 "Moving Around Other Creatures"), and every step that shortens the distance to `never_nearer_to`
 (the source of a Frightened mover's fear). The tie-break is part of the determinism contract,
 because seeded walks depend on it: between paths of one price the fewest cells win, then the path whose
@@ -211,9 +211,9 @@ one `cell_size_ft` apart in height. A scene without heights takes none of the pa
 - **The monster AI's walk.** On level ground the way to a target always leads through the
   cells it can be attacked from. With heights it needn't: the stair can be on the far side
   of a ledge that a bite reaches over, or missing. So when no cell in range can be reached
-  this turn, `_plan_closing_route` walks toward the cheapest one on the map.
+  this turn, `plan_closing_route` walks toward the cheapest one on the map.
 - **The monster AI's choice.** For the same reason an enemy in plain sight can be out of
-  reach for good, as one behind a held door is on level ground. `_choose_monster_act` asks
+  reach for good, as one behind a held door is on level ground. `choose_monster_act` asks
   for each enemy, the one with the fewest Hit Points first, what can be done to it this
   turn; when nothing can to anybody, what can later (`_has_a_way`: whether any cell on the
   map from which an act reaches the target can be walked to); and last, what could if no
@@ -260,7 +260,7 @@ short-circuiting in order:
 5. `b`'s cell is Dark ⇒ **seen** only with darkvision reaching it.
 
 (A cell the engine has no position for never reaches the predicate:
-`_target_visibility_maps` treats an untracked combatant as seen, so a scene with
+`target_visibility_maps` treats an untracked combatant as seen, so a scene with
 no positional data can never silently impose disadvantage.)
 
 **Tremorsense is deliberately excluded** from steps 3–5. SRD 5.2: a creature
@@ -271,7 +271,7 @@ not seeing a *target*, so it does not defeat the Unseen Attackers and Targets
 disadvantage. A host that wants tremorsense to grant sight must say so; the
 engine will not infer it.
 
-`_target_visibility_maps` (orchestrator) evaluates the predicate in both
+`target_visibility_maps` (orchestrator) evaluates the predicate in both
 directions per target and hands the two boolean maps to the activity context, so
 `activities/attack.py` can add the `unseen` `AdvantageSource` without importing
 the spatial seam.
@@ -283,11 +283,11 @@ unobstructed from `a`"), but several SRD 5.2 rules ask a narrower "can see"
 question that also depends on the *viewer's* and *target's* conditions —
 Blinded blocks a viewer's sight outright, and Invisible defeats a target's
 visibility, unless a special sense pierces either. `combat/targeting.py`'s
-`_combatant_can_see(live, viewer, target)` (C16b) composes
+`combatant_can_see(live, viewer, target)` (C16b) composes
 the two:
 
 1. Untracked position on either side ⇒ **seen** — a scene with no positional
-   data never imposes a penalty (the same convention `_target_visibility_maps`
+   data never imposes a penalty (the same convention `target_visibility_maps`
    uses for the raw `unseen` maps).
 2. Blinded viewer (SRD 5.2 Blinded: "You can't see") ⇒ **unseen**, unless
    `_special_sense_reaches` — blindsight or truesight in range — says
@@ -304,9 +304,9 @@ light (step 3/4 of the base predicate), so a Darkvision-only viewer still
 can't pierce Blinded or Invisible.
 
 This predicate is *not* what feeds the `unseen` `AdvantageSource` — that stays
-the raw `_target_visibility_maps` / `can_see` pair, since Blinded and Invisible
+the raw `target_visibility_maps` / `can_see` pair, since Blinded and Invisible
 already emit their own `condition:*` advantage sources and double-counting
-would be wrong. `_combatant_can_see` instead backs every OTHER SRD "can see"
+would be wrong. `combatant_can_see` instead backs every OTHER SRD "can see"
 conjunct: the Dodge action's "if you can see the attacker" attack-disadvantage
 half (both at the regular-attack context build sites and on opportunity
 attacks), the Ranged Attacks in Close Combat "enemy who can see you" gate, the
@@ -323,12 +323,12 @@ set, distinct from `blocked_cells` (impassable) and `cover_cells`
 (AC/save-only). `GridTopology.edge_distance(a, b)` doubles its returned cost
 (`2 * cell_size_ft` instead of `cell_size_ft`) when the cell being ENTERED
 (`b`) is tagged difficult terrain — SRD 5.2 §Difficult Terrain: "every foot of
-movement in Difficult Terrain costs 1 extra foot." `_handle_move`
+movement in Difficult Terrain costs 1 extra foot." `handle_move`
 (`combat/movement.py`) needs no change: it already reads `edge_distance` as its
 per-step cost and rejects a move that would exceed `movement_remaining`
 without mutating the budget.
 
-`_handle_move` charges it step by step. Since C24 `GridTopology.reachable_cells`
+`handle_move` charges it step by step. Since C24 `GridTopology.reachable_cells`
 (a budget-bounded Dijkstra over it) feeds the monster flee planner, and since
 v0.10 `shortest_path` minimises it too.
 

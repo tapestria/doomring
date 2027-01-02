@@ -1,7 +1,7 @@
 """Public read-model for live combat state.
 
 ``get_live`` returns a ``LiveCombatView`` — a point-in-time snapshot
-projection of the engine's private ``_LiveCombat``. Host-side resolvers
+projection of the engine's private ``LiveCombat``. Host-side resolvers
 that run alongside the engine's dispatch consume this stable surface,
 never the private dataclass. Container fields are copied (outer + inner)
 so the view does not observe later engine mutations; the ``Combatant`` and
@@ -15,20 +15,20 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from dnd5e_engine.activities.conjuration import TransformSource
-from dnd5e_engine.combat.live_state import _LastingArea, _LiveCombat
+from dnd5e_engine.combat.live_state import LastingArea, LiveCombat
 from dnd5e_engine.combat.roster import (
     BURNING,
     WayOut,
-    _rage_effect,
-    _sacred_weapons,
-    _turned_by,
-    _ways_out,
+    rage_effect,
+    sacred_weapons_of,
+    turned_by,
+    ways_out,
 )
 from dnd5e_engine.combat.targeting import (
-    _condition_sources,
-    _covered_cells,
-    _marks_to_move,
-    _standing_in,
+    condition_sources,
+    covered_cells,
+    movable_marks,
+    standing_in,
 )
 from dnd5e_engine.events import AreaShape
 from dnd5e_engine.outcome import CombatOutcome, DeathRecord
@@ -187,21 +187,21 @@ class MonsterActionUsesView:
     uses_remaining: dict[str, int]
 
 
-def _emanation_view(live: _LiveCombat, emanation: _LastingArea) -> EmanationView:
+def _emanation_view(live: LiveCombat, emanation: LastingArea) -> EmanationView:
     return EmanationView(
         owner_id=emanation.owner_id,
         spell_id=emanation.spell_id,
         slot_level=emanation.slot_level,
         size_ft=emanation.template.size_ft,
         halves_speed=emanation.halves_speed,
-        cells=tuple(sorted(_covered_cells(live, emanation), key=parse_cell)),
+        cells=tuple(sorted(covered_cells(live, emanation), key=parse_cell)),
         affected_ids=emanation.inside - live.dead_ids,
         spared_ids=set(emanation.spared_ids),
     )
 
 
-def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
-    assert area.ground is not None  # as ``_lay_ground`` made it
+def _ground_view(live: LiveCombat, area: LastingArea) -> GroundView:
+    assert area.ground is not None  # as ``lay_ground`` made it
     assert area.origin is not None
     return GroundView(
         owner_id=area.owner_id,
@@ -210,9 +210,9 @@ def _ground_view(live: _LiveCombat, area: _LastingArea) -> GroundView:
         shape=area.template.shape,
         size_ft=area.template.size_ft,
         origin=area.origin,
-        cells=tuple(sorted(_covered_cells(live, area), key=parse_cell)),
+        cells=tuple(sorted(covered_cells(live, area), key=parse_cell)),
         difficult=area.ground.difficult,
-        inside_ids=frozenset(_standing_in(live, area)),
+        inside_ids=frozenset(standing_in(live, area)),
     )
 
 
@@ -308,7 +308,7 @@ class LiveCombatView:
     turned_by_entity: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
-    def from_live(cls, live: _LiveCombat) -> LiveCombatView:
+    def from_live(cls, live: LiveCombat) -> LiveCombatView:
         turn = TurnCombatView(attacks_remaining=0)
         if not live.ended and 0 <= live.current_turn_index < len(live.initiative):
             actor = live.initiative[live.current_turn_index]
@@ -369,12 +369,12 @@ class LiveCombatView:
             marks_to_move={
                 c.entity_id: marks
                 for c in live.initiative
-                if (marks := _marks_to_move(live, c.entity_id))
+                if (marks := movable_marks(live, c.entity_id))
             },
             marks_to_move_later={
                 c.entity_id: marks
                 for c in live.initiative
-                if (marks := _marks_to_move(live, c.entity_id, later=True))
+                if (marks := movable_marks(live, c.entity_id, later=True))
             },
             grounds=tuple(
                 _ground_view(live, a) for a in live.lasting_areas if a.ground is not None
@@ -414,21 +414,21 @@ class LiveCombatView:
             condition_sources_by_entity={
                 c.entity_id: sources
                 for c in live.initiative
-                if (sources := _condition_sources(live, c))
+                if (sources := condition_sources(live, c))
             },
-            sacred_weapons=_sacred_weapons(live),
+            sacred_weapons=sacred_weapons_of(live),
             raging_ids={
-                c.entity_id for c in live.initiative if _rage_effect(live, c.entity_id) is not None
+                c.entity_id for c in live.initiative if rage_effect(live, c.entity_id) is not None
             },
             turned_by_entity={
                 c.entity_id: turners
                 for c in live.initiative
-                if c.is_alive and (turners := _turned_by(live, c.entity_id))
+                if c.is_alive and (turners := turned_by(live, c.entity_id))
             },
             ways_out_by_entity={
                 c.entity_id: ways
                 for c in live.initiative
-                if (ways := [hold.way for hold in _ways_out(live, c)])
+                if (ways := [hold.way for hold in ways_out(live, c)])
             },
         )
 

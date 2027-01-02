@@ -151,7 +151,7 @@ class PlayerIntent(BaseModel):
     redeem_granted_die: GrantedDie | None = None
     # SRD §Reactions — the trigger condition a ``"ready"`` intent pre-arms
     # 's pending-reaction queue). Consumed by
-    # ``_pop_pending_reaction`` / ``_drain_targeted_reactions`` when a
+    # ``_pop_pending_reaction`` / ``drain_targeted_reactions`` when a
     # matching triggering intent is later submitted by any combatant.
     reaction_trigger: ReactionTrigger | None = None
     # SRD §Movement — the destination cell id (``cell_id(col, row)``) of a
@@ -337,7 +337,7 @@ class IntentRejectedError(CombatSeamError):
         # ``actor_incapacitated``.
         "actor_dead",
         "target_invalid",
-        # A ``ready`` whose spell nothing would ever fire (``_reject_ready_that_never_fires``).
+        # A ``ready`` whose spell nothing would ever fire (``reject_ready_that_never_fires``).
         "trigger_invalid",
         # SRD 5.2 Unarmed Strike — Grapple/Shove: the target must be within
         # reach (5 ft). Mirrors ``CastFailedReason``'s "out_of_range" but as
@@ -353,7 +353,7 @@ class IntentRejectedError(CombatSeamError):
         "insufficient_movement",
         # C18 §Monster action economy — ``advance_monster_turn(legendary=True)``
         # when no encounter member currently qualifies (see
-        # ``_eligible_legendary_actor``).
+        # ``eligible_legendary_actor``).
         "no_legendary_action",
         # C18 §Monster action economy — ``resolve_legendary_resistance``
         # when ``entity_id`` is not an encounter member with the Legendary

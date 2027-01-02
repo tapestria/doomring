@@ -1,6 +1,6 @@
 """An ended combat stays readable for a while, then leaves the registry.
 
-``end_combat`` used to leave every ``_LiveCombat`` in the module registry for
+``end_combat`` used to leave every ``LiveCombat`` in the module registry for
 the life of the process, so a host that opens and closes combats grew without
 bound. The engine now keeps only the most recently ended combats: long enough
 for the reads a host makes right after a close (a repeat ``end_combat``, a last

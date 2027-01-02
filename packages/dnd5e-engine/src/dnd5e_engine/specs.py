@@ -62,7 +62,7 @@ class PartyMemberSpec(BaseModel):
     charisma: int = 10
     zone_id: str
     # SRD §Spellcasting — caster spell-slot pool, ``{slot_level: count_remaining}``.
-    # Tracked on ``_LiveCombat.spell_slots_by_entity[caster_id]``; the
+    # Tracked on ``LiveCombat.spell_slots_by_entity[caster_id]``; the
     # orchestrator's slot gate decrements it and emits ``CastFailed`` when no
     # slot remains rather than resolving the spell. Empty dict for non-casters.
     spell_slots: dict[int, int] = Field(default_factory=dict)
@@ -221,12 +221,12 @@ class PartyMemberSpec(BaseModel):
     # One Fighting Style feat for a hand-built spec; merged with any in ``feats``.
     fighting_style: FightingStyle | None = None
     # The reach this PC's opportunity attack threatens when it makes an Unarmed
-    # Strike, or the legacy swing (``_synthesize_attack_from_legacy_fields``); an
+    # Strike, or the legacy swing (``synthesize_attack_from_legacy_fields``); an
     # opportunity attack with a weapon uses the weapon's own reach (10 ft with the
     # Reach property), and an on-turn Unarmed Strike reaches 5 ft whatever this
     # says. Defaults to 5 (mirrors ``Combatant.melee_reach_ft``'s own default — the
     # SRD baseline). Projected onto ``Combatant.melee_reach_ft`` at start_combat by
-    # ``_build_pc_combatants``.
+    # ``build_pc_combatants``.
     reach_ft: int = 5
     # SRD 5.2 Opportunity Attacks: "take a Reaction to make one melee attack
     # with a weapon or an Unarmed Strike". The weapon slug this PC makes its
@@ -238,7 +238,7 @@ class PartyMemberSpec(BaseModel):
     # SRD §Proficiency Bonus / §Saving Throws / §Skills — the PC's proficient
     # save abilities, proficient skills, skills with expertise (double
     # proficiency), and proficient weapon categories/slugs. Threaded onto the
-    # live ``Combatant`` at start_combat by ``_build_pc_combatants`` and read by
+    # live ``Combatant`` at start_combat by ``build_pc_combatants`` and read by
     # ``activities/actor_stats.save_modifier`` / ``check_modifier`` (F1c/F1d).
     # For ``save_proficiencies`` / ``skill_proficiencies`` / ``skill_expertise``,
     # an empty tuple reproduces pre-F1 behaviour exactly: ability modifier
@@ -249,7 +249,7 @@ class PartyMemberSpec(BaseModel):
     # projects to ``None`` and assumes proficient with every weapon (the
     # legacy behaviour); an explicitly-set field, even an empty tuple/list,
     # projects to a real list and every attack is enforced against it by
-    # category or slug. See ``combat/roster.py::_is_proficient_with_weapon``.
+    # category or slug. See ``combat/roster.py::is_proficient_with_weapon``.
     save_proficiencies: tuple[str, ...] = ()
     skill_proficiencies: tuple[str, ...] = ()
     skill_expertise: tuple[str, ...] = ()
@@ -346,13 +346,13 @@ class EncounterMemberSpec(BaseModel):
     damage_immunities: list[str] = Field(default_factory=list)
     # SRD §Damage Vulnerability — per-monster type list ("applying twice the
     # normal damage"). Empty by default; when a ``monster_template_slug`` is set
-    # and this list is empty, ``_build_foe_combatants`` hydrates it from
+    # and this list is empty, ``build_foe_combatants`` hydrates it from
     # ``Monster.damage_vulnerabilities`` (the Skeleton's ``["bludgeoning"]``).
     # Threaded onto ``Combatant.damage_vulnerabilities`` → the damage sidecar.
     damage_vulnerabilities: list[str] = Field(default_factory=list)
     # SRD §Condition Immunity — condition slugs this creature can't suffer.
     # Empty by default; when a ``monster_template_slug`` is set and this list is
-    # empty, ``_build_foe_combatants`` hydrates it from
+    # empty, ``build_foe_combatants`` hydrates it from
     # ``Monster.condition_immunities`` (the Skeleton's ``["exhaustion",
     # "poisoned"]``). Copied onto the live ``Combatant`` at start_combat.
     condition_immunities: list[str] = Field(default_factory=list)

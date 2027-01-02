@@ -1,17 +1,17 @@
-"""``_emit``: each event goes into the log, to the host, and on to what it changes."""
+"""``emit_event``: each event goes into the log, to the host, and on to what it changes."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from dnd5e_engine.combat.live_state import _LiveCombat, _Volley
+from dnd5e_engine.combat.live_state import LiveCombat, Volley
 from dnd5e_engine.combat.roster import (
-    _attacks_per_action,
-    _effective_speed,
-    _find_combatant,
-    _restore_withheld_movement,
-    _update_combatant,
+    attacks_per_action_of,
+    effective_speed,
+    find_combatant,
+    restore_withheld_movement,
+    update_combatant,
 )
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import (
@@ -38,7 +38,7 @@ from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect
 
 
-def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
+def resolution_emitter(live: LiveCombat, dealer: Combatant) -> Callable[[CombatEvent], None]:
     """The ``event_emitter`` of a resolution context whose actor (the
     context's ``caster``) is ``dealer``: every ``DamageApplied`` it emits is
     folded as dealt by that creature, so a death or knock-out it causes names
@@ -47,22 +47,22 @@ def _resolution_emitter(live: _LiveCombat, dealer: Combatant) -> Callable[[Comba
     dealer_id = dealer.entity_id
 
     def emit(event: CombatEvent) -> None:
-        # A dead creature regains nothing (``_emit_apply_healing``), so a
+        # A dead creature regains nothing (``emit_apply_healing``), so a
         # resolution reports no heal or Temporary Hit Points on one: a host
         # that folds the events would otherwise show the dead healed.
         if isinstance(event, HealingApplied | TempHpApplied) and event.target_id in live.dead_ids:
             return
-        _emit(live, event, dealer_id=dealer_id)
+        emit_event(live, event, dealer_id=dealer_id)
 
     return emit
 
 
-def _known_effect(
-    live: _LiveCombat, target_id: str, effect_id: str, origin: str
+def known_effect(
+    live: LiveCombat, target_id: str, effect_id: str, origin: str
 ) -> ActiveEffect | None:
     """The effect with this identity: the live one the ``EffectExpired`` fold
     pops, else the last one that ended or left with its creature
-    (``_LiveCombat.ended_effects``), else ``None``."""
+    (``LiveCombat.ended_effects``), else ``None``."""
     return next(
         (
             eff
@@ -73,18 +73,18 @@ def _known_effect(
     )
 
 
-def _named_expiry(live: _LiveCombat, event: EffectExpired) -> EffectExpired:
+def _named_expiry(live: LiveCombat, event: EffectExpired) -> EffectExpired:
     """``event`` with the ending effect's display name and source, unless it
     already carries a name or names an effect the engine never held."""
     if event.name is not None:
         return event
-    effect = _known_effect(live, event.target_id, event.effect_id, event.origin)
+    effect = known_effect(live, event.target_id, event.effect_id, event.origin)
     if effect is None:
         return event
     return event.model_copy(update={"name": effect.name, "source": effect.source})
 
 
-def _named_refusal(live: _LiveCombat, event: CastFailed) -> CastFailed:
+def _named_refusal(live: LiveCombat, event: CastFailed) -> CastFailed:
     """``event`` with the item or feature the submitted ``use_item`` or
     ``use_feature`` named, so no gate has to repeat it. An act nobody submitted
     (``action_slug``) is not that intent's."""
@@ -98,11 +98,11 @@ def _named_refusal(live: _LiveCombat, event: CastFailed) -> CastFailed:
     return event
 
 
-def _publish(live: _LiveCombat, event: CombatEvent) -> None:
+def publish(live: LiveCombat, event: CombatEvent) -> None:
     """Report ``event`` to the host, in order: the log, the queue, the
     listeners. The one place that does. What a creature's drop to 0 Hit Points
     causes inside a volley is held instead, and reported when the volley ends
-    (``_simultaneous_volley``)."""
+    (``simultaneous_volley``)."""
     if live.volley is not None and live.volley.dropping_id is not None:
         live.volley.held[live.volley.dropping_id].append(event)
         return
@@ -113,9 +113,9 @@ def _publish(live: _LiveCombat, event: CombatEvent) -> None:
 
 
 @contextmanager
-def _simultaneous_volley(live: _LiveCombat, *, simultaneous: bool) -> Iterator[None]:
+def simultaneous_volley(live: LiveCombat, *, simultaneous: bool) -> Iterator[None]:
     """Resolve a volley that strikes at once; does nothing unless
-    ``simultaneous`` (``_strikes_simultaneously``).
+    ``simultaneous`` (``strikes_simultaneously``).
 
     Every dart's damage is reported first. What reaching 0 Hit Points caused
     (death, falling Unconscious, a knock-out, a summon leaving, and whatever
@@ -127,18 +127,18 @@ def _simultaneous_volley(live: _LiveCombat, *, simultaneous: bool) -> Iterator[N
     if not simultaneous:
         yield
         return
-    volley = live.volley = _Volley()
+    volley = live.volley = Volley()
     try:
         yield
     finally:
         live.volley = None
         for held in volley.held.values():
             for event in held:
-                _publish(live, event)
+                publish(live, event)
 
 
 @contextmanager
-def _dropping_to_zero_hp(live: _LiveCombat, target_id: str) -> Iterator[None]:
+def dropping_to_zero_hp(live: LiveCombat, target_id: str) -> Iterator[None]:
     """The events published inside are caused by ``target_id`` reaching 0 Hit
     Points; a volley reports them after its last dart."""
     if live.volley is None:
@@ -151,11 +151,11 @@ def _dropping_to_zero_hp(live: _LiveCombat, target_id: str) -> Iterator[None]:
         live.volley.dropping_id = None
 
 
-def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None) -> None:
+def emit_event(live: LiveCombat, event: CombatEvent, *, dealer_id: str | None = None) -> None:
     """Append to the event log, update outcome-tracking running state, then enqueue.
 
     ``dealer_id`` is the creature that dealt a ``DamageApplied``: the actor
-    of the resolution context that emitted it (``_resolution_emitter``).
+    of the resolution context that emitted it (``resolution_emitter``).
     ``None`` for a ``DamageApplied`` emitted outside a resolution, which
     then credits no killer. Ignored for every other event.
 
@@ -176,52 +176,52 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
     A ``CastFailed`` gets the refused item or feature the same way
     (``_named_refusal``).
     """
-    from dnd5e_engine.combat.conjurations import _follow_areas  # cycle
+    from dnd5e_engine.combat.conjurations import follow_areas  # cycle
     from dnd5e_engine.combat.effects import (  # cycle
-        _emit_apply_effect_applied,
-        _emit_apply_effect_expired,
-        _end_stretched_grapples,
-        _end_webs_left,
-        _end_what_the_roll_ends,
-        _fold_condition_onto_combatant,
-        _note_what_a_roll_ends,
-        _show_who_acted,
-        _spend_attack_roll_marks,
-        _strip_condition_from_combatant,
-        _warded_from,
+        emit_apply_effect_applied,
+        emit_apply_effect_expired,
+        end_stretched_grapples,
+        end_webs_left,
+        end_what_the_roll_ends,
+        fold_condition_onto_combatant,
+        note_what_a_roll_ends,
+        show_who_acted,
+        spend_attack_roll_marks,
+        strip_condition_from_combatant,
+        warded_from,
     )
     from dnd5e_engine.combat.harm import (  # cycle
-        _emit_apply_damage,
-        _emit_apply_healing,
-        _emit_apply_temp_hp,
-        _is_kept_up,
-        _makes_bloodied,
-        _record_death,
-        _regained,
+        emit_apply_damage,
+        emit_apply_healing,
+        emit_apply_temp_hp,
+        is_kept_up,
+        makes_bloodied,
+        record_death,
+        regained,
     )
 
-    if isinstance(event, Death) and _warded_from(live, event):
+    if isinstance(event, Death) and warded_from(live, event):
         return
     if isinstance(event, AttackRolled):
-        _spend_attack_roll_marks(live, event)
+        spend_attack_roll_marks(live, event)
     if isinstance(event, EffectExpired):
         event = _named_expiry(live, event)
     elif isinstance(event, CastFailed):
         event = _named_refusal(live, event)
     elif isinstance(event, HealingApplied):
-        event = event.model_copy(update={"regained": _regained(live, event)})
+        event = event.model_copy(update={"regained": regained(live, event)})
     elif isinstance(event, DamageApplied):
         event = event.model_copy(
             update={
-                "bloodied": _makes_bloodied(live, event),
-                "is_overkill": event.is_overkill and not _is_kept_up(live, event),
+                "bloodied": makes_bloodied(live, event),
+                "is_overkill": event.is_overkill and not is_kept_up(live, event),
             }
         )
-    _publish(live, event)
-    _show_who_acted(live, event, dealer_id)
+    publish(live, event)
+    show_who_acted(live, event, dealer_id)
 
     if isinstance(event, (AttackRolled, SaveRolled, ConcentrationCheck)):
-        _end_what_the_roll_ends(live, event)
+        end_what_the_roll_ends(live, event)
         return
 
     if isinstance(event, TurnStarted):
@@ -229,53 +229,53 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
         return
 
     if isinstance(event, DamageApplied):
-        _emit_apply_damage(live, event, dealer_id=dealer_id)
+        emit_apply_damage(live, event, dealer_id=dealer_id)
         return
 
     if isinstance(event, HealingApplied):
-        _emit_apply_healing(live, event)
+        emit_apply_healing(live, event)
         return
 
     if isinstance(event, TempHpApplied):
-        _emit_apply_temp_hp(live, event)
+        emit_apply_temp_hp(live, event)
         return
 
     if isinstance(event, Stabilized):
         state = DeathSaveState()
         state.stabilize()
-        _update_combatant(live, event.target_id, death_saves=state.to_dict())
+        update_combatant(live, event.target_id, death_saves=state.to_dict())
         return
 
     if isinstance(event, ConditionApplied):
         # Both stores are written by the helper — see its docstring.
-        _fold_condition_onto_combatant(live, event.target_id, event.condition)
+        fold_condition_onto_combatant(live, event.target_id, event.condition)
         return
 
     if isinstance(event, ConditionRemoved):
         live.active_conditions.get(event.target_id, set()).discard(event.condition)
-        _strip_condition_from_combatant(live, event.target_id, event.condition)
-        _restore_withheld_movement(live, event.target_id)
+        strip_condition_from_combatant(live, event.target_id, event.condition)
+        restore_withheld_movement(live, event.target_id)
         return
 
     if isinstance(event, (ActorMoved, CombatantMoved)):
-        _end_stretched_grapples(live, event.actor_id)
-        _end_webs_left(live, event.actor_id)
-        _follow_areas(live, event)
+        end_stretched_grapples(live, event.actor_id)
+        end_webs_left(live, event.actor_id)
+        follow_areas(live, event)
         return
 
     if isinstance(event, CombatantJoined):
-        _follow_areas(live)
+        follow_areas(live)
         return
 
     if isinstance(event, EffectApplied):
-        _emit_apply_effect_applied(live, event)
-        _note_what_a_roll_ends(live, event.effect.target_id)
+        emit_apply_effect_applied(live, event)
+        note_what_a_roll_ends(live, event.effect.target_id)
         return
 
     if isinstance(event, EffectExpired):
-        _emit_apply_effect_expired(live, event)
-        _note_what_a_roll_ends(live, event.target_id)
-        _restore_withheld_movement(live, event.target_id)
+        emit_apply_effect_expired(live, event)
+        note_what_a_roll_ends(live, event.target_id)
+        restore_withheld_movement(live, event.target_id)
         return
 
     if isinstance(event, Death):
@@ -283,16 +283,16 @@ def _emit(live: _LiveCombat, event: CombatEvent, *, dealer_id: str | None = None
             return
         # A ``Death`` reaches this fold from a failed death save, rolled by the dying
         # creature on its own turn, which nobody dealt, and from a spell that kills at once.
-        _record_death(live, event, killer_id=dealer_id)
+        record_death(live, event, killer_id=dealer_id)
         live.tracked_hp[event.target_id] = 0
-        _update_combatant(live, event.target_id, hp_current=0)
+        update_combatant(live, event.target_id, hp_current=0)
 
 
-def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
+def _emit_apply_turn_started(live: LiveCombat, event: TurnStarted) -> None:
     """Fold a ``TurnStarted`` into running state: set the current actor and
     refresh that actor's per-turn Action / Bonus Action / Reaction / movement
     budgets on the initiative slot."""
-    from dnd5e_engine.combat.effects import _LASTS_THIS_TURN  # cycle
+    from dnd5e_engine.combat.effects import LASTS_THIS_TURN  # cycle
 
     live.current_actor_id = event.actor_id
     live.movement_withheld = 0
@@ -304,7 +304,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     # What lasts "until the end of the current turn", whoever's it was; cleared
     # before the new actor's movement is read below.
     for idx, c in enumerate(live.initiative):
-        lapsed = dict(_LASTS_THIS_TURN)
+        lapsed = dict(LASTS_THIS_TURN)
         if event.actor_id in (c.speed_halved_by, c.open_to_attack_by):
             lapsed |= {"speed_halved_by": None, "open_to_attack_by": None}
         live.initiative[idx] = c.model_copy(update=lapsed)
@@ -314,16 +314,16 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
     # budgets all reset here; consumption sites in submit_player_intent
     # (and, for reactions, future off-turn intent paths) are the only
     # writers that flip these False.
-    actor = _find_combatant(live, event.actor_id)
+    actor = find_combatant(live, event.actor_id)
     if actor is not None:
-        speed = _effective_speed(actor, live)
+        speed = effective_speed(actor, live)
         if speed == 0:
             # Nothing is spent yet: the whole Speed the creature has
             # without its conditions waits for the Speed 0 to end.
-            live.movement_withheld = _effective_speed(
+            live.movement_withheld = effective_speed(
                 actor.model_copy(update={"conditions": []}), live
             )
-        _update_combatant(
+        update_combatant(
             live,
             event.actor_id,
             action_available=True,
@@ -339,7 +339,7 @@ def _emit_apply_turn_started(live: _LiveCombat, event: TurnStarted) -> None:
             # SRD §Extra Attack / §Two-Weapon Fighting — refresh the
             # per-Action attack budget and clear the TWF window at
             # the start of the actor's own turn.
-            attacks_remaining=_attacks_per_action(live, actor),
+            attacks_remaining=attacks_per_action_of(live, actor),
             attack_action_engaged=False,
             light_weapon_swing_slug=None,
             offhand_attack_spent=False,

@@ -1,6 +1,6 @@
 """Unit tests for the pre-armed reaction queue machinery (Cluster 6).
 
-Covers the queue seams directly — registration (``_register_pending_reaction``),
+Covers the queue seams directly — registration (``register_pending_reaction``),
 the initiative-order drain scan (``_pop_pending_reaction``), reaction-economy
 and owner-scope gating, and the typed ``ReactionTrigger`` narrowing — leaving
 the full reaction resolutions to the e2e catalog tests

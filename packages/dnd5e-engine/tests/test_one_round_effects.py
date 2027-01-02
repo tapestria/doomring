@@ -18,7 +18,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine import PartyMemberSpec
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
-from dnd5e_engine.combat.roster import _update_combatant
+from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import ConcentrationDropped, EffectExpired, TurnEnded, TurnStarted
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
@@ -79,7 +79,7 @@ def test_until_the_end_of_your_next_turn_outlasts_the_targets_turn() -> None:
     assert staff is not None
     thunder = next(a.id for a in staff.activities if a.name == "Thunder")
     handle, live = start([bearer], seed=1, encounter=[foe(hp_current=500, hp_max=500)])
-    _update_combatant(live, _FOE, constitution=1)
+    update_combatant(live, _FOE, constitution=1)
     act(
         handle,
         _WIZ,
@@ -100,7 +100,7 @@ def test_a_short_effect_of_a_concentration_spell_ends_before_the_spell() -> None
     spell that lasts a minute."""
     caster = _wizard(spells_known=["sunbeam"], spell_slots={6: 1}, character_level=11)
     handle, live = start([caster], seed=1, encounter=[foe(hp_current=500, hp_max=500)])
-    _update_combatant(live, _FOE, constitution=1)
+    update_combatant(live, _FOE, constitution=1)
     act(
         handle,
         _WIZ,

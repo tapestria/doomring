@@ -20,19 +20,19 @@ from dnd5e_engine.types.effects import ActiveEffect
 
 
 @dataclass
-class _Volley:
+class Volley:
     """A volley whose darts all strike at once, while it resolves
-    (``_simultaneous_volley``)."""
+    (``simultaneous_volley``)."""
 
     #: The events of each creature's drop to 0 Hit Points, not yet reported.
     #: One entry per creature hit, in the order they were first hit.
     held: dict[str, list[CombatEvent]] = field(default_factory=dict)
-    #: The creature whose drop is being folded now: what ``_publish`` holds.
+    #: The creature whose drop is being folded now: what ``publish`` holds.
     dropping_id: str | None = None
 
 
 @dataclass
-class _OpenHit:
+class OpenHit:
     """The damage one hit has dealt so far, while its ``DamageApplied`` events
     (one per damage type) are folded."""
 
@@ -47,7 +47,7 @@ class _OpenHit:
 
 
 @dataclass
-class _LiveCombat:
+class LiveCombat:
     """Per-combat state held by the orchestrator.
 
     In-memory only: keeping it here lets the boundary surface be exercised
@@ -88,7 +88,7 @@ class _LiveCombat:
     # entity_id. Used by ``end_combat`` to compute total XP awarded.
     xp_value_by_entity: dict[str, int] = field(default_factory=dict)
     # Outcome-population running state (Agent 03). The event listener wired in
-    # ``_emit`` mutates these as each ``CombatEvent`` flows through, so
+    # ``emit_event`` mutates these as each ``CombatEvent`` flows through, so
     # ``end_combat`` can project a populated outcome from a single source of
     # truth. Per-effect handlers do NOT mutate ``Combatant.hp_current`` /
     # ``temp_hp`` / ``is_alive`` directly — the orchestrator owns end-state
@@ -102,12 +102,12 @@ class _LiveCombat:
     # contract). THE SAME dict object is threaded into every
     # ``build_activity_context`` call (never a disposable per-resolution
     # copy) so ``activities/apply.py`` mutating it from inside a resolution
-    # is visible here; ``_emit_apply_damage`` pops the entry at the end of the
+    # is visible here; ``emit_apply_damage`` pops the entry at the end of the
     # hit the save fired for. Private — never surfaced on a public event or view.
     undead_fortitude_holds: dict[str, bool] = field(default_factory=dict)
     # The hit being folded, between its first ``DamageApplied`` and its last
     # (``DamageApplied.hit_continues``).
-    open_hit: _OpenHit | None = None
+    open_hit: OpenHit | None = None
     # active condition set per target_id; final outcome lifts permanent ones.
     active_conditions: dict[str, set[str]] = field(default_factory=dict)
     # active effect: target_id → list of full ActiveEffect documents.
@@ -119,7 +119,7 @@ class _LiveCombat:
     # creature (``_purge_entity_state``), by ``(target_id, effect.id,
     # effect.origin)``. An end can be reported after the effect is gone: a
     # caster's concentration outlives a target that left the fight. Read only
-    # by ``_known_effect``, to name it; no rule consults it.
+    # by ``known_effect``, to name it; no rule consults it.
     ended_effects: dict[tuple[str, str, str], ActiveEffect] = field(default_factory=dict)
     # dead encounter members, in death order (drives loot + XP projection).
     deaths_recorded: list[DeathRecord] = field(default_factory=list)
@@ -132,32 +132,32 @@ class _LiveCombat:
     # concentration / known feature names — projected onto expended_resources).
     expended_resources: dict[str, dict[str, int]] = field(default_factory=dict)
     # current actor (set at TurnStarted). Kill and knock-out credit go to the
-    # creature that dealt the damage instead (``_resolution_emitter``).
+    # creature that dealt the damage instead (``resolution_emitter``).
     current_actor_id: str | None = None
     # The movement Speed 0 keeps from the current actor this turn: what it had
     # left when its Speed became 0, or its whole Speed when the turn opened at
     # Speed 0. Given back if its Speed returns before the turn ends
-    # (``_restore_withheld_movement``); reset at every ``TurnStarted``.
+    # (``restore_withheld_movement``); reset at every ``TurnStarted``.
     movement_withheld: int = 0
     # The Dashes the current actor has taken this turn, each of which adds its
     # Speed to its movement (``_movement_cap``); reset at every ``TurnStarted``.
     dashes_this_turn: int = 0
     # Who has dropped to 0 Hit Points in the turn that runs, whoever's it is; emptied at
-    # every ``TurnStarted``. SRD 5.2 Hex moves on only "on a later turn" (``_marks_to_move``).
+    # every ``TurnStarted``. SRD 5.2 Hex moves on only "on a later turn" (``movable_marks``).
     fell_this_turn: set[str] = field(default_factory=set)
     # SRD §Spellcasting + class features — caster resource pools, indexed by
     # entity_id. Populated at ``start_combat`` from ``PartyMemberSpec``;
-    # consumed by ``_build_hydration_payload`` to project the per-caster
+    # consumed by ``hydration_payload`` to project the per-caster
     # sidecar payload before each evaluator invocation. Non-PCs are absent
     # from these maps (treated as "no spells / no counters" by the handlers).
     spell_slots_by_entity: dict[str, dict[int, int]] = field(default_factory=dict)
     # SRD §Multiclassing — Pact Magic: a second, independent slot pool
     # (Warlock's Pact Magic feature); a cast draws from Spellcasting first,
-    # then Pact — see ``_take_spell_slot``.
+    # then Pact — see ``take_spell_slot``.
     pact_slots_by_entity: dict[str, dict[int, int]] = field(default_factory=dict)
     spells_known_by_entity: dict[str, list[str]] = field(default_factory=dict)
     # Only the casters whose host gave ``PartyMemberSpec.spells_prepared``: an entry,
-    # even an empty one, is a gate (``_has_prepared``), a missing one is none.
+    # even an empty one, is a gate (``has_prepared``), a missing one is none.
     spells_prepared_by_entity: dict[str, list[str]] = field(default_factory=dict)
     custom_counters_by_entity: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
     # SRD §Concentration — persistent IEffect parent/child lifecycle graph.
@@ -166,8 +166,8 @@ class _LiveCombat:
     # both casting Bless never collapse into a single record. Survives
     # across turns; the transient ``ctx.parent_chain`` on RuntimeContext
     # is per-evaluation only and cannot be relied on for cross-turn
-    # cascade walks. Written by ``_record_effect_lifecycle_links`` after
-    # each evaluator run; read by ``_drop_concentration`` when a
+    # cascade walks. Written by ``record_effect_lifecycle_links`` after
+    # each evaluator run; read by ``drop_concentration`` when a
     # concentration drop must cascade EffectExpired + ConditionRemoved.
     concentration_chain: dict[str, list[tuple[str, str, str]]] = field(default_factory=dict)
     # SRD 5.2 §Concentration — "up to 1 minute, 1 hour, or some other
@@ -195,7 +195,7 @@ class _LiveCombat:
     # effect.origin)``. Each spec carries the DC, the caster_id and, for a
     # spell, its ``Spell.ending`` with every effect that ends together; for a
     # stat-block action the ability and condition of its save. Written by
-    # ``_record_effect_lifecycle_links`` and ``_impose_action_condition``.
+    # ``record_effect_lifecycle_links`` and ``impose_action_condition``.
     repeat_save_on_turn_end: dict[tuple[str, str, str], list[dict[str, Any]]] = field(
         default_factory=dict
     )
@@ -205,16 +205,16 @@ class _LiveCombat:
     # an ``events`` list on the result envelope without changing the
     # canonical queue-based delivery for ``narration_events``.
     event_listeners: list[Any] = field(default_factory=list)
-    # The volley being resolved, ``None`` outside one (``_simultaneous_volley``).
-    volley: _Volley | None = None
+    # The volley being resolved, ``None`` outside one (``simultaneous_volley``).
+    volley: Volley | None = None
     # The intent ``submit_player_intent`` is resolving, ``None`` between
-    # submissions: ``_emit`` reads what a refusal refused from it.
+    # submissions: ``emit_event`` reads what a refusal refused from it.
     submitted_intent: PlayerIntent | None = None
     # SRD §Reactions — 's pre-armed reaction queue (see
     # docs/dev/reaction-queue.md). Populated by a ``"ready"`` intent; drained
     # (popped + resolved) by ``_pop_pending_reaction`` when a matching trigger
     # is observed from another combatant's intent.
-    pending_reactions: list[_PendingReaction] = field(default_factory=list)
+    pending_reactions: list[PendingReaction] = field(default_factory=list)
     # The host's answer to a Reaction nobody armed (``start_combat``).
     choose_reaction: ReactionChoice | None = None
     # Whether each legendary creature takes its action by itself as a turn ends, before the
@@ -250,7 +250,7 @@ class _LiveCombat:
     help_grants: dict[str, list[str]] = field(default_factory=dict)
     # SRD 5.2 §Actions in Combat — Hide: the set of entity_ids
     # currently benefiting from a successful Hide check's Invisible
-    # condition. Populated by ``_handle_hide`` on a successful DC 15
+    # condition. Populated by ``handle_hide`` on a successful DC 15
     # Dexterity (Stealth) check (mirrors the ``ConditionApplied`` fold onto
     # ``Combatant.conditions``); consumed (discarded, with a matching
     # ``ConditionRemoved``) the moment its member "makes an attack roll" or
@@ -271,10 +271,10 @@ class _LiveCombat:
     # span); re-procing the SAME attacker/target pair REFRESHES to that same
     # value rather than stacking (riders are
     # non-stacking). Decremented for the ENDING actor's own grants at
-    # ``_end_turn_and_advance`` (dropping entries that reach 0); the
+    # ``end_turn_and_advance`` (dropping entries that reach 0); the
     # one-use consumption pop (after that attacker's next attack roll vs
     # the SAME target lands) happens at the PC/monster attack-context build
-    # sites, mirroring ``help_grants``' ``_pop_help_grant``. Populated by
+    # sites, mirroring ``help_grants``' ``pop_help_grant``. Populated by
     # folding ``ActivityResolutionContext.mastery_procs`` post-resolution.
     vex_grants: dict[str, dict[str, int]] = field(default_factory=dict)
     # The same for a miss of a fighter with Studied Attacks.
@@ -308,9 +308,9 @@ class _LiveCombat:
     # than once by weapons that have this property, the Speed reduction
     # doesn't exceed 10 feet."* Keyed SLOWED-entity entity_id -> the set of
     # SOURCE attacker entity_ids whose marks are outstanding. The reduction
-    # is a FLAT -10 ft in ``_effective_speed`` whenever the set is non-empty
+    # is a FLAT -10 ft in ``effective_speed`` whenever the set is non-empty
     # (the SRD's non-stacking cap — a re-proc
-    # refreshes, never stacks); ``_clamp_movement_budget`` re-projects the
+    # refreshes, never stacks); ``clamp_movement_budget`` re-projects the
     # target's unspent budget on application. Each source's marks are
     # cleared at that SOURCE attacker's own next ``TurnStarted``
     # (``_emit_apply_turn_started``, beside the Sap sweep); an entry whose
@@ -319,13 +319,13 @@ class _LiveCombat:
     slow_marks: dict[str, set[str]] = field(default_factory=dict)
     # C18 §Monster action economy — per-entity, per-action-slug limited-use
     # state (recharge actions, N/Day trait uses). Hydrated at ``start_combat``
-    # from the monster template (``_hydrate_monster_action_uses``); mutated by
+    # from the monster template (``hydrate_monster_action_uses``); mutated by
     # ``_roll_recharges`` at the owner's own turn start. Absent for PCs and
     # template-less foes.
     monster_action_uses_by_entity: dict[str, dict[str, MonsterActionUses]] = field(
         default_factory=dict
     )
-    # C18 — idempotency guard for ``_run_monster_turn_start``: the
+    # C18 — idempotency guard for ``run_monster_turn_start``: the
     # ``(round_number, entity_id)`` pair the turn-start mechanics (legendary
     # reset, recharge rolls, regeneration) last ran for. ``None`` before the
     # first driven monster turn. Keyed by the creature, not its slot: a
@@ -335,8 +335,8 @@ class _LiveCombat:
     monster_turn_start_done: tuple[int, str] | None = None
     # C18 §Monster action economy — legendary actions. The
     # ``(round_number, actor_id)`` of the LAST turn to end (recorded in
-    # ``_end_turn_and_advance`` before the round/turn-index bump), read by
-    # ``_eligible_legendary_actor``'s "immediately after ANOTHER creature's
+    # ``end_turn_and_advance`` before the round/turn-index bump), read by
+    # ``eligible_legendary_actor``'s "immediately after ANOTHER creature's
     # turn" gate. ``None`` before any turn has ended.
     last_ended_turn: tuple[int, str] | None = None
     # Whether the turn that runs is that of a creature that was dead as it began: the
@@ -344,7 +344,7 @@ class _LiveCombat:
     turn_of_the_dead: bool = False
     # The current actor that left the initiative order while an intent or a
     # legendary action was resolving (C21). The turn passes on only once that
-    # resolution completes (``_hand_off_departed_turn``), so every event it
+    # resolution completes (``hand_off_departed_turn``), so every event it
     # emits precedes the next ``TurnStarted``. While it is set no turn is
     # running: the pointer names the next creature to open.
     departed_actor_id: str | None = None
@@ -363,7 +363,7 @@ class _LiveCombat:
     # even rolled. Keyed entity_id -> armed-but-not-yet-consumed use count.
     # ``activities/save_primitive.roll_save`` consults + decrements a
     # per-resolution COPY of this dict (projected by
-    # ``_build_hydration_payload``); ``_sync_legendary_resistance`` reconciles
+    # ``hydration_payload``); ``sync_legendary_resistance`` reconciles
     # this authoritative dict (and ``Combatant.legendary_resistances_remaining``)
     # from the ``LegendaryResistanceUsed`` events a resolution actually
     # emitted (the "read the events" pattern the reaction drains use).
@@ -374,38 +374,38 @@ class _LiveCombat:
     # applied to ``legendary_resistance_armed`` /
     # ``Combatant.legendary_resistances_remaining``. The orchestrator-level
     # save paths (repeat save, concentration check, Grapple/Shove) decrement
-    # synchronously (``_consume_armed_legendary_resistance``) and record their
-    # index at emit (``_emit_legendary_resistance_used``);
-    # ``_sync_legendary_resistance`` records every index it processes. Any
+    # synchronously (``consume_armed_legendary_resistance``) and record their
+    # index at emit (``emit_legendary_resistance_used``);
+    # ``sync_legendary_resistance`` records every index it processes. Any
     # index found here is skipped, so overlapping scan windows (the
     # concentration check fires INSIDE ``resolve_activity``) never
     # double-decrement. Bounded by the combat's total uses.
     legendary_resistance_applied_event_indices: set[int] = field(default_factory=set)
     # Turn-boundary hook registry (``dnd5e_engine.turn_lifecycle``). Populated
-    # by ``_register_default_turn_hooks`` in ``start_combat``; run by
-    # ``_end_turn_and_advance`` / ``_begin_turn``. Every rule that fires "at the
+    # by ``register_default_turn_hooks`` in ``start_combat``; run by
+    # ``end_turn_and_advance`` / ``begin_turn``. Every rule that fires "at the
     # start/end of a turn" registers here rather than being open-coded into the
     # advance path.
     lifecycle: TurnLifecycle = field(default_factory=TurnLifecycle)
     # C21 — caster-owned spell constructs (SRD 5.2 Spiritual Weapon's force),
     # keyed ``_construct_id(owner, spell)``. Never combatants: absent from
     # ``initiative`` and ``actor_zone``, never occupants or targets.
-    constructs: dict[str, _Construct] = field(default_factory=dict)
+    constructs: dict[str, Construct] = field(default_factory=dict)
     # The areas that go on while a spell lasts, around its caster (SRD 5.2 Spirit
     # Guardians) or on the ground (Web), in the order they were cast.
-    lasting_areas: list[_LastingArea] = field(default_factory=list)
+    lasting_areas: list[LastingArea] = field(default_factory=list)
     # What the current actor has moved this turn beyond the Speed it has where it
-    # stands, having come into such an Emanation (``_refit_movement``); reset at every
+    # stands, having come into such an Emanation (``refit_movement``); reset at every
     # ``TurnStarted``.
     movement_overrun: int = 0
     # C21 — live transformations (SRD 5.2 Wild Shape, Polymorph) keyed by the
     # transformed creature's entity id: at most one per creature.
-    transforms: dict[str, _Transform] = field(default_factory=dict)
+    transforms: dict[str, Transform] = field(default_factory=dict)
     # C21 — roster summons (SRD 5.2 Summon Dragon's Draconic Spirit) keyed by
     # entity id. Never in ``party_ids`` / ``encounter_ids``: a summon's
     # allegiance is its owner's (``_side_of``), so every reader of the side
     # sets as "the PCs" / "the foes" stays correct.
-    summons: dict[str, _Summon] = field(default_factory=dict)
+    summons: dict[str, Summon] = field(default_factory=dict)
     # C21 — roster summons each owner has made: never reset and never purged,
     # so a summon id is never reused.
     summon_counts: dict[str, int] = field(default_factory=dict)
@@ -414,13 +414,13 @@ class _LiveCombat:
     def dead_ids(self) -> frozenset[str]:
         """The dead creatures in the initiative order: every combatant whose
         ``is_alive`` is False. Derived, never stored, so it cannot disagree
-        with the combatants; ``_record_death`` is what makes a creature dead.
+        with the combatants; ``record_death`` is what makes a creature dead.
         A dying character (0 Hit Points, still rolling death saves) is alive."""
         return frozenset(c.entity_id for c in self.initiative if not c.is_alive)
 
 
 @dataclass(frozen=True)
-class _PendingReaction:
+class PendingReaction:
     """One armed-but-not-yet-fired reaction — 's queue entry.
 
     Registered by a ``"ready"`` intent (``owner_id`` spends their Action to
@@ -436,7 +436,7 @@ class _PendingReaction:
 
 
 @dataclass
-class _Construct:
+class Construct:
     """One live spell construct. ``anchor`` is its concentration anchor's
     ``(target_id, effect_id, origin)`` identity: the construct ends when that
     effect expires. ``cast_round`` is the round of the cast that made the
@@ -452,7 +452,7 @@ class _Construct:
 
 
 @dataclass(eq=False)
-class _LastingArea:
+class LastingArea:
     """An area that goes on for as long as the spell of ``owner_id`` lasts: an Emanation that
     moves with its caster, or with ``ground`` one that stays where it was put
     (``template`` around ``origin``, or from there in ``direction``). SRD 5.2
@@ -460,12 +460,12 @@ class _LastingArea:
     unaffected by it" (``spared_ids``, its caster among them). ``anchor`` is its
     concentration anchor's ``(target_id, effect_id, origin)`` identity: the Emanation
     ends when that effect expires. What is on the ground ends with the concentration of its
-    caster (``_drop_concentration``) or after ``turns_left`` of its caster's turns.
+    caster (``drop_concentration``) or after ``turns_left`` of its caster's turns.
     ``save_dc`` is the DC of the item that cast it, ``None``
     for the caster's own. ``inside`` are the creatures it affects that stand in it, as of
-    the last movement (``_follow_areas``), ``saved`` those that have made its save since the
+    the last movement (``follow_areas``), ``saved`` those that have made its save since the
     last ``TurnStarted`` ("A creature makes this save only once per turn"), and ``covers``
-    the cells it last covered, by its point of origin (``_covered_cells``)."""
+    the cells it last covered, by its point of origin (``covered_cells``)."""
 
     owner_id: str
     spell_id: str
@@ -492,7 +492,7 @@ class _LastingArea:
 
 
 @dataclass
-class _Transform:
+class Transform:
     """One live transformation. ``stash`` holds the original value of every
     ``Combatant`` field the form replaced; ``original_monster_slug`` /
     ``original_action_uses`` the monster target's own stat block (``None`` for
@@ -513,7 +513,7 @@ class _Transform:
 
 
 @dataclass
-class _Summon:
+class Summon:
     """One summoned creature in the initiative order (C21): SRD 5.2 Summon
     Dragon's Draconic Spirit. ``anchor`` is its caster's concentration-anchor
     ``(target_id, effect_id, origin)`` identity: the creature disappears when

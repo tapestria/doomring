@@ -280,7 +280,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "✅",
     ),
     # C16b: Dodge's "if you can see the attacker" conjunct is applied at every
-    # attack context build site (``_combatant_can_see(live, t, current)``);
+    # attack context build site (``combatant_can_see(live, t, current)``);
     # since C24 an opportunity attack resolves through those sites too.
     'if you can see the attacker" is now enforced (C16b': (
         lambda: _fight_has("combatant_can_see(live, t, current)"),
@@ -348,7 +348,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # unenforced half is the ability-check gate the probe above still pins).
     "now gated on line of sight to a known, tracked fear source, its body once dead (C16b": (
         lambda: (
-            _fight_has("fear_source_in_sight(")
+            _fight_has("sees_source_of_fear(")
             and '"frightened",' in _event_class_body("MoveFailed")
         ),
         "now gated on line of sight to a known, tracked fear source, its body once dead (C16b",
@@ -411,9 +411,9 @@ _PROBES: dict[str, tuple[Any, str]] = {
     ),
     # C16b: the composite predicate folding Blinded/
     # Invisible/blindsight/truesight on top of the scene vision model.
-    "composite `_combatant_can_see` predicate": (
+    "composite `combatant_can_see` predicate": (
         lambda: _fight_has("def combatant_can_see("),
-        "composite `_combatant_can_see` predicate",
+        "composite `combatant_can_see` predicate",
     ),
     # C27: a templated foe takes its stat block's senses.
     "a templated monster sees with its stat block's senses": (
@@ -454,7 +454,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # C14 Task 1/2: Extra Attack's per-Action counter and the Light-property
     # off-hand Bonus Action window are both live.
     "Action economy": (
-        lambda: _fight_has("attacks_per_action(") and _fight_has("twf_window_open("),
+        lambda: _fight_has("attacks_per_action_of(") and _fight_has("twf_window_open("),
         "modelled (C14)",
     ),
     # A spell's action against it, read from ``Spell.ending``.
@@ -858,7 +858,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
         "❌",
     ),
     "Spell attack rolls & save DCs": (
-        lambda: "def _resolve_dc(" in _src("activities/save.py"),
+        lambda: "def resolve_dc(" in _src("activities/save.py"),
         "✅",
     ),
     # Partial because the interactions are named special cases, not data.

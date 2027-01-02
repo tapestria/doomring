@@ -13,7 +13,7 @@ seam end-to-end against a ``MemoryAssetLoader`` and lock three contracts:
     governing-ability mod from the uniform-``caster_abilities`` reproduction);
 (c) a hold-person-style cast emits ``EffectApplied`` immediately before its
     ``ConditionApplied`` in ``live.event_log[pre_event_count:]`` AND the
-    combat loop's ``_record_effect_lifecycle_links`` populates
+    combat loop's ``record_effect_lifecycle_links`` populates
     ``conditions_by_effect`` — so a future emit-reorder fails here, not in prod.
 """
 
@@ -312,7 +312,7 @@ def test_hold_person_effect_precedes_condition_and_links_recorded():
     for ci in cond_idxs:
         assert (ci - 1) in effect_idxs, "ConditionApplied must directly follow EffectApplied"
     # The orchestrator wired the effect→condition link.
-    assert live.conditions_by_effect, "_record_effect_lifecycle_links must populate the map"
+    assert live.conditions_by_effect, "record_effect_lifecycle_links must populate the map"
     assert any("paralyzed" in conds for conds in live.conditions_by_effect.values())
 
 

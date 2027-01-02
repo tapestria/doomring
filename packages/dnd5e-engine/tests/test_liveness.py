@@ -19,8 +19,8 @@ from collections.abc import Callable
 import pytest
 
 from dnd5e_engine import ActiveEffect, CombatHandle, IntentRejectedError, get_live
-from dnd5e_engine.combat.roster import _current_actor
-from dnd5e_engine.combat.targeting import _fear_source_in_sight, _sneak_ally_adjacent_map
+from dnd5e_engine.combat.roster import current_actor
+from dnd5e_engine.combat.targeting import sees_source_of_fear, sneak_ally_adjacent_map
 from dnd5e_engine.events import (
     ActorMoved,
     CastFailed,
@@ -73,7 +73,7 @@ def _round_until(handle: CombatHandle, live: LiveCombat, done: Callable[[], bool
     for _ in range(12):
         if done():
             return
-        actor = _current_actor(live).entity_id
+        actor = current_actor(live).entity_id
         if actor.startswith("char:"):
             act(handle, actor, intent_type="pass")
         else:
@@ -258,14 +258,14 @@ def test_fear_of_a_slain_source_still_asks_for_line_of_sight() -> None:
     source of fear is within line of sight": killing a source the creature
     could not see gives it no Disadvantage it did not have."""
     _, live = start([pc()], seed=1, active_effects=(_frightened_of(FOE),))
-    assert _fear_source_in_sight(live, combatant(live))
+    assert sees_source_of_fear(live, combatant(live))
     _hit(live, FOE, 500)
-    assert _fear_source_in_sight(live, combatant(live))
+    assert sees_source_of_fear(live, combatant(live))
     blinded = ActiveEffect(
         id="effect:blind", name="Blind", origin="test", target_id=HERO, statuses={"blinded"}
     )
     emit(live, EffectApplied(effect=blinded))
-    assert not _fear_source_in_sight(live, combatant(live))
+    assert not sees_source_of_fear(live, combatant(live))
 
 
 def test_a_slain_ally_gives_no_sneak_attack() -> None:
@@ -273,9 +273,9 @@ def test_a_slain_ally_gives_no_sneak_attack() -> None:
     ally = foe(entity_id="mon:ally", side="party", initiative=10, zone_id=cell_id(1, 1))
     _, live = start([pc()], seed=1, encounter=[ally, foe()])
     target = [combatant(live, FOE)]
-    assert _sneak_ally_adjacent_map(live, combatant(live), target) == {FOE: True}
+    assert sneak_ally_adjacent_map(live, combatant(live), target) == {FOE: True}
     _hit(live, "mon:ally", 500)
-    assert _sneak_ally_adjacent_map(live, combatant(live), target) == {}
+    assert sneak_ally_adjacent_map(live, combatant(live), target) == {}
 
 
 # ── Hunter's Mark: moving the mark ───────────────────────────────────────────
@@ -287,7 +287,7 @@ def _marked(first_hp: int = 500) -> tuple[CombatHandle, LiveCombat]:
     second = foe(entity_id="mon:next", zone_id=cell_id(3, 0))
     handle, live = start([ranger], seed=1, encounter=[foe(hp_current=first_hp), second])
     act(handle, HERO, intent_type="cast_spell", spell_id="hunters-mark", target_id=FOE)
-    _round_until(handle, live, lambda: _current_actor(live).entity_id == HERO)
+    _round_until(handle, live, lambda: current_actor(live).entity_id == HERO)
     combatant(live).bonus_action_available = True
     return handle, live
 
@@ -326,7 +326,7 @@ def test_a_dying_character_frees_the_mark() -> None:
     act(handle, HERO, intent_type="cast_spell", spell_id="hunters-mark", target_id="char:rival")
     _hit(live, "char:rival", combatant(live, "char:rival").hp_current)
     assert _dead(handle, live) == set()
-    _round_until(handle, live, lambda: _current_actor(live).entity_id == HERO)
+    _round_until(handle, live, lambda: current_actor(live).entity_id == HERO)
     combatant(live).bonus_action_available = True
     act(handle, HERO, intent_type="move_mark", target_id=FOE)
     assert events(live, CastFailed) == []
@@ -369,13 +369,13 @@ def test_a_character_killed_outright_cannot_act_on_its_turn() -> None:
     assert [d.reason for d in events(live, Death)] == ["instant_kill"]
     assert _dead(handle, live) == {HERO}
     assert combatant(live).conditions == []
-    assert _current_actor(live).entity_id == HERO
+    assert current_actor(live).entity_id == HERO
     before = len(live.event_log)
     for intent in _EVERY_KIND_OF_INTENT:
         assert _refused(handle, HERO, **intent) == "actor_dead"
     assert len(live.event_log) == before
     act(handle, HERO, intent_type="pass")
-    assert _current_actor(live).entity_id == "char:two"
+    assert current_actor(live).entity_id == "char:two"
 
 
 def test_a_character_dead_by_death_saves_is_refused_as_dead() -> None:
@@ -397,4 +397,4 @@ def test_a_slain_ally_takes_no_command() -> None:
     _hit(live, "mon:ally", 500)
     assert _refused(handle, "mon:ally", **_EVERY_KIND_OF_INTENT[1]) == "actor_dead"
     act(handle, "mon:ally", intent_type="pass")
-    assert _current_actor(live).entity_id == HERO
+    assert current_actor(live).entity_id == HERO
