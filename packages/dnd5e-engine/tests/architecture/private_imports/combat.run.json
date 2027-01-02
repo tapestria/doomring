@@ -1,0 +1,15 @@
+{
+  "combat.aiming._asked_level": 1,
+  "combat.aiming._spell_cast_by": 1,
+  "combat.conjurations._apply_construct_requests": 1,
+  "combat.conjurations._apply_summon_requests": 1,
+  "combat.conjurations._apply_transform_requests": 1,
+  "combat.conjurations._apply_transform_riders": 1,
+  "combat.conjurations._end_superseded_enchantments": 1,
+  "combat.conjurations._lay_ground": 1,
+  "combat.conjurations._raise_emanation": 1,
+  "combat.effects._apply_concentration_anchor": 1,
+  "combat.effects._record_effect_lifecycle_links": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1
+}

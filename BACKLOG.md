@@ -348,7 +348,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   concentrate, and so does Spirit Guardians, whose Emanation needs it
   (`_what_was_cast`, 2026-12-26). Potions are the SRD's stated exception (see "A potion's spell
   concentrates").
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_fold_resolution_outcome`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/run.py::_fold_resolution_outcome`)
 - **A user with several spellcasting abilities can't choose one for an item
   (2026-12-04).** SRD 5.2 Spells Cast from Items: "If the user has more than
   one spellcasting ability, the user chooses which one to use with the item."
