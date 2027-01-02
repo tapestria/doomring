@@ -498,12 +498,13 @@ def _tidy(value: Any) -> Any:
     """``value`` without what is None, false or empty, so that a value that nobody has and a
     field that is gone look alike. Zero stays."""
     if isinstance(value, dict):
-        kept = ((key, _tidy(entry)) for key, entry in value.items())
-        return {
-            key: entry
-            for key, entry in kept
-            if not (entry is None or entry is False or entry in ("", [], {}))
-        }
+        kept = {}
+        for key, entry in value.items():
+            if isinstance(entry, dict | list):
+                entry = _tidy(entry)
+            if not (entry is None or entry is False or entry in ("", [], {})):
+                kept[key] = entry
+        return kept
     if isinstance(value, list):
         return [_tidy(entry) for entry in value]
     return value
@@ -787,10 +788,9 @@ def _fight(view: LiveCombatView, private: PrivateState) -> dict[str, Any]:
     }
 
 
-def read_state(handle: CombatHandle) -> str:
-    """Where the fight of ``handle`` stands: every value that can change how it goes on, each
+def read_state(view: LiveCombatView, private: PrivateState) -> str:
+    """Where a fight stands: every value that can change how it goes on, each
     named here and read here, so that an engine that keeps a fact elsewhere keeps the hash."""
-    view, private = get_live(handle), private_state(handle)
     state = {
         "creatures": [_creature(view, private, c) for c in view.initiative],
         "fight": _fight(view, private),
@@ -975,7 +975,7 @@ class Recorder:
                 dropped.add(line)
             self.lines["norm"].append(line)
 
-    def note(self, refused: IntentRejectedError | None = None) -> None:
+    def note(self, refused: IntentRejectedError | None = None) -> LiveCombatView:
         if refused:
             self.lines["events"].append(f"refused: {refused.reason} {refused.detail}")
             self.lines["norm"].append(_refusal(self._actor, self._asked, refused.reason))
@@ -984,8 +984,9 @@ class Recorder:
         self.handle = self._between(self.handle)
         view, private = get_live(self.handle), private_state(self.handle)
         check_copies(view, private)
-        self.lines["state"].append(read_state(self.handle))
+        self.lines["state"].append(read_state(view, private))
         self.lines["dice"].append(sha256(repr(private.rng_state).encode()).hexdigest()[:16])
+        return view
 
     async def end(self) -> Played:
         ended = await end_combat(self.handle)
@@ -1043,8 +1044,7 @@ async def play(
             await _act(record, dice, heroes, trained)
         except IntentRejectedError as exc:
             refused = exc
-        record.note(refused)
-        view = get_live(record.handle)
+        view = record.note(refused)
         standing = {who for who, hp in view.tracked_hp.items() if hp > 0} - view.knocked_out_ids
         if not standing & view.encounter_ids:
             break
