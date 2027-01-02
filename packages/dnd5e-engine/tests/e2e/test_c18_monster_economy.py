@@ -7,7 +7,13 @@ never zones. Real bundled corpus slugs throughout (verified live against
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import (
+    PlayerIntent,
+    advance_monster_turn,
+    end_combat,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     AttackRolled,
     DamageApplied,
@@ -15,14 +21,8 @@ from dnd5e_engine.events import (
     RechargeRolled,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    end_combat,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -68,7 +68,7 @@ def test_c18_s01_recharge_gates_a_breath_weapon_ai_cannot_select_it():
             grid_scene=grid_scene(),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)  # mephit's turn 1
         # The hero's turn must be driven before the
         # mephit's second turn — advance_monster_turn rejects a PC turn.
@@ -141,7 +141,7 @@ def test_c18_s02_legendary_actions_spent_after_pc_turn_pool_resets_on_own_turn()
             grid_scene=grid_scene(width=12, height=12),
             rng_seed=4,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -228,7 +228,7 @@ def test_c18_s03_legendary_resistance_converts_failed_save_and_saves_ignore_prof
                 grid_scene=grid_scene(),
                 rng_seed=seed,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             if arm_legendary_resistance:
                 # The choice is declared BEFORE the
                 # save it converts — the engine has no mid-resolution
@@ -337,7 +337,7 @@ def test_c18_s04_troll_regeneration_heals_at_start_of_turn_above_zero_hp():
             grid_scene=grid_scene(),
             rng_seed=2,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Drive the hero's turn before the troll's —
         # advance_monster_turn rejects a PC turn.
         await submit_player_intent(
@@ -414,7 +414,7 @@ def test_c18_s05_magic_resistance_grants_advantage_on_saves_vs_spells():
             grid_scene=grid_scene(),
             rng_seed=6,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -476,7 +476,7 @@ def test_c18_s06_pack_tactics_grants_attack_advantage_with_adjacent_ally():
             grid_scene=grid_scene(cell_size_ft=5),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Drive the hero's turn before the wolf's —
         # advance_monster_turn rejects a PC turn.
         await submit_player_intent(
@@ -548,7 +548,7 @@ def test_c18_s07_stat_block_spellcaster_monster_actually_casts():
             grid_scene=grid_scene(width=20),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 

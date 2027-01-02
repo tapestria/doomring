@@ -18,9 +18,9 @@ from pathlib import Path
 import pytest
 
 import dnd5e_engine
-from dnd5e_engine import orchestrator, testing
+from dnd5e_engine import testing
 from dnd5e_engine.events import AttackRolled, SaveRolled
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, pc, start, wizard
 
 
@@ -50,7 +50,7 @@ class _FirstD20IsTwenty(random.Random):
         return super().randint(a, b)
 
 
-def _log(live: _LiveCombat) -> list[dict[str, object]]:
+def _log(live: LiveCombat) -> list[dict[str, object]]:
     return [e.model_dump(mode="json") for e in live.event_log]
 
 
@@ -76,7 +76,7 @@ def test_initiative_rolled_inside_start_combat_draws_from_the_factory() -> None:
 
 
 def test_an_attack_and_a_save_draw_from_the_factory_and_match_the_plain_run() -> None:
-    def fight() -> tuple[_LiveCombat, list[int]]:
+    def fight() -> tuple[LiveCombat, list[int]]:
         handle, live = start([wizard(), pc("char:hero", initiative=19)], seed=5)
         marks = [_draws()]
         act(
@@ -117,14 +117,14 @@ def test_a_scripted_factory_forces_a_natural_20_on_the_first_attack() -> None:
 
 def test_the_default_factory_is_restored_after_the_block() -> None:
     with testing.rng_factory(_FirstD20IsTwenty):
-        assert orchestrator._rng_factory is _FirstD20IsTwenty
-    assert orchestrator._rng_factory is random.Random
+        assert testing.current_rng_factory() is _FirstD20IsTwenty
+    assert testing.current_rng_factory() is random.Random
 
 
 def test_the_default_factory_is_restored_when_the_block_raises() -> None:
     with pytest.raises(RuntimeError), testing.rng_factory(_FirstD20IsTwenty):
         raise RuntimeError("boom")
-    assert orchestrator._rng_factory is random.Random
+    assert testing.current_rng_factory() is random.Random
 
 
 def test_only_the_test_support_module_exposes_the_seam() -> None:

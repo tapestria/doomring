@@ -13,8 +13,8 @@ from dnd5e_engine import ActiveEffect, unread_changes
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
 from dnd5e_engine.events import ConcentrationCheck, DeathSaveRolled, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffectChange
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
@@ -57,7 +57,7 @@ def _owner(feature: str) -> dict[str, Any]:
     raise AssertionError(f"nobody has {feature}")
 
 
-def _forced(spell: str, seed: int = 1, **hero: Any) -> tuple[SaveRolled, _LiveCombat]:
+def _forced(spell: str, seed: int = 1, **hero: Any) -> tuple[SaveRolled, LiveCombat]:
     """The save a mage's ``spell`` forces on the hero, 10 feet from a friend."""
     party = [
         pc(

@@ -18,9 +18,9 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine import PartyMemberSpec
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import ConcentrationDropped, EffectExpired, TurnEnded, TurnStarted
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _update_combatant
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.types.effects import EffectSource
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start, wizard

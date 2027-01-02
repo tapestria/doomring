@@ -10,17 +10,17 @@ import random
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.events import AttackRolled, DamageApplied
-from dnd5e_engine.orchestrator import (
+from dnd5e_engine import (
     IntentRejectedError,
-    _get_live,
+    PlayerIntent,
     advance_monster_turn,
     start_combat,
     submit_player_intent,
 )
+from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.rules.dice import roll_d6
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -72,7 +72,7 @@ def test_c20_s01_fighting_style_defense_grants_plus1_ac_while_armored():
                 grid_scene=grid_scene(width=5, height=5),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             return next(c for c in live.initiative if c.entity_id == "char:hero").ac
 
         return run_async(_inner())
@@ -125,7 +125,7 @@ def test_c20_s02_fighting_style_archery_adds_plus2_ranged_attack():
                 grid_scene=grid_scene(),
                 rng_seed=7,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -193,7 +193,7 @@ def test_c20_s03_fighting_style_great_weapon_fighting_floors_1_2_damage_dice_at_
                 grid_scene=grid_scene(width=5, height=5),
                 rng_seed=22,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -266,7 +266,7 @@ def test_c20_s04_fighting_style_two_weapon_fighting_adds_ability_mod_to_offhand(
                 grid_scene=grid_scene(width=5, height=5),
                 rng_seed=9,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -338,7 +338,7 @@ def test_c20_s05_martial_arts_unarmed_strike_uses_scaling_die_and_dex():
                 grid_scene=grid_scene(width=5, height=5),
                 rng_seed=2,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:monk",
@@ -401,7 +401,7 @@ def test_c20_s06_flurry_of_blows_spends_focus_for_two_bonus_action_strikes():
             grid_scene=grid_scene(width=5, height=5),
             rng_seed=4,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:monk",
@@ -474,7 +474,7 @@ def test_c20_s07_action_surge_grants_a_second_action_same_turn():
             grid_scene=grid_scene(width=5, height=5),
             rng_seed=6,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -549,7 +549,7 @@ def test_c20_s08_bardic_inspiration_die_consumed_on_later_ally_roll():
                 grid_scene=grid_scene(width=5, height=5),
                 rng_seed=8,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             if bank:
                 await submit_player_intent(
                     start.handle,
@@ -628,7 +628,7 @@ def test_c20_s09_rage_ends_at_end_of_next_turn_when_not_extended():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -704,7 +704,7 @@ def test_c20_s10_lay_on_hands_pool_caps_at_5x_paladin_level_per_long_rest():
             grid_scene=grid_scene(width=5, height=5),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         for points in (11, 10):
             await submit_player_intent(
                 start.handle,
@@ -768,7 +768,7 @@ def test_c20_s11_cunning_action_dash_is_gated_by_feature_not_class_slug():
                 grid_scene=grid_scene(),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",

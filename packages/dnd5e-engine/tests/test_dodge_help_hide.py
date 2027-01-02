@@ -17,7 +17,13 @@ from __future__ import annotations
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import (
+    IntentRejectedError,
+    PlayerIntent,
+    advance_monster_turn,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     AttackRolled,
     CheckRolled,
@@ -25,14 +31,8 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
@@ -108,7 +108,7 @@ class TestDodgeStateAndTurnKeeping:
                 actor_id="char:dodger",
                 intent=PlayerIntent(intent_type="dodge"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         dodger = next(c for c in live.initiative if c.entity_id == "char:dodger")
@@ -131,7 +131,7 @@ class TestDodgeAttackDisadvantage:
                 intent=PlayerIntent(intent_type="dodge"),
             )
             await advance_monster_turn(start.handle)
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, AttackRolled) if e.target_id == "char:dodger")
@@ -154,7 +154,7 @@ class TestDodgeAttackDisadvantage:
             # next TurnStarted (``_end_turn_and_advance`` -> ``_begin_turn``),
             # which is the exact SRD expiry point — no further intent needed.
             await advance_monster_turn(start.handle)
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         dodger = next(c for c in live.initiative if c.entity_id == "char:dodger")
@@ -172,7 +172,7 @@ class TestDodgeAttackDisadvantage:
                 actor_id="char:dodger",
                 intent=PlayerIntent(intent_type="dodge"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             _set_condition(live, "char:dodger", "incapacitated")
             await advance_monster_turn(start.handle)
             return live
@@ -193,7 +193,7 @@ class TestDodgeAttackDisadvantage:
                 actor_id="char:dodger",
                 intent=PlayerIntent(intent_type="dodge"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             _set_condition(live, "char:dodger", "grappled")
             await advance_monster_turn(start.handle)
             return live
@@ -240,7 +240,7 @@ class TestDodgeDexSaveAdvantage:
                 grid_scene=grid_scene(),
                 rng_seed=13,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             # ``dodging`` is a plain Combatant flag, not a condition — set it
             # directly (mirrors the SRD result of a prior ``dodge`` intent).
             for idx, c in enumerate(live.initiative):
@@ -339,7 +339,7 @@ class TestHelpStateAndGate:
                 actor_id="char:helper",
                 intent=PlayerIntent(intent_type="help", target_id="mon:foe"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         helper = next(c for c in live.initiative if c.entity_id == "char:helper")
@@ -365,7 +365,7 @@ class TestHelpStateAndGate:
                     actor_id="char:helper",
                     intent=PlayerIntent(intent_type="help", target_id="mon:foe"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "target_invalid"
@@ -407,7 +407,7 @@ class TestHelpGrantsAllyAdvantage:
                     intent_type="attack", weapon_id="longsword", target_id="mon:foe"
                 ),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = [e for e in events_of(live, AttackRolled) if e.target_id == "mon:foe"]
@@ -448,7 +448,7 @@ class TestHelpGrantsAllyAdvantage:
                 intent=PlayerIntent(intent_type="pass"),
             )
             await advance_monster_turn(start.handle)
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = [e for e in events_of(live, AttackRolled) if e.attacker_id == "mon:foe"]
@@ -488,7 +488,7 @@ class TestHelpExpiry:
             )
             await advance_monster_turn(start.handle)
             # It is now the helper's own next turn.
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         assert live.current_actor_id == "char:helper"
@@ -583,7 +583,7 @@ class TestHideGateAndCheck:
                 actor_id="char:hider",
                 intent=PlayerIntent(intent_type="hide"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, CheckRolled) if e.actor_id == "char:hider")
@@ -610,7 +610,7 @@ class TestHideGateAndCheck:
                 actor_id="char:hider",
                 intent=PlayerIntent(intent_type="hide"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = [e for e in events_of(live, CheckRolled) if e.actor_id == "char:hider"]
@@ -628,7 +628,7 @@ class TestHideGateAndCheck:
                     actor_id="char:hider",
                     intent=PlayerIntent(intent_type="hide"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "target_invalid"
@@ -664,7 +664,7 @@ class TestHideGrantsInvisibleAndBreaksOnAttack:
                     intent_type="attack", weapon_id="longsword", target_id="mon:foe"
                 ),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await advance_monster_turn(start.handle)
             # It is now the hider's own next turn; hide already broke on the
             # attack above — this second attack should be plain "normal".
@@ -675,7 +675,7 @@ class TestHideGrantsInvisibleAndBreaksOnAttack:
                     intent_type="attack", weapon_id="longsword", target_id="mon:foe"
                 ),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         applied = [e for e in events_of(live, ConditionApplied) if e.target_id == "char:hider"]
@@ -712,7 +712,7 @@ class TestHideTakesTheAction:
                     await submit_player_intent(start.handle, actor_id="char:hider", intent=intent)
                 except IntentRejectedError as error:
                     refused.append(error.reason)
-            return _get_live(start.handle), refused
+            return registry[start.handle.handle_id], refused
 
         live, refused = run_async(_run())
         hider = next(c for c in live.initiative if c.entity_id == "char:hider")
@@ -761,7 +761,7 @@ class TestHideFailedCheck:
                     intent_type="attack", weapon_id="longsword", target_id="mon:foe"
                 ),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         assert not [e for e in events_of(live, ConditionApplied) if e.target_id == "char:hider"]
@@ -800,7 +800,7 @@ class TestHideOncePerTurn:
                     actor_id="char:hider",
                     intent=PlayerIntent(intent_type="hide"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "no_action_economy"
@@ -833,7 +833,7 @@ class TestHideOncePerTurn:
                 actor_id="char:hider",
                 intent=PlayerIntent(intent_type="hide"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         checks = [e for e in events_of(live, CheckRolled) if e.actor_id == "char:hider"]
@@ -859,7 +859,7 @@ class TestHideBreaksOnVerbalCast:
                 actor_id="char:hider",
                 intent=PlayerIntent(intent_type="hide"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             assert "char:hider" in live.hidden_entities
             await submit_player_intent(
                 start.handle,
@@ -868,7 +868,7 @@ class TestHideBreaksOnVerbalCast:
                     intent_type="cast_spell", spell_id="acid-splash", target_id="mon:foe"
                 ),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:hider"]

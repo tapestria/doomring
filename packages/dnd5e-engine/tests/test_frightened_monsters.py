@@ -7,8 +7,8 @@ from typing import Any
 
 from dnd5e_engine import GridScene
 from dnd5e_engine.events import ActorMoved, AttackRolled, DashTaken
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import GridTopology, cell_id
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
@@ -25,7 +25,7 @@ def _turn(
     afraid: bool = True,
     friend: tuple[int, int] | None = None,
     **foe_fields: Any,
-) -> _LiveCombat:
+) -> LiveCombat:
     """The turn of a ``slug`` that is Frightened of the hero at 15,1. The friend is hurt, so
     that a monster would rather take him."""
     party = [pc(HERO, zone_id=AT_THE_HERO)]
@@ -51,7 +51,7 @@ def _turn(
     return live
 
 
-def _distances(live: _LiveCombat) -> list[int]:
+def _distances(live: LiveCombat) -> list[int]:
     """How far from the hero each step of the monster led on from and to."""
     walk = [e for e in events(live, ActorMoved) if e.actor_id == FOE]
     cells = [walk[0].from_zone, *(e.to_zone for e in walk)] if walk else []

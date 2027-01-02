@@ -22,8 +22,8 @@ from dnd5e_engine import (
 )
 from dnd5e_engine.events import CastFailed, DamageApplied, ReactionTriggered, SpellCast
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live
 from dnd5e_engine.spatial import cell_id as cell
+from dnd5e_engine.testing import registry
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +90,7 @@ async def _start(party, encounter, *, seed=1, width=10, session="c17"):
         grid_scene=GridScene(width=width, height=10, cell_size_ft=5),
         rng_seed=seed,
     )
-    return start.handle, _get_live(start.handle)
+    return start.handle, registry[start.handle.handle_id]
 
 
 # ── Task 3: two pools ────────────────────────────────────────────────────────

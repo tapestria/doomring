@@ -18,7 +18,9 @@ from collections.abc import Callable
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, get_live
+from dnd5e_engine import ActiveEffect, CombatHandle, IntentRejectedError, get_live
+from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.targeting import _fear_source_in_sight, _sneak_ally_adjacent_map
 from dnd5e_engine.events import (
     ActorMoved,
     CastFailed,
@@ -29,18 +31,9 @@ from dnd5e_engine.events import (
     HealingApplied,
     MoveFailed,
 )
-from dnd5e_engine.orchestrator import (
-    CombatHandle,
-    IntentRejectedError,
-    _current_actor,
-    _emit,
-    _fear_source_in_sight,
-    _LiveCombat,
-    _sneak_ally_adjacent_map,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, emit, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start, summoner
 
 HERO = "char:hero"
@@ -57,15 +50,15 @@ class _D20Shows20(random.Random):
         return 20 if (a, b) == (1, 20) else super().randint(a, b)
 
 
-def _hit(live: _LiveCombat, target_id: str, amount: int) -> None:
-    _emit(
+def _hit(live: LiveCombat, target_id: str, amount: int) -> None:
+    emit(
         live,
         DamageApplied(target_id=target_id, amount=amount, damage_type="force", is_overkill=False),
         dealer_id=FOE if target_id != FOE else HERO,
     )
 
 
-def _dead(handle: CombatHandle, live: _LiveCombat) -> set[str]:
+def _dead(handle: CombatHandle, live: LiveCombat) -> set[str]:
     """The dead, once every place that names them agrees."""
     view = get_live(handle)
     dead = {c.entity_id for c in view.initiative if not c.is_alive}
@@ -76,7 +69,7 @@ def _dead(handle: CombatHandle, live: _LiveCombat) -> set[str]:
     return dead
 
 
-def _round_until(handle: CombatHandle, live: _LiveCombat, done: Callable[[], bool]) -> None:
+def _round_until(handle: CombatHandle, live: LiveCombat, done: Callable[[], bool]) -> None:
     for _ in range(12):
         if done():
             return
@@ -164,7 +157,7 @@ def test_a_dying_character_is_alive_and_a_heal_brings_it_back_up() -> None:
     handle, live = start([pc()], seed=1)
     _hit(live, HERO, 40)
     assert _dead(handle, live) == set()
-    _emit(live, HealingApplied(target_id=HERO, amount=5))
+    emit(live, HealingApplied(target_id=HERO, amount=5))
     assert _dead(handle, live) == set()
     assert combatant(live).hp_current == 5
     # Down a second time and killed: the revive left nothing stale behind.
@@ -191,7 +184,7 @@ def test_a_natural_20_death_save_leaves_the_character_alive() -> None:
 def test_healing_does_not_bring_the_dead_back(target: str, amount: int) -> None:
     handle, live = start([pc()], seed=1)
     _hit(live, target, amount)
-    _emit(live, HealingApplied(target_id=target, amount=10))
+    emit(live, HealingApplied(target_id=target, amount=10))
     assert _dead(handle, live) == {target}
 
 
@@ -199,7 +192,7 @@ def test_a_creature_is_recorded_dead_once() -> None:
     handle, live = start([pc()], seed=1)
     _hit(live, FOE, 500)
     _hit(live, FOE, 500)
-    _emit(live, Death(target_id=FOE, reason="damage"))
+    emit(live, Death(target_id=FOE, reason="damage"))
     assert len(live.deaths_recorded) == 1
     assert _dead(handle, live) == {FOE}
 
@@ -271,7 +264,7 @@ def test_fear_of_a_slain_source_still_asks_for_line_of_sight() -> None:
     blinded = ActiveEffect(
         id="effect:blind", name="Blind", origin="test", target_id=HERO, statuses={"blinded"}
     )
-    _emit(live, EffectApplied(effect=blinded))
+    emit(live, EffectApplied(effect=blinded))
     assert not _fear_source_in_sight(live, combatant(live))
 
 
@@ -288,7 +281,7 @@ def test_a_slain_ally_gives_no_sneak_attack() -> None:
 # ── Hunter's Mark: moving the mark ───────────────────────────────────────────
 
 
-def _marked(first_hp: int = 500) -> tuple[CombatHandle, _LiveCombat]:
+def _marked(first_hp: int = 500) -> tuple[CombatHandle, LiveCombat]:
     """A ranger, its Bonus Action back, with its mark on ``mon:foe``."""
     ranger = pc(class_slug="ranger", spells_known=["hunters-mark"], spell_slots={1: 1})
     second = foe(entity_id="mon:next", zone_id=cell_id(3, 0))

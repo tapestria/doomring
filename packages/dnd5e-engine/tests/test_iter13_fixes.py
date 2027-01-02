@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine.orchestrator import _build_hydration_payload, _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import build_hydration_payload, registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectChange,
@@ -78,8 +79,8 @@ def test_per_ability_save_bucket_stays_out_of_passive_save_bonus():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
-    payload = _build_hydration_payload(live)
+    live = registry[result.handle.handle_id]
+    payload = build_hydration_payload(live)
     save_modifiers = payload["save_modifiers"].get("char:cleric", {})
     # Per-ability bucket no longer leaks into the generic sidecar.
     assert save_modifiers.get("passive_save_bonus") is None
@@ -107,8 +108,8 @@ def test_generic_save_bucket_still_flows_through():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
-    payload = _build_hydration_payload(live)
+    live = registry[result.handle.handle_id]
+    payload = build_hydration_payload(live)
     save_modifiers = payload["save_modifiers"].get("char:cleric", {})
     assert save_modifiers.get("passive_save_bonus") == "1"
 
@@ -137,7 +138,7 @@ def test_seeded_concentration_sets_caster_concentration_effect_id():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     cleric = next(c for c in live.initiative if c.entity_id == "char:cleric")
     assert cleric.concentration_effect_id == "effect:bless", (
         "seeded concentration effect must populate caster.concentration_effect_id"
@@ -167,6 +168,6 @@ def test_non_caster_origin_does_not_set_concentration_effect_id():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     cleric = next(c for c in live.initiative if c.entity_id == "char:cleric")
     assert cleric.concentration_effect_id is None

@@ -21,17 +21,12 @@ with any weapon in its stat block" rule.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
+from dnd5e_engine.combat.roster import _is_proficient_with_weapon
 from dnd5e_engine.events import AttackRolled
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _is_proficient_with_weapon,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
@@ -130,7 +125,7 @@ def _start_and_attack(party: list[PartyMemberSpec], session_id: str):
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -173,7 +168,7 @@ def _attack_total(party: list[PartyMemberSpec], session_id: str) -> int:
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -239,7 +234,7 @@ def test_monster_combatant_weapon_proficiencies_stays_none():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_inner())
     foe = next(c for c in live.initiative if c.entity_id == "mon:foe")
@@ -276,7 +271,7 @@ def test_monster_attack_unaffected_by_proficiency_gate():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 

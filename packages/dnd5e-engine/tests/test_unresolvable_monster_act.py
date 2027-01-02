@@ -16,7 +16,7 @@ import pytest
 from dnd5e_srd_data import BundledAssetLoader, Spell
 from dnd5e_srd_data.schema.monster import Monster
 
-from dnd5e_engine import CombatHandle, IntentRejectedError
+from dnd5e_engine import CombatHandle, IntentRejectedError, advance_monster_turn
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -27,11 +27,8 @@ from dnd5e_engine.events import (
     TurnEnded,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _LiveCombat,
-    advance_monster_turn,
-)
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, ActiveEffectDuration
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -77,7 +74,7 @@ def _reset_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _versus(slug: str, *broken: str, **kwargs: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _versus(slug: str, *broken: str, **kwargs: Any) -> tuple[CombatHandle, LiveCombat]:
     set_lib_loader_for_tests(_Broken(slug, *broken))
     return start(
         [pc(hp_current=500, hp_max=500)],
@@ -93,7 +90,7 @@ def _refusal(action_slug: str, spell_id: str = "") -> CastFailed:
     )
 
 
-def _turn(handle: CombatHandle, live: _LiveCombat) -> list[Any]:
+def _turn(handle: CombatHandle, live: LiveCombat) -> list[Any]:
     """The hero passes; the events of the monster's turn, to its end."""
     act(handle, HERO, intent_type="pass")
     first = len(live.event_log)

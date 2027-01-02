@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectDuration,
@@ -84,7 +84,7 @@ def test_status_clears_from_active_conditions_when_effect_expires():
             rng_seed=1,
             active_effects=(hold,),
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Pre-tick: paralyzed is in active_conditions.
         assert "paralyzed" in live.active_conditions.get("mon:foe", set())
         # Hero's turn ends → caster-keyed tick decrements rounds to 0
@@ -143,7 +143,7 @@ def test_status_stays_when_another_active_effect_still_imposes_it():
             rng_seed=1,
             active_effects=(eff1, eff2),
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

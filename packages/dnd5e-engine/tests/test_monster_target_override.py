@@ -21,7 +21,8 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import CombatHandle
+from dnd5e_engine import CombatHandle, IntentRejectedError, advance_monster_turn
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
@@ -32,14 +33,8 @@ from dnd5e_engine.events import (
     LegendaryActionUsed,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _current_actor,
-    _LiveCombat,
-    advance_monster_turn,
-)
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.c21_support import (
     act,
@@ -70,7 +65,7 @@ def _refused(handle: CombatHandle, **kwargs: Any) -> str:
     return excinfo.value.reason
 
 
-def _state(live: _LiveCombat) -> tuple[object, ...]:
+def _state(live: LiveCombat) -> tuple[object, ...]:
     return (
         len(live.event_log),
         live.rng.getstate(),
@@ -97,7 +92,7 @@ def test_the_named_target_is_attacked_over_the_lowest_hp_one() -> None:
     assert [a.target_id for a in events(live, AttackRolled)] == ["char:hero"]
 
 
-def _refusal_scene() -> tuple[CombatHandle, _LiveCombat]:
+def _refusal_scene() -> tuple[CombatHandle, LiveCombat]:
     """The dragon's turn, its Fire Breath spent (a turn start would roll its
     recharge); the hero (two attacks per Attack action) has killed a
     party-side ally and knocked out ``char:ko``; ``char:down`` lies at 0 Hit
@@ -240,7 +235,7 @@ def test_an_area_keeps_the_engines_aim() -> None:
     assert "char:c" not in {s.target_id for s in events(live, SaveRolled)}
 
 
-def _legendary_scene() -> tuple[CombatHandle, _LiveCombat]:
+def _legendary_scene() -> tuple[CombatHandle, LiveCombat]:
     handle, live = start(
         [
             pc(initiative=25, hp_current=60, hp_max=60),

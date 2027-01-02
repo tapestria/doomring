@@ -6,12 +6,12 @@ import random
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackRolled, DamageApplied, HealingApplied
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.e2e.harness import adjacent_cells, cell, events_of, grid_scene, run_async
@@ -85,7 +85,7 @@ def test_c07_s01_sneak_attack_adds_bounded_extra_damage_on_advantage():
             rng_seed=5,
             active_effects=active_effects,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:rogue",
@@ -203,7 +203,7 @@ def test_c07_s02_sneak_attack_ally_adjacent_alternative_trigger():
             grid_scene=grid_scene(),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:rogue",
@@ -288,7 +288,7 @@ def test_c07_s03_channel_divinity_repertoire_needs_activity_selection():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",

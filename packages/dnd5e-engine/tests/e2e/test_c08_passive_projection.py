@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import DamageApplied
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, cell, events_of, grid_scene, run_async
 
 
@@ -84,7 +79,7 @@ def test_c08_s01_rage_resistance_never_halves_matching_damage_taken():
             grid_scene=grid_scene(),
             rng_seed=8,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         if raged:
             await submit_player_intent(
                 start.handle,
@@ -187,7 +182,7 @@ def test_c08_s02_natures_ward_condition_immunity_does_not_block_poisoned():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -254,7 +249,7 @@ def test_c08_s03_damage_vulnerability_never_doubles_matching_hit():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

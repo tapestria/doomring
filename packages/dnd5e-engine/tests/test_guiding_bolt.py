@@ -5,13 +5,13 @@ from __future__ import annotations
 
 from dnd5e_engine import CombatHandle
 from dnd5e_engine.events import AttackRolled, EffectExpired
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, cleric, events, foe, monster_turn, pc, start
 
 CLERIC, FRIEND, FOE = "char:cleric", "char:friend", "mon:foe"
 
 
-def _bolt(seed: int = 3) -> tuple[CombatHandle, _LiveCombat]:
+def _bolt(seed: int = 3) -> tuple[CombatHandle, LiveCombat]:
     """A friend who can strike at the foe comes after the cleric, whose bolt hit it."""
     party = [
         cleric(spells_known=["guiding-bolt"], spell_slots={1: 4}, zone_id="8,0"),
@@ -29,16 +29,16 @@ def _strike(handle: CombatHandle, who: str = FRIEND) -> None:
     act(handle, who, intent_type="attack", target_id=FOE, weapon_id="dagger")
 
 
-def _turn_over(handle: CombatHandle, live: _LiveCombat, who: str) -> None:
+def _turn_over(handle: CombatHandle, live: LiveCombat, who: str) -> None:
     if live.current_actor_id == who:
         act(handle, who, intent_type="pass")
 
 
-def _on_the_foe(live: _LiveCombat) -> list[AttackRolled]:
+def _on_the_foe(live: LiveCombat) -> list[AttackRolled]:
     return [e for e in events(live, AttackRolled) if e.target_id == FOE]
 
 
-def _over(live: _LiveCombat) -> list[str]:
+def _over(live: LiveCombat) -> list[str]:
     return [e.reason for e in events(live, EffectExpired) if e.name == "Guiding Bolt"]
 
 

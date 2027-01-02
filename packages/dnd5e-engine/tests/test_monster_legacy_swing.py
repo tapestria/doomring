@@ -18,8 +18,9 @@ from dnd5e_engine import (
     cell_id,
     start_combat,
 )
+from dnd5e_engine.combat.monster_planning import _synthesize_attack_from_legacy_fields
 from dnd5e_engine.events import AttackRolled, DamageApplied, IntentSubmitted
-from dnd5e_engine.orchestrator import _get_live
+from dnd5e_engine.testing import registry
 
 
 def _run(damage_dice: str, *, ac: int = 1):
@@ -55,9 +56,8 @@ def _run(damage_dice: str, *, ac: int = 1):
             grid_scene=GridScene(width=10, height=10),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
-        from dnd5e_engine import PlayerIntent
-        from dnd5e_engine.orchestrator import submit_player_intent
+        live = registry[start.handle.handle_id]
+        from dnd5e_engine import PlayerIntent, submit_player_intent
 
         await submit_player_intent(
             start.handle, actor_id="char:hero", intent=PlayerIntent(intent_type="pass")
@@ -99,7 +99,6 @@ def test_unparseable_damage_dice_still_noops() -> None:
 
 
 def test_synthesize_helper_parses_bonus() -> None:
-    from dnd5e_engine import orchestrator as orch
     from dnd5e_engine.types.combat import Combatant
 
     c = Combatant(
@@ -112,10 +111,8 @@ def test_synthesize_helper_parses_bonus() -> None:
         damage_dice="2d8+3",
         damage_type="cold",
     )
-    act = orch._synthesize_attack_from_legacy_fields(c)
+    act = _synthesize_attack_from_legacy_fields(c)
     assert act is not None
     part = act.damage.parts[0]
     assert (part.number, part.denomination, part.bonus, part.types) == (2, 8, "+3", ["cold"])
-    assert (
-        orch._synthesize_attack_from_legacy_fields(c.model_copy(update={"damage_dice": ""})) is None
-    )
+    assert _synthesize_attack_from_legacy_fields(c.model_copy(update={"damage_dice": ""})) is None

@@ -27,7 +27,13 @@ the current, stale BACKLOG.md wording) encoded.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import (
+    PlayerIntent,
+    advance_monster_turn,
+    get_live,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -42,14 +48,8 @@ from dnd5e_engine.events import (
     TurnEnded,
     TurnStarted,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, cell, events_of, grid_scene, run_async
 
 
@@ -140,7 +140,7 @@ def test_c06_s01_prearmed_counterspell_forces_con_save_two_seeds():
             grid_scene=grid_scene(),
             rng_seed=rng_seed,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz_reactor",
@@ -277,7 +277,7 @@ def test_c06_s02_countered_cast_preserves_slot_and_wastes_action():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz_reactor",
@@ -395,7 +395,7 @@ def test_c06_s03_prearmed_shield_raises_ac_by_5_expires_next_turn():
             grid_scene=grid_scene(),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(start.handle, actor_id="char:hero", intent=hero_intent)
         await advance_monster_turn(start.handle)
         return live
@@ -521,7 +521,7 @@ def test_c06_s04_shield_vs_magic_missile_zero_force_damage():
             grid_scene=grid_scene(),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(start.handle, actor_id="char:target", intent=target_intent)
         await submit_player_intent(
             start.handle,
@@ -626,7 +626,7 @@ def test_c06_s05_monster_reactor_opportunity_attack_on_pc_move():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -736,7 +736,7 @@ def test_c06_s06_disengage_suppresses_opportunity_attack():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -753,7 +753,7 @@ def test_c06_s06_disengage_suppresses_opportunity_attack():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

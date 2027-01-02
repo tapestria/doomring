@@ -25,8 +25,8 @@ from dnd5e_engine.events import (
     EffectExpired,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _drop_concentration, _emit, _leave_roster, _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, drop_concentration, emit, leave_roster
 from tests.c21_support import (
     act,
     cleric,
@@ -66,16 +66,16 @@ WILD_SHAPE = _feature("wild-shape", "Wild Shape")
 POLYMORPH = _spell("polymorph", "Polymorph")
 
 
-def _ends(live: _LiveCombat) -> list[tuple[str, str | None, EffectSource | None]]:
+def _ends(live: LiveCombat) -> list[tuple[str, str | None, EffectSource | None]]:
     return [(e.reason, e.name, e.source) for e in events(live, EffectExpired)]
 
 
-def _drops(live: _LiveCombat) -> list[tuple[str, str | None, EffectSource | None]]:
+def _drops(live: LiveCombat) -> list[tuple[str, str | None, EffectSource | None]]:
     return [(e.effect_name, e.name, e.source) for e in events(live, ConcentrationDropped)]
 
 
-def _hit(live: _LiveCombat, target_id: str, amount: int) -> None:
-    _emit(
+def _hit(live: LiveCombat, target_id: str, amount: int) -> None:
+    emit(
         live,
         DamageApplied(target_id=target_id, amount=amount, damage_type="fire", is_overkill=False),
     )
@@ -165,7 +165,7 @@ def test_a_readied_shield_that_lapses_is_named() -> None:
 # ── concentration ───────────────────────────────────────────────────────────
 
 
-def _blessed() -> tuple[Any, _LiveCombat]:
+def _blessed() -> tuple[Any, LiveCombat]:
     """The cleric blesses itself, which the dataset calls "Blessed"; the foe is
     too far away to reach it."""
     handle, live = start([cleric()], seed=1, encounter=[foe(zone_id=cell_id(9, 9))])
@@ -230,7 +230,7 @@ def test_a_new_concentration_spell_names_the_one_it_ends() -> None:
         target_zone_id=cell_id(1, 1),
     )
     assert _ends(live) == [("concentration_drop", "Bless", BLESS)]
-    _drop_concentration(live, "char:cleric")
+    drop_concentration(live, "char:cleric")
     force = _spell("spiritual-weapon", "Spiritual Weapon")
     assert _ends(live)[1:] == [("concentration_drop", "Spiritual Weapon", force)]
 
@@ -251,11 +251,11 @@ def test_an_effect_on_a_creature_that_left_is_still_named() -> None:
     on, and its end still says what ended."""
     _, live = start([cleric(), summoner(initiative=15, zone_id=cell_id(0, 1))], seed=1)
     spirit = seat_summon(live, "char:summoner", zone_id=cell_id(0, 2))
-    _emit(live, EffectApplied(effect=_seeded_bless(spirit)))
+    emit(live, EffectApplied(effect=_seeded_bless(spirit)))
     live.concentration_chain["char:cleric"] = [(spirit, "effect:bless", "cast:bless:char:cleric")]
-    _leave_roster(live, spirit, "spell_ended")
+    leave_roster(live, spirit, "spell_ended")
     assert [e.entity_id for e in events(live, CombatantLeft)] == [spirit]
-    _drop_concentration(live, "char:cleric")
+    drop_concentration(live, "char:cleric")
     assert _drops(live) == [("effect:bless", "Bless", BLESS)]
     assert _ends(live) == [("concentration_drop", "Bless", BLESS)]
 
@@ -309,7 +309,7 @@ def test_a_rage_that_ends_as_its_barbarian_drops_is_named() -> None:
     assert _ends(live) == [("incapacitated", "Rage", RAGE)]
 
 
-def _wild_shaped() -> tuple[Any, _LiveCombat]:
+def _wild_shaped() -> tuple[Any, LiveCombat]:
     handle, live = start([druid()], seed=1, encounter=[foe(zone_id=cell_id(9, 9))])
     act(handle, "char:druid", intent_type="use_feature", feature_id="wild-shape", form_id="wolf")
     return handle, live
@@ -397,7 +397,7 @@ def test_a_spent_bardic_inspiration_die_is_named() -> None:
     assert _ends(live) == [("expended", "Inspired", inspiration)]
 
 
-def _mark_dead(live: _LiveCombat, entity_id: str) -> None:
+def _mark_dead(live: LiveCombat, entity_id: str) -> None:
     """``move_mark`` reads the slot's own ``is_alive`` flag, not ``dead_ids``."""
     for idx, c in enumerate(live.initiative):
         if c.entity_id == entity_id:
@@ -469,7 +469,7 @@ def test_the_new_fields_are_optional() -> None:
 
 def test_the_end_of_an_effect_the_engine_never_held_stays_unnamed() -> None:
     _, live = start([pc()], seed=1)
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id="effect:unknown", target_id=HERO, origin="cast:x:y", reason="dispelled"

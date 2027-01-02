@@ -10,8 +10,8 @@ from collections.abc import Collection
 from types import SimpleNamespace, UnionType
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
-from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import _purge_entity_state
+from dnd5e_engine.testing import LiveCombat
 
 _GONE = "gone"
 _ITS_EFFECT = (_GONE, "effect", "origin")
@@ -165,7 +165,7 @@ def collection_fields(state: type) -> set[str]:
 
 def wrongly_purged() -> dict[str, Any]:
     """What the collections hold, once a creature is purged, that they should not."""
-    live = _LiveCombat(
+    live = LiveCombat(
         handle_id="handle",
         session_id="session",
         initiative=[],

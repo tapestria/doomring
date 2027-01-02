@@ -35,9 +35,10 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import PlayerIntent, get_live, preview_area
 from dnd5e_engine.areas import area_activity
+from dnd5e_engine.combat.area_aiming import _area_plan
 from dnd5e_engine.events import AreaTargeted, AttackRolled, CastFailed, DamageApplied, SaveRolled
-from dnd5e_engine.orchestrator import _area_plan, _item_charges_spent
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import item_charges_spent
 from tests.c20_support import act, combatant, events, foe, pc, start
 from tests.c21_support import monster_turn
 
@@ -83,7 +84,7 @@ def test_a_wand_of_fireballs_casts_a_fireball_sphere_for_one_charge() -> None:
     )
     _use(handle, "wand-of-fireballs", target_id="mon:a")
     _fireball_lands_on_a_and_b(live, "wand-of-fireballs")
-    assert _item_charges_spent(live, _HERO, "wand-of-fireballs") == 1
+    assert item_charges_spent(live, _HERO, "wand-of-fireballs") == 1
 
 
 def test_an_upcast_wand_of_fireballs_still_places_its_sphere() -> None:
@@ -92,7 +93,7 @@ def test_an_upcast_wand_of_fireballs_still_places_its_sphere() -> None:
     )
     _use(handle, "wand-of-fireballs", target_id="mon:a", charges_to_spend=3)
     _fireball_lands_on_a_and_b(live, "wand-of-fireballs")
-    assert _item_charges_spent(live, _HERO, "wand-of-fireballs") == 3
+    assert item_charges_spent(live, _HERO, "wand-of-fireballs") == 3
 
 
 def _darts(live) -> Counter[str]:
@@ -116,7 +117,7 @@ def test_each_extra_charge_adds_a_dart() -> None:
     handle, live = start([pc()], seed=3, encounter=_three_foes())
     _use(handle, "wand-of-magic-missiles", target_id="mon:b", charges_to_spend=3)
     assert _darts(live) == Counter({"mon:b": 5})
-    assert _item_charges_spent(live, _HERO, "wand-of-magic-missiles") == 3
+    assert item_charges_spent(live, _HERO, "wand-of-magic-missiles") == 3
 
 
 def test_a_robe_star_casts_the_level_5_magic_missile() -> None:
@@ -148,7 +149,7 @@ def test_more_named_creatures_than_darts_is_refused_with_no_charge_spent() -> No
     _use(handle, "wand-of-magic-missiles", target_ids=["mon:a", "mon:b", "mon:c", "mon:d"])
     assert [e.reason for e in events(live, CastFailed)] == ["target_invalid"]
     assert events(live, DamageApplied) == []
-    assert _item_charges_spent(live, _HERO, "wand-of-magic-missiles") == 0
+    assert item_charges_spent(live, _HERO, "wand-of-magic-missiles") == 0
 
 
 def test_a_multi_activity_item_with_no_activity_chosen_never_places_an_area() -> None:

@@ -9,15 +9,15 @@ import pytest
 from dnd5e_engine import CombatHandle, IntentRejectedError
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import CastFailed, CheckRolled, DeathSaveRolled, Stabilized
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FRIEND, FOE = "char:hero", "char:friend", "mon:foe"
 
 
-def _start(*, seed: int = 1, cell: int = 1, **hero: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _start(*, seed: int = 1, cell: int = 1, **hero: Any) -> tuple[CombatHandle, LiveCombat]:
     """The hero acts first; their friend, ``cell`` cells away, is dying."""
     party = [
         pc(spells_known=["spare-the-dying"], equipment=["healers-kit"], **hero),
@@ -31,7 +31,7 @@ def _start(*, seed: int = 1, cell: int = 1, **hero: Any) -> tuple[CombatHandle, 
     )
 
 
-def _saves(live: _LiveCombat) -> DeathSaveState:
+def _saves(live: LiveCombat) -> DeathSaveState:
     return DeathSaveState.from_dict(combatant(live, FRIEND).death_saves)
 
 

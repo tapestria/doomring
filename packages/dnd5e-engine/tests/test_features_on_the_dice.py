@@ -20,8 +20,8 @@ from dnd5e_engine.events import (
     TempHpApplied,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -36,7 +36,7 @@ FIGHTER = {
 
 def _swings(
     seeds: range, weapon: str = "longsword", *, enemy: dict[str, Any] | None = None, **hero: Any
-) -> Iterator[tuple[AttackRolled, _LiveCombat]]:
+) -> Iterator[tuple[AttackRolled, LiveCombat]]:
     """The hero's first swing at a foe next to them, a combat per seed."""
     for seed in seeds:
         handle, live = start([pc(HERO, **hero)], seed=seed, encounter=[foe(**(enemy or {}))])
@@ -199,7 +199,7 @@ def test_nobody_has_advantage_against_an_elusive_rogue() -> None:
     assert modes(18, "paralyzed") == {"advantage"}
 
 
-def _hunt(level: int) -> tuple[Any, _LiveCombat]:
+def _hunt(level: int) -> tuple[Any, LiveCombat]:
     ranger = {
         "class_slug": "ranger",
         "character_level": level,

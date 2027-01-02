@@ -19,7 +19,7 @@ from typing import Any
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -30,13 +30,8 @@ from dnd5e_engine.events import (
     SaveRolled,
     SpellCast,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -107,7 +102,7 @@ def _start(
             grid_scene=grid or grid_scene(12, 12),
             rng_seed=seed,
         )
-        return start.handle, _get_live(start.handle)
+        return start.handle, registry[start.handle.handle_id]
 
     return run_async(_inner())
 

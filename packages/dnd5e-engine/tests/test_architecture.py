@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from dnd5e_engine.combat.live_state import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.architecture import purge
 from tests.architecture.guards import GUARDS, KNOWN_EXCEPTIONS, Found, Guard
 from tests.architecture.ratchet import differences, measure, record, recorded, report
@@ -182,7 +182,7 @@ def test_a_guard_lets_the_rest_be(guard: Guard, code: str) -> None:
 def test_every_collection_of_a_fight_is_declared() -> None:
     declared = {*purge.PER_CREATURE, *purge.NOT_PURGED}
     assert not set(purge.PER_CREATURE) & set(purge.NOT_PURGED)
-    assert purge.collection_fields(_LiveCombat) == declared, (
+    assert purge.collection_fields(LiveCombat) == declared, (
         "a collection of _LiveCombat goes in PER_CREATURE, and the purge clears it, "
         "or in NOT_PURGED with its reason (tests/architecture/purge.py)"
     )

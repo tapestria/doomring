@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
+from dnd5e_engine import resolve_legendary_resistance
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     AttackRolled,
     CheckRolled,
@@ -22,12 +24,7 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _emit,
-    _LiveCombat,
-    _update_combatant,
-    resolve_legendary_resistance,
-)
+from dnd5e_engine.testing import LiveCombat, emit
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.c20_support import act, events, foe, hold_person, monster_turn, pc, start, wizard
 
@@ -58,13 +55,13 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _record(live: _LiveCombat) -> _Recorder:
+def _record(live: LiveCombat) -> _Recorder:
     live.rng = _Recorder(3)
     return live.rng
 
 
-def _hold(live: _LiveCombat, entity_id: str, condition: Any) -> None:
-    _emit(live, ConditionApplied(target_id=entity_id, condition=condition))
+def _hold(live: LiveCombat, entity_id: str, condition: Any) -> None:
+    emit(live, ConditionApplied(target_id=entity_id, condition=condition))
 
 
 @pytest.mark.parametrize(
@@ -221,14 +218,14 @@ def test_a_concentration_check_reports_its_die() -> None:
     _update_combatant(live, FOE, wisdom=1)
     hold_person(handle, FOE)
     rng = _record(live)
-    _emit(live, DamageApplied(target_id=WIZ, amount=4, damage_type="fire", is_overkill=False))
+    emit(live, DamageApplied(target_id=WIZ, amount=4, damage_type="fire", is_overkill=False))
     [check] = events(live, ConcentrationCheck)
     assert check.dice == rng.d20s == [check.natural]
 
 
 def test_a_death_save_reports_its_die() -> None:
     handle, live = start([pc(), pc("char:ally", initiative=10)], seed=1)
-    _emit(live, DamageApplied(target_id=HERO, amount=30, damage_type="fire", is_overkill=False))
+    emit(live, DamageApplied(target_id=HERO, amount=30, damage_type="fire", is_overkill=False))
     rng = _record(live)
     act(handle, HERO, intent_type="pass")
     act(handle, "char:ally", intent_type="pass")

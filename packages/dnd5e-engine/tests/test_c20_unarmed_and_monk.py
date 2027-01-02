@@ -11,8 +11,8 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine import PlayerIntent
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _classify_attack_funding, _unarmed_option_dc
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import classify_attack_funding, unarmed_option_dc
 from dnd5e_engine.types.combat import Combatant
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -133,7 +133,7 @@ def test_martial_arts_lets_grapple_and_shove_use_dex() -> None:
     )
     fighter = monk.model_copy(update={"class_slug": "fighter"})
     armored = monk.model_copy(update={"worn_armor": "light"})
-    assert [_unarmed_option_dc(c) for c in (monk, fighter, armored)] == [13, 10, 10]
+    assert [unarmed_option_dc(c) for c in (monk, fighter, armored)] == [13, 10, 10]
 
 
 def test_worn_armor_comes_from_equipment() -> None:
@@ -423,4 +423,4 @@ def test_attack_funding_priority(
         use_bonus_action=use_bonus_action,
     )
     weapon = BundledAssetLoader().get_weapon(weapon_id)
-    assert _classify_attack_funding(monk, intent, weapon) == funding
+    assert classify_attack_funding(monk, intent, weapon) == funding

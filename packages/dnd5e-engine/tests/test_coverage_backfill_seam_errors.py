@@ -14,15 +14,14 @@ import asyncio
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.orchestrator import (
+from dnd5e_engine import (
     CombatHandle,
-    CombatSeamError,
-    UnknownHandleError,
+    PlayerIntent,
     advance_monster_turn,
     get_live,
     submit_player_intent,
 )
+from dnd5e_engine.orchestrator import CombatSeamError, UnknownHandleError
 
 
 def test_unknown_handle_is_a_combat_seam_error() -> None:

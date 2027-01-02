@@ -21,9 +21,9 @@ from dnd5e_engine.events import (
     DamageApplied,
     MoveFailed,
 )
-from dnd5e_engine.orchestrator import _emit, _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, emit
 from tests.c21_support import (
     act,
     anchor_effect,
@@ -71,7 +71,7 @@ def _frightened_by(
     )
 
 
-def _cast_fear() -> tuple[CombatHandle, _LiveCombat]:
+def _cast_fear() -> tuple[CombatHandle, LiveCombat]:
     """The wizard's Fear catches ``mon:foe`` in its 30-foot Cone."""
     handle, live = start([_fear_wizard()], seed=1, encounter=[_craven()])
     act(handle, WIZARD, intent_type="cast_spell", spell_id="fear", target_id="mon:foe")
@@ -81,8 +81,8 @@ def _cast_fear() -> tuple[CombatHandle, _LiveCombat]:
     return handle, live
 
 
-def _kill(live: _LiveCombat, entity_id: str, amount: int) -> None:
-    _emit(
+def _kill(live: LiveCombat, entity_id: str, amount: int) -> None:
+    emit(
         live,
         DamageApplied(
             target_id=entity_id, amount=amount, damage_type="piercing", is_overkill=False
@@ -220,7 +220,7 @@ def test_a_condition_with_no_known_creature_is_absent() -> None:
     carries, adds nothing here; the conditions themselves are there."""
     unsourced = _frightened_by("x").model_copy(update={"origin": None})
     handle, live = start([pc()], seed=1, active_effects=[unsourced])
-    _emit(live, ConditionApplied(target_id="char:hero", condition="prone"))
+    emit(live, ConditionApplied(target_id="char:hero", condition="prone"))
     view = get_live(handle)
     assert view.active_conditions["char:hero"] == {"frightened", "prone"}
     assert view.condition_sources_by_entity == {}

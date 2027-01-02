@@ -13,9 +13,10 @@ from typing import Any
 
 import pytest
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.activities.passive_stats import CombatantSenses
-from dnd5e_engine.orchestrator import _get_live, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, grid_scene, run_async
 
 
@@ -51,7 +52,7 @@ def _seated(foe: EncounterMemberSpec):
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_inner())
     return next(c for c in live.initiative if c.entity_id == foe.entity_id)

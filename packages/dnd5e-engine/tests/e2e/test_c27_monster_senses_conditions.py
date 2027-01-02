@@ -21,7 +21,14 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
+from dnd5e_engine import (
+    ActiveEffect,
+    IntentRejectedError,
+    PlayerIntent,
+    advance_monster_turn,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -32,14 +39,8 @@ from dnd5e_engine.events import (
     MoveFailed,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -102,7 +103,7 @@ def _start(
             rng_seed=seed,
             active_effects=list(effects),
         )
-        return start.handle, _get_live(start.handle)
+        return start.handle, registry[start.handle.handle_id]
 
     return run_async(_inner())
 

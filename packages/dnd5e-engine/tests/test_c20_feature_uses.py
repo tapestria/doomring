@@ -12,16 +12,12 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_roll_data
+from dnd5e_engine.combat.roster import _condition_names, _feature_use_cap
 from dnd5e_engine.events import CastFailed, ConditionApplied, HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _condition_names,
-    _emit,
-    _feature_activity_cost,
-    _feature_use_cap,
-)
 from dnd5e_engine.rules.uses import UsesRollData
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import emit, feature_activity_cost
 from dnd5e_engine.types.combat import Combatant
 from tests.c20_support import act, combatant, events, pc, start
 
@@ -121,7 +117,7 @@ def test_activity_costs_follow_their_own_pool_consumption(
     doc = LOADER.get_feature(feature)
     assert doc is not None
     activity = next(a for a in doc.activities if a.id == activity_id)
-    assert _feature_activity_cost(doc.activities, activity, scaling_value=scaling_value) == cost
+    assert feature_activity_cost(doc.activities, activity, scaling_value=scaling_value) == cost
 
 
 @pytest.mark.parametrize(("spent", "refused"), [(5, False), (6, True)])
@@ -140,7 +136,7 @@ def test_remove_poison_costs_five_points_of_the_pool(spent: int, refused: bool) 
         ],
         seed=1,
     )
-    _emit(live, ConditionApplied(target_id="char:ally", condition="poisoned"))
+    emit(live, ConditionApplied(target_id="char:ally", condition="poisoned"))
     act(
         handle,
         "char:paladin",

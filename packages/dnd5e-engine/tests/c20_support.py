@@ -5,16 +5,16 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from dnd5e_engine import CombatHandle, PlayerIntent
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _LiveCombat,
+from dnd5e_engine import (
+    CombatHandle,
+    PlayerIntent,
     advance_monster_turn,
     start_combat,
     submit_player_intent,
 )
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -67,7 +67,7 @@ def start(
     seed: int,
     encounter: list[EncounterMemberSpec] | None = None,
     **kwargs: Any,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """Start a combat on a 10x10 grid; ``kwargs`` pass through (``active_effects=``)."""
     result = asyncio.run(
         start_combat(
@@ -79,7 +79,7 @@ def start(
             **kwargs,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def act(handle: CombatHandle, actor_id: str, **intent: Any) -> None:
@@ -104,9 +104,9 @@ def monster_turn(handle: CombatHandle, *, target_id: str | None = None) -> None:
     asyncio.run(advance_monster_turn(handle, target_id=target_id))
 
 
-def combatant(live: _LiveCombat, entity_id: str = "char:hero") -> Combatant:
+def combatant(live: LiveCombat, entity_id: str = "char:hero") -> Combatant:
     return next(c for c in live.initiative if c.entity_id == entity_id)
 
 
-def events[T](live: _LiveCombat, kind: type[T]) -> list[T]:
+def events[T](live: LiveCombat, kind: type[T]) -> list[T]:
     return [e for e in live.event_log if isinstance(e, kind)]

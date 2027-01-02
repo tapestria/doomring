@@ -24,8 +24,8 @@ from dnd5e_engine import CombatHandle, get_live
 from dnd5e_engine.activities.conjuration import TRANSFORM_FORM_FLAG, TransformSource
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _apply_transform, _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, apply_transform
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -53,7 +53,7 @@ def _form(slug: str) -> Monster:
 
 
 def _shape(
-    live: _LiveCombat,
+    live: LiveCombat,
     entity_id: str,
     slug: str,
     *,
@@ -66,7 +66,7 @@ def _shape(
     flags: dict[str, Any] = {TRANSFORM_FORM_FLAG: slug}
     if source == "polymorph":
         flags["concentration"] = True
-    _apply_transform(
+    apply_transform(
         live,
         entity_id,
         form,

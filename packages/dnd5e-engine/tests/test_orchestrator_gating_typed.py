@@ -36,19 +36,15 @@ from dnd5e_srd_data.schema.spell import (
     SpellSchool,
 )
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells
 
 
@@ -170,7 +166,7 @@ def test_melee_attack_in_reach_is_not_gated():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -197,7 +193,7 @@ def test_melee_attack_out_of_reach_is_gated():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -224,7 +220,7 @@ def test_ranged_attack_in_normal_range_not_gated():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -251,7 +247,7 @@ def test_attack_unknown_weapon_falls_through_gate():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Should not raise even though target is far and weapon is unknown.
         await submit_player_intent(
             start.handle,
@@ -283,7 +279,7 @@ def test_spell_slot_decrements_on_cast():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -312,7 +308,7 @@ def test_spell_no_slot_emits_cast_failed():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -344,7 +340,7 @@ def test_cantrip_with_slot_request_is_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -388,7 +384,7 @@ def test_bonus_action_spell_keeps_turn_live():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -425,7 +421,7 @@ def test_action_spell_ends_turn():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -457,7 +453,7 @@ def test_spell_out_of_range_emits_cast_failed():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

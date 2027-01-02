@@ -16,6 +16,7 @@ import asyncio
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
+from dnd5e_engine import IntentRejectedError, advance_monster_turn, start_combat
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -24,14 +25,9 @@ from dnd5e_engine.events import (
     SaveRolled,
     SpellCast,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start, wizard
 
@@ -263,7 +259,7 @@ def test_a_lich_with_no_enemy_in_reach_takes_no_legendary_action() -> None:
             grid_scene=GridScene(width=30, height=10),
             rng_seed=1,
         )
-        return started.handle, _get_live(started.handle)
+        return started.handle, registry[started.handle.handle_id]
 
     handle, live = asyncio.run(_run())
     act(handle, "char:hero", intent_type="pass")
@@ -285,7 +281,7 @@ def test_a_dragon_whose_breaths_reach_no_one_closes_in() -> None:
             grid_scene=GridScene(width=30, height=10),
             rng_seed=1,
         )
-        return started.handle, _get_live(started.handle)
+        return started.handle, registry[started.handle.handle_id]
 
     handle, live = asyncio.run(_run())
     asyncio.run(advance_monster_turn(handle))
@@ -339,11 +335,8 @@ def test_a_multiattacks_area_part_is_aimed_from_where_its_walk_ends() -> None:
 def test_a_monster_spell_is_aimed_within_its_own_range() -> None:
     # A Sphere spell whose activity reads 150 ft but whose own range is Self:
     # the choice and the cast both read the spell's range, so neither aims it.
-    from dnd5e_engine.orchestrator import (
-        _monster_aim,
-        _monster_area,
-        _range_ft,
-    )
+    from dnd5e_engine.combat.monster_planning import _monster_aim, _monster_area
+    from dnd5e_engine.combat.targeting import _range_ft
 
     fireball = BundledAssetLoader().get_spell("fireball")
     assert fireball is not None

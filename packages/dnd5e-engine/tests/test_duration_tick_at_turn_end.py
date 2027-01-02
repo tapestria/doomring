@@ -21,13 +21,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectDuration,
@@ -88,7 +84,7 @@ def test_rounds_decrement_at_player_turn_end():
             rng_seed=1,
             active_effects=(bless,),
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Pre-tick: 3 rounds.
         assert live.active_effects["char:hero"][0].duration.rounds == 3
         # Hero passes their turn.
@@ -130,7 +126,7 @@ def test_rounds_zero_expires_effect():
             actor_id="char:hero",
             intent=PlayerIntent(intent_type="pass"),
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
     # Effect was removed.
@@ -170,7 +166,7 @@ def test_caster_keyed_tick_for_multi_target_effect():
             rng_seed=1,
             active_effects=(bless1, bless2),
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Hero's turn ends: BOTH Blesses (same caster) decrement once.
         await submit_player_intent(
             start.handle,
@@ -208,7 +204,7 @@ def test_no_tick_when_non_caster_turn_ends():
             rng_seed=1,
             active_effects=(eff,),
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Hero is not the caster — when their turn ends, the effect shouldn't tick.
         await submit_player_intent(
             start.handle,
@@ -245,7 +241,7 @@ def test_permanent_effect_no_rounds_does_not_tick():
             actor_id="char:hero",
             intent=PlayerIntent(intent_type="pass"),
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
     assert live.active_effects.get("char:hero")

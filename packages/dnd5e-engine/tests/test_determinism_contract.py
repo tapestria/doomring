@@ -27,13 +27,13 @@ from dnd5e_engine import (
     __version__,
     advance_monster_turn,
     cell_id,
+    drain_pending_events,
     end_combat,
     resolve_check,
     roll_dice_str,
     start_combat,
     submit_player_intent,
 )
-from dnd5e_engine.orchestrator import drain_pending_events
 
 
 def _stealth_spec(seed: int) -> CheckSpec:

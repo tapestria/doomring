@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from dnd5e_engine import PlayerIntent
 from dnd5e_engine.events import (
     AttackFailed,
     CastFailed,
@@ -17,7 +18,6 @@ from dnd5e_engine.events import (
     EffectExpired,
     EffectExpiryReason,
 )
-from dnd5e_engine.orchestrator import PlayerIntent
 
 
 def test_cast_failed_reason_gained_the_c21_members() -> None:

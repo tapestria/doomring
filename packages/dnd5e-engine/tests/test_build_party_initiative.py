@@ -13,10 +13,11 @@ import random
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.build_party import build_party_member
 from dnd5e_engine.build_spec import CombatInstance, make_build_spec
-from dnd5e_engine.orchestrator import _get_live, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, grid_scene, run_async
 
 _LOADER = BundledAssetLoader()
@@ -69,7 +70,7 @@ def _initiative(member: PartyMemberSpec, seed: int) -> int:
             grid_scene=grid_scene(),
             rng_seed=seed,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_start())
     return next(c.initiative for c in live.initiative if c.entity_id == "char:nyx")

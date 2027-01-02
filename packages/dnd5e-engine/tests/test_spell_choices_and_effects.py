@@ -10,6 +10,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import ActiveEffect, cast_options, later_activities, unread_changes
+from dnd5e_engine.combat.roster import _effective_speed
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -19,8 +20,8 @@ from dnd5e_engine.events import (
     SpellCast,
     TurnEnded,
 )
-from dnd5e_engine.orchestrator import _effective_speed, _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -46,7 +47,7 @@ def _cast(
     hero: Any = None,
     foes: Any = None,
     **intent: Any,
-) -> tuple[Any, _LiveCombat]:
+) -> tuple[Any, LiveCombat]:
     handle, live = start([pc(**_caster(spell, **(hero or {})))], seed=seed, encounter=foes)
     act(handle, HERO, intent_type="cast_spell", spell_id=spell, target_id=target, **intent)
     return handle, live
@@ -60,7 +61,7 @@ def _smite(
     foes: Any = None,
     hero: Any = None,
     **cast: Any,
-) -> tuple[Any, _LiveCombat]:
+) -> tuple[Any, LiveCombat]:
     """A cast right after a hit with ``weapon``, a Critical Hit or not."""
     for seed in range(1, 200):
         fields = _caster(spell, weapon_proficiencies=["simple", "martial"], strength=18)
@@ -79,7 +80,7 @@ def _option(spell: str, name: str) -> str:
     return next(o.id for o in cast_options(doc) if o.name == name)
 
 
-def _landed(live: _LiveCombat) -> list[str]:
+def _landed(live: LiveCombat) -> list[str]:
     return [e.effect.name for e in events(live, EffectApplied)]
 
 
@@ -266,7 +267,7 @@ def test_more_targets_than_rays_is_refused() -> None:
 # ── what an effect changes ───────────────────────────────────────────────────
 
 
-def _foe_attacks(live: _LiveCombat, handle: Any) -> list[AttackRolled]:
+def _foe_attacks(live: LiveCombat, handle: Any) -> list[AttackRolled]:
     if live.initiative[live.current_turn_index].entity_id == HERO:
         act(handle, HERO, intent_type="pass")
     monster_turn(handle)
@@ -375,11 +376,11 @@ def test_an_effect_names_the_changes_nothing_reads(
 # ── casts that take no slot ──────────────────────────────────────────────────
 
 
-def _slotless(**fields: Any) -> tuple[Any, _LiveCombat]:
+def _slotless(**fields: Any) -> tuple[Any, LiveCombat]:
     return start([pc(**_caster("hunters-mark", spell_slots={}, **fields))], seed=1)
 
 
-def _casts_until_refused(handle: Any, live: _LiveCombat, limit: int = 5) -> int:
+def _casts_until_refused(handle: Any, live: LiveCombat, limit: int = 5) -> int:
     for made in range(limit):
         while live.initiative[live.current_turn_index].entity_id != HERO:
             monster_turn(handle)

@@ -16,9 +16,9 @@ from dnd5e_srd_data.schema.item import Weapon, WeaponProperty
 from dnd5e_engine import CombatHandle, adjudicate
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import configure_lib_loader
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import Adjudication, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.c20_support import act, events, foe, pc, start
 
@@ -68,7 +68,7 @@ def _strike(handle: CombatHandle, weapon: str = "dagger", target: str = FOE, **r
     act(handle, ROGUE, intent_type="attack", weapon_id=weapon, target_id=target, **rest)
 
 
-def _swings(live: _LiveCombat) -> list[tuple[str, str, bool]]:
+def _swings(live: LiveCombat) -> list[tuple[str, str, bool]]:
     """Each of the rogue's attacks that hit: its target, the mode of its roll, and whether
     Sneak Attack is in its damage."""
     swings: list[tuple[str, str, bool]] = []

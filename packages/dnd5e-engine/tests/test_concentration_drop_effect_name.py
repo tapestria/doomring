@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.events import ConcentrationDropped
-from dnd5e_engine.orchestrator import _drop_concentration, _get_live, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import drop_concentration, registry
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration
 from tests.e2e.harness import adjacent_cells, grid_scene
 
@@ -73,13 +74,13 @@ def test_concentration_dropped_effect_name_is_the_effect_id() -> None:
             active_effects=(bane,),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     # Sanity: the effect is live in active_effects (the branch that previously
     # produced eff.name) AND tracked on the chain.
     assert any(e.id == "effect:bane" for e in live.active_effects.get(_TARGET, []))
 
     before = len(live.event_log)
-    _drop_concentration(live, _CASTER)
+    drop_concentration(live, _CASTER)
     emitted = [ev for ev in live.event_log[before:] if isinstance(ev, ConcentrationDropped)]
 
     assert len(emitted) == 1

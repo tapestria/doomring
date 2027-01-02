@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
+from dnd5e_engine import IntentRejectedError
 from dnd5e_engine.events import CastFailed, DashTaken, IntentSubmitted, TempHpApplied
-from dnd5e_engine.orchestrator import IntentRejectedError
 from tests.c20_support import act, combatant, events, pc, start
 
 MONK_2: dict[str, Any] = {"class_slug": "monk", "character_level": 2}

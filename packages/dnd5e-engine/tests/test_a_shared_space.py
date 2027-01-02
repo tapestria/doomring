@@ -8,14 +8,14 @@ from __future__ import annotations
 import pytest
 
 from dnd5e_engine.events import ConditionApplied
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
 
 
-def _fallen(live: _LiveCombat) -> list[tuple[str, str | None]]:
+def _fallen(live: LiveCombat) -> list[tuple[str, str | None]]:
     return [
         (e.target_id, e.in_the_space_of)
         for e in events(live, ConditionApplied)
@@ -23,7 +23,7 @@ def _fallen(live: _LiveCombat) -> list[tuple[str, str | None]]:
     ]
 
 
-def _beside(species: str, monster: str) -> _LiveCombat:
+def _beside(species: str, monster: str) -> LiveCombat:
     """A hero and a monster on one cell, after the hero's turn and the monster's."""
     beast = foe(monster_template_slug=monster, zone_id=cell_id(0, 0), damage_dice="1d1")
     hero = pc(species_slug=species, hp_current=300, hp_max=300)

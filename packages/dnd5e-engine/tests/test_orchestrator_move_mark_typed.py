@@ -19,21 +19,16 @@ import pytest
 from dnd5e_srd_data import MemoryAssetLoader
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import CastFailed, EffectApplied, EffectExpired
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _MOVE_MARK_EFFECT_ID,
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import MOVE_MARK_EFFECT_ID, registry
 
 _RANGER = "char:rrrrrrrrrrrr"
 _OLD_TARGET = "mon:aaaaaaaaaaaa"
@@ -109,12 +104,12 @@ def test_move_mark_range_gate_uses_typed_spell_range() -> None:
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
 
         # Establish a live Hunter's-Mark concentration chain from the ranger
         # onto the old target, then kill the old target so the retarget is
         # legal. The new target sits 120 ft away, out of 90-ft range.
-        live.concentration_chain[_RANGER] = [(_OLD_TARGET, _MOVE_MARK_EFFECT_ID, _HM_ORIGIN)]
+        live.concentration_chain[_RANGER] = [(_OLD_TARGET, MOVE_MARK_EFFECT_ID, _HM_ORIGIN)]
         for idx, c in enumerate(live.initiative):
             if c.entity_id == _OLD_TARGET:
                 live.initiative[idx] = c.model_copy(update={"hp_current": 0, "is_alive": False})

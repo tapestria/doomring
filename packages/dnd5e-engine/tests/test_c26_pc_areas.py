@@ -279,7 +279,7 @@ def test_a_wall_template_affects_only_its_named_target(caplog: pytest.LogCapture
     handle, live = start(
         [caster], seed=1, encounter=[_goblin("mon:a", 4, 0), _goblin("mon:b", 4, 1)]
     )
-    with caplog.at_level(logging.WARNING, logger="dnd5e_engine.orchestrator"):
+    with caplog.at_level(logging.WARNING, logger="dnd5e_engine"):
         act(
             handle,
             "char:wiz",

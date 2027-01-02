@@ -34,7 +34,17 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
-from dnd5e_engine import ActiveEffect, CombatHandle, KnockOutRecord, end_combat, get_live
+from dnd5e_engine import (
+    ActiveEffect,
+    CombatHandle,
+    IntentRejectedError,
+    KnockOutRecord,
+    advance_monster_turn,
+    end_combat,
+    get_live,
+)
+from dnd5e_engine.combat.monster_planning import _select_monster_targets
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import (
     AttackRolled,
     CombatantLeft,
@@ -50,16 +60,8 @@ from dnd5e_engine.events import (
     SaveRolled,
     Unconscious,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _current_actor,
-    _emit,
-    _LiveCombat,
-    _select_monster_targets,
-    advance_monster_turn,
-)
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, emit, rng_factory
 from tests.c21_support import (
     act,
     anchor_effect,
@@ -103,7 +105,7 @@ def _refused(handle: CombatHandle, actor_id: str, **intent: Any) -> str:
     return excinfo.value.reason
 
 
-def _assert_knocked_out(live: _LiveCombat, target_id: str, attacker_id: str) -> None:
+def _assert_knocked_out(live: LiveCombat, target_id: str, attacker_id: str) -> None:
     log = live.event_log
     [ko_at] = [i for i, e in enumerate(log) if isinstance(e, KnockedOut)]
     damage, knocked, condition = log[ko_at - 1], log[ko_at], log[ko_at + 1]
@@ -751,7 +753,7 @@ _SLEEP = ActiveEffect(
 )
 
 
-def _asleep_and_knocked_out() -> tuple[CombatHandle, _LiveCombat]:
+def _asleep_and_knocked_out() -> tuple[CombatHandle, LiveCombat]:
     """The foe is Unconscious from a spell effect when the hero's pulled blow
     knocks it out."""
     with rng_factory(_D20Shows10):
@@ -774,7 +776,7 @@ def _asleep_and_knocked_out() -> tuple[CombatHandle, _LiveCombat]:
     return handle, live
 
 
-def _unconscious(live: _LiveCombat) -> bool:
+def _unconscious(live: LiveCombat) -> bool:
     held = {c.condition for c in combatant(live, "mon:foe").conditions}
     return "unconscious" in held and "unconscious" in live.active_conditions["mon:foe"]
 
@@ -785,13 +787,13 @@ def test_the_effect_ending_does_not_wake_a_knocked_out_creature() -> None:
     administer first aid to it." The other effect's Unconscious ending is
     neither, so the knock-out and its Unconscious last until it is healed."""
     handle, live = _asleep_and_knocked_out()
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id=_SLEEP.id, target_id="mon:foe", origin=_SLEEP.origin, reason="duration"
         ),
     )
-    _emit(live, ConditionRemoved(target_id="mon:foe", condition="unconscious"))
+    emit(live, ConditionRemoved(target_id="mon:foe", condition="unconscious"))
     assert _unconscious(live)
     assert get_live(handle).knocked_out_ids == {"mon:foe"}
     act(
@@ -829,7 +831,7 @@ def test_healing_ends_the_knock_out_but_not_another_effects_unconscious() -> Non
     assert not [e for e in after if isinstance(e, ConditionRemoved)]
     assert _unconscious(live)
     assert live.knocked_out_ids == set()
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id=_SLEEP.id, target_id="mon:foe", origin=_SLEEP.origin, reason="duration"
@@ -848,8 +850,8 @@ def _sleep_on(target_id: str) -> ActiveEffect:
     return _SLEEP.model_copy(update={"target_id": target_id})
 
 
-def _expire_sleep(live: _LiveCombat, target_id: str) -> None:
-    _emit(
+def _expire_sleep(live: LiveCombat, target_id: str) -> None:
+    emit(
         live,
         EffectExpired(
             effect_id=_SLEEP.id, target_id=target_id, origin=_SLEEP.origin, reason="duration"
@@ -857,7 +859,7 @@ def _expire_sleep(live: _LiveCombat, target_id: str) -> None:
     )
 
 
-def _held(live: _LiveCombat, entity_id: str) -> set[str]:
+def _held(live: LiveCombat, entity_id: str) -> set[str]:
     return {c.condition for c in combatant(live, entity_id).conditions}
 
 

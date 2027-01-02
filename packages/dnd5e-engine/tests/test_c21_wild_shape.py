@@ -36,9 +36,9 @@ from dnd5e_engine.events import (
     EffectExpired,
 )
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _apply_transform, _emit, _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec
+from dnd5e_engine.testing import LiveCombat, apply_transform, emit
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import act, combatant, druid, events, foe, monster_turn, start, wizard
 
@@ -88,12 +88,12 @@ def _wild_shape(handle: CombatHandle, form_id: str | None = None) -> None:
     act(handle, DRUID, intent_type="use_feature", feature_id="wild-shape", form_id=form_id)
 
 
-def _uses_spent(live: _LiveCombat) -> int:
+def _uses_spent(live: LiveCombat) -> int:
     counter = live.custom_counters_by_entity.get(DRUID, {}).get("feature_use:wild-shape", {})
     return counter.get("spent", 0)
 
 
-def _wild_shape_ends(live: _LiveCombat) -> list[str]:
+def _wild_shape_ends(live: LiveCombat) -> list[str]:
     return [e.reason for e in events(live, EffectExpired) if e.effect_id == WILD_SHAPE]
 
 
@@ -309,7 +309,7 @@ def test_unconscious_ends_wild_shape() -> None:
     Incapacitated condition."""
     handle, live = start([druid()], seed=1)
     _wild_shape(handle, "giant-badger")
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=DRUID, amount=46, damage_type="bludgeoning", is_overkill=False),
     )
@@ -344,7 +344,7 @@ def test_an_instant_kill_ends_wild_shape() -> None:
     outright (Massive Damage)."""
     handle, live = start([druid()], seed=1)
     _wild_shape(handle, "giant-badger")
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=DRUID, amount=86, damage_type="bludgeoning", is_overkill=True),
     )
@@ -373,7 +373,7 @@ def test_a_polymorphed_druid_cannot_wild_shape() -> None:
     and the Polymorph stays."""
     handle, live = start([druid()], seed=1)
     wolf = _form("wolf")
-    _apply_transform(
+    apply_transform(
         live,
         DRUID,
         wolf,

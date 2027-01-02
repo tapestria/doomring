@@ -18,9 +18,8 @@ from dnd5e_srd_data import BundledAssetLoader
 from dnd5e_engine import CombatHandle
 from dnd5e_engine.events import AttackRolled, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 HERO = "char:hero"
@@ -40,7 +39,7 @@ class _AlwaysHits(random.Random):
         return 19 if (a, b) == (1, 20) else 1
 
 
-def _fight(slug: str, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _fight(slug: str, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     """A sturdy hero at 0,0 whose turn it is, with ``slug`` five feet away."""
     hero = pc(hp_current=500, hp_max=500)
     with rng_factory(_AlwaysHits):

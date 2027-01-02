@@ -19,15 +19,11 @@ import asyncio
 import random
 from typing import Any
 
-from dnd5e_engine import DeathRecord, PlayerIntent, end_combat, get_live
+from dnd5e_engine import DeathRecord, PlayerIntent, advance_monster_turn, end_combat, get_live
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import AttackRolled, Death, DeathSaveRolled
-from dnd5e_engine.orchestrator import (
-    _current_actor,
-    _hellish_rebuke_target_invalid,
-    advance_monster_turn,
-)
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import hellish_rebuke_target_invalid, rng_factory
 from tests.c21_support import act, cleric, combatant, events, foe, monster_turn, pc, start
 
 
@@ -159,8 +155,8 @@ def test_hellish_rebuke_answers_the_opportunity_attacker_that_damaged_it() -> No
             intent_type="cast_spell", spell_id="hellish-rebuke", target_id=target_id
         )
 
-    assert not _hellish_rebuke_target_invalid(hero, rebuke("mon:foe"))
-    assert _hellish_rebuke_target_invalid(hero, rebuke("mon:bystander"))
+    assert not hellish_rebuke_target_invalid(hero, rebuke("mon:foe"))
+    assert hellish_rebuke_target_invalid(hero, rebuke("mon:bystander"))
 
 
 def test_a_legendary_action_kill_names_the_legendary_creature() -> None:

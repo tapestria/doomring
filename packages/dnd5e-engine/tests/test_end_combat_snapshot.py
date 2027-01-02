@@ -90,7 +90,7 @@ def test_end_combat_returns_surviving_effects(monkeypatch):
     """Start combat with Bless (rounds=5), end_combat immediately:
     final_active_effects contains the seeded effect."""
     import dnd5e_engine.rules.dice as dice_mod
-    from dnd5e_engine.orchestrator import end_combat, start_combat
+    from dnd5e_engine import end_combat, start_combat
     from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration
 
     monkeypatch.setattr(dice_mod.random, "randint", lambda a, b: 10)

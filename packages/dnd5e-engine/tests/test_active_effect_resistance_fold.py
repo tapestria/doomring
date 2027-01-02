@@ -12,7 +12,7 @@ directly; the full raged-damage-halving path is covered end to end by
 
 from __future__ import annotations
 
-from dnd5e_engine.orchestrator import _fold_active_effect_changes
+from dnd5e_engine.combat.effect_projection import _fold_active_effect_changes
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 
 

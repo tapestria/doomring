@@ -31,9 +31,9 @@ from dnd5e_srd_data.schema.common import (
 )
 from dnd5e_srd_data.schema.item import ItemUses
 
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import AttackRolled, CastFailed, HealingApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _current_actor
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 SRD = BundledAssetLoader()

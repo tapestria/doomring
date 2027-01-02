@@ -11,16 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
+from dnd5e_engine.combat.roster import _effective_speed
 from dnd5e_engine.events import ActorMoved, MoveFailed
-from dnd5e_engine.orchestrator import (
-    _effective_speed,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, ActiveEffectDuration
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
@@ -107,20 +102,20 @@ def _move(handle: Any, col: int) -> None:
 
 def test_walk_speed_bonus_raises_the_turn_movement_budget() -> None:
     start = _start("walk-bonus-budget", [_speed_bonus(10)])
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert _hero_combatant(live).movement_remaining == 40
 
 
 def test_walk_speed_bonus_lets_a_move_cover_the_extra_distance() -> None:
     plain = _start("walk-bonus-plain", [])
     _move(plain.handle, 8)  # 40 ft: past a 30 ft Speed
-    plain_live = _get_live(plain.handle)
+    plain_live = registry[plain.handle.handle_id]
     assert events_of(plain_live, MoveFailed)[-1].reason == "insufficient_movement"
     assert plain_live.actor_zone[_HERO] == cell(0, 0)
 
     boosted = _start("walk-bonus-move", [_speed_bonus(10)])
     _move(boosted.handle, 8)
-    live = _get_live(boosted.handle)
+    live = registry[boosted.handle.handle_id]
     assert not events_of(live, MoveFailed)
     assert events_of(live, ActorMoved)
     assert live.actor_zone[_HERO] == cell(8, 0)
@@ -129,7 +124,7 @@ def test_walk_speed_bonus_lets_a_move_cover_the_extra_distance() -> None:
 
 def test_speed_zero_condition_overrides_the_walk_speed_bonus() -> None:
     start = _start("walk-bonus-grappled", [_speed_bonus(10), _status("grappled")])
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert _hero_combatant(live).movement_remaining == 0
 
 
@@ -137,7 +132,7 @@ def test_exhaustion_and_slow_apply_after_the_walk_speed_bonus() -> None:
     # SRD 5.2 Exhaustion: Speed is reduced by 5 feet times the level; SRD 5.2
     # §Weapon Mastery, Slow: a flat 10 ft more.
     start = _start("walk-bonus-exhaustion", [_speed_bonus(10)])
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     hero = _hero_combatant(live).model_copy(
         update={
             "conditions": [
@@ -160,7 +155,7 @@ def test_walk_speed_bonus_lapses_when_the_effect_expires() -> None:
         "walk-bonus-expiry",
         [_speed_bonus(10, duration=ActiveEffectDuration(turns=1))],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert _hero_combatant(live).movement_remaining == 40
     run_async(
         submit_player_intent(start.handle, actor_id=_HERO, intent=PlayerIntent(intent_type="pass"))
@@ -175,4 +170,4 @@ def test_only_additive_walk_speed_changes_are_read() -> None:
     # flat walking-speed meaning and leaves Speed unchanged.
     for effect in (_speed_bonus(30, mode="upgrade"), _speed_bonus("1d4")):
         start = _start(f"walk-bonus-ignored-{effect.changes[0].mode}", [effect])
-        assert _hero_combatant(_get_live(start.handle)).movement_remaining == 30
+        assert _hero_combatant(registry[start.handle.handle_id]).movement_remaining == 30

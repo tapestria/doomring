@@ -6,9 +6,10 @@ import asyncio
 
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
-from dnd5e_engine.orchestrator import _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 
 
 def _start(slug: str | None):
@@ -40,7 +41,7 @@ def _start(slug: str | None):
             grid_scene=GridScene(width=5, height=5),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     return asyncio.run(_run())
 

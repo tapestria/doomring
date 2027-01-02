@@ -11,8 +11,8 @@ end by ``tests/e2e/test_c02_small_mechanics.py::test_c02_s03_...``.
 
 from __future__ import annotations
 
-from dnd5e_engine.orchestrator import _build_pc_combatants
 from dnd5e_engine.specs import PartyMemberSpec
+from dnd5e_engine.testing import build_pc_combatants
 
 
 def _pc(**overrides) -> PartyMemberSpec:
@@ -34,7 +34,7 @@ def test_reach_ft_defaults_to_five_mirroring_melee_reach_ft_default():
 
 def test_reach_ft_threads_into_combatant_melee_reach_ft():
     combatants: list = []
-    _build_pc_combatants(
+    build_pc_combatants(
         [_pc(reach_ft=10)],
         combatants,
         actor_zone={},
@@ -50,7 +50,7 @@ def test_reach_ft_threads_into_combatant_melee_reach_ft():
 
 def test_reach_ft_default_still_yields_five_on_combatant():
     combatants: list = []
-    _build_pc_combatants(
+    build_pc_combatants(
         [_pc()],
         combatants,
         actor_zone={},

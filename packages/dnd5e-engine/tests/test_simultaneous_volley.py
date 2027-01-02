@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import orchestrator
 from dnd5e_engine.events import (
     CombatantLeft,
     CombatEvent,
@@ -31,8 +30,8 @@ from dnd5e_engine.events import (
     TurnPhase,
     Unconscious,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, patch_strikes_simultaneously
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import act, anchor_effect, combatant, foe, pc, roster, seat_summon, start
 
@@ -65,7 +64,7 @@ def _foes(a_hp: int = 1, b_hp: int = 500):
     ]
 
 
-def _volley(live: _LiveCombat) -> list[CombatEvent]:
+def _volley(live: LiveCombat) -> list[CombatEvent]:
     """The events of the volley: from its first damage to the turn's end."""
     log = live.event_log
     first = next(i for i, e in enumerate(log) if isinstance(e, DamageApplied))
@@ -77,7 +76,7 @@ def _shape(volley: list[CombatEvent]) -> list[tuple[type, str]]:
     return [(type(e), e.entity_id if isinstance(e, CombatantLeft) else e.target_id) for e in volley]
 
 
-def _state(live: _LiveCombat) -> dict[str, Any]:
+def _state(live: LiveCombat) -> dict[str, Any]:
     """Everything a volley may change, but the order of its events."""
     return {
         "events": Counter(e.model_dump_json() for e in live.event_log),
@@ -92,15 +91,15 @@ def _state(live: _LiveCombat) -> dict[str, Any]:
 
 
 @pytest.fixture
-def both_ways(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _LiveCombat]:
+def both_ways(monkeypatch: pytest.MonkeyPatch) -> Callable[..., LiveCombat]:
     """Plays a fight as a volley, checks that it differs from darts resolved one
     by one in the order of its events alone, and returns the volley's combat."""
 
-    def play(fight: Callable[[], _LiveCombat]) -> _LiveCombat:
+    def play(fight: Callable[[], LiveCombat]) -> LiveCombat:
         live = fight()
         assert live.volley is None
         with monkeypatch.context() as one_by_one:
-            one_by_one.setattr(orchestrator, "_strikes_simultaneously", lambda *_: False)
+            patch_strikes_simultaneously(one_by_one, lambda *_: False)
             assert _state(fight()) == _state(live)
         return live
 
@@ -126,11 +125,11 @@ def test_the_bundled_text_makes_the_darts_simultaneous() -> None:
 
 @pytest.mark.parametrize("targets", [[_A, _B, _A], [_A, _A, _B]])
 def test_a_volley_split_in_two_reports_the_death_after_the_last_dart(
-    both_ways: Callable[..., _LiveCombat], targets: list[str]
+    both_ways: Callable[..., LiveCombat], targets: list[str]
 ) -> None:
     """Three darts over two creatures; the first drops its target."""
 
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start([_wizard()], seed=3, encounter=_foes())
         _cast(handle, targets)
         return live
@@ -142,11 +141,11 @@ def test_a_volley_split_in_two_reports_the_death_after_the_last_dart(
 
 
 def test_deaths_follow_in_the_order_the_creatures_were_first_hit(
-    both_ways: Callable[..., _LiveCombat],
+    both_ways: Callable[..., LiveCombat],
 ) -> None:
     """``mon:b`` is hit first but drops last: its one death still comes first."""
 
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start([_wizard()], seed=3, encounter=_foes(a_hp=1, b_hp=6))
         _cast(handle, [_B, _A, _B, _B, _B], slot_level=3)
         return live
@@ -159,9 +158,9 @@ def test_deaths_follow_in_the_order_the_creatures_were_first_hit(
 
 
 def test_an_items_volley_is_reported_the_same_way(
-    both_ways: Callable[..., _LiveCombat],
+    both_ways: Callable[..., LiveCombat],
 ) -> None:
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start([pc(_WIZ)], seed=3, encounter=_foes())
         act(
             handle,
@@ -181,13 +180,13 @@ def test_an_items_volley_is_reported_the_same_way(
 
 
 def test_a_character_falls_unconscious_once_after_the_last_dart(
-    both_ways: Callable[..., _LiveCombat],
+    both_ways: Callable[..., LiveCombat],
 ) -> None:
     """The two darts that hit it at 0 Hit Points still cost it one death save
     failure each. SRD 5.2: "If you take any damage while you have 0 Hit Points,
     you suffer a Death Saving Throw failure." """
 
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start([_wizard(), _cleric(hp_current=1)], seed=3, encounter=_foes())
         _cast(handle, [_CLERIC] * 3)
         return live
@@ -203,9 +202,9 @@ def test_a_character_falls_unconscious_once_after_the_last_dart(
 
 
 def test_a_third_failure_inside_the_volley_kills_after_the_last_dart(
-    both_ways: Callable[..., _LiveCombat],
+    both_ways: Callable[..., LiveCombat],
 ) -> None:
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start([_wizard(), _cleric(hp_current=1)], seed=3, encounter=_foes())
         _cast(handle, [_CLERIC, _CLERIC, _CLERIC, _CLERIC, _B], slot_level=3)
         return live
@@ -223,12 +222,12 @@ def test_a_third_failure_inside_the_volley_kills_after_the_last_dart(
 
 @pytest.mark.parametrize("seed", range(1, 9))
 def test_a_volley_costs_a_concentrating_creature_the_same_checks(
-    both_ways: Callable[..., _LiveCombat], seed: int
+    both_ways: Callable[..., LiveCombat], seed: int
 ) -> None:
     """One check for each dart that lands while it concentrates, none after it
     drops, whichever way the checks go."""
 
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         bless = ActiveEffect(
             id="effect:bless",
             name="Blessed",
@@ -260,12 +259,12 @@ def test_a_volley_costs_a_concentrating_creature_the_same_checks(
         assert min(ends) > last_dart
 
 
-def test_a_summon_leaves_after_the_last_dart(both_ways: Callable[..., _LiveCombat]) -> None:
+def test_a_summon_leaves_after_the_last_dart(both_ways: Callable[..., LiveCombat]) -> None:
     """SRD 5.2 Summon Dragon: "The creature disappears when it drops to 0 Hit
     Points". The later dart at it is reported, and changes nothing."""
     spirit = f"summon:{_WIZ}:draconic-spirit:1"
 
-    def fight() -> _LiveCombat:
+    def fight() -> LiveCombat:
         handle, live = start(
             [_wizard()], seed=3, encounter=_foes(), active_effects=[anchor_effect(_WIZ)]
         )

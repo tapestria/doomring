@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import AttackRolled, DamageApplied
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.e2e.harness import adjacent_cells, events_of, grid_scene, run_async
 
@@ -71,7 +71,7 @@ def _damage_dealt(session: str, intent: PlayerIntent, effects: list[ActiveEffect
             active_effects=effects,
         )
         await submit_player_intent(start.handle, actor_id=_HERO, intent=intent)
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_run())
     rolled = events_of(live, AttackRolled)

@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine.orchestrator import _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectChange,
@@ -94,7 +95,7 @@ def test_seeded_concentration_effect_enters_concentration_chain():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     assert "char:caster" in live.concentration_chain
     chain = live.concentration_chain["char:caster"]
     assert any(
@@ -130,7 +131,7 @@ def test_seeded_effect_with_statuses_enters_conditions_by_effect():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     key = ("mon:foe", "effect:hold_person", "cast:hold_person:char:caster")
     assert key in live.conditions_by_effect
     assert "paralyzed" in live.conditions_by_effect[key]
@@ -165,7 +166,7 @@ def test_seeded_item_enchantment_does_not_enter_concentration_chain():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     # Nothing in concentration_chain at all (no concentration flag, no
     # cast origin).
     assert live.concentration_chain == {}
@@ -194,5 +195,5 @@ def test_seeded_effect_without_concentration_skips_chain():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     assert live.concentration_chain == {}

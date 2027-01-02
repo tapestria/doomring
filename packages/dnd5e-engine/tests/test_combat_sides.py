@@ -20,6 +20,8 @@ import pytest
 from pydantic import BaseModel
 
 from dnd5e_engine import end_combat, start_combat
+from dnd5e_engine.combat.roster import _current_actor
+from dnd5e_engine.combat.targeting import _is_enemy
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -29,7 +31,6 @@ from dnd5e_engine.events import (
     IntentSubmitted,
     Unconscious,
 )
-from dnd5e_engine.orchestrator import _current_actor, _is_enemy
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene
 from dnd5e_engine.testing import rng_factory

@@ -12,9 +12,10 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader, MemoryAssetLoader
 
+from dnd5e_engine import IntentRejectedError
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import CastFailed, IntentSubmitted
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import IntentRejectedError, _update_combatant
 from tests.c20_support import act, events, foe, pc, start
 
 HERO = "char:hero"

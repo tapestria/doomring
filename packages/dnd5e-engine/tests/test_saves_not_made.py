@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import CombatHandle, preview_area
+from dnd5e_engine import CombatHandle, PlayerIntent, preview_area
 from dnd5e_engine.events import (
     AreaTargeted,
     CastFailed,
@@ -15,8 +15,8 @@ from dnd5e_engine.events import (
     EffectExpired,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import PlayerIntent, _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, pc, start, wizard
 
 WIZ, ALLY, SECOND = "char:wiz", "char:ally", "char:second"
@@ -61,7 +61,7 @@ def _fireball(handle: CombatHandle, *spared: str, **intent: Any) -> None:
     )
 
 
-def _hurt(live: _LiveCombat) -> list[str]:
+def _hurt(live: LiveCombat) -> list[str]:
     return sorted(e.target_id for e in events(live, DamageApplied))
 
 
@@ -176,7 +176,7 @@ def test_a_condition_that_fails_a_save_is_named() -> None:
         assert (save.succeeded, save.dice, save.causes) == (False, [], ["Paralyzed"])
 
 
-def _webbed(destination: str) -> _LiveCombat:
+def _webbed(destination: str) -> LiveCombat:
     """The ally, caught in webs at (3,3) to (6,6), steps through the mist."""
     party = [
         _evoker(),

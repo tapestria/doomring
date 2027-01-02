@@ -21,8 +21,8 @@ from dnd5e_engine.events import (
     EffectExpired,
     IntentSubmitted,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -40,7 +40,7 @@ PALADIN: dict[str, Any] = {
 MELEE, RANGED = "system.bonuses.mwak.damage", "system.bonuses.rwak.damage"
 
 
-def _favored(seed: int = 1, *, hero: Any = (), **kwargs: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _favored(seed: int = 1, *, hero: Any = (), **kwargs: Any) -> tuple[CombatHandle, LiveCombat]:
     """A paladin who has cast Divine Favor as a Bonus Action."""
     handle, live = start([pc(**(PALADIN | dict(hero)))], seed=seed, **kwargs)
     act(
@@ -59,7 +59,7 @@ def _attack(handle: CombatHandle, weapon: str = "longsword", by: str = HERO) -> 
     act(handle, by, intent_type="attack", target_id=target, weapon_id=weapon)
 
 
-def _hits(live: _LiveCombat) -> list[list[DamageApplied]]:
+def _hits(live: LiveCombat) -> list[list[DamageApplied]]:
     """The damage of each hit, one event for each type."""
     hits: list[list[DamageApplied]] = [[]]
     for event in events(live, DamageApplied):
@@ -222,7 +222,7 @@ def test_a_creature_that_has_it_deals_it_with_a_weapon() -> None:
 # Unarmed Strike, the target takes an extra 1d8 Radiant damage."
 
 
-def _paladin(level: int, **kwargs: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _paladin(level: int, **kwargs: Any) -> tuple[CombatHandle, LiveCombat]:
     return start([pc(**(PALADIN | {"character_level": level}))], seed=1, **kwargs)
 
 

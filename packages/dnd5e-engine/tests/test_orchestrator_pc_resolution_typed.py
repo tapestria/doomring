@@ -38,7 +38,7 @@ from dnd5e_srd_data.schema.common import (
 )
 from dnd5e_srd_data.schema.item import Weapon, WeaponProperty
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     AttackRolled,
     ConditionApplied,
@@ -48,16 +48,12 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.e2e.harness import adjacent_cells, grid_scene
 
@@ -191,7 +187,7 @@ def test_magic_missile_cast_emits_force_damage_no_roll():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -226,7 +222,7 @@ def _run_weapon_attack(weapon: Weapon, slug: str):
             grid_scene=_topology(),
             rng_seed=4242,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -288,7 +284,7 @@ def test_hold_person_effect_precedes_condition_and_links_recorded():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         pre = len(live.event_log)
         await submit_player_intent(
             start.handle,
@@ -343,7 +339,7 @@ def test_self_buff_cast_with_no_target_applies_effect_to_caster():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         pre = len(live.event_log)
         await submit_player_intent(
             start.handle,
@@ -410,7 +406,7 @@ def _run_aoe_cast(slug: str):
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -462,7 +458,7 @@ def test_use_item_resolves_item_activities():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -499,7 +495,7 @@ def test_use_item_potion_of_healing_heals_drinker():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -566,7 +562,7 @@ def test_restrained_target_dex_save_rolls_two_d20s_keeps_lower():
             grid_scene=_topology(),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Apply Restrained on the foe BEFORE the cast so hydration projects it.
         for idx, c in enumerate(live.initiative):
             if c.entity_id == "mon:foe":

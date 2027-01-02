@@ -6,21 +6,20 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from dnd5e_engine import ActiveEffect, CombatHandle, PlayerIntent
-from dnd5e_engine.activities.conjuration import StatBlockMagnitudes
-from dnd5e_engine.events import CombatantJoined
-from dnd5e_engine.orchestrator import (
-    _anchor_identity,
-    _get_live,
-    _insert_into_roster,
-    _LiveCombat,
-    _Summon,
+from dnd5e_engine import (
+    ActiveEffect,
+    CombatHandle,
+    PlayerIntent,
     advance_monster_turn,
     start_combat,
     submit_player_intent,
 )
+from dnd5e_engine.activities.conjuration import StatBlockMagnitudes
+from dnd5e_engine.combat.roster import _insert_into_roster
+from dnd5e_engine.events import CombatantJoined
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, Summon, anchor_identity, registry
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -93,7 +92,7 @@ def start(
     encounter: list[EncounterMemberSpec] | None = None,
     grid_scene: GridScene | None = None,
     **kwargs: Any,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """Start a combat, by default on a 10x10 grid; ``kwargs`` pass through (``active_effects=``)."""
     result = asyncio.run(
         start_combat(
@@ -105,7 +104,7 @@ def start(
             **kwargs,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def act(handle: CombatHandle, actor_id: str, **intent: Any) -> None:
@@ -117,11 +116,11 @@ def monster_turn(handle: CombatHandle) -> None:
     asyncio.run(advance_monster_turn(handle))
 
 
-def combatant(live: _LiveCombat, entity_id: str = "char:hero") -> Combatant:
+def combatant(live: LiveCombat, entity_id: str = "char:hero") -> Combatant:
     return next(c for c in live.initiative if c.entity_id == entity_id)
 
 
-def events[T](live: _LiveCombat, kind: type[T]) -> list[T]:
+def events[T](live: LiveCombat, kind: type[T]) -> list[T]:
     return [e for e in live.event_log if isinstance(e, kind)]
 
 
@@ -142,12 +141,12 @@ def summoner(entity_id: str = "char:summoner", **fields: Any) -> PartyMemberSpec
     return pc(entity_id, **(base | fields))
 
 
-def joined(live: _LiveCombat, owner_id: str) -> list[CombatantJoined]:
+def joined(live: LiveCombat, owner_id: str) -> list[CombatantJoined]:
     """The ``CombatantJoined`` events of the summons ``owner_id`` made, in order."""
     return [e for e in events(live, CombatantJoined) if e.origin_caster_id == owner_id]
 
 
-def roster(live: _LiveCombat) -> list[str]:
+def roster(live: LiveCombat) -> list[str]:
     """The initiative order as entity ids."""
     return [c.entity_id for c in live.initiative]
 
@@ -165,7 +164,7 @@ def anchor_effect(owner_id: str, spell_id: str = "summon-dragon") -> ActiveEffec
 
 
 def seat_summon(
-    live: _LiveCombat, owner_id: str, *, zone_id: str, hp: int = 50, serial: int = 1
+    live: LiveCombat, owner_id: str, *, zone_id: str, hp: int = 50, serial: int = 1
 ) -> str:
     """Seat a level-5 Draconic Spirit for ``owner_id`` through the roster
     primitives, as a cast would — right after its owner, anchored to the
@@ -191,13 +190,13 @@ def seat_summon(
     index = [c.entity_id for c in live.initiative].index(owner_id) + 1
     _insert_into_roster(live, spirit, index, zone_id=zone_id)
     live.monster_slug_by_entity[entity_id] = "draconic-spirit"
-    live.summons[entity_id] = _Summon(
+    live.summons[entity_id] = Summon(
         entity_id=entity_id,
         owner_id=owner_id,
         spell_id="summon-dragon",
         stat_block_slug="draconic-spirit",
         slot_level=5,
-        anchor=_anchor_identity("summon-dragon", owner_id),
+        anchor=anchor_identity("summon-dragon", owner_id),
         magnitudes=StatBlockMagnitudes(
             ability_scores={"str": 19, "dex": 14, "con": 17, "int": 10, "wis": 14, "cha": 14},
             proficiency_bonus=4,

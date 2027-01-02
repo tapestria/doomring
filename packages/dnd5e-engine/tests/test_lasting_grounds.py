@@ -33,11 +33,11 @@ from dnd5e_engine.events import (
     TurnStarted,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat, push_combatant
+from dnd5e_engine.orchestrator import push_combatant
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
 from dnd5e_engine.spellcasting import lasting_ground
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from dnd5e_engine.views import GroundView
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 from tests.test_spells_repeat_their_save import Dice
@@ -79,7 +79,7 @@ def _cast(
     foe_fields: dict[str, Any] | None = None,
     encounter: list[EncounterMemberSpec] | None = None,
     **fields: Any,
-) -> tuple[CombatHandle, _LiveCombat, Dice]:
+) -> tuple[CombatHandle, LiveCombat, Dice]:
     """The wizard's spell lands on ``at``, and it is Brom's turn: he acts second, with a Speed
     of 30 feet. The foe acts last and stays where it is. Each die shows ``face``."""
     dice = Dice()
@@ -126,7 +126,7 @@ def _round(handle: CombatHandle, *others: str) -> None:
     _pass(handle, WIZ)
 
 
-def _savers(live: _LiveCombat, since: int = 0) -> list[str]:
+def _savers(live: LiveCombat, since: int = 0) -> list[str]:
     return [e.target_id for e in live.event_log[since:] if isinstance(e, SaveRolled)]
 
 
@@ -135,7 +135,7 @@ def _ground(handle: CombatHandle) -> GroundView:
     return ground
 
 
-def _conditions(live: _LiveCombat, who: str) -> set[str]:
+def _conditions(live: LiveCombat, who: str) -> set[str]:
     return set(live.active_conditions.get(who, ()))
 
 

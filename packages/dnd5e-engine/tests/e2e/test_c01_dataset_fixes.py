@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import DamageApplied
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -55,7 +55,7 @@ def test_c01_s01_call_lightning_strikes_once_with_lightning_damage(caplog):
             grid_scene=grid_scene(width=14),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:druid",
@@ -121,7 +121,7 @@ def test_c01_s02_freezing_sphere_damage_parts_apply_cold_damage(caplog):
             grid_scene=grid_scene(width=14),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",

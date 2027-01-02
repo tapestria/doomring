@@ -19,14 +19,14 @@ import asyncio
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, grid_scene
 
 _HOLD_IDENTITY = ("char:hero", "effect:hold_person", "cast:hold-person:mon:foe")
@@ -114,7 +114,7 @@ def _run(session_id: str, intents: list[PlayerIntent]):
             grid_scene=_topology(),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _seed_pending_repeat_save(live)
         pre = len(live.event_log)
         for intent in intents:

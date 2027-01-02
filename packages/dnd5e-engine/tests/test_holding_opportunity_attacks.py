@@ -8,6 +8,7 @@ import asyncio
 import pytest
 
 from dnd5e_engine import (
+    CombatHandle,
     IntentRejectedError,
     advance_monster_turn,
     drain_pending_events,
@@ -18,13 +19,13 @@ from dnd5e_engine import (
     thaw_combat,
 )
 from dnd5e_engine.events import AttackRolled
-from dnd5e_engine.orchestrator import CombatHandle, _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, ALLY, FAR = "char:hero", "char:ally", "char:far"
 
 
-def _beside_a_foe() -> tuple[CombatHandle, _LiveCombat]:
+def _beside_a_foe() -> tuple[CombatHandle, LiveCombat]:
     """The foe runs past both heroes to a third far away."""
     party = [
         pc(zone_id="1,1"),
@@ -34,7 +35,7 @@ def _beside_a_foe() -> tuple[CombatHandle, _LiveCombat]:
     return start(party, seed=1, encounter=[foe(zone_id="1,2", initiative=10)])
 
 
-def _struck_at(live: _LiveCombat) -> list[str]:
+def _struck_at(live: LiveCombat) -> list[str]:
     return sorted(e.attacker_id for e in events(live, AttackRolled) if e.is_opportunity_attack)
 
 

@@ -11,18 +11,18 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from dnd5e_engine import start_combat
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import AttackRolled
-from dnd5e_engine.orchestrator import (
-    _fire_opportunity_attacks_on_step,
-    _get_live,
-    _LiveCombat,
-    _opportunity_attackers,
-    _update_combatant,
-    _walk_must_stop,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import (
+    LiveCombat,
+    fire_opportunity_attacks_on_step,
+    opportunity_attackers,
+    registry,
+    walk_must_stop,
+)
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.c21_support import anchor_effect, seat_summon, summoner
 from tests.c21_support import foe as c21_foe
@@ -57,8 +57,8 @@ def _foe(entity_id: str = "mon:foe", **fields: Any) -> EncounterMemberSpec:
     return EncounterMemberSpec(**(base | fields))
 
 
-def _start(party: list[PartyMemberSpec], encounter: list[EncounterMemberSpec]) -> _LiveCombat:
-    async def _inner() -> _LiveCombat:
+def _start(party: list[PartyMemberSpec], encounter: list[EncounterMemberSpec]) -> LiveCombat:
+    async def _inner() -> LiveCombat:
         result = await start_combat(
             session_id="c24-trigger",
             party=party,
@@ -66,12 +66,12 @@ def _start(party: list[PartyMemberSpec], encounter: list[EncounterMemberSpec]) -
             grid_scene=GridScene(width=10, height=10),
             rng_seed=1,
         )
-        return _get_live(result.handle)
+        return registry[result.handle.handle_id]
 
     return asyncio.run(_inner())
 
 
-def _give(live: _LiveCombat, entity_id: str, condition: str, source: str = "implied:test") -> None:
+def _give(live: LiveCombat, entity_id: str, condition: str, source: str = "implied:test") -> None:
     combatant = next(c for c in live.initiative if c.entity_id == entity_id)
     combatant.conditions.append(
         ActiveCondition(condition=condition, source_entity_id=source, scope="combat")
@@ -83,17 +83,17 @@ def test_a_step_provokes_only_when_it_leaves_reach() -> None:
     live = _start([_hero()], [_foe()])
     # 1,0 -> 1,1 stays 5 ft from the hero (a diagonal neighbour is in reach).
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(1, 1)
         )
         == []
     )
-    assert _opportunity_attackers(
+    assert opportunity_attackers(
         live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
     ) == ["char:hero"]
     # A step that starts outside reach leaves nothing.
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(2, 0), to_cell=cell_id(3, 0)
         )
         == []
@@ -111,7 +111,7 @@ def test_only_the_movers_enemies_react_and_never_a_summon() -> None:
         active_effects=[anchor_effect("char:summoner")],
     )
     seat_summon(live, "char:summoner", zone_id=cell_id(0, 1))
-    assert _opportunity_attackers(
+    assert opportunity_attackers(
         live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(3, 0)
     ) == ["char:summoner"]
 
@@ -120,7 +120,7 @@ def test_an_incapacitated_reactor_or_one_without_its_reaction_never_reacts() -> 
     live = _start([_hero()], [_foe()])
     _give(live, "char:hero", "stunned")
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
         )
         == []
@@ -129,7 +129,7 @@ def test_an_incapacitated_reactor_or_one_without_its_reaction_never_reacts() -> 
     live = _start([_hero()], [_foe()])
     _update_combatant(live, "char:hero", reaction_available=False)
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
         )
         == []
@@ -140,7 +140,7 @@ def test_a_disengaging_mover_provokes_no_one() -> None:
     live = _start([_hero()], [_foe()])
     _update_combatant(live, "mon:foe", disengaging_this_turn=True)
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
         )
         == []
@@ -155,12 +155,12 @@ def test_a_charmed_reactor_never_attacks_its_charmer() -> None:
     live = _start([_hero()], [_foe(charmer), _foe("mon:other", zone_id=cell_id(0, 1))])
     _give(live, "char:hero", "charmed", source=charmer)
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id=charmer, from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
         )
         == []
     )
-    assert _opportunity_attackers(
+    assert opportunity_attackers(
         live, mover_id="mon:other", from_cell=cell_id(0, 1), to_cell=cell_id(0, 2)
     ) == ["char:hero"]
 
@@ -171,7 +171,7 @@ def test_a_prone_mover_ten_feet_away_imposes_disadvantage() -> None:
     # strikes the Prone foe as it crawls from 10 ft to 15 ft.
     live = _start([_hero(reach_ft=10)], [_foe(zone_id=cell_id(2, 0))])
     _give(live, "mon:foe", "prone")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="mon:foe", from_cell=cell_id(2, 0), to_cell=cell_id(3, 0)
     )
     [rolled] = [e for e in live.event_log if isinstance(e, AttackRolled)]
@@ -189,7 +189,7 @@ def test_the_reactors_after_the_one_that_drops_the_mover_attack_nothing() -> Non
             _foe("mon:two", zone_id=cell_id(2, 0), initiative=10, attack_bonus=20),
         ],
     )
-    stopped = _fire_opportunity_attacks_on_step(
+    stopped = fire_opportunity_attacks_on_step(
         live, mover_id="char:hero", from_cell=cell_id(1, 1), to_cell=cell_id(1, 2)
     )
     assert stopped is True
@@ -201,11 +201,11 @@ def test_the_reactors_after_the_one_that_drops_the_mover_attack_nothing() -> Non
 
 def test_a_walk_stops_at_zero_hp_or_zero_speed() -> None:
     live = _start([_hero()], [_foe()])
-    assert _walk_must_stop(live, "char:hero") is False
+    assert walk_must_stop(live, "char:hero") is False
     _give(live, "char:hero", "grappled")  # SRD 5.2 Grappled: "Speed 0"
-    assert _walk_must_stop(live, "char:hero") is True
+    assert walk_must_stop(live, "char:hero") is True
 
     live = _start([_hero()], [_foe()])
     _update_combatant(live, "char:hero", hp_current=0)
-    assert _walk_must_stop(live, "char:hero") is True
-    assert _walk_must_stop(live, "char:nobody") is True
+    assert walk_must_stop(live, "char:hero") is True
+    assert walk_must_stop(live, "char:nobody") is True

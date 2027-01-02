@@ -20,20 +20,16 @@ import logging
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import CastFailed
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.rules.uses import UsesRollData
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import patch_resolve_activity, registry
 from tests.e2e.harness import adjacent_cells, grid_scene
 
 
@@ -97,15 +93,15 @@ def _run_use_feature(
     so a test can assert exactly which (and how many) were invoked."""
     routed: list[object] = []
     if monkeypatch is not None:
-        import dnd5e_engine.orchestrator as orch
+        from dnd5e_engine.activities import resolve_activity
 
-        real = orch.resolve_activity
+        real = resolve_activity
 
         def _spy(activity, actx, *, weapon=None):
             routed.append(activity)
             return real(activity, actx, weapon=weapon)
 
-        monkeypatch.setattr(orch, "resolve_activity", _spy)
+        patch_resolve_activity(monkeypatch, _spy)
 
     async def _run():
         start = await start_combat(
@@ -115,7 +111,7 @@ def _run_use_feature(
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         pre = len(live.event_log)
         await submit_player_intent(
             start.handle,
@@ -311,7 +307,7 @@ class _StubFeature:
 
 
 def test_feature_use_cap_parses_literal_integer_max():
-    from dnd5e_engine.orchestrator import _feature_use_cap
+    from dnd5e_engine.combat.roster import _feature_use_cap
 
     assert _feature_use_cap(_StubFeature(_StubUses("1")), UsesRollData()) == 1
     assert _feature_use_cap(_StubFeature(_StubUses("3")), UsesRollData()) == 3
@@ -320,7 +316,7 @@ def test_feature_use_cap_parses_literal_integer_max():
 def test_feature_use_cap_resolves_scale_max_against_scale_values():
     """A ``@scale.<owner>.<key>`` max resolves to its real, level-scaled value via
     the caster's ScaleValue map — Second Wind at Fighter L5 → 3 (table {1:2,4:3,10:4})."""
-    from dnd5e_engine.orchestrator import _feature_use_cap
+    from dnd5e_engine.combat.roster import _feature_use_cap
 
     scale_values = {"fighter.second-wind": 3}
     assert (
@@ -347,7 +343,7 @@ def test_feature_use_cap_uncapped_for_unresolvable_symbolic_max():
     ``max(1, @abilities.cha.mod)`` and an absent ``@scale`` token stay
     uncapped, as does an empty max. With a caster's numbers the first two cap
     (``tests/test_rules_uses.py``)."""
-    from dnd5e_engine.orchestrator import _feature_use_cap
+    from dnd5e_engine.combat.roster import _feature_use_cap
 
     assert _feature_use_cap(_StubFeature(_StubUses("@prof")), UsesRollData()) is None
     assert (
@@ -363,6 +359,6 @@ def test_feature_use_cap_uncapped_for_unresolvable_symbolic_max():
 
 
 def test_feature_use_cap_is_none_for_uncapped_feature():
-    from dnd5e_engine.orchestrator import _feature_use_cap
+    from dnd5e_engine.combat.roster import _feature_use_cap
 
     assert _feature_use_cap(_StubFeature(None), UsesRollData()) is None

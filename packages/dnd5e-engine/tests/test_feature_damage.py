@@ -8,7 +8,7 @@ import pytest
 
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -20,7 +20,7 @@ EVOKER = {"class_slug": "wizard", "subclass_slug": "evoker", "character_level": 
 SPELLS = [get_lib_loader().get_spell(slug) for slug in get_lib_loader().list_slugs("spells")]
 
 
-def _cast(hero: dict[str, Any], slug: str, level: int, seed: int) -> _LiveCombat:
+def _cast(hero: dict[str, Any], slug: str, level: int, seed: int) -> LiveCombat:
     known = {"spells_known": [slug], "spell_slots": {level: 1} if level else {}}
     handle, live = start([pc(HERO, **hero, **known)], seed=seed)
     cast = {"spell_id": slug, "slot_level": level or None, "target_id": FOE}
@@ -28,7 +28,7 @@ def _cast(hero: dict[str, Any], slug: str, level: int, seed: int) -> _LiveCombat
     return live
 
 
-def _hurt(live: _LiveCombat) -> list[int]:
+def _hurt(live: LiveCombat) -> list[int]:
     return [hit.amount for hit in events(live, DamageApplied) if hit.target_id == FOE]
 
 

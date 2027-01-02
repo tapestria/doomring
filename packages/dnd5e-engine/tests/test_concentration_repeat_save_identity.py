@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine.orchestrator import _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration
 from tests.e2e.harness import adjacent_cells, grid_scene
 
@@ -90,7 +91,7 @@ def test_two_blesses_track_independent_identity():
             active_effects=(bless_a, bless_b),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
 
     assert "char:aaaaaaaaaaaa" in live.active_effects
     assert "char:bbbbbbbbbbbb" in live.active_effects
@@ -132,7 +133,7 @@ def test_same_target_two_origins_no_merge():
             active_effects=(bless_a, bless_b),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
 
     a_effects = live.active_effects["char:aaaaaaaaaaaa"]
     assert len(a_effects) == 2

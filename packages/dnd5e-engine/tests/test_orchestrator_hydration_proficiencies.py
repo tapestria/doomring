@@ -7,13 +7,14 @@ from the SRD monster template. Dexterity is spec-authoritative only when the
 host set it away from the ``10`` sentinel default.
 """
 
-from dnd5e_engine.orchestrator import _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, grid_scene, run_async
 
 
 def _combatant(start, eid):
-    return next(c for c in _get_live(start.handle).initiative if c.entity_id == eid)
+    return next(c for c in registry[start.handle.handle_id].initiative if c.entity_id == eid)
 
 
 def _filler_foe(entity_id="mon:filler"):

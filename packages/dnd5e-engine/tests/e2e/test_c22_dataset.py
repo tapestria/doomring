@@ -22,15 +22,16 @@ from __future__ import annotations
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
-from dnd5e_engine.events import AttackRolled, DamageApplied, SaveRolled
-from dnd5e_engine.orchestrator import (
-    _get_live,
+from dnd5e_engine import (
+    ActiveEffect,
+    PlayerIntent,
     advance_monster_turn,
     start_combat,
     submit_player_intent,
 )
+from dnd5e_engine.events import AttackRolled, DamageApplied, SaveRolled
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -98,7 +99,7 @@ def test_c22_s01_prone_condition_dataset_entry_and_engine_leg():
             ],
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -173,7 +174,7 @@ def test_c22_s02_magic_resistance_trait_is_typed_not_prose_only():
             grid_scene=grid_scene(),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -244,7 +245,7 @@ def test_c22_s03_sacred_flame_save_ignores_cover():
                 grid_scene=GridScene(width=10, height=10, cover_cells={cell(5, 0): "half"}),
                 rng_seed=13,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:cleric",
@@ -322,7 +323,7 @@ def test_c22_s04_magic_weapon_flag_bypasses_nonmagical_bps_resistance():
                 grid_scene=grid_scene(),
                 rng_seed=5,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -406,7 +407,7 @@ def test_c22_s06_bandit_captain_multiattack_uses_scimitar_or_pistol(column, dama
             grid_scene=grid_scene(),
             rng_seed=17,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -476,7 +477,7 @@ def test_c22_s07_shield_reaction_trigger_is_typed_not_free_text():
             grid_scene=grid_scene(),
             rng_seed=21,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",

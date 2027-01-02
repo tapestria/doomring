@@ -20,9 +20,9 @@ from dnd5e_engine.events import (
     EffectExpired,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, ActiveEffectDuration
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -70,7 +70,7 @@ def _swing(handle: CombatHandle, weapon_id: str = "longsword", actor: str = "cha
     act(handle, actor, intent_type="attack", weapon_id=weapon_id, target_id="mon:foe")
 
 
-def _swing_numbers(live: _LiveCombat) -> tuple[int, int]:
+def _swing_numbers(live: LiveCombat) -> tuple[int, int]:
     [attack] = events(live, AttackRolled)
     [damage] = events(live, DamageApplied)
     return attack.roll_total, damage.amount

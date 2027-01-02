@@ -24,10 +24,9 @@ from dnd5e_engine.events import (
     TurnEnded,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, MAGE, FOE = "char:hero", "char:mage", "mon:foe"
@@ -90,7 +89,7 @@ def _hero(**fields: Any) -> PartyMemberSpec:
 
 def _begin(
     *party: PartyMemberSpec, encounter: EncounterMemberSpec | None = None, **kwargs: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     with rng_factory(_Ones):
         return start(list(party), seed=1, encounter=[encounter or foe()], **kwargs)
 

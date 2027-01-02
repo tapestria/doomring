@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.schema.common import CheckActivity
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.check import (
     FORCE_CHECK_D20,
@@ -35,9 +36,9 @@ from dnd5e_engine.activities.check import (
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import CheckRolled
-from dnd5e_engine.orchestrator import _build_hydration_payload, _get_live, start_combat
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import build_hydration_payload, registry
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.conditions import ActiveCondition
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, ActiveEffectDuration
@@ -428,7 +429,7 @@ def _f1d_payload(*, party: list[PartyMemberSpec], effects: tuple[Any, ...] = ())
             active_effects=effects,
         )
     )
-    return _build_hydration_payload(_get_live(start.handle))
+    return build_hydration_payload(registry[start.handle.handle_id])
 
 
 def _f1d_ctx(payload: dict[str, Any], events: list[Any]) -> ActivityResolutionContext:
@@ -549,13 +550,13 @@ def test_condition_disadvantage_merges_with_the_projected_modifiers(
             rng_seed=1,
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     actor = next(c for c in live.initiative if c.entity_id == "char:a")
     actor.conditions.append(
         ActiveCondition(condition=condition, source_entity_id="npc:abc123def456", scope="combat")
     )
 
-    entry = _build_hydration_payload(live)["check_modifiers"]["char:a"]
+    entry = build_hydration_payload(live)["check_modifiers"]["char:a"]
     # SRD 5.2 §Exhaustion is a numeric -2 x level penalty on every D20 Test (C12,
     # rules/conditions.py::d20_test_penalty); it no longer projects disadvantage.
     assert entry["disadvantage"] is expected
@@ -743,12 +744,12 @@ def test_a_poisoned_pc_draws_two_dice_through_the_live_orchestrator() -> None:
             rng_seed=1,
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     actor = next(c for c in live.initiative if c.entity_id == "char:a")
     actor.conditions.append(
         ActiveCondition(condition="poisoned", source_entity_id="npc:abc123def456", scope="combat")
     )
-    payload = _build_hydration_payload(live)
+    payload = build_hydration_payload(live)
 
     events: list[Any] = []
     ctx = build_activity_context(

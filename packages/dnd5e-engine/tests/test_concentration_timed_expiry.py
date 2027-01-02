@@ -16,26 +16,32 @@ import asyncio
 import random
 from typing import Any, cast
 
-from dnd5e_engine import orchestrator as orch
 from dnd5e_engine.events import ConcentrationDropped, EffectApplied, EffectExpired
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import (
+    LiveCombat,
+    concentration_max_rounds,
+    drop_concentration,
+    hook_concentration_expiry,
+    record_effect_lifecycle_links,
+    run_end_of_turn_saves,
+)
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectDuration
 
 
 def test_concentration_max_rounds_from_typed_spell_duration() -> None:
     loader = get_lib_loader()
-    assert orch._concentration_max_rounds(loader.get_spell("bless")) == 10  # 1 minute
-    assert orch._concentration_max_rounds(loader.get_spell("shield-of-faith")) == 100  # 10 min
-    assert orch._concentration_max_rounds(loader.get_spell("hunters-mark")) == 600  # 1 hour
+    assert concentration_max_rounds(loader.get_spell("bless")) == 10  # 1 minute
+    assert concentration_max_rounds(loader.get_spell("shield-of-faith")) == 100  # 10 min
+    assert concentration_max_rounds(loader.get_spell("hunters-mark")) == 600  # 1 hour
     # Non-concentration and absent spells carry no engine cap.
-    assert orch._concentration_max_rounds(loader.get_spell("cure-wounds")) is None
-    assert orch._concentration_max_rounds(None) is None
+    assert concentration_max_rounds(loader.get_spell("cure-wounds")) is None
+    assert concentration_max_rounds(None) is None
 
 
-def _live_with_counter(rounds: int) -> _LiveCombat:
-    live = _LiveCombat(
+def _live_with_counter(rounds: int) -> LiveCombat:
+    live = LiveCombat(
         handle_id="h",
         session_id="s",
         initiative=[],
@@ -73,10 +79,10 @@ def _live_with_counter(rounds: int) -> _LiveCombat:
 
 def test_expiry_hook_decrements_at_caster_turn_end_and_drops_at_zero() -> None:
     live = _live_with_counter(2)
-    orch._hook_concentration_expiry(live, "char:a")
+    hook_concentration_expiry(live, "char:a")
     assert live.concentration_rounds_remaining["char:a"] == 1
     assert not [e for e in live.event_log if isinstance(e, ConcentrationDropped)]
-    orch._hook_concentration_expiry(live, "char:a")
+    hook_concentration_expiry(live, "char:a")
     dropped = [e for e in live.event_log if isinstance(e, ConcentrationDropped)]
     expired = [e for e in live.event_log if isinstance(e, EffectExpired)]
     assert dropped
@@ -90,16 +96,16 @@ def test_expiry_hook_decrements_at_caster_turn_end_and_drops_at_zero() -> None:
 
 def test_expiry_hook_ignores_other_actors_turn_ends() -> None:
     live = _live_with_counter(1)
-    orch._hook_concentration_expiry(live, "char:someone-else")
+    hook_concentration_expiry(live, "char:someone-else")
     assert live.concentration_rounds_remaining["char:a"] == 1
 
 
 def test_any_drop_clears_the_counter() -> None:
     live = _live_with_counter(5)
-    orch._drop_concentration(live, "char:a")
+    drop_concentration(live, "char:a")
     assert "char:a" not in live.concentration_rounds_remaining
     # And re-firing the hook after the drop is a no-op.
-    orch._hook_concentration_expiry(live, "char:a")
+    hook_concentration_expiry(live, "char:a")
     assert len([e for e in live.event_log if isinstance(e, ConcentrationDropped)]) == 1
 
 
@@ -133,13 +139,11 @@ def test_capless_cast_clears_inherited_counter() -> None:
             )
         )
     )
-    orch._record_effect_lifecycle_links(
-        live, caster, pre_event_count, concentration_max_rounds=None
-    )
+    record_effect_lifecycle_links(live, caster, pre_event_count, concentration_max_rounds=None)
     assert "char:a" not in live.concentration_rounds_remaining
     assert not [e for e in live.event_log if isinstance(e, ConcentrationDropped)]
     # The hook then no-ops: no counter left to decrement, no drop fires.
-    orch._hook_concentration_expiry(live, "char:a")
+    hook_concentration_expiry(live, "char:a")
     assert "char:a" not in live.concentration_rounds_remaining
     assert not [e for e in live.event_log if isinstance(e, ConcentrationDropped)]
 
@@ -163,6 +167,6 @@ def test_repeat_save_success_clears_counter() -> None:
             "caster_id": caster.entity_id,
         }
     ]
-    orch._run_end_of_turn_saves(live, "char:a")
+    run_end_of_turn_saves(live, "char:a")
     assert "char:a" not in live.concentration_chain
     assert "char:a" not in live.concentration_rounds_remaining

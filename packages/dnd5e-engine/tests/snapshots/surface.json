@@ -939,6 +939,13 @@
     "wis"
    ]
   },
+  "PendingReaction": {
+   "trigger": [
+    "cast_spell",
+    "hit_by_attack",
+    "targeted_by_magic_missile"
+   ]
+  },
   "PlayerIntent": {
    "brutal_strike": [
     "forceful-blow",
@@ -1135,6 +1142,12 @@
   "TempHpApplied": {
    "type": [
     "temphp_applied"
+   ]
+  },
+  "Transform": {
+   "source": [
+    "polymorph",
+    "wild-shape"
    ]
   },
   "TransformRequest": {
@@ -1771,6 +1784,15 @@
    "source_slug": "required",
    "weapon_slug": "optional or None"
   },
+  "Construct": {
+   "anchor": "required",
+   "cast_round": "required",
+   "cell": "required",
+   "construct_id": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required"
+  },
   "ConstructRequest": {
    "cell": "required",
    "owner_id": "required",
@@ -1993,6 +2015,20 @@
    "increases": "optional",
    "level": "required"
   },
+  "FeatureInvocation": {
+   "activities": "required",
+   "effect_source": "required",
+   "extends_rage": "optional",
+   "is_bonus_action": "required",
+   "is_free_action": "optional",
+   "leaves_form": "optional",
+   "passive_effects": "required",
+   "pool": "optional or None",
+   "scaling_value": "optional or None",
+   "spellcasting_ability": "optional or None",
+   "use_cap": "optional or None",
+   "use_cost": "optional"
+  },
   "ForcedMovementRider": {
    "direction": "required",
    "distance_ft": "required",
@@ -2082,6 +2118,82 @@
    "actor_id": "required",
    "type": "optional",
    "uses_remaining": "required"
+  },
+  "LiveCombat": {
+   "active_conditions": "optional",
+   "active_effects": "optional",
+   "actor_zone": "optional",
+   "attacks_replaced": "optional",
+   "choose_reaction": "optional or None",
+   "concentration_chain": "optional",
+   "concentration_rounds_remaining": "optional",
+   "conditions_by_effect": "optional",
+   "constructs": "optional",
+   "current_actor_id": "optional or None",
+   "current_turn_index": "optional",
+   "custom_counters_by_entity": "optional",
+   "dashes_this_turn": "optional",
+   "deaths_recorded": "optional",
+   "departed_actor_id": "optional or None",
+   "encounter_ids": "required",
+   "ended": "optional",
+   "ended_effects": "optional",
+   "event_listeners": "optional",
+   "event_log": "optional",
+   "event_queue": "required",
+   "expended_resources": "optional",
+   "fell_this_turn": "optional",
+   "final_outcome": "optional or None",
+   "handle_id": "required",
+   "help_grants": "optional",
+   "hidden_entities": "optional",
+   "hide_takes_action": "optional",
+   "initiative": "required",
+   "knock_outs": "optional",
+   "knocked_out_ids": "optional",
+   "last_ended_turn": "optional or None",
+   "lasting_areas": "optional",
+   "legendary_resistance_applied_event_indices": "optional",
+   "legendary_resistance_armed": "optional",
+   "legendary_windows_used": "optional",
+   "lifecycle": "optional",
+   "monster_action_uses_by_entity": "optional",
+   "monster_slug_by_entity": "optional",
+   "monster_turn_start_done": "optional or None",
+   "movement_overrun": "optional",
+   "movement_withheld": "optional",
+   "open_hit": "optional or None",
+   "opportunity_attack_weapons": "optional",
+   "pact_slots_by_entity": "optional",
+   "party_ids": "required",
+   "pending_reactions": "optional",
+   "plays_legendary_actions": "optional",
+   "rage_bonus_extensions": "optional",
+   "reaction_effects_pending_expiry": "optional",
+   "repeat_save_on_turn_end": "optional",
+   "rng": "required",
+   "round_number": "optional",
+   "sap_marks": "optional",
+   "scene_location_id": "required",
+   "scene_sunlight": "optional",
+   "session_id": "required",
+   "slow_marks": "optional",
+   "spell_slots_by_entity": "optional",
+   "spells_known_by_entity": "optional",
+   "spells_prepared_by_entity": "optional",
+   "study_grants": "optional",
+   "submitted_intent": "optional or None",
+   "summon_counts": "optional",
+   "summons": "optional",
+   "topology": "required",
+   "tracked_hp": "optional",
+   "tracked_temp_hp": "optional",
+   "transforms": "optional",
+   "turn_of_the_dead": "optional",
+   "undead_fortitude_holds": "optional",
+   "vex_grants": "optional",
+   "volley": "optional or None",
+   "xp_value_by_entity": "optional"
   },
   "LiveCombatView": {
    "active_conditions": "required",
@@ -2213,6 +2325,12 @@
    "weapon_proficiencies": "optional",
    "wisdom": "optional",
    "zone_id": "required"
+  },
+  "PendingReaction": {
+   "owner_id": "required",
+   "slot_level": "required or None",
+   "spell_id": "required or None",
+   "trigger": "required"
   },
   "PlayerIntent": {
    "activity_id": "optional or None",
@@ -2394,6 +2512,16 @@
    "attack_damage_bonus": "optional",
    "proficiency_bonus": "required"
   },
+  "Summon": {
+   "anchor": "required",
+   "attacks_per_action": "required",
+   "entity_id": "required",
+   "magnitudes": "required",
+   "owner_id": "required",
+   "slot_level": "required",
+   "spell_id": "required",
+   "stat_block_slug": "required"
+  },
   "SummonRequest": {
    "bonuses": "required",
    "cell": "required",
@@ -2425,6 +2553,19 @@
    "amount": "required",
    "target_id": "required",
    "type": "optional"
+  },
+  "Transform": {
+   "attacks_per_action": "required",
+   "clears_temp_hp_on_end": "required",
+   "effect_id": "required",
+   "entity_id": "required",
+   "form_proficiency_bonus": "required",
+   "form_slug": "required",
+   "origin": "required",
+   "original_action_uses": "required or None",
+   "original_monster_slug": "required or None",
+   "source": "required",
+   "stash": "required"
   },
   "TransformRequest": {
    "form_slug": "required",
@@ -2928,6 +3069,9 @@
    "RejectionReason",
    "detail",
    "reason"
+  ],
+  "LiveCombat": [
+   "dead_ids"
   ],
   "LiveCombatView": [
    "from_live"
@@ -3510,14 +3654,75 @@
    "spell_component_metadata"
   ],
   "dnd5e_engine.testing": [
+   "ANCHOR_FLAG",
+   "Construct",
+   "FeatureInvocation",
+   "LiveCombat",
+   "MOVE_MARK_EFFECT_ID",
+   "PendingReaction",
    "PrivateState",
+   "RESOLVED_FEATURE_ACTIVITIES",
    "ReadiedReaction",
+   "Summon",
+   "Transform",
+   "anchor_identity",
+   "apply_forced_movement_riders",
+   "apply_transform",
    "build_hydration_payload",
+   "build_pc_combatants",
+   "challenge_rating_of",
+   "classify_attack_funding",
+   "concentration_max_rounds",
+   "current_rng_factory",
+   "drop_concentration",
    "emit",
+   "emit_apply_damage",
+   "end_action",
+   "end_transform",
+   "end_turn_and_advance",
+   "ended_combats_kept",
+   "eval_consumption_max",
+   "extends_rage",
+   "feature_activity_cost",
+   "fire_opportunity_attacks_on_step",
+   "fold_condition_onto_combatant",
+   "hand_off_departed_turn",
+   "handle_drop_concentration",
+   "hellish_rebuke_target_invalid",
+   "hook_concentration_expiry",
+   "impose_grapple",
+   "item_charges_spent",
+   "item_reach_ft",
+   "leave_roster",
+   "legendary_action_uses_max",
+   "legendary_resistance_max",
+   "maybe_roll_death_save",
+   "opportunity_attack_of",
+   "opportunity_attackers",
+   "patch_ended_combats_kept",
+   "patch_resolve_activity",
+   "patch_strikes_simultaneously",
+   "path_total_distance",
+   "pc_condition_immunities",
+   "plan_flee_route",
+   "pop_pending_reaction",
    "private_state",
+   "record_death",
+   "record_effect_lifecycle_links",
+   "register_pending_reaction",
    "registry",
    "reset_registry",
-   "rng_factory"
+   "resolve_feature_invocation",
+   "resolve_monster_parts",
+   "resolve_opportunity_attack",
+   "rng_factory",
+   "run_end_of_turn_saves",
+   "run_monster_turn_start",
+   "summon_command_failure",
+   "sync_legendary_resistance",
+   "twf_window_open",
+   "unarmed_option_dc",
+   "walk_must_stop"
   ],
   "dnd5e_engine.turn_lifecycle": [
    "TurnHook",

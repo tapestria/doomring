@@ -35,8 +35,7 @@ import pytest
 from pydantic import BaseModel
 
 import dnd5e_engine
-from dnd5e_engine import events
-from dnd5e_engine.orchestrator import IntentRejectedError
+from dnd5e_engine import IntentRejectedError, events
 
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 SURFACE = SNAPSHOTS / "surface.json"

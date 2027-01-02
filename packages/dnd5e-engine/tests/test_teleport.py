@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import CombatHandle, GridScene
+from dnd5e_engine import CombatHandle, GridScene, start_combat
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -19,14 +20,9 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     DamageApplied,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _LiveCombat,
-    _update_combatant,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec, WallSegment
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c20_support import act, combatant, events, foe, pc, wizard
 
 WIZ, ALLY = "char:wiz", "char:ally"
@@ -34,7 +30,7 @@ WIZ, ALLY = "char:wiz", "char:ally"
 
 def _start(
     *party: PartyMemberSpec, encounter: list[EncounterMemberSpec] | None = None, **scene: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     result = asyncio.run(
         start_combat(
             session_id="teleport",
@@ -44,7 +40,7 @@ def _start(
             rng_seed=1,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def _wizard(**fields: Any) -> PartyMemberSpec:
@@ -62,14 +58,14 @@ def _cast(handle: CombatHandle, spell_id: str, cell: str | None, **intent: Any) 
     act(handle, WIZ, intent_type="cast_spell", spell_id=spell_id, target_zone_id=cell, **intent)
 
 
-def _moves(live: _LiveCombat) -> list[tuple[str, str, str, int, bool]]:
+def _moves(live: LiveCombat) -> list[tuple[str, str, str, int, bool]]:
     return [
         (e.actor_id, e.from_zone, e.to_zone, e.distance_ft, e.forced)
         for e in events(live, CombatantMoved)
     ]
 
 
-def _nothing_spent(live: _LiveCombat) -> bool:
+def _nothing_spent(live: LiveCombat) -> bool:
     caster = combatant(live, WIZ)
     return (
         live.spell_slots_by_entity[WIZ] == {2: 1, 4: 1}

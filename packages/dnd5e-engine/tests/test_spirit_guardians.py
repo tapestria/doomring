@@ -9,6 +9,8 @@ import pytest
 
 from dnd5e_engine import (
     Adjudication,
+    CombatHandle,
+    PlayerIntent,
     adjudicate,
     freeze_combat,
     get_live,
@@ -27,15 +29,10 @@ from dnd5e_engine.events import (
     TurnEnded,
     TurnStarted,
 )
-from dnd5e_engine.orchestrator import (
-    CombatHandle,
-    PlayerIntent,
-    _get_live,
-    _LiveCombat,
-    push_combatant,
-)
+from dnd5e_engine.orchestrator import push_combatant
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, seat_summon, start
 
 CLERIC, FRIEND, FOE = "char:cleric", "char:friend", "mon:foe"
@@ -63,7 +60,7 @@ def _foe(col: int, row: int = 5, **fields: Any) -> EncounterMemberSpec:
 
 def _begin(
     party: list[PartyMemberSpec], *foes: EncounterMemberSpec, seed: int = 3, **scene: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     return start(
         party,
         seed=seed,
@@ -85,7 +82,7 @@ def _pass(handle: CombatHandle, who: str) -> None:
     act(handle, who, intent_type="pass")
 
 
-def _savers(live: _LiveCombat, since: int = 0) -> list[str]:
+def _savers(live: LiveCombat, since: int = 0) -> list[str]:
     return [e.target_id for e in live.event_log[since:] if isinstance(e, SaveRolled)]
 
 
@@ -471,7 +468,7 @@ def test_a_frozen_fight_goes_on_as_it_would_have() -> None:
         _go(one, FRIEND, 13)
         _pass(one, FRIEND)
     logs = [
-        [e.model_dump(exclude={"event_uuid"}) for e in _get_live(one).event_log[-8:]]
+        [e.model_dump(exclude={"event_uuid"}) for e in registry[one.handle_id].event_log[-8:]]
         for one in (handle, again)
     ]
     assert logs[0] == logs[1]

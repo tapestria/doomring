@@ -17,9 +17,11 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.common import CastActivity
 
+from dnd5e_engine import get_live
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.cast import resolve_cast
 from dnd5e_engine.activities.preflight import unresolvable_formula
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     CombatEvent,
     ConcentrationDropped,
@@ -29,13 +31,8 @@ from dnd5e_engine.events import (
     EffectExpired,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    _drop_concentration,
-    _emit,
-    _update_combatant,
-    get_live,
-)
 from dnd5e_engine.spellcasting import cast_activities
+from dnd5e_engine.testing import drop_concentration, emit
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO = "char:hero"
@@ -110,7 +107,7 @@ def test_hunters_mark_marks_its_target_once_and_ends_whole() -> None:
     assert [e.name for e in live.active_effects[FOE]] == ["Hunter's Mark"]
     assert [c.condition for c in combatant(live, FOE).conditions] == ["marked"]
 
-    _drop_concentration(live, HERO)
+    drop_concentration(live, HERO)
     assert len(events(live, ConcentrationDropped)) == 1
     assert len(events(live, EffectExpired)) == 1
     assert live.active_effects[FOE] == []
@@ -124,7 +121,7 @@ def test_a_moved_mark_leaves_nothing_on_the_old_target() -> None:
         encounter=[foe(), foe(entity_id="mon:next", initiative=2)],
     )
     act(handle, HERO, intent_type="cast_spell", spell_id="hunters-mark", target_id=FOE)
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=FOE, amount=500, damage_type="force", is_overkill=False),
         dealer_id=HERO,
@@ -157,7 +154,7 @@ def test_a_curse_or_a_mark_moves_on_without_a_slot_once_its_creature_fell(
     live.spell_slots_by_entity[HERO] = {1: 3}
     assert cast(FOE) == 2
     assert get_live(handle).marks_to_move == {}
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=FOE, amount=500, damage_type="force", is_overkill=False),
         dealer_id=HERO,
@@ -180,7 +177,7 @@ def test_a_curse_cast_in_the_turn_its_creature_fell_takes_a_slot() -> None:
     handle, live = start([pc(**_caster("hex", 1))], seed=1, encounter=[foe(), others])
     live.spell_slots_by_entity[HERO] = {1: 3}
     act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id=FOE)
-    _emit(live, Death(target_id=FOE, reason="instant_kill"), dealer_id=HERO)
+    emit(live, Death(target_id=FOE, reason="instant_kill"), dealer_id=HERO)
     _update_combatant(live, HERO, bonus_action_available=True, spent_slot_this_turn=False)
     act(handle, HERO, intent_type="cast_spell", spell_id="hex", target_id="mon:a")
     assert live.spell_slots_by_entity[HERO] == {1: 1}

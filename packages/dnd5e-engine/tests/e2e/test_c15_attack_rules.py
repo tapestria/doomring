@@ -8,15 +8,10 @@ from __future__ import annotations
 
 import contextlib
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import IntentRejectedError, PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied, Death
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -66,7 +61,7 @@ def test_c15_s01_nonproficient_attacker_still_adds_proficiency_bonus():
                 grid_scene=grid_scene(),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -147,7 +142,7 @@ def test_c15_s02_ranged_attack_disadvantaged_by_adjacent_hostile():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -163,7 +158,7 @@ def test_c15_s02_ranged_attack_disadvantaged_by_adjacent_hostile():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -224,7 +219,7 @@ def test_c15_s03_disadvantage_tier_between_normal_and_long_range():
                 grid_scene=GridScene(width=200, height=10),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -291,7 +286,7 @@ def test_c15_s04_versatile_grip_and_damage_source_attribution():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -363,7 +358,7 @@ def test_c15_s05_loading_weapon_second_shot_rejected_for_the_right_reason():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -441,7 +436,7 @@ def test_c15_s06_massive_damage_triggers_instant_death_for_a_character():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -468,7 +463,7 @@ def test_c15_s07_vex_mastery_grants_advantage_on_next_attack():
     ``vex_grants`` entry the hero's next attack roll against the same
     target consumes as Advantage (C15 Task 6).
     """
-    from dnd5e_engine.orchestrator import advance_monster_turn
+    from dnd5e_engine import advance_monster_turn
 
     async def _run():
         start = await start_combat(
@@ -499,7 +494,7 @@ def test_c15_s07_vex_mastery_grants_advantage_on_next_attack():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

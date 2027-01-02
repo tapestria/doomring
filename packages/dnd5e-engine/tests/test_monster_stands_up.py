@@ -18,8 +18,8 @@ from dnd5e_engine.events import (
     IntentSubmitted,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _emit, _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, emit
 from tests.c20_support import act, combatant, foe, monster_turn, pc, start
 
 FOE = "mon:foe"
@@ -32,13 +32,13 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _boar_turn(*conditions: str, col: int = 1) -> tuple[CombatHandle, _LiveCombat, list[object]]:
+def _boar_turn(*conditions: str, col: int = 1) -> tuple[CombatHandle, LiveCombat, list[object]]:
     """A Boar (Speed 40 feet, no ranged attack) with ``conditions`` takes its turn."""
     boar = foe(name="Boar", monster_template_slug="boar", zone_id=cell_id(col, 0))
     handle, live = start([pc(hp_current=200, hp_max=200)], seed=1, encounter=[boar])
     act(handle, "char:hero", intent_type="pass")
     for condition in conditions:
-        _emit(live, ConditionApplied(target_id=FOE, condition=condition))
+        emit(live, ConditionApplied(target_id=FOE, condition=condition))
     first = len(live.event_log)
     monster_turn(handle)
     return handle, live, live.event_log[first:]

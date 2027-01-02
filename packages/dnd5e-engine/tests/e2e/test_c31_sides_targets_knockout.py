@@ -29,9 +29,13 @@ from dnd5e_engine import (
     CombatHandle,
     KnockOutRecord,
     PlayerIntent,
+    advance_monster_turn,
     end_combat,
     get_live,
+    start_combat,
+    submit_player_intent,
 )
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import (
     AttackRolled,
     ConditionApplied,
@@ -41,15 +45,8 @@ from dnd5e_engine.events import (
     KnockedOut,
     Unconscious,
 )
-from dnd5e_engine.orchestrator import (
-    _current_actor,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import registry, rng_factory
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 HERO = "char:hero"
@@ -146,7 +143,7 @@ def _act(handle: CombatHandle, actor_id: str, **intent: Any) -> None:
 
 
 def _foe_turn(handle: CombatHandle, actor_id: str, **kwargs: Any) -> None:
-    assert _current_actor(_get_live(handle)).entity_id == actor_id
+    assert _current_actor(registry[handle.handle_id]).entity_id == actor_id
     run_async(advance_monster_turn(handle, **kwargs))
 
 
@@ -156,7 +153,7 @@ def _attacks_by(live: Any, attacker_id: str) -> list[str]:
 
 def test_allies_host_targets_and_a_knock_out_end_in_victory() -> None:
     handle = _start()
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     assert live.party_ids == {HERO, SCOUT, ALLY}
     assert live.encounter_ids == {FOE_1, FOE_2, FOE_3}
 

@@ -8,7 +8,7 @@ Setups mirror ``tests/e2e/test_c05_spatial.py``'s idioms (single-cell
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -17,8 +17,8 @@ from dnd5e_engine.events import (
     MoveFailed,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -93,7 +93,7 @@ def test_c16_s01_fireball_sphere_hits_every_creature_within_radius():
             grid_scene=grid_scene(width=21, height=21, cell_size_ft=5),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -180,7 +180,7 @@ def test_c16_s02_burning_hands_cone_fires_from_casters_own_cell():
             grid_scene=grid_scene(width=11, height=11),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -270,7 +270,7 @@ def test_c16_s03_lightning_bolt_line_hits_every_cell_along_its_length():
             grid_scene=grid_scene(width=25, height=5, cell_size_ft=5),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:sorc",
@@ -345,7 +345,7 @@ def test_c16_s04_creature_standing_between_attacker_and_target_grants_half_cover
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -424,7 +424,7 @@ def test_c16_s05_blocked_cell_blocks_los_and_wall_blocks_corner_cutting():
             grid_scene=GridScene(width=10, height=10, blocked_cells=[cell(2, 0)]),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -474,7 +474,7 @@ def test_c16_s05_blocked_cell_blocks_los_and_wall_blocks_corner_cutting():
             ),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:mover",
@@ -539,7 +539,7 @@ def test_c16_s06_multicell_move_succeeds_with_terrain_cost_or_fails_unreachable_
             grid_scene=grid_scene_obj,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -628,7 +628,7 @@ def _walk_to_the_far_side(rough: list[str]):
             actor_id="char:hero",
             intent=PlayerIntent(intent_type="move", target_zone_id=cell(4, 0)),
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_run())
     assert not events_of(live, MoveFailed)
@@ -701,7 +701,7 @@ def test_c16_s07_thunderwave_pushes_failed_save_target_10ft_away():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",
@@ -793,7 +793,7 @@ def test_c16_s08_target_in_darkness_without_darkvision_grants_attack_disadvantag
             grid_scene=GridScene(**grid_kwargs),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

@@ -12,26 +12,21 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect
+from dnd5e_engine import ActiveEffect, advance_monster_turn, start_combat
+from dnd5e_engine.combat.roster import _current_actor
 from dnd5e_engine.events import ActorMoved, AttackRolled, HealingApplied, IntentSubmitted
-from dnd5e_engine.orchestrator import (
-    _current_actor,
-    _get_live,
-    _LiveCombat,
-    advance_monster_turn,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c21_support import combatant, events, foe, monster_turn, pc
 from tests.c21_support import start as c21_start
 
 
-def _fight(goblin_cell: str, *, hero: dict[str, Any] | None = None, effects=()) -> _LiveCombat:
+def _fight(goblin_cell: str, *, hero: dict[str, Any] | None = None, effects=()) -> LiveCombat:
     """The hero on 0,0 (initiative 1) and a goblin warrior at 1/20 HP — under
     its 10% AGGRESSIVE flee threshold — that acts first; runs its turn."""
 
-    async def _inner() -> _LiveCombat:
+    async def _inner() -> LiveCombat:
         result = await start_combat(
             session_id="c24-flee-stance",
             party=[
@@ -64,20 +59,20 @@ def _fight(goblin_cell: str, *, hero: dict[str, Any] | None = None, effects=()) 
             active_effects=list(effects),
         )
         await advance_monster_turn(result.handle)
-        return _get_live(result.handle)
+        return registry[result.handle.handle_id]
 
     return asyncio.run(_inner())
 
 
-def _goblin(live: _LiveCombat):
+def _goblin(live: LiveCombat):
     return next(c for c in live.initiative if c.entity_id == "mon:goblin")
 
 
-def _goblin_moves(live: _LiveCombat) -> list[ActorMoved]:
+def _goblin_moves(live: LiveCombat) -> list[ActorMoved]:
     return [e for e in live.event_log if isinstance(e, ActorMoved) and e.actor_id == "mon:goblin"]
 
 
-def _goblin_intents(live: _LiveCombat) -> list[str]:
+def _goblin_intents(live: LiveCombat) -> list[str]:
     return [
         e.intent_type
         for e in live.event_log

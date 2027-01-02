@@ -15,8 +15,27 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, CombatHandle
+from dnd5e_engine import (
+    ActiveEffect,
+    CombatHandle,
+    IntentRejectedError,
+    advance_monster_turn,
+    end_combat,
+    get_live,
+    start_combat,
+)
 from dnd5e_engine.activities.passive_stats import CombatantSenses
+from dnd5e_engine.combat.roster import _current_actor, _update_combatant
+from dnd5e_engine.combat.targeting import (
+    _allied_ids,
+    _cleave_candidate,
+    _hostile_adjacent_to_attacker,
+    _is_enemy,
+    _pack_tactics_map,
+    _side_of,
+    _sneak_ally_adjacent_map,
+    _target_help_advantage_map,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -36,33 +55,13 @@ from dnd5e_engine.events import (
     Unconscious,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _allied_ids,
-    _anchor_identity,
-    _cleave_candidate,
-    _current_actor,
-    _emit,
-    _get_live,
-    _hostile_adjacent_to_attacker,
-    _is_enemy,
-    _LiveCombat,
-    _pack_tactics_map,
-    _side_of,
-    _sneak_ally_adjacent_map,
-    _target_help_advantage_map,
-    _update_combatant,
-    advance_monster_turn,
-    end_combat,
-    get_live,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import LiveCombat, anchor_identity, emit, registry
 from dnd5e_engine.views import SummonView
 from tests.c21_support import (
     act,
@@ -81,12 +80,12 @@ from tests.c21_support import (
 
 OWNER = "char:summoner"
 SPIRIT = f"summon:{OWNER}:draconic-spirit:1"
-ANCHOR = _anchor_identity("summon-dragon", OWNER)
+ANCHOR = anchor_identity("summon-dragon", OWNER)
 
 
 def _summoned(
     *, seed: int = 1, hp: int = 50, encounter: list[EncounterMemberSpec] | None = None
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """The summoner at 0,0 concentrating on Summon Dragon, its spirit seated
     right after it at 0,1, and ``foe()`` at 1,0 (or ``encounter``) on the
     10x10 grid."""
@@ -103,7 +102,7 @@ def _begin(
     encounter: list[EncounterMemberSpec],
     seed: int = 1,
     **scene: Any,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """Start on ``scene`` (``grid_scene=``) with the
     summoner's Summon Dragon anchor seeded."""
     result = asyncio.run(
@@ -116,7 +115,7 @@ def _begin(
             **scene,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def test_a_summon_fights_on_its_owners_side() -> None:
@@ -134,7 +133,7 @@ def test_summons_never_enter_the_side_sets_or_the_outcome() -> None:
     handle, live = _summoned(encounter=[foe(xp_value=100)])
     live.tracked_temp_hp[SPIRIT] = 5
     assert (live.party_ids, live.encounter_ids) == ({OWNER}, {"mon:foe"})
-    _emit(
+    emit(
         live, DamageApplied(target_id="mon:foe", amount=500, damage_type="force", is_overkill=True)
     )
     outcome = asyncio.run(end_combat(handle)).outcome
@@ -160,7 +159,7 @@ def test_summons_never_enter_the_side_sets_or_the_outcome() -> None:
     assert asyncio.run(end_combat(handle)).outcome.ended_reason == "defeat_tpk"
 
 
-def _help_is_shared(live: _LiveCombat, handle: CombatHandle) -> None:
+def _help_is_shared(live: LiveCombat, handle: CombatHandle) -> None:
     # The spirit helps against the foe; after the foe's turn the summoner's
     # attack has Advantage from it and spends it.
     act(handle, OWNER, intent_type="pass")
@@ -172,7 +171,7 @@ def _help_is_shared(live: _LiveCombat, handle: CombatHandle) -> None:
     assert "mon:foe" not in live.help_grants
 
 
-def _help_follows_the_owner(live: _LiveCombat, handle: CombatHandle) -> None:
+def _help_follows_the_owner(live: LiveCombat, handle: CombatHandle) -> None:
     # A summon attacking uses an ally's grant; a summon's grant never helps a foe.
     owner, spirit, enemy = (combatant(live, e) for e in (OWNER, SPIRIT, "mon:foe"))
     live.help_grants["mon:foe"] = [OWNER]
@@ -181,7 +180,7 @@ def _help_follows_the_owner(live: _LiveCombat, handle: CombatHandle) -> None:
     assert _target_help_advantage_map(live, "mon:foe", [owner, spirit]) == {}
 
 
-def _cleave_skips_the_summon(live: _LiveCombat, handle: CombatHandle) -> None:
+def _cleave_skips_the_summon(live: LiveCombat, handle: CombatHandle) -> None:
     greataxe = get_lib_loader().get_weapon("greataxe")
     assert greataxe is not None
     assert greataxe.mastery == "cleave"
@@ -190,7 +189,7 @@ def _cleave_skips_the_summon(live: _LiveCombat, handle: CombatHandle) -> None:
     assert _cleave_candidate(live, enemy, greataxe, [owner]) == spirit
 
 
-def _adjacency_counts_the_summon(live: _LiveCombat, handle: CombatHandle) -> None:
+def _adjacency_counts_the_summon(live: LiveCombat, handle: CombatHandle) -> None:
     owner, enemy = combatant(live, OWNER), combatant(live, "mon:foe")
     assert _sneak_ally_adjacent_map(live, owner, [enemy]) == {"mon:foe": True}
     assert _pack_tactics_map(live, owner, [enemy]) == {"mon:foe": True}
@@ -198,7 +197,7 @@ def _adjacency_counts_the_summon(live: _LiveCombat, handle: CombatHandle) -> Non
     assert _pack_tactics_map(live, enemy, [owner]) == {}
 
 
-def _a_summon_is_no_hostile_in_close_combat(live: _LiveCombat, handle: CombatHandle) -> None:
+def _a_summon_is_no_hostile_in_close_combat(live: LiveCombat, handle: CombatHandle) -> None:
     live.actor_zone["mon:foe"] = cell_id(9, 9)  # only the spirit is within 5 ft
     assert _hostile_adjacent_to_attacker(live, combatant(live, OWNER)) is False
     assert _hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is False
@@ -206,7 +205,7 @@ def _a_summon_is_no_hostile_in_close_combat(live: _LiveCombat, handle: CombatHan
     assert _hostile_adjacent_to_attacker(live, combatant(live, SPIRIT)) is True
 
 
-ALLY_SITES: dict[str, Callable[[_LiveCombat, CombatHandle], None]] = {
+ALLY_SITES: dict[str, Callable[[LiveCombat, CombatHandle], None]] = {
     "help": _help_is_shared,
     "help-maps": _help_follows_the_owner,
     "cleave": _cleave_skips_the_summon,
@@ -330,11 +329,11 @@ def test_a_hit_that_drops_a_summon_finishes_without_error() -> None:
     assert (_current_actor(live).entity_id, live.round_number) == (OWNER, 2)
 
 
-def _drop_intent(live: _LiveCombat, handle: CombatHandle) -> None:
+def _drop_intent(live: LiveCombat, handle: CombatHandle) -> None:
     act(handle, OWNER, intent_type="drop_concentration")
 
 
-def _failed_con_save(live: _LiveCombat, handle: CombatHandle) -> None:
+def _failed_con_save(live: LiveCombat, handle: CombatHandle) -> None:
     act(handle, OWNER, intent_type="pass")
     act(handle, SPIRIT, intent_type="pass")
     monster_turn(handle)  # the foe hits the summoner; the CON save fails
@@ -343,25 +342,25 @@ def _failed_con_save(live: _LiveCombat, handle: CombatHandle) -> None:
     ]
 
 
-def _owners_death(live: _LiveCombat, handle: CombatHandle) -> None:
+def _owners_death(live: LiveCombat, handle: CombatHandle) -> None:
     # SRD 5.2 Massive Damage: the remainder equals or exceeds the Hit Point
     # maximum, so the summoner dies outright. Its concentration ends first:
     # the DC 30 Constitution save ("up to a maximum DC of 30") cannot succeed.
-    _emit(live, DamageApplied(target_id=OWNER, amount=100, damage_type="force", is_overkill=True))
+    emit(live, DamageApplied(target_id=OWNER, amount=100, damage_type="force", is_overkill=True))
     assert OWNER in live.dead_ids
 
 
-def _owners_incapacitation(live: _LiveCombat, handle: CombatHandle) -> None:
-    _emit(live, ConditionApplied(target_id=OWNER, condition="incapacitated"))
+def _owners_incapacitation(live: LiveCombat, handle: CombatHandle) -> None:
+    emit(live, ConditionApplied(target_id=OWNER, condition="incapacitated"))
 
 
-def _duration_runs_out(live: _LiveCombat, handle: CombatHandle) -> None:
+def _duration_runs_out(live: LiveCombat, handle: CombatHandle) -> None:
     # SRD 5.2 Summon Dragon: "Concentration, up to 1 hour" — its last round.
     live.concentration_rounds_remaining[OWNER] = 1
     act(handle, OWNER, intent_type="pass")
 
 
-ANCHOR_ENDS: dict[str, tuple[Callable[[_LiveCombat, CombatHandle], None], str]] = {
+ANCHOR_ENDS: dict[str, tuple[Callable[[LiveCombat, CombatHandle], None], str]] = {
     "drop-intent": (_drop_intent, "concentration_drop"),
     "failed-con-save": (_failed_con_save, "concentration_drop"),
     "owners-death": (_owners_death, "concentration_drop"),
@@ -393,7 +392,7 @@ def test_a_new_concentration_spell_dismisses_the_summon() -> None:
     assert events(live, CombatantLeft) == [
         CombatantLeft(entity_id=SPIRIT, reason="concentration_drop")
     ]
-    assert live.concentration_chain[OWNER] == [_anchor_identity("fog-cloud", OWNER)]
+    assert live.concentration_chain[OWNER] == [anchor_identity("fog-cloud", OWNER)]
     assert roster(live) == [OWNER, "mon:foe"]
     assert _current_actor(live).entity_id == "mon:foe"  # the cast ended the summoner's turn
 

@@ -32,9 +32,9 @@ from dnd5e_engine.events import (
     TurnEnded,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 from tests.test_unresolvable_monster_act import _Broken
 
@@ -72,7 +72,7 @@ class Turn:
 
 def _fight(
     slug: str, column: int, *more: Any, seed: int = 1, **hero: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     return start(
         [pc(**(WEAK | hero))],
         seed=seed,
@@ -81,7 +81,7 @@ def _fight(
     )
 
 
-def _turn(handle: CombatHandle, live: _LiveCombat) -> Turn:
+def _turn(handle: CombatHandle, live: LiveCombat) -> Turn:
     """The current creature's turn, after the hero's if it is the hero's."""
     if live.current_actor_id == HERO:
         act(handle, HERO, intent_type="pass")
@@ -538,7 +538,7 @@ def test_an_action_for_under_water_stays_unused() -> None:
 # ── the same dice, the same fight ───────────────────────────────────────────
 
 
-def _log(fight: Callable[[], tuple[CombatHandle, _LiveCombat]]) -> list[Any]:
+def _log(fight: Callable[[], tuple[CombatHandle, LiveCombat]]) -> list[Any]:
     handle, live = fight()
     for _ in range(4):
         _turn(handle, live)

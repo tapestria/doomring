@@ -7,23 +7,16 @@ from __future__ import annotations
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import IntentRejectedError, PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.activities.passive_stats import CombatantSenses
+from dnd5e_engine.combat.targeting import _combatant_can_see, _pierces_invisibility
 from dnd5e_engine.events import ActorMoved, AttackRolled, CheckRolled, MoveFailed
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _combatant_can_see,
-    _fire_opportunity_attacks_on_step,
-    _get_live,
-    _pierces_invisibility,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import fire_opportunity_attacks_on_step, registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.e2e.harness import cell, events_of, run_async
 
@@ -68,7 +61,7 @@ def _start(party, encounter, grid, seed=1, session="c16b"):
             grid_scene=grid,
             rng_seed=seed,
         )
-        return start.handle, _get_live(start.handle)
+        return start.handle, registry[start.handle.handle_id]
 
     return run_async(_inner())
 
@@ -173,7 +166,7 @@ def test_ranged_in_melee_disadvantage_dropped_when_adjacent_hostile_is_blinded()
             grid_scene=GridScene(width=10, height=10),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         if blind_near:
             _give_condition(live, "mon:near", "blinded")
         await submit_player_intent(
@@ -210,7 +203,7 @@ def test_dodge_disadvantage_dropped_when_dodger_cannot_see_attacker():
             grid_scene=grid,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # foe (initiative 20) acts first: flag it as dodging directly
         # (mirrors tests/test_dodge_help_hide.py's ``c.dodging = True``
         # seam — no engine-sanctioned monster-dodge AI path exists) and
@@ -244,7 +237,7 @@ def test_opportunity_attack_not_triggered_when_reactor_cannot_see_mover():
     grid = GridScene(width=10, height=10)
     _handle, live = _start([_hero()], [_foe()], grid)
     _give_condition(live, "char:hero", "blinded")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="mon:foe", from_cell=cell(1, 0), to_cell=cell(2, 0)
     )
     assert _attacks(live, "char:hero") == []
@@ -266,7 +259,7 @@ def test_opportunity_attack_has_advantage_when_mover_cannot_see_reactor():
     grid = GridScene(width=10, height=10, lighting={cell(0, 0): "dark"})
     _handle, live = _start([_hero()], [_foe()], grid)
     _give_condition(live, "mon:foe", "blinded")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="mon:foe", from_cell=cell(1, 0), to_cell=cell(2, 0)
     )
     rolled = _attacks(live, "char:hero")[0]
@@ -283,7 +276,7 @@ def test_opportunity_attack_not_triggered_when_monster_reactor_cannot_see_mover(
     grid = GridScene(width=10, height=10)
     _handle, live = _start([_hero(zone_id=cell(1, 0))], [_foe(zone_id=cell(2, 0))], grid)
     _give_condition(live, "mon:foe", "blinded")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="char:hero", from_cell=cell(1, 0), to_cell=cell(0, 0)
     )
     assert _attacks(live, "mon:foe") == []
@@ -304,7 +297,7 @@ def test_opportunity_attack_has_advantage_when_pc_mover_cannot_see_monster_react
     grid = GridScene(width=10, height=10, lighting={cell(0, 0): "dark"})
     _handle, live = _start([_hero(zone_id=cell(1, 0))], [_foe(zone_id=cell(0, 0))], grid)
     _give_condition(live, "char:hero", "blinded")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="char:hero", from_cell=cell(1, 0), to_cell=cell(2, 0)
     )
     rolled = _attacks(live, "mon:foe")[0]
@@ -329,7 +322,7 @@ def test_attack_on_invisible_target_normal_when_attacker_has_blindsight():
             grid_scene=grid,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _give_condition(live, "mon:foe", "invisible")
         if has_blindsight:
             _give_senses(live, "char:hero", blindsight=30)
@@ -363,7 +356,7 @@ def test_invisible_attacker_loses_advantage_against_truesight_target():
             grid_scene=grid,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _give_condition(live, "char:hero", "invisible")
         if foe_truesight:
             _give_senses(live, "mon:foe", truesight=30)
@@ -399,7 +392,7 @@ def test_opportunity_attack_against_invisible_mover_seen_by_blindsight_is_normal
         _give_condition(live, "mon:foe", "invisible")
         if has_blindsight:
             _give_senses(live, "char:hero", blindsight=30)
-        _fire_opportunity_attacks_on_step(
+        fire_opportunity_attacks_on_step(
             live, mover_id="mon:foe", from_cell=cell(1, 0), to_cell=cell(2, 0)
         )
         return _attacks(live, "char:hero")
@@ -510,7 +503,7 @@ def test_frightened_attack_disadvantage_dropped_when_source_out_of_sight():
             grid_scene=grid,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _give_condition(live, "char:hero", "frightened", source="mon:0123456789ab")
         await submit_player_intent(
             start.handle,
@@ -646,7 +639,7 @@ def test_opportunity_attack_populates_split_source_lists():
     grid = GridScene(width=10, height=10, lighting={cell(0, 0): "dark"})
     _handle, live = _start([_hero()], [_foe()], grid)
     _give_condition(live, "mon:foe", "blinded")
-    _fire_opportunity_attacks_on_step(
+    fire_opportunity_attacks_on_step(
         live, mover_id="mon:foe", from_cell=cell(1, 0), to_cell=cell(2, 0)
     )
     rolled = _attacks(live, "char:hero")[0]
@@ -708,7 +701,7 @@ def test_a_host_driven_foe_draws_no_opportunity_attack_from_its_own_side():
             actor_id="mon:foe",
             intent=PlayerIntent(intent_type="move", target_zone_id=cell(2, 0)),
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = _run(_inner())
     assert [e for e in events_of(live, AttackRolled) if e.is_opportunity_attack] == []

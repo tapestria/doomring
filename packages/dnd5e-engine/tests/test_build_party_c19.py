@@ -10,9 +10,9 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import CombatInstance, build_party_member, make_build_spec, start_combat
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 
 from .c20_support import act, combatant, foe, start
 
@@ -167,7 +167,7 @@ def test_live_combat_reads_the_derived_sheet() -> None:
             grid_scene=GridScene(width=5, height=5),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_go())
     hero = next(c for c in live.initiative if c.entity_id == "char:hero")

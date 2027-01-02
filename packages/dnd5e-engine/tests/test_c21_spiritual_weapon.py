@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, get_live
+from dnd5e_engine import CombatHandle, get_live, start_combat
 from dnd5e_engine.activities.build_context import spell_attack_magnitudes
 from dnd5e_engine.activities.conjuration import CONSTRUCTS, construct_attack_activity
 from dnd5e_engine.events import (
@@ -25,13 +25,9 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _LiveCombat,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from dnd5e_engine.views import ConstructView
 from tests.c21_support import act, cleric, combatant, events, foe, monster_turn, pc, start
 
@@ -62,17 +58,17 @@ def _repeat(handle: CombatHandle, **intent: Any) -> None:
     act(handle, "char:cleric", intent_type="attack", spell_id=SW, target_id="mon:foe", **intent)
 
 
-def _hits(live: _LiveCombat) -> list[tuple[str, int, int, int]]:
+def _hits(live: LiveCombat) -> list[tuple[str, int, int, int]]:
     return [
         (e.attacker_id, e.natural, e.modifier, e.roll_total) for e in events(live, AttackRolled)
     ]
 
 
-def _damage(live: _LiveCombat) -> list[tuple[str, int, str]]:
+def _damage(live: LiveCombat) -> list[tuple[str, int, str]]:
     return [(e.target_id, e.amount, e.damage_type) for e in events(live, DamageApplied)]
 
 
-def _parked_force(seed: int) -> tuple[CombatHandle, _LiveCombat]:
+def _parked_force(seed: int) -> tuple[CombatHandle, LiveCombat]:
     """An AC 30 WIS-16 cleric parks the force at 5,0 (25 ft from her, 20 ft
     from the foe at 1,0) with no target, so the cast attacks nothing; she
     passes and the foe's swing misses. It is her second turn."""
@@ -226,7 +222,7 @@ def test_a_force_that_cannot_be_placed_is_refused_before_spending(
     assert not live.constructs
 
 
-def _wide_combat(seed: int, foe_col: int = 1) -> tuple[CombatHandle, _LiveCombat]:
+def _wide_combat(seed: int, foe_col: int = 1) -> tuple[CombatHandle, LiveCombat]:
     """A 20x2 grid: the cleric at 0,0, the foe at ``foe_col``,0."""
     result = asyncio.run(
         start_combat(
@@ -237,7 +233,7 @@ def _wide_combat(seed: int, foe_col: int = 1) -> tuple[CombatHandle, _LiveCombat
             rng_seed=seed,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 @pytest.mark.parametrize(("col", "placed"), [(12, True), (13, False)])

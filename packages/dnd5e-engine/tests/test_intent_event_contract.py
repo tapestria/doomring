@@ -16,7 +16,15 @@ from typing import Any, get_args
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, PlayerIntent
+from dnd5e_engine import (
+    CombatHandle,
+    IntentRejectedError,
+    PlayerIntent,
+    drain_pending_events,
+    start_combat,
+    submit_player_intent,
+)
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -33,18 +41,9 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _emit,
-    _get_live,
-    _LiveCombat,
-    _update_combatant,
-    drain_pending_events,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat, emit, registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.c20_support import act, foe, monster_turn, pc, start
 
@@ -52,7 +51,7 @@ HERO = "char:hero"
 FOE = "mon:foe"
 SECOND_FOE = "mon:second"
 
-Setup = Callable[[CombatHandle, _LiveCombat], None]
+Setup = Callable[[CombatHandle, LiveCombat], None]
 
 
 @pytest.fixture(autouse=True)
@@ -62,11 +61,11 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _prone(handle: CombatHandle, live: _LiveCombat) -> None:
-    _emit(live, ConditionApplied(target_id=HERO, condition="prone"))
+def _prone(handle: CombatHandle, live: LiveCombat) -> None:
+    emit(live, ConditionApplied(target_id=HERO, condition="prone"))
 
 
-def _grappled(handle: CombatHandle, live: _LiveCombat) -> None:
+def _grappled(handle: CombatHandle, live: LiveCombat) -> None:
     """Grappled by the foe, against the escape DC a Grapple stores."""
     grapple = ActiveCondition(
         condition="grappled",
@@ -77,7 +76,7 @@ def _grappled(handle: CombatHandle, live: _LiveCombat) -> None:
     _update_combatant(live, HERO, conditions=[grapple])
 
 
-def _mark_and_kill_the_foe(handle: CombatHandle, live: _LiveCombat) -> None:
+def _mark_and_kill_the_foe(handle: CombatHandle, live: LiveCombat) -> None:
     """Hunter's Mark on the foe, which then drops to 0 Hit Points."""
     _submit(handle, intent_type="cast_spell", spell_id="hunters-mark", target_id=FOE)
     _update_combatant(live, FOE, hp_current=0, is_alive=False)
@@ -193,7 +192,7 @@ def _submit(handle: CombatHandle, **intent: Any) -> None:
 
 def _start(
     hero: dict[str, Any] | None = None, scene: dict[str, Any] | None = None, **foe_fields: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """The hero at 0,0 (acting first), a foe 5 feet away and a second one 10
     feet from the hero."""
     second = foe(entity_id=SECOND_FOE, name="Second", zone_id=cell_id(2, 0))
@@ -206,7 +205,7 @@ def _start(
             rng_seed=1,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def _drained(handle: CombatHandle, **intent: Any) -> list[CombatEvent]:

@@ -17,8 +17,8 @@ from dnd5e_engine.events import (
     DamageApplied,
     IntentSubmitted,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 HERO, ALLY = "char:hero", "npc:ally"
@@ -37,7 +37,7 @@ def _ally(slug: str, **fields: Any) -> EncounterMemberSpec:
 
 def _ally_turn(
     ally: EncounterMemberSpec, foes_at: list[str], hero_at: str, **hero: Any
-) -> _LiveCombat:
+) -> LiveCombat:
     """The ally's first turn, after a hero who does nothing."""
     foes = [foe(entity_id=f"mon:foe-{n}", zone_id=at) for n, at in enumerate(foes_at)]
     handle, live = start(
@@ -51,7 +51,7 @@ def _ally_turn(
     return live
 
 
-def _acted(live: _LiveCombat) -> str:
+def _acted(live: LiveCombat) -> str:
     [intent] = [e for e in events(live, IntentSubmitted) if e.actor_id == ALLY]
     return intent.intent_type
 

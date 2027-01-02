@@ -22,9 +22,8 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 MONK, GOLIATH = "char:monk", "char:goliath"
@@ -92,7 +91,7 @@ def _fight(
     encounter: list[Any] | None = None,
     turns: int = 1,
     **foe_fields: Any,
-) -> tuple[list[ReactionOffer], CombatHandle, _LiveCombat]:
+) -> tuple[list[ReactionOffer], CombatHandle, LiveCombat]:
     """The heroes pass and the first foe takes its turn."""
     offers: list[ReactionOffer] = []
 
@@ -114,7 +113,7 @@ def _fight(
     return offers, handle, live
 
 
-def _spent(live: _LiveCombat, who: str, feature: str) -> int:
+def _spent(live: LiveCombat, who: str, feature: str) -> int:
     counters = live.custom_counters_by_entity.get(who, {})
     return int(counters.get(f"feature_use:{feature}", {}).get("spent", 0))
 
@@ -495,7 +494,7 @@ def test_the_hunters_resistance_holds_for_the_whole_turn_and_no_longer() -> None
     assert len(events(live, EffectExpired)) == 1
 
 
-def _whole(live: _LiveCombat) -> list[int]:
+def _whole(live: LiveCombat) -> list[int]:
     return [
         d.roll.total
         for d in events(live, DamageApplied)

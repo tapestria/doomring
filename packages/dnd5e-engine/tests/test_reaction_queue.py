@@ -15,17 +15,11 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import TurnStarted
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _pop_pending_reaction,
-    _register_pending_reaction,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import pop_pending_reaction, register_pending_reaction, registry
 
 
 def _start(session_id: str, rng_seed: int = 1):
@@ -87,7 +81,7 @@ def test_ready_intent_registers_pending_reaction_and_spends_action():
     """SRD §Ready — arming spends the Action now (turn advances), registers
     the pending reaction, and draws zero dice / resolves zero activities."""
     handle = _start("rq-register")
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
     asyncio.run(
         submit_player_intent(
@@ -124,14 +118,14 @@ def test_register_replaces_prior_entry_for_same_owner():
     """A combatant has one Action per turn — re-arming replaces, never
     stacks (docs/dev/reaction-queue.md, "Queue data structure")."""
     handle = _start("rq-replace")
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:alpha",
         PlayerIntent(intent_type="ready", spell_id="counterspell", reaction_trigger="cast_spell"),
     )
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:alpha",
         PlayerIntent(intent_type="ready", spell_id="shield", reaction_trigger="hit_by_attack"),
@@ -144,12 +138,12 @@ def test_register_replaces_prior_entry_for_same_owner():
 
 def test_register_is_noop_for_other_intents_and_missing_trigger():
     handle = _start("rq-noop")
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
-    _register_pending_reaction(
+    register_pending_reaction(
         live, "char:alpha", PlayerIntent(intent_type="ready", spell_id="shield")
     )
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:alpha",
         PlayerIntent(intent_type="cast_spell", spell_id="shield", reaction_trigger="hit_by_attack"),
@@ -163,14 +157,14 @@ def test_pop_scans_initiative_order_and_excludes_triggering_actor():
     order — and a caster's own pending reaction never fires for their own
     cast (SRD: a Reaction responds to another creature's trigger here)."""
     handle = _start("rq-order")
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:alpha",
         PlayerIntent(intent_type="ready", spell_id="counterspell", reaction_trigger="cast_spell"),
     )
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:beta",
         PlayerIntent(intent_type="ready", spell_id="counterspell", reaction_trigger="cast_spell"),
@@ -178,17 +172,17 @@ def test_pop_scans_initiative_order_and_excludes_triggering_actor():
 
     # Alpha (initiative 30) outranks beta (20) — but alpha IS the triggering
     # actor, so beta's reaction pops instead.
-    popped = _pop_pending_reaction(live, "cast_spell", triggering_actor_id="char:alpha")
+    popped = pop_pending_reaction(live, "cast_spell", triggering_actor_id="char:alpha")
     assert popped is not None
     assert popped.owner_id == "char:beta"
     # Alpha's entry is untouched; a fresh trigger from the monster pops it
     # (initiative order: alpha before beta, but beta's is already drained).
-    popped2 = _pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target")
+    popped2 = pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target")
     assert popped2 is not None
     assert popped2.owner_id == "char:alpha"
     assert live.pending_reactions == []
     # Queue empty — nothing left to pop.
-    assert _pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target") is None
+    assert pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target") is None
 
 
 def test_pop_respects_reaction_economy_and_owner_scope():
@@ -197,9 +191,9 @@ def test_pop_respects_reaction_economy_and_owner_scope():
     creature actually under attack — a bystander's readied reaction never
     fires for someone else's hit."""
     handle = _start("rq-economy")
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
-    _register_pending_reaction(
+    register_pending_reaction(
         live,
         "char:alpha",
         PlayerIntent(intent_type="ready", spell_id="shield", reaction_trigger="hit_by_attack"),
@@ -207,7 +201,7 @@ def test_pop_respects_reaction_economy_and_owner_scope():
 
     # Owner scope: the attack targets beta, not alpha — no pop.
     assert (
-        _pop_pending_reaction(
+        pop_pending_reaction(
             live,
             "hit_by_attack",
             triggering_actor_id="mon:target",
@@ -216,7 +210,7 @@ def test_pop_respects_reaction_economy_and_owner_scope():
         is None
     )
     # Trigger mismatch: a cast_spell trigger never pops a hit_by_attack entry.
-    assert _pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target") is None
+    assert pop_pending_reaction(live, "cast_spell", triggering_actor_id="mon:target") is None
 
     # Reaction economy: flip reaction_available off — the armed entry stays
     # queued but cannot fire.
@@ -225,7 +219,7 @@ def test_pop_respects_reaction_economy_and_owner_scope():
             live.initiative[idx] = c.model_copy(update={"reaction_available": False})
             break
     assert (
-        _pop_pending_reaction(
+        pop_pending_reaction(
             live,
             "hit_by_attack",
             triggering_actor_id="mon:target",
@@ -240,7 +234,7 @@ def test_pop_respects_reaction_economy_and_owner_scope():
         if c.entity_id == "char:alpha":
             live.initiative[idx] = c.model_copy(update={"reaction_available": True})
             break
-    popped = _pop_pending_reaction(
+    popped = pop_pending_reaction(
         live,
         "hit_by_attack",
         triggering_actor_id="mon:target",
@@ -263,7 +257,7 @@ def test_counterspell_reactor_slot_spent_regardless_of_outcome():
     the save succeeds; only the interrupted caster's slot is conditionally
     preserved (rng_seed=9 is C06-S01's save-succeeds branch)."""
     handle = _start("rq-reactor-slot", rng_seed=9)
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
 
     async def _script():
         await submit_player_intent(

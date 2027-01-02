@@ -37,9 +37,9 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _challenge_rating_of, _emit, _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec
+from dnd5e_engine.testing import LiveCombat, challenge_rating_of, emit
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start, wizard
 
 WIZ = "char:wiz"
@@ -86,7 +86,7 @@ def _polymorph(
     )
 
 
-def _polymorph_ends(live: _LiveCombat) -> list[str]:
+def _polymorph_ends(live: LiveCombat) -> list[str]:
     return [e.reason for e in events(live, EffectExpired) if e.effect_id == POLYMORPH]
 
 
@@ -132,7 +132,7 @@ def test_a_polymorphed_monster_keeps_its_own_challenge_rating() -> None:
     handle, live = start([wizard()], seed=1, encounter=[_tough()])
     _polymorph(handle)
     assert live.monster_slug_by_entity[FOE] == "giant-badger"
-    assert _challenge_rating_of(live, FOE) == 0.5
+    assert challenge_rating_of(live, FOE) == 0.5
 
 
 @pytest.mark.parametrize(
@@ -235,7 +235,7 @@ def test_excess_damage_after_polymorph_ends_hits_own_hp() -> None:
     Hit Points, and its own statistics are back."""
     handle, live = start([wizard()], seed=1, encounter=[_tough()])
     _polymorph(handle)
-    _emit(
+    emit(
         live, DamageApplied(target_id=FOE, amount=20, damage_type="bludgeoning", is_overkill=False)
     )
     assert _polymorph_ends(live) == ["temp_hp_depleted"]
@@ -249,7 +249,7 @@ def test_damage_the_temp_hp_absorb_keeps_the_form() -> None:
     """10 damage leaves 5 of the 15 Temporary Hit Points: the form stays."""
     handle, live = start([wizard()], seed=1, encounter=[_tough()])
     _polymorph(handle)
-    _emit(
+    emit(
         live, DamageApplied(target_id=FOE, amount=10, damage_type="bludgeoning", is_overkill=False)
     )
     assert (_polymorph_ends(live), live.tracked_temp_hp[FOE], live.tracked_hp[FOE]) == ([], 5, 40)
@@ -269,7 +269,7 @@ def test_losing_concentration_reverts_the_form_and_clears_its_temp_hp(how: str) 
     else:
         handle, live = start([wizard()], seed=2, encounter=[_tough()])
         _polymorph(handle)
-        _emit(live, DamageApplied(target_id=WIZ, amount=10, damage_type="fire", is_overkill=False))
+        emit(live, DamageApplied(target_id=WIZ, amount=10, damage_type="fire", is_overkill=False))
     assert _polymorph_ends(live) == ["concentration_drop"]
     assert (live.tracked_temp_hp[FOE], combatant(live, FOE).ac) == (0, 10)
     assert FOE not in get_live(handle).transformations

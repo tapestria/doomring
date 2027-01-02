@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine.orchestrator import _build_hydration_payload, _get_live, start_combat
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import build_hydration_payload, registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectChange,
@@ -63,7 +64,7 @@ def _topology():
 
 def _project(live):
     """Run the hydration payload projection and return its dicts."""
-    return _build_hydration_payload(live)
+    return build_hydration_payload(live)
 
 
 def test_cloak_ac_bonus_folds_into_passive_ac_bonus():
@@ -88,7 +89,7 @@ def test_cloak_ac_bonus_folds_into_passive_ac_bonus():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     save_modifiers = payload["save_modifiers"]
     hero_entry = save_modifiers.get("char:hero", {})
@@ -119,7 +120,7 @@ def test_cloak_save_bonus_folds_into_passive_save_bonus():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_save = payload["save_modifiers"].get("char:hero", {})
     assert hero_save.get("passive_save_bonus") == "1"
@@ -147,7 +148,7 @@ def test_per_ability_save_bonus_folds_into_passive_save_bonus():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_save = payload["save_modifiers"].get("char:hero", {})
     # Per-ability buckets (save.wisdom.bonus) no longer
@@ -194,7 +195,7 @@ def test_weapon_tagged_effect_does_not_fold_attack_damage_into_sidecar():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_dmg = payload["passive_damage_modifiers"].get("char:hero", {})
     # Weapon-tagged effects route to the weapon-only sidecar
@@ -232,7 +233,7 @@ def test_untagged_attack_bonus_still_folds():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_dmg = payload["passive_damage_modifiers"].get("char:hero", {})
     assert hero_dmg.get("passive_to_hit_bonus") == "1d4"
@@ -261,7 +262,7 @@ def test_dice_formula_passes_through():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_dmg = payload["passive_damage_modifiers"].get("char:hero", {})
     assert hero_dmg.get("passive_damage_bonus") == "1d4"
@@ -292,7 +293,7 @@ def test_advantage_flags_do_not_fold_into_passive_bonus():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     payload = _project(live)
     hero_save = payload["save_modifiers"].get("char:hero", {})
     assert hero_save.get("passive_save_bonus") is None

@@ -9,7 +9,7 @@ gained its own ``concentration_chain`` projection for host consumers.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     ConcentrationCheck,
     ConcentrationDropped,
@@ -18,13 +18,8 @@ from dnd5e_engine.events import (
     EffectExpired,
     Unconscious,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -84,7 +79,7 @@ def test_c13_s01_second_concentration_spell_ends_the_first():
             grid_scene=grid_scene(),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -178,7 +173,7 @@ def test_c13_s02_damage_triggers_concentration_check_with_con_modifier():
                 grid_scene=grid_scene(),
                 rng_seed=42,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:cleric",
@@ -257,7 +252,7 @@ def test_c13_s03_caster_reduced_to_zero_hp_ends_concentration():
             grid_scene=grid_scene(),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -333,7 +328,7 @@ def test_c13_s04_voluntary_drop_costs_no_action():
             grid_scene=grid_scene(),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -414,7 +409,7 @@ def test_c13_s05_concentration_dc_caps_at_30():
                 grid_scene=grid_scene(),
                 rng_seed=13,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:cleric",

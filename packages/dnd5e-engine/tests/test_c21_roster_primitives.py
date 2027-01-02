@@ -9,6 +9,7 @@ draws a die."""
 from __future__ import annotations
 
 from dnd5e_engine import ActiveEffect, CombatHandle, PlayerIntent
+from dnd5e_engine.combat.roster import _current_actor, _insert_into_roster, _remove_from_roster
 from dnd5e_engine.events import (
     CombatantLeft,
     RechargeRolled,
@@ -17,21 +18,18 @@ from dnd5e_engine.events import (
     TurnPhase,
     TurnStarted,
 )
-from dnd5e_engine.orchestrator import (
-    _Construct,
-    _current_actor,
-    _end_action,
-    _end_turn_and_advance,
-    _hand_off_departed_turn,
-    _insert_into_roster,
-    _leave_roster,
-    _LiveCombat,
-    _PendingReaction,
-    _remove_from_roster,
-    _run_monster_turn_start,
-    _Transform,
-)
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import (
+    Construct,
+    LiveCombat,
+    PendingReaction,
+    Transform,
+    end_action,
+    end_turn_and_advance,
+    hand_off_departed_turn,
+    leave_roster,
+    run_monster_turn_start,
+)
 from dnd5e_engine.types.combat import Combatant
 from tests.c21_support import act, events, foe, monster_turn, pc, roster, start
 
@@ -70,7 +68,7 @@ PURGED = (
 )
 
 
-def _combat(seed: int = 1) -> tuple[CombatHandle, _LiveCombat]:
+def _combat(seed: int = 1) -> tuple[CombatHandle, LiveCombat]:
     """The hero (20) and three template-less foes (15, 10, 5), none adjacent."""
     return start(
         [pc()],
@@ -94,7 +92,7 @@ def _newcomer() -> Combatant:
     )
 
 
-def _seated(index: int, seed: int = 1) -> tuple[CombatHandle, _LiveCombat]:
+def _seated(index: int, seed: int = 1) -> tuple[CombatHandle, LiveCombat]:
     """``_combat`` with the newcomer inserted at ``index`` before any turn ends."""
     handle, live = _combat(seed)
     _insert_into_roster(live, _newcomer(), index, zone_id=NEW_ZONE)
@@ -139,10 +137,10 @@ def test_removing_the_current_actor_ends_its_turn_after_the_resolution() -> None
     monster_turn(handle)  # A
     assert _current_actor(live).entity_id == NEW
     logged = len(live.event_log)
-    _leave_roster(live, NEW, "zero_hp")
+    leave_roster(live, NEW, "zero_hp")
     assert live.event_log[logged:] == [CombatantLeft(entity_id=NEW, reason="zero_hp")]
     assert live.departed_actor_id == NEW
-    _hand_off_departed_turn(live)
+    hand_off_departed_turn(live)
     assert live.event_log[logged + 1 :][:4] == [
         TurnPhase(actor_id=NEW, phase="turn_end", round_number=1),
         TurnEnded(actor_id=NEW),
@@ -162,8 +160,8 @@ def test_removing_the_last_slot_while_current_wraps_to_a_new_round() -> None:
         monster_turn(handle)  # A, B, C
     assert _current_actor(live).entity_id == NEW
     logged = len(live.event_log)
-    _leave_roster(live, NEW, "spell_ended")
-    _hand_off_departed_turn(live)
+    leave_roster(live, NEW, "spell_ended")
+    hand_off_departed_turn(live)
     tail = live.event_log[logged:]
     assert tail[:6] == [
         CombatantLeft(entity_id=NEW, reason="spell_ended"),
@@ -180,13 +178,13 @@ def test_ending_a_departed_actors_turn_hands_it_on_once() -> None:
     handle, live = _seated(2)
     act(handle, HERO, intent_type="pass")
     monster_turn(handle)  # A
-    _leave_roster(live, NEW, "zero_hp")
-    _end_turn_and_advance(live, NEW)
+    leave_roster(live, NEW, "zero_hp")
+    end_turn_and_advance(live, NEW)
     assert [e.actor_id for e in events(live, TurnEnded)][-1:] == [NEW]
     logged = len(live.event_log)
-    _end_turn_and_advance(live, NEW)
-    _end_action(live, NEW, PlayerIntent(intent_type="attack", target_id=HERO))
-    _hand_off_departed_turn(live)
+    end_turn_and_advance(live, NEW)
+    end_action(live, NEW, PlayerIntent(intent_type="attack", target_id=HERO))
+    hand_off_departed_turn(live)
     assert len(live.event_log) == logged
     assert _current_actor(live).entity_id == "mon:b"
 
@@ -198,9 +196,9 @@ def test_a_second_departure_before_the_hand_off_skips_nobody() -> None:
     handle, live = _seated(2)  # hero, A, the newcomer, B, C
     act(handle, HERO, intent_type="pass")
     monster_turn(handle)  # A
-    _leave_roster(live, NEW, "zero_hp")
-    _leave_roster(live, "mon:b", "zero_hp")
-    _hand_off_departed_turn(live)
+    leave_roster(live, NEW, "zero_hp")
+    leave_roster(live, "mon:b", "zero_hp")
+    hand_off_departed_turn(live)
     assert [e.actor_id for e in events(live, TurnEnded)][-1:] == [NEW]
     assert _current_actor(live).entity_id == "mon:c"
     assert live.current_actor_id == "mon:c"
@@ -208,9 +206,9 @@ def test_a_second_departure_before_the_hand_off_skips_nobody() -> None:
 
 def test_leaving_twice_is_a_no_op() -> None:
     _, live = _seated(2)
-    _leave_roster(live, NEW, "concentration_drop")
+    leave_roster(live, NEW, "concentration_drop")
     logged = len(live.event_log)
-    _leave_roster(live, NEW, "concentration_drop")
+    leave_roster(live, NEW, "concentration_drop")
     assert len(live.event_log) == logged
     assert events(live, CombatantLeft) == [
         CombatantLeft(entity_id=NEW, reason="concentration_drop")
@@ -244,10 +242,10 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     live.repeat_save_on_turn_end[(NEW, "effect:hold", f"cast:hold:{HERO}")] = [{"ability": "wis"}]
     live.repeat_save_on_turn_end[held_other] = [{"ability": "wis"}]
     live.pending_reactions.append(
-        _PendingReaction(owner_id=NEW, trigger="cast_spell", spell_id=None, slot_level=None)
+        PendingReaction(owner_id=NEW, trigger="cast_spell", spell_id=None, slot_level=None)
     )
     live.pending_reactions.append(
-        _PendingReaction(owner_id=HERO, trigger="cast_spell", spell_id=None, slot_level=None)
+        PendingReaction(owner_id=HERO, trigger="cast_spell", spell_id=None, slot_level=None)
     )
     live.reaction_effects_pending_expiry[NEW] = [(NEW, "effect:shield", f"cast:shield:{NEW}")]
     live.help_grants[NEW] = [HERO]  # helped against it
@@ -266,7 +264,7 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     live.slow_marks["mon:b"] = {NEW}
     live.monster_action_uses_by_entity[NEW] = {}
     live.legendary_resistance_armed[NEW] = 1
-    live.transforms[NEW] = _Transform(
+    live.transforms[NEW] = Transform(
         entity_id=NEW,
         form_slug="wolf",
         source="polymorph",
@@ -281,7 +279,7 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
     )
     for owner in (NEW, HERO):
         construct_id = f"construct:{owner}:spiritual-weapon"
-        live.constructs[construct_id] = _Construct(
+        live.constructs[construct_id] = Construct(
             construct_id=construct_id,
             owner_id=owner,
             spell_id="spiritual-weapon",
@@ -291,7 +289,7 @@ def test_a_departed_creature_leaves_no_per_entity_state() -> None:
             cast_round=1,
         )
 
-    _leave_roster(live, NEW, "zero_hp")
+    leave_roster(live, NEW, "zero_hp")
 
     assert [name for name in PURGED if NEW in getattr(live, name)] == []
     for identities in (live.conditions_by_effect, live.repeat_save_on_turn_end):
@@ -333,14 +331,14 @@ def test_monster_turn_start_runs_for_each_monster_after_a_mid_round_removal() ->
     live.monster_action_uses_by_entity["mon:mephit"]["fire-breath"].recharge_spent = True
     act(handle, HERO, intent_type="pass")
     act(handle, NEW, intent_type="pass")
-    _run_monster_turn_start(live, _current_actor(live))  # A's turn starts
-    _leave_roster(live, NEW, "zero_hp")
-    _end_turn_and_advance(live, "mon:a")
+    run_monster_turn_start(live, _current_actor(live))  # A's turn starts
+    leave_roster(live, NEW, "zero_hp")
+    end_turn_and_advance(live, "mon:a")
     mephit = _current_actor(live)
     assert mephit.entity_id == "mon:mephit"
     assert live.current_turn_index == 2  # the slot A's turn start ran for
-    _run_monster_turn_start(live, mephit)
-    _run_monster_turn_start(live, mephit)  # the same creature and round: nothing
+    run_monster_turn_start(live, mephit)
+    run_monster_turn_start(live, mephit)  # the same creature and round: nothing
     rolled = events(live, RechargeRolled)
     assert [(e.monster_id, e.action_slug) for e in rolled] == [("mon:mephit", "fire-breath")]
     assert live.monster_turn_start_done == (1, "mon:mephit")
@@ -353,8 +351,8 @@ def test_primitives_draw_nothing() -> None:
     late = _newcomer().model_copy(update={"entity_id": "mon:late"})
     _insert_into_roster(live, late, 1, zone_id=NEW_ZONE)  # before the current actor
     _remove_from_roster(live, "mon:late")
-    _end_turn_and_advance(live, "mon:a")  # the newcomer's turn opens
-    _leave_roster(live, NEW, "zero_hp")  # the current actor leaves
-    _hand_off_departed_turn(live)  # its turn ends and B's opens
+    end_turn_and_advance(live, "mon:a")  # the newcomer's turn opens
+    leave_roster(live, NEW, "zero_hp")  # the current actor leaves
+    hand_off_departed_turn(live)  # its turn ends and B's opens
     assert _current_actor(live).entity_id == "mon:b"
     assert live.rng.getstate() == state

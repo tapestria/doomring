@@ -19,6 +19,7 @@ from dnd5e_engine.activities.conjuration import (
     TransformSource,
 )
 from dnd5e_engine.activities.monster_actions import multiattack_count
+from dnd5e_engine.combat.roster import _stat_block_magnitudes_of
 from dnd5e_engine.events import (
     AttackFailed,
     CastFailed,
@@ -28,14 +29,8 @@ from dnd5e_engine.events import (
     TempHpApplied,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _apply_transform,
-    _emit,
-    _end_transform,
-    _LiveCombat,
-    _stat_block_magnitudes_of,
-)
 from dnd5e_engine.specs import PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, apply_transform, emit, end_transform
 from dnd5e_engine.types.effects import ActiveEffect
 from dnd5e_engine.views import TransformView
 from tests.c21_support import act, combatant, druid, events, foe, pc, start, wizard
@@ -52,7 +47,7 @@ def _bundled_loader() -> Iterator[None]:
 
 
 def _shape(
-    live: _LiveCombat,
+    live: LiveCombat,
     entity_id: str,
     form_slug: str,
     *,
@@ -81,7 +76,7 @@ def _shape(
             target_id=entity_id,
             flags={"concentration": True, TRANSFORM_FORM_FLAG: form_slug},
         )
-    _apply_transform(live, entity_id, form, source=source, effect=effect, temp_hp=temp_hp)
+    apply_transform(live, entity_id, form, source=source, effect=effect, temp_hp=temp_hp)
 
 
 def _minded_druid(**fields: Any) -> PartyMemberSpec:
@@ -183,7 +178,7 @@ def test_revert_restores_every_stashed_field() -> None:
     before = combatant(live, "mon:foe")
     uses_before = live.monster_action_uses_by_entity.get("mon:foe")
     _shape(live, "mon:foe", "black-bear", source="polymorph", temp_hp=19)
-    _end_transform(live, "mon:foe", "remove_ieffect")
+    end_transform(live, "mon:foe", "remove_ieffect")
     [expired] = events(live, EffectExpired)
     assert (expired.effect_id, expired.origin, expired.reason) == (
         "effect:polymorph",
@@ -201,7 +196,7 @@ def test_wild_shape_reverts_and_keeps_its_temp_hp() -> None:
     _, live = start([_minded_druid()], seed=1)
     before = combatant(live, DRUID)
     _shape(live, DRUID, "giant-badger")
-    _end_transform(live, DRUID, "remove_ieffect")
+    end_transform(live, DRUID, "remove_ieffect")
     assert combatant(live, DRUID) == before.model_copy(update={"temp_hp": 6})
     assert live.tracked_temp_hp[DRUID] == 6
 
@@ -232,7 +227,7 @@ def test_ending_a_concentration_transform_drops_its_casters_concentration() -> N
     live.concentration_chain["char:wiz"] = [
         ("mon:foe", "effect:polymorph", "cast:polymorph:char:wiz")
     ]
-    _end_transform(live, "mon:foe", "concentration_drop")
+    end_transform(live, "mon:foe", "concentration_drop")
     assert [(e.target_id, e.effect_name) for e in events(live, ConcentrationDropped)] == [
         ("char:wiz", "effect:polymorph")
     ]
@@ -256,10 +251,10 @@ def test_only_polymorphs_own_temp_hp_vanish(
     the bucket is not the spell's to take away. Wild Shape's stay."""
     _, live = start([druid()], seed=1)
     if before:
-        _emit(live, TempHpApplied(target_id=DRUID, amount=before))
+        emit(live, TempHpApplied(target_id=DRUID, amount=before))
     _shape(live, DRUID, "black-bear", source=source, temp_hp=19 if source == "polymorph" else 6)
     assert live.tracked_temp_hp[DRUID] == granted
-    _end_transform(live, DRUID, "remove_ieffect")
+    end_transform(live, DRUID, "remove_ieffect")
     assert (live.tracked_temp_hp[DRUID], combatant(live, DRUID).temp_hp) == (after_end, after_end)
 
 
@@ -270,7 +265,7 @@ def test_movement_clamps_to_the_forms_speed() -> None:
     _shape(live, DRUID, "crab")
     crab = combatant(live, DRUID)
     assert (crab.base_speed, crab.movement_remaining) == (20, 20)
-    _end_transform(live, DRUID, "remove_ieffect")
+    end_transform(live, DRUID, "remove_ieffect")
     reverted = combatant(live, DRUID)
     assert (reverted.base_speed, reverted.movement_remaining) == (30, 20)
 
@@ -388,5 +383,5 @@ def test_the_host_view_names_the_form() -> None:
             origin="cast:wild-shape:char:druid",
         )
     }
-    _end_transform(live, DRUID, "remove_ieffect")
+    end_transform(live, DRUID, "remove_ieffect")
     assert get_live(handle).transformations == {}

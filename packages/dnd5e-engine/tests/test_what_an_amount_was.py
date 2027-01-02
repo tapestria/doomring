@@ -15,16 +15,16 @@ from dnd5e_engine.events import (
     HealingApplied,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import Adjudication
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.c20_support import act, events, foe, monster_turn, pc, start, wizard
 
 HERO, ALLY, FOE = "char:hero", "char:ally", "mon:foe"
 
 
-def _rogue_beside_an_ally(seed: int, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _rogue_beside_an_ally(seed: int, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     rogue = pc(
         HERO,
         initiative=20,

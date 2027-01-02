@@ -20,10 +20,9 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 from tests.test_spells_repeat_their_save import Dice
 
@@ -40,7 +39,7 @@ def _bundled_loader() -> Iterator[None]:
 
 def _begin(
     spell: str, *, brom: int, face: int = 20, foe_fields: dict[str, Any] | None = None
-) -> tuple[CombatHandle, _LiveCombat, Dice]:
+) -> tuple[CombatHandle, LiveCombat, Dice]:
     """Two wizards with ``spell``, then Brom in row 5 with a Speed of 30 feet, then a foe that
     is far away. Each die shows ``face``."""
     level = SRD.get_spell(spell).level  # type: ignore[union-attr]
@@ -90,7 +89,7 @@ def _go(handle: CombatHandle, who: str, col: int) -> None:
     act(handle, who, intent_type="move", target_zone_id=cell_id(col, 5))
 
 
-def _saves(live: _LiveCombat, since: int = 0) -> list[tuple[str, str | None]]:
+def _saves(live: LiveCombat, since: int = 0) -> list[tuple[str, str | None]]:
     """Who saved, and against whose casting."""
     return [
         (e.target_id, e.source_entity_id)

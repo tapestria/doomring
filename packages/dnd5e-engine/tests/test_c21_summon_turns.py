@@ -21,8 +21,9 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, PlayerIntent, end_combat, get_live
+from dnd5e_engine import CombatHandle, PlayerIntent, advance_monster_turn, end_combat, get_live
 from dnd5e_engine.activities.conjuration import TRANSFORM_FORM_FLAG
+from dnd5e_engine.combat.roster import _stat_block_magnitudes_of
 from dnd5e_engine.events import (
     AttackFailed,
     AttackRolled,
@@ -43,15 +44,8 @@ from dnd5e_engine.events import (
     Unconscious,
 )
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _apply_transform,
-    _emit,
-    _LiveCombat,
-    _stat_block_magnitudes_of,
-    _summon_command_failure,
-    advance_monster_turn,
-)
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat, apply_transform, emit, summon_command_failure
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import (
     act,
@@ -77,7 +71,7 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _summoned(seed: int, *, level: int = 5, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _summoned(seed: int, *, level: int = 5, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     """The summoner casts Summon Dragon at ``level``; the default foe holds 1,0,
     so the spirit manifests at 0,1, 5 feet from it, and it is the spirit's turn."""
     handle, live = start([summoner(spell_slots={level: 1}, **fields)], seed=seed)
@@ -97,7 +91,7 @@ def _rend(handle: CombatHandle, target_id: str = "mon:foe", **extra: Any) -> Non
     )
 
 
-def _economy(live: _LiveCombat, entity_id: str) -> tuple[bool, bool, bool]:
+def _economy(live: LiveCombat, entity_id: str) -> tuple[bool, bool, bool]:
     c = combatant(live, entity_id)
     return (c.action_available, c.bonus_action_available, c.reaction_available)
 
@@ -144,7 +138,7 @@ def test_the_dodge_gives_attackers_disadvantage_until_its_next_turn() -> None:
 def test_an_incapacitated_summon_passes() -> None:
     """SRD 5.2 Incapacitated: "You can't take any action" — no Dodge either."""
     handle, live = _summoned(seed=1)
-    _emit(live, ConditionApplied(target_id=SPIRIT, condition="paralyzed"))
+    emit(live, ConditionApplied(target_id=SPIRIT, condition="paralyzed"))
     first = len(live.event_log)
     monster_turn(handle)
     assert live.event_log[first] == IntentSubmitted(actor_id=SPIRIT, intent_type="pass")
@@ -257,7 +251,7 @@ def test_transformed_numbers_are_unchanged() -> None:
     handle, live = start([pc()], seed=11)
     wolf = get_lib_loader().get_monster("wolf")
     assert wolf is not None
-    _apply_transform(
+    apply_transform(
         live,
         "char:hero",
         wolf,
@@ -284,7 +278,7 @@ def test_transformed_numbers_are_unchanged() -> None:
 # ── The command surface: its stat block ─────────────────────────────────────
 
 
-def _nothing_spent(handle: CombatHandle, live: _LiveCombat, intent: dict[str, Any]) -> list[Any]:
+def _nothing_spent(handle: CombatHandle, live: LiveCombat, intent: dict[str, Any]) -> list[Any]:
     """Submit ``intent`` for the spirit and return its events, after checking
     that it spent nothing: no die, no Action, no Rend, and the turn is the
     spirit's still."""
@@ -356,7 +350,7 @@ def test_the_actions_open_to_every_creature_stay_open(intent: dict[str, Any]) ->
     Disengage, Dodge, Help and Hide among them, and its movement."""
     _, live = _summoned(seed=1)
     spirit = combatant(live, SPIRIT)
-    assert _summon_command_failure(live, spirit, PlayerIntent(**intent)) is None
+    assert summon_command_failure(live, spirit, PlayerIntent(**intent)) is None
 
 
 # ── Dismissal end to end ─────────────────────────────────────────────────────
@@ -452,7 +446,7 @@ def test_a_kill_on_the_spirits_turn_names_it_as_the_killer() -> None:
 
 def _rend_own_summoner(
     *, ally_hp: int = 0, encounter: list[Any] | None = None
-) -> tuple[CombatHandle, _LiveCombat, list[Any]]:
+) -> tuple[CombatHandle, LiveCombat, list[Any]]:
     """Seed 1: the spirit's first Rend (d20 5 → 13) hits its 3-HP summoner for
     14. The summoner drops to 0 Hit Points and its concentration ends, so the
     spirit leaves with a Rend still owed; the ally at 0,2 acts next. Returns

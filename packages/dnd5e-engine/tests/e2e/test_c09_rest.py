@@ -4,15 +4,10 @@ from __future__ import annotations
 
 import random
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import CastFailed, HealingApplied
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, events_of, grid_scene, run_async
 
 
@@ -131,7 +126,7 @@ def test_c09_s03_second_wind_has_no_per_rest_usage_cap():
             grid_scene=grid_scene(),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
 
         # FOUR successive fighter turns, no rest between any of them. The L5
         # fighter's cap is 3: turns 1-3 heal, turn 4 is rejected (no uses left,

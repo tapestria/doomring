@@ -15,15 +15,15 @@ from dnd5e_srd_data import BundledAssetLoader
 
 from dnd5e_engine import CombatHandle, CombatInstance, build_party_member, make_build_spec
 from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 # Every swing of a turn below hits AC 1 under this seed.
 _SEED = 3
 
 
-def _hero(*equipment: str, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _hero(*equipment: str, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     return start([pc(equipment=equipment, **({"strength": 16} | fields))], seed=_SEED)
 
 
@@ -38,7 +38,7 @@ def _swing(handle: CombatHandle, weapon_id: str, **intent: Any) -> None:
     )
 
 
-def _refusals(live: _LiveCombat) -> list[str]:
+def _refusals(live: LiveCombat) -> list[str]:
     return [e.reason for e in events(live, AttackFailed)]
 
 

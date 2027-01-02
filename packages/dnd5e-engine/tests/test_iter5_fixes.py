@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-)
+from dnd5e_engine import start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectDuration,
@@ -90,7 +88,7 @@ def test_seeded_status_populates_active_conditions():
         )
 
     result = asyncio.run(_run())
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     assert "mon:foe" in live.active_conditions, (
         "seeded effect with statuses must populate live.active_conditions "
         "so the orchestrator_bridge projection sees it"

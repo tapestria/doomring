@@ -20,7 +20,13 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, CombatHandle
+from dnd5e_engine import (
+    ActiveEffect,
+    CombatHandle,
+    IntentRejectedError,
+    adjudicate,
+    advance_monster_turn,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AreaTargeted,
@@ -33,14 +39,8 @@ from dnd5e_engine.events import (
     MoveFailed,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _LiveCombat,
-    adjudicate,
-    advance_monster_turn,
-)
 from dnd5e_engine.specs import Adjudication, EncounterMemberSpec, GridScene, PartyMemberSpec
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 FOE, WEAK, STRONG = "mon:foe", "char:weak", "char:strong"
@@ -79,7 +79,7 @@ def _fight(
     *effects: ActiveEffect,
     d20: int = 10,
     target: str | None = None,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """The heroes pass and the monster takes its turn."""
     with rng_factory(_shows(d20)):
         handle, live = start(
@@ -91,11 +91,11 @@ def _fight(
     return handle, live
 
 
-def _attacked(live: _LiveCombat) -> set[str]:
+def _attacked(live: LiveCombat) -> set[str]:
     return {e.target_id for e in events(live, AttackRolled) if e.attacker_id == FOE}
 
 
-def _intent(live: _LiveCombat) -> str:
+def _intent(live: LiveCombat) -> str:
     [intent] = [e.intent_type for e in events(live, IntentSubmitted) if e.actor_id == FOE]
     return intent
 
@@ -175,7 +175,7 @@ def test_a_foe_goes_over_a_body_in_the_only_door() -> None:
     assert _attacked(live) == {WEAK}
 
 
-def _before_a_body(speed: int, scene: GridScene) -> _LiveCombat:
+def _before_a_body(speed: int, scene: GridScene) -> LiveCombat:
     """STRONG lies in the door at 5,2, the wolf stands before it and WEAK is far behind."""
     heroes = [pc(WEAK, zone_id="10,2"), pc(STRONG, initiative=19, zone_id="5,2")]
     wolf = _monster("wolf", "4,2", base_speed=speed)
@@ -245,7 +245,7 @@ def test_a_foe_that_cannot_move_throws_at_who_is_out_of_its_reach() -> None:
 
 def _grappled(
     *, d20: int, target: str | None = None, **monster: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """STRONG grapples the foe, which then takes its turn, its d20s showing ``d20``."""
     heroes = [pc(STRONG, zone_id="1,2", strength=30), pc(WEAK, initiative=19, zone_id="8,2")]
     with rng_factory(_shows(10)):
@@ -399,9 +399,7 @@ def test_a_foe_sent_against_one_out_of_reach_still_uses_its_area_on_others() -> 
 # -- legendary actions and Bonus Actions --------------------------------------
 
 
-def _legendary_action(
-    slug: str, *, weak_at: str = "19,2", target: str | None = None
-) -> _LiveCombat:
+def _legendary_action(slug: str, *, weak_at: str = "19,2", target: str | None = None) -> LiveCombat:
     """The foe's legendary action after the first hero's turn."""
     handle, live = start(
         _heroes(weak_at, "1,2"), seed=1, encounter=[_monster(slug, "2,2")], grid_scene=OPEN
@@ -412,7 +410,7 @@ def _legendary_action(
     return live
 
 
-def _harmed(live: _LiveCombat) -> set[str]:
+def _harmed(live: LiveCombat) -> set[str]:
     return _attacked(live) | {e.target_id for e in events(live, SaveRolled)}
 
 
@@ -432,7 +430,7 @@ def test_a_legendary_action_waits_for_the_one_it_was_sent_against() -> None:
         _legendary_action("vampire", target=WEAK)
 
 
-def _elephant_between(target: str | None = None) -> _LiveCombat:
+def _elephant_between(target: str | None = None) -> LiveCombat:
     """It gores the weaker hero; the one it could trample lies on the ground."""
     prone = ActiveEffect(
         id="effect:prone",

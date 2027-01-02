@@ -10,15 +10,10 @@ path exists, so action/bonus/reaction collapse to the turn boundary.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import AttackFailed, AttackRolled
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 LIGHT_CROSSBOW = "light-crossbow"
@@ -70,7 +65,7 @@ def _start(party, encounter, session_id: str):
 def test_second_same_turn_shot_with_loading_weapon_is_rejected():
     async def _run():
         start = await _start([_fighter5()], [_foe()], "c15-t5-a")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -110,7 +105,7 @@ def test_crossbow_fires_again_on_a_later_turn():
             [_foe(initiative=10)],
             "c15-t5-b",
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Turn 1 — hero fires the crossbow once.
         await submit_player_intent(
             start.handle,
@@ -149,7 +144,7 @@ def test_crossbow_fires_again_on_a_later_turn():
 def test_non_loading_weapon_fires_twice_in_the_same_turn():
     async def _run():
         start = await _start([_fighter5()], [_foe()], "c15-t5-c")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -183,7 +178,7 @@ def test_flag_is_per_actor_not_global():
             [_foe()],
             "c15-t5-d",
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # hero fires its crossbow once, exhausting ITS cap this turn.
         await submit_player_intent(
             start.handle,

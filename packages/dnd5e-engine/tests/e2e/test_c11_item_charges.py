@@ -28,16 +28,11 @@ import random
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import CastFailed, DamageApplied, SaveRolled
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.rest import recover_item_uses
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, events_of, grid_scene, run_async
 
 ITEM_SLUG = "pipes-of-haunting"
@@ -85,7 +80,7 @@ def test_c11_s01_pipes_of_haunting_charge_depletion_and_dawn_recharge():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
 
         # N=3 charges: 3 successive full-Action turns (Play Pipes ends the
         # turn) deplete the pool, each followed by a monster turn (mirrors
@@ -197,7 +192,7 @@ def test_c11_s02_wand_of_lightning_bolts_full_story():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
 
         # Leg 1: base use — spends the base cost (1), delegated Lightning
         # Bolt resolves at its own base level (3) against the wand's flat

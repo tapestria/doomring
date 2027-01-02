@@ -31,12 +31,11 @@ from dnd5e_engine.events import (
     SpellCast,
     TurnEnded,
 )
-from dnd5e_engine.orchestrator import _get_live, _LiveCombat
 from dnd5e_engine.rest import SLOTLESS_CAST_COUNTER_PREFIX
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
 from dnd5e_engine.spellcasting import can_cast_prepared
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, registry, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 from tests.test_chosen_reactions import _d20s, _fight, _wizard
 
@@ -51,7 +50,7 @@ WIZARD: dict[str, Any] = {
 }
 
 
-def _hero(seed: int = 1, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _hero(seed: int = 1, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     return start([pc(**(WIZARD | fields))], seed=seed)
 
 
@@ -60,15 +59,15 @@ def _cast(handle: CombatHandle, spell_id: str, **more: Any) -> None:
     act(handle, HERO, intent_type="cast_spell", spell_id=spell_id, **more)
 
 
-def _refusals(live: _LiveCombat) -> list[str]:
+def _refusals(live: LiveCombat) -> list[str]:
     return [event.reason for event in events(live, CastFailed)]
 
 
-def _cast_ids(live: _LiveCombat) -> list[str]:
+def _cast_ids(live: LiveCombat) -> list[str]:
     return [event.spell_id for event in events(live, SpellCast)]
 
 
-def _nothing_spent(live: _LiveCombat) -> None:
+def _nothing_spent(live: LiveCombat) -> None:
     assert live.spell_slots_by_entity[HERO] == {1: 4, 2: 3}
     hero = combatant(live)
     assert (hero.action_available, hero.bonus_action_available, hero.reaction_available) == (
@@ -339,7 +338,7 @@ def test_the_view_and_a_thawed_combat_keep_the_list() -> None:
     drain_pending_events(handle)
     thawed = thaw_combat(freeze_combat(handle))
     _cast(thawed, "magic-missile")
-    assert _refusals(_get_live(thawed)) == ["spell_not_prepared"]
+    assert _refusals(registry[thawed.handle_id]) == ["spell_not_prepared"]
 
 
 def _built(**instance: Any) -> PartyMemberSpec:

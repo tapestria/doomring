@@ -20,7 +20,7 @@ from dnd5e_engine.activities.dice import (
 )
 from dnd5e_engine.events import AttackRolled, DamageApplied, DamageRoll, DiceGroup, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, events, foe, monster_turn, pc, start, wizard
 
 HERO = "char:hero"
@@ -44,7 +44,7 @@ def _adds_up(roll: DamageRoll) -> bool:
     )
 
 
-def _rolls(live: _LiveCombat) -> list[DamageRoll]:
+def _rolls(live: LiveCombat) -> list[DamageRoll]:
     """Every damage event's roll, each present and adding up."""
     rolls = [event.roll for event in events(live, DamageApplied)]
     assert rolls
@@ -148,7 +148,7 @@ def test_the_breakdown_draws_what_the_plain_roll_draws(expr: str, crit: bool) ->
 # ── weapon attacks ───────────────────────────────────────────────────────────
 
 
-def _swing(seed: int, weapon_id: str = "greatsword", **fields: Any) -> _LiveCombat:
+def _swing(seed: int, weapon_id: str = "greatsword", **fields: Any) -> LiveCombat:
     encounter = fields.pop("encounter", None)
     hero = pc(**({"strength": 16, "attack_bonus": 5} | fields))
     handle, live = start([hero], seed=seed, encounter=encounter)
@@ -255,7 +255,7 @@ def test_each_damage_type_of_a_monsters_attack_has_its_own_dice() -> None:
 # ── spells and items ─────────────────────────────────────────────────────────
 
 
-def _cast(spell_id: str, seed: int, slot_level: int, **intent: Any) -> _LiveCombat:
+def _cast(spell_id: str, seed: int, slot_level: int, **intent: Any) -> LiveCombat:
     caster = wizard(
         initiative=30, spells_known=[spell_id], spell_slots={slot_level: 1}, zone_id="0,5"
     )
@@ -303,7 +303,7 @@ def test_every_dart_of_a_volley_repeats_the_shared_roll() -> None:
     assert _rolls(live) == [shared] * 3
 
 
-def _use(seed: int, item_id: str, activity_id: str) -> _LiveCombat:
+def _use(seed: int, item_id: str, activity_id: str) -> LiveCombat:
     handle, live = start([pc(attuned_items=(item_id,))], seed=seed)
     act(
         handle,

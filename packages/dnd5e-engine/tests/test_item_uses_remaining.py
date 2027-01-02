@@ -21,8 +21,8 @@ from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_roll_data
 from dnd5e_engine.events import AreaTargeted, AttackRolled, CastFailed, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
 _SRD = BundledAssetLoader()
@@ -40,7 +40,7 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _start(item_id: str, *, spent: int = 0, seed: int = 1) -> tuple[Any, _LiveCombat]:
+def _start(item_id: str, *, spent: int = 0, seed: int = 1) -> tuple[Any, LiveCombat]:
     """A hero nothing kills, attuned to ``item_id``, with an ally at its side."""
     hero = pc(attuned_items=(item_id,), hp_current=5000, hp_max=5000)
     ally = pc(_ALLY, initiative=2, zone_id=cell_id(0, 1), hp_current=5000, hp_max=5000)

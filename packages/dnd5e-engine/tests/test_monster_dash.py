@@ -15,23 +15,23 @@ advance_monster_turn path is covered end to end by
 
 from __future__ import annotations
 
-from dnd5e_engine.orchestrator import _path_total_distance
 from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import path_total_distance
 
 
 def test_path_total_distance_sums_edges_on_grid_topology():
     topology = GridTopology(GridScene(width=5, height=5, cell_size_ft=5))
     path = topology.shortest_path("0,0", "0,2")
-    assert _path_total_distance(topology, path) == 10  # 2 steps * 5ft
+    assert path_total_distance(topology, path) == 10  # 2 steps * 5ft
 
 
 def test_path_total_distance_zero_for_single_cell_path():
     topology = GridTopology(GridScene(width=5, height=5, cell_size_ft=5))
-    assert _path_total_distance(topology, ["0,0"]) == 0
+    assert path_total_distance(topology, ["0,0"]) == 0
 
 
 def test_path_total_distance_none_when_a_step_is_missing():
     topology = GridTopology(GridScene(width=5, height=5, cell_size_ft=5))
     # Non-adjacent hop: edge_distance returns None for it.
-    assert _path_total_distance(topology, ["0,0", "4,4"]) is None
+    assert path_total_distance(topology, ["0,0", "4,4"]) is None

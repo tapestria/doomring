@@ -24,18 +24,13 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.build_party import build_party_member
 from dnd5e_engine.build_spec import CombatInstance, DerivedSheet, derive_sheet, make_build_spec
 from dnd5e_engine.events import AttackRolled, CastFailed, DamageApplied, SpellCast
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.rest import recover_slotless_casts
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 LOADER = BundledAssetLoader()
@@ -96,7 +91,7 @@ def _start(party: list[PartyMemberSpec], encounter: list[EncounterMemberSpec], *
             grid_scene=grid_scene(),
             rng_seed=seed,
         )
-        return start.handle, _get_live(start.handle)
+        return start.handle, registry[start.handle.handle_id]
 
     return run_async(_inner())
 

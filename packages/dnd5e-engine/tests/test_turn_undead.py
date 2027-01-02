@@ -21,6 +21,7 @@ from dnd5e_engine import (
     end_combat,
     get_live,
     preview_area,
+    start_combat,
 )
 from dnd5e_engine.events import (
     ActorMoved,
@@ -30,9 +31,9 @@ from dnd5e_engine.events import (
     EffectExpired,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _get_live, start_combat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import registry
 from dnd5e_engine.views import LiveCombatView
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -132,7 +133,7 @@ def test_it_runs_into_the_corner_and_not_past_the_cleric() -> None:
                 rng_seed=seed,
             )
         )
-        live = _get_live(started.handle)
+        live = registry[started.handle.handle_id]
         act(started.handle, "char:hero", **TURN)
         if conditions(live, "mon:foe"):
             break
@@ -157,7 +158,7 @@ def test_no_step_of_the_run_leads_closer_to_the_cleric() -> None:
                 rng_seed=seed,
             )
         )
-        live = _get_live(started.handle)
+        live = registry[started.handle.handle_id]
         act(started.handle, "char:hero", **TURN)
         if conditions(live, "mon:foe"):
             break

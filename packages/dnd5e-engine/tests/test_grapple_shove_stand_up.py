@@ -25,7 +25,14 @@ from typing import Literal
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import (
+    IntentRejectedError,
+    PlayerIntent,
+    advance_monster_turn,
+    submit_player_intent,
+)
+from dnd5e_engine.combat.roster import _effective_speed, _find_combatant
+from dnd5e_engine.combat.targeting import _condition_source_entity
 from dnd5e_engine.events import (
     CheckRolled,
     CombatantMoved,
@@ -33,18 +40,8 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _condition_source_entity,
-    _effective_speed,
-    _emit,
-    _find_combatant,
-    _get_live,
-    _LiveCombat,
-    advance_monster_turn,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, emit, registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
@@ -107,7 +104,7 @@ async def _start_grapple_combat(
 
 
 async def start_combat_with(session_id: str, party: list[PartyMemberSpec], *, rng_seed: int):
-    from dnd5e_engine.orchestrator import start_combat
+    from dnd5e_engine import start_combat
 
     return await start_combat(
         session_id=session_id,
@@ -128,7 +125,7 @@ class TestGrappleSave:
         async def _run():
             # STR 1 / DEX 1 guarantees the save fails regardless of the d20.
             start = await _start_grapple_combat("t6-a-grapple-save-fail")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -138,7 +135,7 @@ class TestGrappleSave:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, SaveRolled) if e.target_id == "char:target")
@@ -151,7 +148,7 @@ class TestGrappleSave:
         cond = next(ac for ac in target.conditions if ac.condition == "grappled")
         assert cond.save_dc == 15
         assert _condition_source_entity(live, target, "grappled") == "char:brute"
-        from dnd5e_engine.orchestrator import _effective_speed
+        from dnd5e_engine.combat.roster import _effective_speed
 
         assert _effective_speed(target) == 0
         assert live.current_actor_id != "char:brute"
@@ -170,7 +167,7 @@ class TestGrappleRange:
                     actor_id="char:brute",
                     intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "out_of_range"
@@ -185,7 +182,7 @@ class TestGrappleSaveSuccess:
 
         async def _run():
             start = await _start_grapple_combat("t6-c-grapple-save-success")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             # Huge STR/DEX guarantees the save succeeds regardless of the d20.
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
@@ -196,7 +193,7 @@ class TestGrappleSaveSuccess:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, SaveRolled) if e.target_id == "char:target")
@@ -213,7 +210,7 @@ class TestEscapeGrapple:
 
         async def _run():
             start = await _start_grapple_combat("t6-d-escape-success")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -223,7 +220,7 @@ class TestEscapeGrapple:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             assert live.current_actor_id == "char:target"
             # Mutate the brute's Strength on the live slot AFTER the grapple —
             # if escape recomputed the DC, this would move it off 15.
@@ -241,7 +238,7 @@ class TestEscapeGrapple:
                 actor_id="char:target",
                 intent=PlayerIntent(intent_type="escape_grapple"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, CheckRolled) if e.actor_id == "char:target")
@@ -249,7 +246,7 @@ class TestEscapeGrapple:
         assert rolled.dc == 15
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
         assert any(e.condition == "grappled" for e in removed)
-        from dnd5e_engine.orchestrator import _effective_speed
+        from dnd5e_engine.combat.roster import _effective_speed
 
         target = _find_combatant(live, "char:target")
         assert target is not None
@@ -259,7 +256,7 @@ class TestEscapeGrapple:
     def test_grappling_a_held_creature_again_takes_no_second_escape(self):
         async def _run():
             start = await _start_grapple_combat("t6-regrapple")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
 
             def set_scores(score: int) -> None:
                 for idx, c in enumerate(live.initiative):
@@ -302,7 +299,7 @@ class TestEscapeGrapple:
 
         async def _run(*, exhaustion_level: int | None):
             start = await _start_grapple_combat("t6-f-escape-exhaustion", rng_seed=11)
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -312,7 +309,7 @@ class TestEscapeGrapple:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             if exhaustion_level is not None:
                 target = _find_combatant(live, "char:target")
                 assert target is not None
@@ -337,7 +334,7 @@ class TestEscapeGrapple:
                 actor_id="char:target",
                 intent=PlayerIntent(intent_type="escape_grapple"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             return next(e for e in events_of(live, CheckRolled) if e.actor_id == "char:target")
 
         plain = run_async(_run(exhaustion_level=None))
@@ -370,7 +367,7 @@ class TestGrappleAutoReleaseOnIncapacitatedGrappler:
 
         async def _run():
             start = await _start_grapple_combat("t6-e-auto-release")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -380,14 +377,14 @@ class TestGrappleAutoReleaseOnIncapacitatedGrappler:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="grapple", target_id="char:target"),
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             assert any(
                 e.condition == "grappled"
                 for e in events_of(live, ConditionApplied)
                 if e.target_id == "char:target"
             )
-            _emit(live, ConditionApplied(target_id="char:brute", condition="stunned"))
-            return _get_live(start.handle)
+            emit(live, ConditionApplied(target_id="char:brute", condition="stunned"))
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
@@ -416,7 +413,7 @@ class TestShoveSave:
 
         async def _run():
             start = await _start_grapple_combat("t7-a-shove-prone")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -426,7 +423,7 @@ class TestShoveSave:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="shove", target_id="char:target"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, SaveRolled) if e.target_id == "char:target")
@@ -444,7 +441,7 @@ class TestShoveSave:
 
         async def _run():
             start = await _start_grapple_combat("t7-a-shove-push")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"strength": 1, "dexterity": 1})
@@ -454,7 +451,7 @@ class TestShoveSave:
                 actor_id="char:brute",
                 intent=PlayerIntent(intent_type="shove", target_id="char:target", shove_push=True),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         rolled = next(e for e in events_of(live, SaveRolled) if e.target_id == "char:target")
@@ -480,7 +477,7 @@ class TestShoveRange:
                     actor_id="char:brute",
                     intent=PlayerIntent(intent_type="shove", target_id="char:target"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "target_invalid"
@@ -497,18 +494,18 @@ class TestStandUp:
 
         async def _run():
             start = await _start_grapple_combat("t7-b-stand-up")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle, actor_id="char:brute", intent=PlayerIntent(intent_type="pass")
             )
-            live = _get_live(start.handle)
-            _emit(live, ConditionApplied(target_id="char:target", condition="prone"))
+            live = registry[start.handle.handle_id]
+            emit(live, ConditionApplied(target_id="char:target", condition="prone"))
             await submit_player_intent(
                 start.handle,
                 actor_id="char:target",
                 intent=PlayerIntent(intent_type="stand_up"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = run_async(_run())
         removed = [e for e in events_of(live, ConditionRemoved) if e.target_id == "char:target"]
@@ -549,9 +546,9 @@ class TestStandUp:
             await submit_player_intent(
                 start.handle, actor_id="char:brute", intent=PlayerIntent(intent_type="pass")
             )
-            live = _get_live(start.handle)
-            _emit(live, ConditionApplied(target_id="char:target", condition="grappled"))
-            _emit(live, ConditionApplied(target_id="char:target", condition="prone"))
+            live = registry[start.handle.handle_id]
+            emit(live, ConditionApplied(target_id="char:target", condition="grappled"))
+            emit(live, ConditionApplied(target_id="char:target", condition="prone"))
             assert _effective_speed(_find_combatant(live, "char:target")) == 0
             with pytest.raises(IntentRejectedError) as exc_info:
                 await submit_player_intent(
@@ -559,7 +556,7 @@ class TestStandUp:
                     actor_id="char:target",
                     intent=PlayerIntent(intent_type="stand_up"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "speed_zero"
@@ -576,8 +573,8 @@ class TestStandUp:
             await submit_player_intent(
                 start.handle, actor_id="char:brute", intent=PlayerIntent(intent_type="pass")
             )
-            live = _get_live(start.handle)
-            _emit(live, ConditionApplied(target_id="char:target", condition="prone"))
+            live = registry[start.handle.handle_id]
+            emit(live, ConditionApplied(target_id="char:target", condition="prone"))
             for idx, c in enumerate(live.initiative):
                 if c.entity_id == "char:target":
                     live.initiative[idx] = c.model_copy(update={"movement_remaining": 5})
@@ -588,7 +585,7 @@ class TestStandUp:
                     actor_id="char:target",
                     intent=PlayerIntent(intent_type="stand_up"),
                 )
-            return exc_info, _get_live(start.handle)
+            return exc_info, registry[start.handle.handle_id]
 
         exc_info, live = run_async(_run())
         assert exc_info.value.reason == "insufficient_movement"
@@ -600,7 +597,7 @@ class TestStandUp:
 
 @pytest.mark.parametrize("intent_type", ["grapple", "shove"])
 def test_nobody_grapples_or_shoves_itself(intent_type: Literal["grapple", "shove"]) -> None:
-    async def _run() -> _LiveCombat:
+    async def _run() -> LiveCombat:
         start = await _start_grapple_combat(f"self-{intent_type}")
         with pytest.raises(IntentRejectedError) as refused:
             await submit_player_intent(
@@ -609,7 +606,7 @@ def test_nobody_grapples_or_shoves_itself(intent_type: Literal["grapple", "shove
                 intent=PlayerIntent(intent_type=intent_type, target_id="char:brute"),
             )
         assert refused.value.reason == "target_invalid"
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_run())
     assert events_of(live, SaveRolled) == []

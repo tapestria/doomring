@@ -20,10 +20,9 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene
-from dnd5e_engine.testing import emit, rng_factory
+from dnd5e_engine.testing import LiveCombat, emit, rng_factory
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
@@ -55,7 +54,7 @@ def _cast(
     *encounter: EncounterMemberSpec,
     scene: GridScene | None = None,
     **intent: Any,
-) -> tuple[CombatHandle, _LiveCombat, Dice]:
+) -> tuple[CombatHandle, LiveCombat, Dice]:
     """A Wizard 17 with a spell save DC of 18 casts ``spell`` at the foe 5 feet away, who
     rolls a 1."""
     level = SRD.get_spell(spell).level  # type: ignore[union-attr]
@@ -82,17 +81,17 @@ def _cast(
     return handle, live, dice
 
 
-def _repeats(live: _LiveCombat, target: str = FOE) -> list[SaveRolled]:
+def _repeats(live: LiveCombat, target: str = FOE) -> list[SaveRolled]:
     return [e for e in events(live, SaveRolled) if e.cause == "repeat" and e.target_id == target]
 
 
-def _held(live: _LiveCombat, target: str = FOE) -> set[str]:
+def _held(live: LiveCombat, target: str = FOE) -> set[str]:
     """The effects on ``target`` that last as long as the spell."""
     effects = live.active_effects.get(target, [])
     return {e.name for e in effects if e.duration.rounds is None or e.duration.rounds > 1}
 
 
-def _foes_turn(handle: CombatHandle, live: _LiveCombat) -> None:
+def _foes_turn(handle: CombatHandle, live: LiveCombat) -> None:
     if live.current_actor_id == WIZ:
         act(handle, WIZ, intent_type="pass")
     monster_turn(handle)
@@ -376,7 +375,7 @@ def test_each_save_is_rolled_under_the_conditions_left_by_the_one_before() -> No
 # ── the caster's concentration ──────────────────────────────────────────────
 
 
-def _two(spell: str) -> tuple[CombatHandle, _LiveCombat, Dice]:
+def _two(spell: str) -> tuple[CombatHandle, LiveCombat, Dice]:
     pair = [foe(ac=11), foe(entity_id="mon:other", zone_id=cell_id(1, 1), initiative=0)]
     return _cast(spell, *pair, target_ids=[FOE, "mon:other"])
 

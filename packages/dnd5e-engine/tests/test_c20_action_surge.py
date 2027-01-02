@@ -8,14 +8,10 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import get_live
+from dnd5e_engine import IntentRejectedError, get_live
 from dnd5e_engine.events import AttackFailed, AttackRolled, CastFailed, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _FeatureInvocation,
-    _resolve_feature_invocation,
-)
+from dnd5e_engine.testing import FeatureInvocation, resolve_feature_invocation
 from tests.c20_support import act, combatant, events, monster_turn, pc, start
 
 
@@ -64,8 +60,8 @@ def test_action_surge_is_a_free_special_activation() -> None:
     """Action Surge's ``special`` activation resolves no roll or damage of its
     own, so it takes no Action, Bonus Action or Reaction."""
     _, live = _fighter()
-    invocation = _resolve_feature_invocation(combatant(live), "action-surge")
-    assert isinstance(invocation, _FeatureInvocation)
+    invocation = resolve_feature_invocation(combatant(live), "action-surge")
+    assert isinstance(invocation, FeatureInvocation)
     assert invocation.is_free_action
 
 

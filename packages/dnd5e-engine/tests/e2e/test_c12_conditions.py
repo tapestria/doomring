@@ -9,18 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
+from dnd5e_engine import ActiveEffect, PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     AttackRolled,
     ConditionApplied,
     MoveFailed,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -31,7 +27,7 @@ def test_c12_s01_incapacitated_blocks_attack_intent():
     ``_validate_intent_preconditions`` reads no conditions today, so the
     attack silently resolves instead of being rejected.
     """
-    from dnd5e_engine.orchestrator import IntentRejectedError
+    from dnd5e_engine import IntentRejectedError
 
     async def _run():
         start = await start_combat(
@@ -135,7 +131,7 @@ def test_c12_s02_paralyzed_target_grants_advantage_and_auto_crit_within_5ft():
                 active_effects=active_effects,
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -221,7 +217,7 @@ def test_c12_s03_prone_target_melee_advantage_ranged_disadvantage():
                 active_effects=_effects("mon:melee"),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -240,7 +236,7 @@ def test_c12_s03_prone_target_melee_advantage_ranged_disadvantage():
                 active_effects=_effects("mon:ranged"),
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -314,7 +310,7 @@ def test_c12_s04_grappled_actor_has_speed_zero():
             ],
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -383,7 +379,7 @@ def test_c12_s05_exhaustion_applies_d20_and_speed_penalties():
                 active_effects=active_effects,
                 rng_seed=1,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:hero",
@@ -453,7 +449,7 @@ def test_c12_s06_dropping_to_zero_hp_applies_unconscious():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:attacker",

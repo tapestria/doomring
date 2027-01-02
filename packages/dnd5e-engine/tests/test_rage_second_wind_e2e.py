@@ -22,20 +22,15 @@ import asyncio
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, get_actor_active_effects, start_combat, submit_player_intent
 from dnd5e_engine.events import AttackRolled, DamageApplied, HealingApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    get_actor_active_effects,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, grid_scene
 
 
@@ -126,7 +121,7 @@ def _run_melee(*, with_rage: bool, weapon_slug: str, seed: int):
             grid_scene=_topology(),
             rng_seed=seed,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         if with_rage:
             await submit_player_intent(
                 start.handle,
@@ -199,7 +194,7 @@ def test_second_wind_heals_1d10_plus_fighter_level():
             grid_scene=_topology(),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

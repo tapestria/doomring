@@ -14,15 +14,15 @@ import pytest
 
 from dnd5e_engine import CheckSpec, CombatHandle, resolve_check
 from dnd5e_engine.events import AttackRolled, EffectExpired
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange, EffectSource
 from tests.c20_support import act, combatant, events, monster_turn, pc, start
 
 HERO, FOE, ANA, BO = "char:hero", "mon:foe", "char:ana", "char:bo"
 
 
-def _cast_by_two(spell: str, slot: int, *, seed: int = 1) -> tuple[CombatHandle, _LiveCombat]:
+def _cast_by_two(spell: str, slot: int, *, seed: int = 1) -> tuple[CombatHandle, LiveCombat]:
     """The turn of a hero on whom Ana and then Bo have cast ``spell``."""
     casters = [
         pc(
@@ -54,7 +54,7 @@ def _cast_by_two(spell: str, slot: int, *, seed: int = 1) -> tuple[CombatHandle,
     return handle, live
 
 
-def _added_to_a_swing(handle: CombatHandle, live: _LiveCombat) -> int:
+def _added_to_a_swing(handle: CombatHandle, live: LiveCombat) -> int:
     act(handle, HERO, intent_type="attack", target_id=FOE, weapon_id="longsword")
     roll = events(live, AttackRolled)[-1]
     assert roll.natural is not None

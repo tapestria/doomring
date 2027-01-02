@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from dnd5e_engine import CombatHandle, WallSegment
+from dnd5e_engine import CombatHandle, WallSegment, advance_monster_turn
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -28,9 +28,9 @@ from dnd5e_engine.events import (
     MoveFailed,
     TurnEnded,
 )
-from dnd5e_engine.orchestrator import _LiveCombat, advance_monster_turn
 from dnd5e_engine.spatial import GridTopology
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 HERO, WOLF = "char:hero", "mon:wolf"
@@ -361,7 +361,7 @@ def _far_foe(at: str = "11,0") -> EncounterMemberSpec:
     return foe(zone_id=at)
 
 
-def _wolf_against(hero_at: str, wolf_at: str, scene: GridScene) -> tuple[CombatHandle, _LiveCombat]:
+def _wolf_against(hero_at: str, wolf_at: str, scene: GridScene) -> tuple[CombatHandle, LiveCombat]:
     wolf = foe(entity_id=WOLF, monster_template_slug="wolf", zone_id=wolf_at, base_speed=40)
     return start([pc(zone_id=hero_at)], seed=1, encounter=[wolf], grid_scene=scene)
 
@@ -418,7 +418,7 @@ def _weak_and_strong(weak_at: str, strong_at: str) -> list[PartyMemberSpec]:
     ]
 
 
-def _attacked(live: _LiveCombat) -> set[str]:
+def _attacked(live: LiveCombat) -> set[str]:
     return {e.target_id for e in events(live, AttackRolled)}
 
 

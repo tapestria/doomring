@@ -27,17 +27,12 @@ import random
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackRolled, ConditionApplied, SaveRolled
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.combat import Combatant
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
@@ -288,7 +283,7 @@ def test_a_vex_grant_applies_only_to_the_same_target() -> None:
     def _run(second_target: str):
         async def _inner():
             start = await _start_two_monster_combat(f"c15-t6-a-{second_target}")
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle, actor_id="char:hero", intent=_vex_attack("mon:foe1")
             )
@@ -325,7 +320,7 @@ def test_b_vex_grant_survives_one_round_then_expires_unused() -> None:
 
     async def _run():
         start = await _start_two_monster_combat("c15-t6-b")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle, actor_id="char:hero", intent=_vex_attack("mon:foe1")
         )
@@ -401,7 +396,7 @@ def test_d_sap_mark_gives_the_target_disadvantage_on_its_next_attack() -> None:
             grid_scene=grid_scene(),
             rng_seed=2,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         mace = _LOADER.get_weapon("mace")
         assert mace is not None
         assert mace.mastery == "sap"
@@ -470,7 +465,7 @@ def test_d_sap_mark_expires_at_the_sappers_own_next_turn_start_if_unused() -> No
             grid_scene=grid_scene(),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:sapper",
@@ -516,8 +511,8 @@ def test_d_sap_mark_expires_at_the_sappers_own_next_turn_start_if_unused() -> No
 # dagger / sickle / light-hammer = nick; shortsword = vex (the non-Nick
 # off-hand control below).
 
+from dnd5e_engine.combat.roster import _effective_speed  # noqa: E402
 from dnd5e_engine.events import AttackFailed, CombatantMoved, DamageApplied  # noqa: E402
-from dnd5e_engine.orchestrator import _effective_speed  # noqa: E402
 
 
 def _pc(entity_id: str, name: str, zone: str, **overrides: object) -> PartyMemberSpec:
@@ -567,7 +562,7 @@ async def _start(session_id: str, party, encounter, *, seed: int = 1):
         grid_scene=grid_scene(),
         rng_seed=seed,
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     # Every attack d20 lands a natural 20 (auto-hit, crit) and every damage
     # die rolls its maximum — the mastery riders under test all key off a
     # HIT, so the d20 must never fumble.
@@ -1048,7 +1043,7 @@ def test_c_cleave_chain_honors_three_quarters_cover_on_the_candidate() -> None:
             grid_scene=grid_scene(cover_cells={cell(1, 1): "three_quarters"} if covered else {}),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         live.rng = _FixedRandom(10)
         await submit_player_intent(
             start.handle, actor_id="char:hero", intent=_attack("greataxe", "mon:a")
@@ -1108,7 +1103,7 @@ def test_f4_cleave_candidate_excludes_every_primary_target_not_just_the_first() 
     already-directly-attacked creature offered up as its own cleave
     target. The fixed version excludes every ``targets`` id, so mon:c
     (the only bystander) is the only legal candidate."""
-    from dnd5e_engine.orchestrator import _cleave_candidate
+    from dnd5e_engine.combat.targeting import _cleave_candidate
 
     greataxe = _LOADER.get_weapon("greataxe")
     assert greataxe is not None

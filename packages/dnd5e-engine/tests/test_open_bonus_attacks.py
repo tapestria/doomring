@@ -10,16 +10,12 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.item import WeaponProperty
 
-from dnd5e_engine import BonusAttack, CombatHandle, open_bonus_attacks
+from dnd5e_engine import BonusAttack, CombatHandle, IntentRejectedError, open_bonus_attacks
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import AttackFailed, AttackRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    UnknownHandleError,
-    _get_live,
-    _LiveCombat,
-    _update_combatant,
-)
+from dnd5e_engine.orchestrator import UnknownHandleError
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c20_support import act, combatant, events, hold_person, pc, start, wizard
 
 HERO = "char:hero"
@@ -44,7 +40,7 @@ def _bundled_loader() -> Iterator[None]:
 
 def _open(handle: CombatHandle, actor_id: str = HERO) -> tuple[BonusAttack, ...]:
     """The query's answer, having checked that asking left the combat as it was."""
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     before = repr(live), live.rng.getstate(), len(live.event_log), live.event_queue.qsize()
     found = open_bonus_attacks(handle, actor_id)
     after = repr(live), live.rng.getstate(), len(live.event_log), live.event_queue.qsize()
@@ -56,7 +52,7 @@ def _swing(handle: CombatHandle, weapon_id: str, **intent: Any) -> None:
     act(handle, HERO, intent_type="attack", weapon_id=weapon_id, target_id="mon:foe", **intent)
 
 
-def _accepts(handle: CombatHandle, live: _LiveCombat, weapon_id: str) -> bool:
+def _accepts(handle: CombatHandle, live: LiveCombat, weapon_id: str) -> bool:
     """Whether the engine makes this swing as a bonus attack: it rolls, and the
     Attack action's own swings are untouched."""
     rolled, swings = len(events(live, AttackRolled)), combatant(live).attacks_remaining
@@ -162,7 +158,7 @@ def test_a_loading_weapon_already_fired_is_not_listed() -> None:
 # ── The Monk ─────────────────────────────────────────────────────────────────
 
 
-def _monk(**fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _monk(**fields: Any) -> tuple[CombatHandle, LiveCombat]:
     hero = {"class_slug": "monk", "character_level": 2, "dexterity": 16, "attack_bonus": 5}
     return start([pc(**(hero | fields))], seed=4)
 

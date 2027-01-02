@@ -14,7 +14,13 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
+from dnd5e_engine import (
+    ActiveEffect,
+    IntentRejectedError,
+    PlayerIntent,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     CheckRolled,
@@ -26,15 +32,8 @@ from dnd5e_engine.events import (
     MoveFailed,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _build_hydration_payload,
-    _emit,
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import build_hydration_payload, emit, registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -88,9 +87,9 @@ def _effect(name: str, *statuses: str, target_id: str = "mon:foe") -> ActiveEffe
 def _apply_effect(live, effect: ActiveEffect) -> None:
     # A rider's own order (``activities/effects.py``): ``EffectApplied``
     # first, then its ``ConditionApplied``(s), sorted.
-    _emit(live, EffectApplied(effect=effect))
+    emit(live, EffectApplied(effect=effect))
     for status in sorted(effect.statuses):
-        _emit(live, ConditionApplied(target_id=effect.target_id, condition=status))
+        emit(live, ConditionApplied(target_id=effect.target_id, condition=status))
 
 
 _SESSION_SEQ = itertools.count()
@@ -110,7 +109,7 @@ def _start(party, encounter, *, seed: int = 1, grid: GridScene | None = None, ef
             rng_seed=seed,
             active_effects=list(effects),
         )
-        return start.handle, _get_live(start.handle)
+        return start.handle, registry[start.handle.handle_id]
 
     return run_async(_inner())
 
@@ -147,7 +146,7 @@ def test_the_check_projection_drops_frightened_disadvantage_when_the_source_is_u
         _handle, live = _start(
             [_hero()], [_foe()], grid=grid, effects=(_status("char:hero", "frightened"),)
         )
-        payload = _build_hydration_payload(live)
+        payload = build_hydration_payload(live)
         assert payload["check_modifiers"]["char:hero"]["disadvantage"] is expected
 
 
@@ -221,7 +220,7 @@ def test_an_effect_that_petrifies_and_poisons_leaves_its_target_petrified_only()
     assert live.active_conditions["mon:foe"] == {"petrified"}
 
     _handle, live = _start([_hero()], [_foe()])
-    _emit(live, EffectApplied(effect=_status("mon:foe", "petrified", "poisoned")))
+    emit(live, EffectApplied(effect=_status("mon:foe", "petrified", "poisoned")))
     assert _typed(live, "mon:foe") == {"petrified"}
 
 
@@ -244,20 +243,20 @@ def test_expiring_an_effect_drops_only_its_own_entry_not_a_withheld_one() -> Non
     _handle, live = _start([_hero()], [_foe()], effects=(a, b, c))
     assert _typed(live, "mon:foe") == {"poisoned", "petrified"}
 
-    _emit(
+    emit(
         live,
         EffectExpired(effect_id=a.id, target_id="mon:foe", origin=a.origin, reason="duration"),
     )
     assert _typed(live, "mon:foe") == {"petrified"}
     assert live.active_conditions["mon:foe"] == {"petrified"}
 
-    _emit(
+    emit(
         live,
         EffectExpired(effect_id=b.id, target_id="mon:foe", origin=b.origin, reason="duration"),
     )
     assert _typed(live, "mon:foe") == set()
     assert live.active_conditions.get("mon:foe", set()) == set()
-    assert _build_hydration_payload(live)["check_modifiers"]["mon:foe"]["disadvantage"] is False
+    assert build_hydration_payload(live)["check_modifiers"]["mon:foe"]["disadvantage"] is False
 
 
 def test_two_runtime_effects_imposing_the_same_status_survive_independently() -> None:
@@ -272,14 +271,14 @@ def test_two_runtime_effects_imposing_the_same_status_survive_independently() ->
     assert _typed_sources(live, "mon:foe") == {("paralyzed", e1.id), ("paralyzed", e2.id)}
     assert live.active_conditions["mon:foe"] == {"paralyzed"}
 
-    _emit(
+    emit(
         live,
         EffectExpired(effect_id=e1.id, target_id="mon:foe", origin=e1.origin, reason="duration"),
     )
     assert _typed_sources(live, "mon:foe") == {("paralyzed", e2.id)}
     assert live.active_conditions["mon:foe"] == {"paralyzed"}
 
-    _emit(
+    emit(
         live,
         EffectExpired(effect_id=e2.id, target_id="mon:foe", origin=e2.origin, reason="duration"),
     )
@@ -298,13 +297,13 @@ def test_two_runtime_effects_imposing_the_same_status_survive_a_save_ends_remova
     _apply_effect(live, e1)
     _apply_effect(live, e2)
 
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id=e1.id, target_id="mon:foe", origin=e1.origin, reason="concentration_drop"
         ),
     )
-    _emit(live, ConditionRemoved(target_id="mon:foe", condition="paralyzed"))
+    emit(live, ConditionRemoved(target_id="mon:foe", condition="paralyzed"))
     assert _typed_sources(live, "mon:foe") == {("paralyzed", e2.id)}
     assert live.active_conditions["mon:foe"] == {"paralyzed"}
 
@@ -371,7 +370,7 @@ def test_one_spell_from_two_casters_shares_one_entry_until_both_end() -> None:
     foe = next(c for c in live.initiative if c.entity_id == "mon:foe")
     assert [ac.source_effect_id for ac in foe.conditions] == ["effect:paralyzed"]
 
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id=first.id,
@@ -380,11 +379,11 @@ def test_one_spell_from_two_casters_shares_one_entry_until_both_end() -> None:
             reason="concentration_drop",
         ),
     )
-    _emit(live, ConditionRemoved(target_id="mon:foe", condition="paralyzed"))
+    emit(live, ConditionRemoved(target_id="mon:foe", condition="paralyzed"))
     assert _typed(live, "mon:foe") == {"paralyzed"}
     assert live.active_conditions["mon:foe"] == {"paralyzed"}
 
-    _emit(
+    emit(
         live,
         EffectExpired(
             effect_id=second.id, target_id="mon:foe", origin=second.origin, reason="duration"

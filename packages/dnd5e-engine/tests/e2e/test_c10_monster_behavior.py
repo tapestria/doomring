@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dnd5e_engine import advance_monster_turn, start_combat
 from dnd5e_engine.events import ActorMoved, AttackRolled
-from dnd5e_engine.orchestrator import _get_live, advance_monster_turn, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -64,7 +65,7 @@ def test_c10_s01_fleeing_monster_never_actually_retreats():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -114,7 +115,7 @@ def test_c10_s02_a_scout_shoots_from_afar():
             grid_scene=grid_scene(width=21),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 

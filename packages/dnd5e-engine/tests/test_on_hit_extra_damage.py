@@ -14,9 +14,10 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import CombatHandle
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import AttackRolled, DamageApplied
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _drop_concentration, _emit, _LiveCombat, _update_combatant
+from dnd5e_engine.testing import LiveCombat, drop_concentration, emit
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 HERO, FOE, OTHER = "char:hero", "mon:foe", "mon:other"
@@ -32,7 +33,7 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _on_the_foe(spell: str, *, seed: int = 1, **hero: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _on_the_foe(spell: str, *, seed: int = 1, **hero: Any) -> tuple[CombatHandle, LiveCombat]:
     """The hero has cast ``spell`` on the foe and it is the hero's turn again."""
     caster = pc(
         **{
@@ -58,7 +59,7 @@ def _on_the_foe(spell: str, *, seed: int = 1, **hero: Any) -> tuple[CombatHandle
     return handle, live
 
 
-def _next_turn(handle: CombatHandle, live: _LiveCombat) -> None:
+def _next_turn(handle: CombatHandle, live: LiveCombat) -> None:
     """The foes pass, so nothing breaks the caster's Concentration."""
     if live.current_actor_id == HERO:
         act(handle, HERO, intent_type="pass")
@@ -67,7 +68,7 @@ def _next_turn(handle: CombatHandle, live: _LiveCombat) -> None:
         act(handle, actor, intent_type="pass")
 
 
-def _dealt(live: _LiveCombat, damage_type: str) -> list[DamageApplied]:
+def _dealt(live: LiveCombat, damage_type: str) -> list[DamageApplied]:
     return [e for e in events(live, DamageApplied) if e.damage_type == damage_type]
 
 
@@ -109,7 +110,7 @@ def test_only_the_creature_under_the_spell_takes_it(spell: str, damage_type: str
 @SPELLS
 def test_it_ends_with_the_spell(spell: str, damage_type: str) -> None:
     handle, live = _on_the_foe(spell)
-    _drop_concentration(live, HERO)
+    drop_concentration(live, HERO)
     _swing(handle)
     assert events(live, AttackRolled)[-1].is_hit
     assert _dealt(live, damage_type) == []
@@ -141,7 +142,7 @@ def test_a_critical_hit_doubles_the_die() -> None:
 
 def test_a_moved_mark_takes_the_damage_with_it() -> None:
     handle, live = _on_the_foe("hunters-mark")
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=FOE, amount=500, damage_type="cold", is_overkill=False),
         dealer_id=HERO,

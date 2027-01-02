@@ -18,9 +18,9 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.resolver import resolve_activity
+from dnd5e_engine.combat.targeting import _versatile_grip_applies
 from dnd5e_engine.death_saves import DeathSaveState
 from dnd5e_engine.events import AttackRolled, DamageApplied
-from dnd5e_engine.orchestrator import _versatile_grip_applies
 from dnd5e_engine.types.combat import Combatant
 
 _LOADER = BundledAssetLoader()

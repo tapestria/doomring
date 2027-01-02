@@ -10,14 +10,14 @@ import pytest
 
 from dnd5e_engine import ActiveEffect, CombatHandle, get_live
 from dnd5e_engine.events import DamageApplied, Death, EffectApplied, EffectExpired, Unconscious
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.effects import ActiveEffectDuration
 from tests.c21_support import act, cleric, events, foe, monster_turn, start
 
 HERO = "char:cleric"
 
 
-def _start(seed: int = 1, *, foes: Any = None, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _start(seed: int = 1, *, foes: Any = None, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     spells = {"spells_known": ["aid", "death-ward"], "spell_slots": {2: 2, 3: 1, 4: 1}}
     effects = fields.pop("active_effects", ())
     hero = cleric(**(spells | fields))
@@ -76,7 +76,7 @@ def _brute(**fields: Any) -> list[Any]:
     return [foe(attack_bonus=60, damage_dice="6d1+20", **fields)]
 
 
-def _hits(live: _LiveCombat) -> int:
+def _hits(live: LiveCombat) -> int:
     return sum(e.target_id == HERO for e in events(live, DamageApplied))
 
 

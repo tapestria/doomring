@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
+from dnd5e_engine.combat.roster import _find_combatant, _update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     AttackRolled,
@@ -21,17 +22,9 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     DamageApplied,
 )
-from dnd5e_engine.orchestrator import (
-    _find_combatant,
-    _get_live,
-    _LiveCombat,
-    _opportunity_attackers,
-    _update_combatant,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, opportunity_attackers, registry
 from dnd5e_engine.types.conditions import ActiveCondition
 
 
@@ -68,7 +61,7 @@ def _monster(entity_id: str = "mon:foe", **fields: Any) -> EncounterMemberSpec:
 
 def _start(
     party: list[PartyMemberSpec], encounter: list[EncounterMemberSpec]
-) -> tuple[Any, _LiveCombat]:
+) -> tuple[Any, LiveCombat]:
     async def _inner():
         result = await start_combat(
             session_id="c24-aoo-context",
@@ -77,7 +70,7 @@ def _start(
             grid_scene=GridScene(width=10, height=10),
             rng_seed=1,
         )
-        return result.handle, _get_live(result.handle)
+        return result.handle, registry[result.handle.handle_id]
 
     return asyncio.run(_inner())
 
@@ -208,11 +201,11 @@ def test_an_opportunity_attack_weapon_must_be_a_melee_weapon(slug: str) -> None:
 def test_a_reach_weapon_threatens_ten_feet() -> None:
     _handle, live = _start([_hero(equipment=("glaive",))], [_monster(zone_id=cell_id(2, 0))])
     # 10 ft -> 15 ft leaves a glaive's reach; 5 ft -> 10 ft stays inside it.
-    assert _opportunity_attackers(
+    assert opportunity_attackers(
         live, mover_id="mon:foe", from_cell=cell_id(2, 0), to_cell=cell_id(3, 0)
     ) == ["char:hero"]
     assert (
-        _opportunity_attackers(
+        opportunity_attackers(
             live, mover_id="mon:foe", from_cell=cell_id(1, 0), to_cell=cell_id(2, 0)
         )
         == []
@@ -235,7 +228,7 @@ def test_a_stat_block_attack_reaches_its_melee_range_only(
         [_hero(zone_id=cell_id(2, 0))],
         [_monster(monster_template_slug=slug, zone_id=cell_id(0, 0))],
     )
-    attackers = _opportunity_attackers(
+    attackers = opportunity_attackers(
         live, mover_id="char:hero", from_cell=cell_id(2, 0), to_cell=cell_id(3, 0)
     )
     assert attackers == (["mon:foe"] if reaches_ten_feet else [])

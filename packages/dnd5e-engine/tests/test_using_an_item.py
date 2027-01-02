@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, get_live
+from dnd5e_engine import ActiveEffect, IntentRejectedError, get_live
 from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
@@ -19,10 +19,10 @@ from dnd5e_engine.events import (
     TempHpApplied,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import IntentRejectedError, _emit, _impose_grapple, _item_reach_ft
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
 from dnd5e_engine.spellcasting import cast_options, damage_choices, resistance_choices
+from dnd5e_engine.testing import emit, impose_grapple, item_reach_ft
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -88,7 +88,7 @@ def test_no_item_reaches_beyond_its_range() -> None:
         for activity in item.activities:
             if activity.kind not in ("save", "damage", "heal", "attack"):
                 continue
-            reach = _item_reach_ft(item, activity)
+            reach = item_reach_ft(item, activity)
             if (
                 reach is None
                 or reach > 150
@@ -386,7 +386,7 @@ def test_help_on_the_dying_puts_the_flames_out_only_when_it_is_asked_to() -> Non
         handle, live = _friend_on_fire()
         _until(handle, live, HERO)
         left = live.tracked_hp["char:ally"]
-        _emit(
+        emit(
             live,
             DamageApplied(
                 target_id="char:ally", amount=left, damage_type="cold", is_overkill=False
@@ -416,7 +416,7 @@ def test_who_is_grappled_and_burning_chooses_which_to_end() -> None:
     act(handle, "char:ally", intent_type="pass")
     _until(handle, live, "char:ally")
     ally = combatant(live, "char:ally")
-    _impose_grapple(live, FOE, ally, source="claw", statuses=["grappled"], escape_dc=30, range_ft=5)
+    impose_grapple(live, FOE, ally, source="claw", statuses=["grappled"], escape_dc=30, range_ft=5)
     ways = [way.spell_id for way in get_live(handle).ways_out_by_entity["char:ally"]]
     assert ways == [None, "burning"]
     act(handle, "char:ally", intent_type="escape_grapple", spell_id="burning")

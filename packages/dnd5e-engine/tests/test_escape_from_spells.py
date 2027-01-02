@@ -19,9 +19,8 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import emit, rng_factory
+from dnd5e_engine.testing import LiveCombat, emit, rng_factory
 from dnd5e_engine.views import WayOut
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 from tests.test_spells_repeat_their_save import Dice
@@ -45,7 +44,7 @@ def _cast(
     foe_at: tuple[int, int] = (6, 0),
     slug: str | None = None,
     heroes: tuple[Any, ...] = (),
-) -> tuple[CombatHandle, _LiveCombat, Dice]:
+) -> tuple[CombatHandle, LiveCombat, Dice]:
     """A Wizard 17 with a spell save DC of 18 at 0,0 casts ``spell`` at ``target``, who
     rolls a 1 on its save. The foe stands 30 feet away."""
     level = SRD.get_spell(spell).level  # type: ignore[union-attr]
@@ -74,7 +73,7 @@ def _cast(
     return handle, live, dice
 
 
-def _escapes(live: _LiveCombat) -> list[tuple[str, str | None]]:
+def _escapes(live: LiveCombat) -> list[tuple[str, str | None]]:
     return [
         (e.actor_id, e.spell_id)
         for e in events(live, IntentSubmitted)
@@ -82,7 +81,7 @@ def _escapes(live: _LiveCombat) -> list[tuple[str, str | None]]:
     ]
 
 
-def _names(live: _LiveCombat, entity_id: str) -> set[str]:
+def _names(live: LiveCombat, entity_id: str) -> set[str]:
     return {e.name for e in live.active_effects.get(entity_id, [])}
 
 

@@ -26,15 +26,10 @@ import asyncio
 
 import pytest
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import TurnPhase
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.turn_lifecycle import TurnLifecycle
 from tests.e2e.harness import adjacent_cells, grid_scene
 
@@ -168,7 +163,7 @@ def test_turn_start_hook_fires_once_per_turn_with_the_incoming_actor():
 
     async def _run():
         start = await _start("sess-lifecycle-start")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         seen: list[str | None] = []
         live.lifecycle.register("turn_start", lambda _l, actor: seen.append(actor), key="test:seen")
         await submit_player_intent(
@@ -184,7 +179,7 @@ def test_turn_start_hook_fires_once_per_turn_with_the_incoming_actor():
 def test_turn_end_hook_fires_with_the_outgoing_actor():
     async def _run():
         start = await _start("sess-lifecycle-end")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         seen: list[str | None] = []
         live.lifecycle.register("turn_end", lambda _l, actor: seen.append(actor), key="test:seen")
         await submit_player_intent(
@@ -202,7 +197,7 @@ def test_round_start_hook_fires_once_on_the_wrap_with_no_actor():
 
     async def _run():
         start = await _start("sess-lifecycle-round")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         seen: list[str | None] = []
         live.lifecycle.register(
             "round_start", lambda _l, actor: seen.append(actor), key="test:seen"
@@ -233,7 +228,7 @@ def test_turn_phase_markers_bracket_the_boundary_in_a_fixed_order():
             start.handle, actor_id="char:hero", intent=PlayerIntent(intent_type="pass")
         )
         await advance_monster_turn(start.handle)
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
 
@@ -309,7 +304,7 @@ def test_hooks_registered_by_the_engine_are_present_and_ordered():
 
     async def _run():
         start = await _start("sess-lifecycle-defaults")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         return {phase: [key for key, _ in hooks] for phase, hooks in live.lifecycle._hooks.items()}
 
     assert asyncio.run(_run()) == {

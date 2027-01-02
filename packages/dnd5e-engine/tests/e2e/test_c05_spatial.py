@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dnd5e_srd_data import MemoryAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import ActorMoved, AttackFailed, AttackRolled, DamageApplied, MoveFailed
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.spatial import GridTopology, cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import events_of, run_async
 from tests.test_orchestrator_gating_typed import _ranged_weapon
 
@@ -70,7 +70,7 @@ def test_c05_s01_wall_segment_blocks_line_of_sight_gating_ranged_attack():
             ),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -144,7 +144,7 @@ def test_c05_s02_half_cover_adds_plus2_ac_flips_hit_to_miss_same_seed():
             grid_scene=grid_scene,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -215,7 +215,7 @@ def test_c05_s03_total_cover_makes_target_untargetable():
             ),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -328,7 +328,7 @@ def test_c05_s05_difficult_terrain_doubles_movement_cost_refusing_move():
             grid_scene=grid_scene,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

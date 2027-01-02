@@ -41,7 +41,7 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 _SRD = BundledAssetLoader()
@@ -74,12 +74,12 @@ def _cast(handle: Any, spell_id: str, target_id: str = _HERO, **intent: Any) -> 
 _NOT_COMPARED = {"topology", "lifecycle", "event_listeners", "event_log", "event_queue", "rng"}
 
 
-def _state(live: _LiveCombat) -> dict[str, Any]:
+def _state(live: LiveCombat) -> dict[str, Any]:
     state = {f.name: getattr(live, f.name) for f in fields(live) if f.name not in _NOT_COMPARED}
     return copy.deepcopy(state) | {"rng": live.rng.getstate()}
 
 
-def _assert_refused(handle: Any, live: _LiveCombat, reason: str, **intent: Any) -> None:
+def _assert_refused(handle: Any, live: LiveCombat, reason: str, **intent: Any) -> None:
     """The intent emits one ``CastFailed`` and changes nothing else."""
     before, logged, queued = _state(live), len(live.event_log), live.event_queue.qsize()
     act(handle, _HERO, **intent)

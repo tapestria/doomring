@@ -20,18 +20,18 @@ import random
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent, get_live
-from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
-from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
+from dnd5e_engine import (
     IntentRejectedError,
-    _get_live,
-    _own_attacks_per_action,
-    _twf_window_open,
+    PlayerIntent,
+    get_live,
     start_combat,
     submit_player_intent,
 )
+from dnd5e_engine.combat.roster import _own_attacks_per_action
+from dnd5e_engine.events import AttackFailed, AttackRolled, DamageApplied
+from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry, twf_window_open
 from dnd5e_engine.types.combat import Combatant
 from tests.e2e.harness import cell, grid_scene
 
@@ -149,7 +149,7 @@ def test_third_attack_is_rejected_and_actor_keeps_the_turn():
             await submit_player_intent(start.handle, actor_id="char:ftr", intent=_attack_intent())
         # third swing this Action — budget is exhausted (2/2 spent).
         await submit_player_intent(start.handle, actor_id="char:ftr", intent=_attack_intent())
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
     swings = [
@@ -175,7 +175,7 @@ def test_one_attack_actor_ends_turn_on_first_swing_back_compat():
     async def _run():
         start = await _start_fighter_combat("sess-t1-back-compat", character_level=4)
         await submit_player_intent(start.handle, actor_id="char:ftr", intent=_attack_intent())
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
     assert live.current_actor_id != "char:ftr"
@@ -210,7 +210,7 @@ def test_dash_then_attack_is_rejected_hard_no_double_dip():
         asyncio.run(_dash_then_attack(start.handle))
     assert exc_info.value.reason == "no_action_economy"
 
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     swings = [
         e for e in live.event_log if isinstance(e, AttackRolled) and e.attacker_id == "char:ftr"
     ]
@@ -296,7 +296,7 @@ async def _start_duelist_combat(
     )
     # Swap in the forced RNG post-initiative so every attack/damage roll this
     # test drives is deterministic.
-    _get_live(start.handle).rng = _ForcedRng(4)
+    registry[start.handle.handle_id].rng = _ForcedRng(4)
     return start
 
 
@@ -324,7 +324,7 @@ class TestLightWeaponMainHandSwing:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         actor = next(c for c in live.initiative if c.entity_id == "char:duelist")
@@ -341,12 +341,12 @@ class TestLightWeaponOffhandSwing:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            live_before = _get_live(start.handle)
+            live_before = registry[start.handle.handle_id]
             actor_before = next(c for c in live_before.initiative if c.entity_id == "char:duelist")
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_handaxe_intent()
             )
-            return _get_live(start.handle), actor_before
+            return registry[start.handle.handle_id], actor_before
 
         live, actor_before = asyncio.run(_run())
         actor_after = next(c for c in live.initiative if c.entity_id == "char:duelist")
@@ -390,7 +390,7 @@ class TestLightWeaponMainActionPriority:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            live_after_1 = _get_live(start.handle)
+            live_after_1 = registry[start.handle.handle_id]
             actor_after_1 = next(
                 c for c in live_after_1.initiative if c.entity_id == "char:duelist"
             )
@@ -398,7 +398,7 @@ class TestLightWeaponMainActionPriority:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_dagger_intent()
             )
-            live_after_2 = _get_live(start.handle)
+            live_after_2 = registry[start.handle.handle_id]
             actor_after_2 = next(
                 c for c in live_after_2.initiative if c.entity_id == "char:duelist"
             )
@@ -411,7 +411,7 @@ class TestLightWeaponMainActionPriority:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            live_after_3 = _get_live(start.handle)
+            live_after_3 = registry[start.handle.handle_id]
             actor_after_3 = next(
                 c for c in live_after_3.initiative if c.entity_id == "char:duelist"
             )
@@ -474,7 +474,7 @@ class TestLightWeaponMainActionPriority:
                     use_bonus_action=True,
                 ),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         actor = next(c for c in live.initiative if c.entity_id == "char:duelist")
@@ -504,7 +504,7 @@ class TestLightWeaponOffhandGateFailures:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         rejections = [
@@ -536,7 +536,7 @@ class TestLightWeaponOffhandGateFailures:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_dagger_intent()
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         rejections = [
@@ -555,7 +555,7 @@ class TestLightWeaponOffhandGateFailures:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_shortsword_intent()
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             # Simulate the Bonus Action already having been spent on
             # something else this turn (e.g. a bonus-action spell) — white-
             # box mutation of the live Combatant, mirroring the orchestrator's
@@ -568,7 +568,7 @@ class TestLightWeaponOffhandGateFailures:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_handaxe_intent()
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         rejections = [
@@ -607,7 +607,7 @@ class TestLightWeaponNegativeAbilityMod:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_dagger_intent()
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         dummy_damage = [e for e in live.event_log if isinstance(e, DamageApplied)]
@@ -641,7 +641,7 @@ class TestPassAlwaysEndsTheTurn:
             await submit_player_intent(
                 start.handle, actor_id="char:ftr", intent=PlayerIntent(intent_type="pass")
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         assert live.current_actor_id != "char:ftr"
@@ -661,7 +661,7 @@ class TestPassAlwaysEndsTheTurn:
             await submit_player_intent(
                 start.handle, actor_id="char:ftr", intent=PlayerIntent(intent_type="pass")
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         live = asyncio.run(_run())
         assert live.current_actor_id != "char:ftr"
@@ -684,7 +684,7 @@ class TestOffhandSwingKeepsTheTurn:
 
         async def _run():
             start = await _start_duelist_combat("sess-f2-offhand-keeps-turn")
-            live_before = _get_live(start.handle)
+            live_before = registry[start.handle.handle_id]
             movement_before = next(
                 c for c in live_before.initiative if c.entity_id == "char:duelist"
             ).movement_remaining
@@ -695,7 +695,7 @@ class TestOffhandSwingKeepsTheTurn:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=_dagger_intent()
             )
-            live_after_offhand = _get_live(start.handle)
+            live_after_offhand = registry[start.handle.handle_id]
             current_after_offhand = live_after_offhand.current_actor_id
             movement_after_offhand = next(
                 c for c in live_after_offhand.initiative if c.entity_id == "char:duelist"
@@ -704,7 +704,7 @@ class TestOffhandSwingKeepsTheTurn:
             await submit_player_intent(
                 start.handle, actor_id="char:duelist", intent=PlayerIntent(intent_type="pass")
             )
-            live_after_pass = _get_live(start.handle)
+            live_after_pass = registry[start.handle.handle_id]
             return (
                 movement_before,
                 current_after_offhand,
@@ -731,7 +731,7 @@ class TestTwfWindowOpen:
 
     def test_window_closed_with_no_light_swing_recorded(self):
         c = _combatant(light_weapon_swing_slug=None, offhand_attack_spent=False)
-        assert _twf_window_open(c) is False
+        assert twf_window_open(c) is False
 
     def test_window_open_after_a_light_main_hand_swing(self):
         c = _combatant(
@@ -739,7 +739,7 @@ class TestTwfWindowOpen:
             offhand_attack_spent=False,
             bonus_action_available=True,
         )
-        assert _twf_window_open(c) is True
+        assert twf_window_open(c) is True
 
     def test_window_closed_once_offhand_attack_spent(self):
         c = _combatant(
@@ -747,7 +747,7 @@ class TestTwfWindowOpen:
             offhand_attack_spent=True,
             bonus_action_available=True,
         )
-        assert _twf_window_open(c) is False
+        assert twf_window_open(c) is False
 
     def test_window_closed_once_bonus_action_spent(self):
         c = _combatant(
@@ -755,4 +755,4 @@ class TestTwfWindowOpen:
             offhand_attack_spent=False,
             bonus_action_available=False,
         )
-        assert _twf_window_open(c) is False
+        assert twf_window_open(c) is False

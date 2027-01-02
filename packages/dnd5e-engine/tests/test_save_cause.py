@@ -14,14 +14,14 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.common import SaveActivity
 
+from dnd5e_engine import advance_monster_turn
 from dnd5e_engine.events import DamageApplied, EffectApplied, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _LiveCombat,
-    _opportunity_attack_of,
-    _resolve_monster_parts,
-    _resolve_opportunity_attack,
-    advance_monster_turn,
+from dnd5e_engine.testing import (
+    LiveCombat,
+    opportunity_attack_of,
+    resolve_monster_parts,
+    resolve_opportunity_attack,
 )
 from tests.c20_support import act, combatant, events, foe, hold_person, monster_turn, pc, start
 from tests.c20_support import wizard as _wizard
@@ -42,7 +42,7 @@ def wizard(**fields: Any) -> Any:
     return _wizard(**({"initiative": 25} | fields))
 
 
-def _causes(live: _LiveCombat) -> list[tuple[str, str | None, str | None, str | None]]:
+def _causes(live: LiveCombat) -> list[tuple[str, str | None, str | None, str | None]]:
     """Each save as ``(who saved, cause, source_id, source_entity_id)``."""
     return [
         (e.target_id, e.cause, e.source_id, e.source_entity_id) for e in events(live, SaveRolled)
@@ -128,7 +128,7 @@ def test_each_part_of_a_monsters_turn_names_its_own_action() -> None:
         for activity in action.activities
         if isinstance(activity, SaveActivity)
     ]
-    _resolve_monster_parts(live, combatant(live, FOE), combatant(live, HERO), parts)
+    resolve_monster_parts(live, combatant(live, FOE), combatant(live, HERO), parts)
     assert [c[2] for c in _causes(live)] == ["claw", "claw", "bite"]
 
 
@@ -150,9 +150,9 @@ def test_an_opportunity_attacks_rider_names_the_action() -> None:
     """The Cockatrice's Petrifying Bite, made as a Reaction."""
     _, live = start([pc(ac=1)], seed=1, encounter=[foe(monster_template_slug="cockatrice")])
     bird, hero = combatant(live, FOE), combatant(live, HERO)
-    attack = _opportunity_attack_of(live, bird, hero)
+    attack = opportunity_attack_of(live, bird, hero)
     assert attack is not None
-    _resolve_opportunity_attack(live, bird, hero, attack)
+    resolve_opportunity_attack(live, bird, hero, attack)
     assert {c[1:] for c in _causes(live)} == {("activity", "petrifying-bite", FOE)}
 
 

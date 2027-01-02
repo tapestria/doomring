@@ -26,11 +26,15 @@ from dnd5e_engine import (
     CharacterBuildSpec,
     CombatHandle,
     CombatInstance,
+    IntentRejectedError,
     PlayerIntent,
     build_party_member,
     resolved_feature_activities,
+    start_combat,
+    submit_player_intent,
 )
 from dnd5e_engine.build_spec import AbilityScores
+from dnd5e_engine.combat.roster import _granted_feature_slugs, _live_effect, _update_combatant
 from dnd5e_engine.events import (
     AttackFailed,
     AttackRolled,
@@ -47,21 +51,10 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _RESOLVED_FEATURE_ACTIVITIES,
-    FEATURE_USE_COUNTER_PREFIX,
-    IntentRejectedError,
-    _emit,
-    _get_live,
-    _granted_feature_slugs,
-    _live_effect,
-    _LiveCombat,
-    _update_combatant,
-    start_combat,
-    submit_player_intent,
-)
+from dnd5e_engine.orchestrator import FEATURE_USE_COUNTER_PREFIX
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec, WallSegment
+from dnd5e_engine.testing import RESOLVED_FEATURE_ACTIVITIES, LiveCombat, emit, registry
 from tests.c20_support import act, pc, start
 
 LOADER = BundledAssetLoader()
@@ -76,8 +69,8 @@ SCORES = AbilityScores(
     strength=8, dexterity=12, constitution=14, intelligence=10, wisdom=16, charisma=13
 )
 
-Setup = Callable[[_LiveCombat], None]
-Check = Callable[[_LiveCombat], None]
+Setup = Callable[[LiveCombat], None]
+Check = Callable[[LiveCombat], None]
 
 
 @dataclass(frozen=True)
@@ -102,21 +95,21 @@ class Refuses:
     backlog: str
 
 
-def _counter(live: _LiveCombat, feature: str) -> int:
+def _counter(live: LiveCombat, feature: str) -> int:
     counters = live.custom_counters_by_entity.get(HERO, {})
     return int(counters.get(f"{FEATURE_USE_COUNTER_PREFIX}{feature}", {}).get("spent", 0))
 
 
 def _spend(feature: str, amount: int) -> Setup:
-    def setup(live: _LiveCombat) -> None:
+    def setup(live: LiveCombat) -> None:
         counters = live.custom_counters_by_entity.setdefault(HERO, {})
         counters[f"{FEATURE_USE_COUNTER_PREFIX}{feature}"] = {"spent": amount}
 
     return setup
 
 
-def _hit_the_foe(live: _LiveCombat) -> None:
-    _emit(
+def _hit_the_foe(live: LiveCombat) -> None:
+    emit(
         live,
         AttackRolled(
             attacker_id=HERO,
@@ -130,27 +123,27 @@ def _hit_the_foe(live: _LiveCombat) -> None:
     )
 
 
-def _hit_with_a_flurry(live: _LiveCombat) -> None:
+def _hit_with_a_flurry(live: LiveCombat) -> None:
     _update_combatant(live, HERO, open_hand_on=FOE)
 
 
-def _foe_is_undead(live: _LiveCombat) -> None:
+def _foe_is_undead(live: LiveCombat) -> None:
     _update_combatant(live, FOE, creature_type="undead")
 
 
-def _poison_hero(live: _LiveCombat) -> None:
-    _emit(live, ConditionApplied(target_id=HERO, condition="poisoned"))
+def _poison_hero(live: LiveCombat) -> None:
+    emit(live, ConditionApplied(target_id=HERO, condition="poisoned"))
 
 
-def _hero(live: _LiveCombat) -> Any:
+def _hero(live: LiveCombat) -> Any:
     return next(c for c in live.initiative if c.entity_id == HERO)
 
 
-def _all(*checks: Callable[[_LiveCombat], Any]) -> Check:
+def _all(*checks: Callable[[LiveCombat], Any]) -> Check:
     """Every check holds: an assert-based check returns ``None``, a predicate
     must return a truthy value."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         for each in checks:
             result = each(live)
             assert result is None or result, f"check failed: {each}"
@@ -159,14 +152,14 @@ def _all(*checks: Callable[[_LiveCombat], Any]) -> Check:
 
 
 def _slots(level: int, count: int) -> Check:
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         assert live.spell_slots_by_entity[HERO].get(level, 0) == count
 
     return check
 
 
 def _spent(feature: str, amount: int) -> Check:
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         assert _counter(live, feature) == amount
 
     return check
@@ -175,7 +168,7 @@ def _spent(feature: str, amount: int) -> Check:
 def _paid(budget: str) -> Check:
     """Only ``budget`` (``action``, ``bonus_action`` or ``none``) was spent."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         hero = _hero(live)
         if budget == "action":
             # An Action ends the turn: the hero is no longer the one acting.
@@ -191,7 +184,7 @@ def _paid(budget: str) -> Check:
 def _healed(low: int, high: int, target: str = HERO) -> Check:
     """One heal, on ``target``, of ``low`` to ``high`` Hit Points rolled."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         [heal] = [e for e in live.event_log if isinstance(e, HealingApplied)]
         assert heal.target_id == target
         assert low <= heal.amount <= high
@@ -202,7 +195,7 @@ def _healed(low: int, high: int, target: str = HERO) -> Check:
 def _saved(dc: int, damage_high: int) -> Check:
     """The foe saved against ``dc`` and took at most ``damage_high``."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         [save] = [e for e in live.event_log if isinstance(e, SaveRolled)]
         assert (save.target_id, save.dc) == (FOE, dc)
         damage = [e for e in live.event_log if isinstance(e, DamageApplied)]
@@ -216,7 +209,7 @@ def _took_action(action: str, budget: str) -> Check:
     """Cunning Action: "you can take one of the following actions as a Bonus
     Action: Dash, Disengage, or Hide" — the action's own intent ran."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         assert any(
             isinstance(e, IntentSubmitted) and e.intent_type == action for e in live.event_log
         )
@@ -229,7 +222,7 @@ def _checked(ability: str, skill: str, modifier: int) -> Check:
     """One ability check by the hero, of ``ability`` with ``skill``, at
     ``modifier``."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         [rolled] = [e for e in live.event_log if isinstance(e, CheckRolled)]
         assert (rolled.actor_id, rolled.ability, rolled.skill) == (HERO, ability, skill)
         assert rolled.modifier == modifier
@@ -237,7 +230,7 @@ def _checked(ability: str, skill: str, modifier: int) -> Check:
     return check
 
 
-def _one_swing_left(live: _LiveCombat) -> None:
+def _one_swing_left(live: LiveCombat) -> None:
     """One attack of an Attack action with two (Extra Attack) was spent."""
     hero = _hero(live)
     assert live.current_actor_id == HERO
@@ -250,7 +243,7 @@ def _rage_bonus(bonus: int) -> Check:
     """The hero's Rage adds ``bonus`` to melee weapon damage and resists
     Bludgeoning, Piercing and Slashing damage."""
 
-    def check(live: _LiveCombat) -> None:
+    def check(live: LiveCombat) -> None:
         [rage] = [e for e in live.active_effects[HERO] if e.name == "Rage"]
         assert ("system.bonuses.mwak.damage", f"+{bonus}") in {
             (c.key, c.value) for c in rage.changes
@@ -737,7 +730,7 @@ def _foe(cell: tuple[int, int] = (1, 0), **fields: Any) -> EncounterMemberSpec:
 
 def _start(
     member: PartyMemberSpec, scene: dict[str, Any], foe: EncounterMemberSpec | None = None
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     result = asyncio.run(
         start_combat(
             session_id="conformance",
@@ -747,7 +740,7 @@ def _start(
             rng_seed=1,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def _builds() -> Iterator[tuple[str, int, str]]:
@@ -819,7 +812,7 @@ def _cases() -> Iterator[Any]:
 CASES = list(_cases())
 
 
-def _state(live: _LiveCombat) -> Any:
+def _state(live: LiveCombat) -> Any:
     """Everything a refused invocation must leave untouched."""
     return (
         _hero(live).model_dump(),
@@ -925,7 +918,7 @@ def test_every_corpus_activity_is_classified_and_the_engine_agrees() -> None:
     assert listed == universe
     resolved = {key for key, value in EXPECTED.items() if isinstance(value, Resolves)}
     routed = {key for key in resolved if key[1] in ROUTED_ACTIONS}
-    assert resolved - routed == _RESOLVED_FEATURE_ACTIVITIES
+    assert resolved - routed == RESOLVED_FEATURE_ACTIVITIES
 
 
 def test_the_public_list_and_the_refusal_gate_agree_for_every_feature_activity() -> None:
@@ -1004,7 +997,7 @@ def test_a_feature_target_must_be_within_the_activity_range(
     cells = range_ft // 5 + (1 if beyond else 0)
     handle, live = _start(_member(class_slug, level), {}, _foe((cells, 0)))
     if setup == "poison_foe":
-        _emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
+        emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
     before = _state(live)
     mark = len(live.event_log)
     _invoke(handle, feature_id=feature_slug, activity_id=activity_id, target_id=FOE)
@@ -1025,8 +1018,8 @@ def test_a_self_heal_heals_its_user_whatever_target_it_names() -> None:
     assert [e.target_id for e in live.event_log if isinstance(e, HealingApplied)] == [HERO]
 
 
-def _kill_foe(live: _LiveCombat) -> None:
-    _emit(
+def _kill_foe(live: LiveCombat) -> None:
+    emit(
         live,
         DamageApplied(target_id=FOE, amount=500, damage_type="force", is_overkill=True),
         dealer_id=HERO,
@@ -1053,7 +1046,7 @@ def test_a_feature_that_acts_on_a_creature_refuses_a_missing_or_dead_one(
     reaches the dead."""
     class_slug, level, feature_slug, activity_id = case
     handle, live = _start(_member(class_slug, level), {})
-    _emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
+    emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
     if target == "dead":
         _kill_foe(live)
     before = _state(live)
@@ -1089,7 +1082,7 @@ def test_remove_poison_cures_a_dying_creature() -> None:
     """Remove Poison names no Hit Point limit: a creature at 0 Hit Points that
     is not dead is cured, and those points "don't also restore Hit Points"."""
     handle, live = _start(_member("paladin", 1), {}, _foe(hp_current=0))
-    _emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
+    emit(live, ConditionApplied(target_id=FOE, condition="poisoned"))
     assert FOE not in live.dead_ids
     _invoke(handle, feature_id="lay-on-hands", activity_id=REMOVE_POISON[3], target_id=FOE)
     assert not [e for e in live.event_log if isinstance(e, CastFailed)]
@@ -1097,7 +1090,7 @@ def test_remove_poison_cures_a_dying_creature() -> None:
     assert _counter(live, "lay-on-hands") == 5
 
 
-def _combatant(live: _LiveCombat, entity_id: str) -> Any:
+def _combatant(live: LiveCombat, entity_id: str) -> Any:
     return next(c for c in live.initiative if c.entity_id == entity_id)
 
 
@@ -1109,7 +1102,7 @@ def test_a_dying_creature_healed_by_a_spell_regains_hit_points() -> None:
     cleric = pc(class_slug="cleric", wisdom=16, spell_slots={1: 2}, spells_known=["cure-wounds"])
     ally = pc(ALLY, initiative=15, zone_id=cell_id(0, 1))
     handle, live = start([cleric, ally], seed=1)
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=ALLY, amount=30, damage_type="force", is_overkill=False),
         dealer_id=FOE,
@@ -1135,7 +1128,7 @@ def test_a_dead_creature_regains_no_hit_points() -> None:
     cleric = pc(class_slug="cleric", wisdom=16, spell_slots={1: 2}, spells_known=["cure-wounds"])
     ally = pc(ALLY, initiative=15, zone_id=cell_id(0, 1))
     handle, live = start([cleric, ally], seed=1)
-    _emit(
+    emit(
         live,
         DamageApplied(target_id=ALLY, amount=60, damage_type="force", is_overkill=True),
         dealer_id=FOE,
@@ -1173,7 +1166,7 @@ def test_divine_spark_needs_sight_of_its_target() -> None:
     assert _state(live) == before
 
 
-def _sorcerer(level: int, *, points_spent: int = 0) -> tuple[CombatHandle, _LiveCombat]:
+def _sorcerer(level: int, *, points_spent: int = 0) -> tuple[CombatHandle, LiveCombat]:
     handle, live = _start(_member("sorcerer", level), {})
     _spend("font-of-magic", points_spent)(live)
     return handle, live
@@ -1263,7 +1256,7 @@ def test_font_of_magic_refuses_a_conversion_that_buys_nothing(
     assert _state(live) == before
 
 
-def _pass_round(handle: CombatHandle, live: _LiveCombat) -> None:
+def _pass_round(handle: CombatHandle, live: LiveCombat) -> None:
     """End the hero's turn and the foe's, so the hero acts again."""
     asyncio.run(
         submit_player_intent(handle, actor_id=HERO, intent=PlayerIntent(intent_type="pass"))
@@ -1292,7 +1285,7 @@ def test_wholeness_of_body_heals_the_martial_arts_die_plus_wisdom(level: int, di
                 rng_seed=seed,
             )
         )
-        live = _get_live(result.handle)
+        live = registry[result.handle.handle_id]
         _invoke(result.handle, **WHOLENESS)
         [heal] = [e for e in live.event_log if isinstance(e, HealingApplied)]
         assert heal.target_id == HERO
@@ -1328,7 +1321,7 @@ def _strike(handle: CombatHandle) -> None:
     )
 
 
-def _dragonborn(level: int) -> tuple[CombatHandle, _LiveCombat]:
+def _dragonborn(level: int) -> tuple[CombatHandle, LiveCombat]:
     return _start(_member("fighter", level, "dragonborn"), {})
 
 
@@ -1384,7 +1377,7 @@ def test_action_surge_pays_for_another_attack_action_with_breath_weapon() -> Non
     assert (hero.extra_actions_remaining, hero.attacks_remaining) == (0, 1)
 
 
-def _damage_types(live: _LiveCombat) -> list[str]:
+def _damage_types(live: LiveCombat) -> list[str]:
     return [e.damage_type for e in live.event_log if isinstance(e, DamageApplied)]
 
 
@@ -1458,7 +1451,7 @@ def test_a_trait_choice_the_species_lacks_is_refused() -> None:
         _member("fighter", 1, "dragonborn", ("dr:fire", "dr:cold"))
 
 
-def _uses_refused(handle: CombatHandle, live: _LiveCombat, **intent: Any) -> None:
+def _uses_refused(handle: CombatHandle, live: LiveCombat, **intent: Any) -> None:
     before = _state(live)
     _invoke(handle, **intent)
     assert [e.reason for e in live.event_log if isinstance(e, CastFailed)] == ["no_uses_remaining"]
@@ -1548,7 +1541,7 @@ def test_bardic_inspiration_die_grows_with_the_bard_level(level: int, die: int) 
                 rng_seed=seed,
             )
         )
-        handle, live = result.handle, _get_live(result.handle)
+        handle, live = result.handle, registry[result.handle.handle_id]
         _invoke(handle, feature_id="bardic-inspiration", target_id=ALLY)
         asyncio.run(
             submit_player_intent(handle, actor_id=HERO, intent=PlayerIntent(intent_type="pass"))
@@ -1678,7 +1671,7 @@ def test_wholeness_of_body_restores_at_least_one_hit_point(wisdom: int) -> None:
                 rng_seed=seed,
             )
         )
-        live = _get_live(result.handle)
+        live = registry[result.handle.handle_id]
         _invoke(result.handle, **WHOLENESS)
         [heal] = [e for e in live.event_log if isinstance(e, HealingApplied)]
         amounts.add(heal.amount)
@@ -1702,7 +1695,7 @@ def test_a_heal_with_a_negative_total_restores_nothing() -> None:
                 rng_seed=seed,
             )
         )
-        live = _get_live(result.handle)
+        live = registry[result.handle.handle_id]
         _invoke(
             result.handle,
             **dict(zip(("feature_id", "activity_id"), DIVINE_SPARK_HEAL[2:], strict=True)),

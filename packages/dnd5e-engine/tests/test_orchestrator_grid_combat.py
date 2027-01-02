@@ -3,10 +3,11 @@ import asyncio
 import pytest
 from dnd5e_srd_data import MemoryAssetLoader
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live, start_combat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +92,7 @@ def test_start_combat_on_grid_seeds_cell_positions():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = asyncio.run(_run())
     assert live.actor_zone["char:hero"] == "0,0"
@@ -119,7 +120,7 @@ def test_start_combat_rejects_out_of_bounds_or_blocked_start_cell():
 
 def test_attack_in_range_with_los_resolves():
     # Hero adjacent to foe, melee weapon → attack is NOT gated out.
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
     from tests.test_orchestrator_gating_typed import _melee_weapon
 
     weapon = _melee_weapon()
@@ -133,7 +134,7 @@ def test_attack_in_range_with_los_resolves():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -147,7 +148,7 @@ def test_attack_in_range_with_los_resolves():
 
 
 def test_false_line_of_sight_gates_pc_attack():
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
     from tests.test_orchestrator_gating_typed import _melee_weapon
 
     weapon = _melee_weapon()
@@ -161,7 +162,7 @@ def test_false_line_of_sight_gates_pc_attack():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # Force no line of sight; range is satisfied (adjacent) so ONLY the LoS
         # term can gate the attack.
         live.topology.has_line_of_sight = lambda a, b: False  # type: ignore[method-assign]
@@ -196,7 +197,7 @@ def test_start_combat_rejects_start_on_blocked_cell():
 
 
 def test_pc_single_cell_move_decrements_budget_and_updates_position():
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
 
     set_lib_loader_for_tests(MemoryAssetLoader())
 
@@ -208,7 +209,7 @@ def test_pc_single_cell_move_decrements_budget_and_updates_position():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -230,7 +231,7 @@ def test_pc_move_to_non_adjacent_cell_walks_the_path_in_one_intent():
     """A non-adjacent destination is walked along the fewest-cells legal route
     in a single intent, emitting one summarising ``ActorMoved`` (SRD 5.2
     §Playing on a Grid)."""
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
 
     set_lib_loader_for_tests(MemoryAssetLoader())
 
@@ -242,7 +243,7 @@ def test_pc_move_to_non_adjacent_cell_walks_the_path_in_one_intent():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=4,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -263,7 +264,7 @@ def test_pc_move_across_a_wall_between_adjacent_cells_takes_the_detour():
     the two cells are Chebyshev-adjacent (``edge_distance`` is ``None``, SRD
     5.2 "Corners"), so the move routes around the wall's lower end like any
     other multi-cell move: five steps, down column 0 and back up column 1."""
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
     from dnd5e_engine.specs import WallSegment
 
     set_lib_loader_for_tests(MemoryAssetLoader())
@@ -280,7 +281,7 @@ def test_pc_move_across_a_wall_between_adjacent_cells_takes_the_detour():
             ),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -296,7 +297,7 @@ def test_pc_move_across_a_wall_between_adjacent_cells_takes_the_detour():
 
 
 def test_ranged_attack_out_of_range_is_gated_on_grid():
-    from dnd5e_engine.orchestrator import PlayerIntent, submit_player_intent
+    from dnd5e_engine import PlayerIntent, submit_player_intent
     from tests.test_orchestrator_gating_typed import _melee_weapon
 
     weapon = _melee_weapon()  # 5ft reach
@@ -310,7 +311,7 @@ def test_ranged_attack_out_of_range_is_gated_on_grid():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -326,7 +327,7 @@ def test_ranged_attack_out_of_range_is_gated_on_grid():
 
 
 def test_monster_approaches_across_grid_then_attacks():
-    from dnd5e_engine.orchestrator import advance_monster_turn, end_combat
+    from dnd5e_engine import advance_monster_turn, end_combat
     from tests.test_orchestrator_monster_typed import _melee_attack, _monster
 
     # Templated foe with a 5ft-reach melee attack so the monster has a
@@ -342,7 +343,7 @@ def test_monster_approaches_across_grid_then_attacks():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=11,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         await end_combat(start.handle)
         return live
@@ -359,7 +360,7 @@ def test_monster_approaches_across_grid_then_attacks():
 
 
 def test_monster_approach_routes_around_blocked_cells():
-    from dnd5e_engine.orchestrator import advance_monster_turn, end_combat
+    from dnd5e_engine import advance_monster_turn, end_combat
     from tests.test_orchestrator_monster_typed import _melee_attack, _monster
 
     foe = _monster("grid-brute", [_melee_attack("Slam")])
@@ -376,7 +377,7 @@ def test_monster_approach_routes_around_blocked_cells():
             grid_scene=GridScene(width=10, height=10, blocked_cells=blocked),
             rng_seed=13,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         await end_combat(start.handle)
         return live, set(blocked)
@@ -391,7 +392,7 @@ def test_monster_approach_routes_around_blocked_cells():
 
 
 def test_false_line_of_sight_skips_monster_attack():
-    from dnd5e_engine.orchestrator import advance_monster_turn, end_combat
+    from dnd5e_engine import advance_monster_turn, end_combat
     from tests.test_orchestrator_monster_typed import _melee_attack, _monster
 
     # Working templated foe ADJACENT to the hero (so range alone would let the
@@ -407,7 +408,7 @@ def test_false_line_of_sight_skips_monster_attack():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=17,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         live.topology.has_line_of_sight = lambda a, b: False  # type: ignore[method-assign]
         await advance_monster_turn(start.handle)
         await end_combat(start.handle)
@@ -425,8 +426,8 @@ def test_false_line_of_sight_skips_monster_attack():
 def test_baseline_monster_attack_lands_with_los_true():
     """Guard: the LoS=False suppression test is non-vacuous — the same adjacent
     templated foe DOES land an attack when LoS is True (default v1)."""
+    from dnd5e_engine import advance_monster_turn, end_combat
     from dnd5e_engine.events import AttackRolled
-    from dnd5e_engine.orchestrator import advance_monster_turn, end_combat
     from tests.test_orchestrator_monster_typed import _melee_attack, _monster
 
     foe = _monster("grid-brute", [_melee_attack("Slam")])
@@ -440,7 +441,7 @@ def test_baseline_monster_attack_lands_with_los_true():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=17,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         await end_combat(start.handle)
         return live

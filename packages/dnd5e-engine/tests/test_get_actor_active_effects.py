@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine import get_actor_active_effects
-from dnd5e_engine.orchestrator import start_combat
+from dnd5e_engine import get_actor_active_effects, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
 from dnd5e_engine.types.effects import (
     ActiveEffect,
@@ -112,7 +111,7 @@ def test_get_actor_active_effects_invalid_handle_returns_empty():
     treats an empty result the same as "no live combat", so the helper
     must not raise for an unknown handle either.
     """
-    from dnd5e_engine.orchestrator import CombatHandle
+    from dnd5e_engine import CombatHandle
 
     fake = CombatHandle(handle_id="not-a-real-handle")
     effects = get_actor_active_effects(fake, "char:anyone")

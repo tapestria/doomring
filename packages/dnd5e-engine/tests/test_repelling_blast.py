@@ -9,8 +9,8 @@ import pytest
 
 from dnd5e_engine import GridScene
 from dnd5e_engine.events import AttackRolled, CastFailed, CombatantMoved, SpellCast
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -22,7 +22,7 @@ def _blast(
     invocation: bool = True,
     scene: GridScene | None = None,
     **cast: Any,
-) -> _LiveCombat:
+) -> LiveCombat:
     """A warlock at 0,0 casts Eldritch Blast at a foe of Armor Class 1 in the next cell but one."""
     hero = pc(
         HERO,
@@ -51,7 +51,7 @@ def _foe(**fields: Any) -> Any:
     return foe(**({"zone_id": cell_id(2, 0)} | fields))
 
 
-def _pushed(live: _LiveCombat) -> list[tuple[str, int, str]]:
+def _pushed(live: LiveCombat) -> list[tuple[str, int, str]]:
     return [(e.actor_id, e.distance_ft, e.to_zone) for e in events(live, CombatantMoved)]
 
 

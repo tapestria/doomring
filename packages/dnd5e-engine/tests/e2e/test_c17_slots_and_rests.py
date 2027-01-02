@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import random
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import DamageApplied, ReactionTriggered
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.rest import HitDicePool
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -157,7 +157,7 @@ def test_c17_s05_magic_missile_upcast_at_slot_3_should_fire_5_darts():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wizard",
@@ -261,7 +261,7 @@ def test_c17_s06_counterspell_with_empty_slot_pool_or_out_of_range_still_fires_f
                 grid_scene=GridScene(width=30, height=10, cell_size_ft=5),
                 rng_seed=9,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             await submit_player_intent(
                 start.handle,
                 actor_id="char:reactor",

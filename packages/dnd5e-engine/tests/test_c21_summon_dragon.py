@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatHandle, get_live
+from dnd5e_engine import CombatHandle, get_live, start_combat
 from dnd5e_engine.activities.passive_stats import CombatantSenses
 from dnd5e_engine.events import (
     CastFailed,
@@ -32,7 +32,6 @@ from dnd5e_engine.events import (
     TurnStarted,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _emit, _get_live, _LiveCombat, start_combat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
@@ -40,6 +39,7 @@ from dnd5e_engine.specs import (
     PartyMemberSpec,
     WallSegment,
 )
+from dnd5e_engine.testing import LiveCombat, emit, registry
 from dnd5e_engine.views import SummonView
 from tests.c21_support import (
     act,
@@ -78,14 +78,14 @@ def _start_on(
     *,
     seed: int = 1,
     **topology: Any,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     """``start`` on a ``grid_scene=`` of the test's own."""
     result = asyncio.run(
         start_combat(
             session_id=f"c21b-{seed}", party=party, encounter=encounter, rng_seed=seed, **topology
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def _s01_druid(**fields: Any) -> PartyMemberSpec:
@@ -302,7 +302,7 @@ def test_a_blinded_caster_sees_no_space(target_zone_id: str | None) -> None:
     """SRD 5.2 Blinded: "You can't see" — so no space is one "that you can
     see", and the cast is refused before anything is spent."""
     handle, live = start([summoner()], seed=1)
-    _emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
+    emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
     _cast(handle, target_zone_id=target_zone_id)
     assert events(live, CastFailed) == [
         CastFailed(actor_id=SUMMONER, spell_id=SD, reason="out_of_range")
@@ -319,7 +319,7 @@ def test_blindsight_sees_a_space_while_blinded(target_zone_id: str, seated: bool
     """SRD 5.2 Blindsight: "you can see anything that isn't behind Total Cover
     even if you have the Blinded condition" — within its 10 feet."""
     handle, live = start([summoner(senses=CombatantSenses(blindsight=10))], seed=1)
-    _emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
+    emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
     _cast(handle, target_zone_id=target_zone_id)
     assert [e.zone_id for e in joined(live, SUMMONER)] == ([target_zone_id] if seated else [])
 
@@ -330,7 +330,7 @@ def test_a_blinded_caster_with_only_truesight_places_no_summon() -> None:
     special sense is Truesight sees no space, and the cast is refused before
     anything is spent."""
     handle, live = start([summoner(senses=CombatantSenses(truesight=120))], seed=1)
-    _emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
+    emit(live, ConditionApplied(target_id=SUMMONER, condition="blinded"))
     _cast(handle)
     assert events(live, CastFailed) == [
         CastFailed(actor_id=SUMMONER, spell_id=SD, reason="out_of_range")
@@ -432,7 +432,7 @@ def test_resummoning_after_zero_hp_gets_a_fresh_id() -> None:
     handle, live = start([summoner()], seed=1, encounter=[_far_foe()])
     _cast(handle)
     act(handle, SPIRIT, intent_type="pass")
-    _emit(
+    emit(
         live, DamageApplied(target_id=SPIRIT, amount=50, damage_type="piercing", is_overkill=False)
     )
     assert [(e.entity_id, e.reason) for e in events(live, CombatantLeft)] == [(SPIRIT, "zero_hp")]

@@ -8,16 +8,16 @@ from __future__ import annotations
 
 import contextlib
 
-from dnd5e_engine import PlayerIntent
-from dnd5e_engine.events import AttackFailed, AttackRolled, CheckRolled, DamageApplied
-from dnd5e_engine.orchestrator import (
-    _get_live,
+from dnd5e_engine import (
+    PlayerIntent,
     advance_monster_turn,
     get_live,
     start_combat,
     submit_player_intent,
 )
+from dnd5e_engine.events import AttackFailed, AttackRolled, CheckRolled, DamageApplied
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -61,7 +61,7 @@ def test_c14_s01_dodge_disadvantages_attackers_until_next_turn():
                 grid_scene=grid_scene(),
                 rng_seed=7,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             intent_type = "dodge" if dodge else "pass"
             await submit_player_intent(
                 start.handle,
@@ -134,7 +134,7 @@ def test_c14_s02_hide_grants_advantage_on_next_attack():
             grid_scene=_grid(),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:rogue",
@@ -150,7 +150,7 @@ def test_c14_s02_hide_grants_advantage_on_next_attack():
             grid_scene=_grid(),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle, actor_id="char:rogue", intent=PlayerIntent(intent_type="hide")
         )
@@ -225,7 +225,7 @@ def test_c14_s03_help_grants_advantage_to_next_ally_attack():
                 grid_scene=grid_scene(),
                 rng_seed=13,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             if help_:
                 await submit_player_intent(
                     start.handle,
@@ -303,7 +303,7 @@ def test_c14_s04_grapple_shove_and_stand_up():
             # assertions unchanged (catalog repair protocol).
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
 
         # API delta (C14): "grapple" is not an IntentType member today.
         await submit_player_intent(
@@ -447,7 +447,7 @@ def test_c14_s05_extra_attack_grants_exactly_two_swings():
                     ),
                 )
 
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         return live, attacks_remaining_before, attacks_remaining_1
 
     live, before, after_1 = run_async(_run())
@@ -508,7 +508,7 @@ def test_c14_s06_light_weapon_bonus_action_offhand_omits_positive_ability_mod():
             # Setup repair 2026-09-01: seed 23 rolled a natural-1 off-hand fumble; assertions unchanged (catalog repair protocol).
             rng_seed=24,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:duelist",
@@ -598,7 +598,7 @@ def test_c14_s07_engine_rolls_initiative_and_surprise_applies_disadvantage():
                 grid_scene=grid_scene(),
                 rng_seed=29,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             aware = next(c for c in live.initiative if c.entity_id == "char:aware")
             ambushed = next(c for c in live.initiative if c.entity_id == "char:ambushed")
             return aware.initiative, ambushed.initiative

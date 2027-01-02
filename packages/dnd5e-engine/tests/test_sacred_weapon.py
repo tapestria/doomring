@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
+from dnd5e_engine import get_live
 from dnd5e_engine.events import AttackRolled, CastFailed, DamageApplied, EffectApplied
-from dnd5e_engine.orchestrator import get_live
 from tests.c20_support import act, combatant, events, pc, start
 
 PALADIN_5: dict[str, Any] = {

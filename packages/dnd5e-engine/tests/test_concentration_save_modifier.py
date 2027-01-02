@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any, cast
 
+from dnd5e_engine.combat.effect_projection import _project_target_modifiers
 from dnd5e_engine.events import ConcentrationCheck
-from dnd5e_engine.orchestrator import _LiveCombat, _project_target_modifiers
+from dnd5e_engine.testing import LiveCombat, emit_apply_damage
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -28,10 +29,10 @@ def _pc(**kw: Any) -> Combatant:
     return Combatant(**{**base, **kw})
 
 
-def _fake_live() -> _LiveCombat:
+def _fake_live() -> LiveCombat:
     """Minimal ``_LiveCombat`` with no active effects — the projection under
     test reads only ``live.active_effects``."""
-    return _LiveCombat(
+    return LiveCombat(
         handle_id="h",
         session_id="s",
         initiative=[],
@@ -85,7 +86,7 @@ def test_concentration_save_applies_con_modifier() -> None:
         live.rng = random.Random(20260826)
         live.tracked_hp = {caster.entity_id: 40}
         live.concentration_chain = {caster.entity_id: [("mon:x", "eff:1", "spell:hold-person")]}
-        orch._emit_apply_damage(
+        emit_apply_damage(
             live,
             orch.DamageApplied(
                 target_id=caster.entity_id,

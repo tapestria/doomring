@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import asyncio
 
-from dnd5e_engine import LiveCombatView, get_live
-from dnd5e_engine.orchestrator import _get_live, _LiveCombat, start_combat
+from dnd5e_engine import LiveCombatView, get_live, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.e2e.harness import adjacent_cells, grid_scene
 
 _HERO_CELL, _FOE_CELL = adjacent_cells(2)
@@ -86,7 +86,7 @@ def test_get_live_returns_view_with_full_field_coverage():
 def test_view_is_a_snapshot_not_a_live_handle():
     handle = _start().handle
     view = get_live(handle)
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     # mutate live engine state after the snapshot is taken
     next(c for c in live.initiative if c.entity_id == "mon:111111111111").is_alive = False
     assert "mon:111111111111" in live.dead_ids
@@ -118,20 +118,20 @@ def test_custom_counters_snapshot_is_three_levels_deep():
         )
     ).handle
     view = get_live(handle)
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     live.custom_counters_by_entity["char:aaaaaaaaaaaa"]["item_use:wand"]["spent"] = 99
     assert view.custom_counters_by_entity["char:aaaaaaaaaaaa"]["item_use:wand"]["spent"] == 1
 
 
-def _make_live() -> _LiveCombat:
+def _make_live() -> LiveCombat:
     """Construct a minimal _LiveCombat for testing view projections."""
     import random
 
-    from dnd5e_engine.orchestrator import _LiveCombat
     from dnd5e_engine.spatial import GridTopology
     from dnd5e_engine.specs import GridScene
+    from dnd5e_engine.testing import LiveCombat
 
-    return _LiveCombat(
+    return LiveCombat(
         handle_id="test:handle",
         session_id="test:session",
         initiative=[],

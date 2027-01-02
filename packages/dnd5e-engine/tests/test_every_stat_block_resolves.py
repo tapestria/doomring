@@ -17,10 +17,9 @@ from dnd5e_srd_data import BundledAssetLoader
 
 from dnd5e_engine.events import AttackRolled, CastFailed
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 LOADER = BundledAssetLoader()
@@ -55,7 +54,7 @@ class _Low(random.Random):
         return 1 if (a, b) == (1, 20) else super().randint(a, b)
 
 
-def _refusals(live: _LiveCombat, slug: str) -> set[tuple[str, str | None, str]]:
+def _refusals(live: LiveCombat, slug: str) -> set[tuple[str, str | None, str]]:
     return {(slug, e.action_slug, e.spell_id) for e in events(live, CastFailed)}
 
 

@@ -10,13 +10,13 @@ independent of the full turn machinery.
 
 from __future__ import annotations
 
-from dnd5e_engine.orchestrator import _plan_flee_route
 from dnd5e_engine.spatial import GridTopology, cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import plan_flee_route
 
 
 def _plan(grid, start, threats, budget, *, enemies=None, occupied=()):
-    return _plan_flee_route(
+    return plan_flee_route(
         grid,
         start,
         threats,

@@ -15,8 +15,7 @@ from dnd5e_srd_data import BundledAssetLoader
 
 from dnd5e_engine.events import AttackRolled, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 
@@ -34,7 +33,7 @@ class _AlwaysHits(random.Random):
         return 19 if (a, b) == (1, 20) else 1
 
 
-def _first_turn(slug: str | None, **fields: Any) -> _LiveCombat:
+def _first_turn(slug: str | None, **fields: Any) -> LiveCombat:
     """The combat after ``slug``'s first turn against one sturdy hero."""
     hero = pc(hp_current=500, hp_max=500)
     with rng_factory(_AlwaysHits):

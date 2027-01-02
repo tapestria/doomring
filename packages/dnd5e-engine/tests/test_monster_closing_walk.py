@@ -19,10 +19,11 @@ import random
 from collections.abc import Callable
 from typing import Any
 
+from dnd5e_engine import advance_monster_turn, start_combat
 from dnd5e_engine.events import ActorMoved, AttackRolled, DashTaken, IntentSubmitted
-from dnd5e_engine.orchestrator import _get_live, _LiveCombat, advance_monster_turn, start_combat
 from dnd5e_engine.spatial import GridTopology, cell_id
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec, WallSegment
+from dnd5e_engine.testing import LiveCombat, registry
 
 
 def _pc(entity_id: str, at: str, *, hp: int = 30) -> PartyMemberSpec:
@@ -79,11 +80,11 @@ def _turn(
     scene: GridScene,
     *,
     seed: int = 1,
-    prepare: Callable[[_LiveCombat], None] | None = None,
-) -> _LiveCombat:
+    prepare: Callable[[LiveCombat], None] | None = None,
+) -> LiveCombat:
     """Start the fight, let ``prepare`` adjust it, then run the walker's turn."""
 
-    async def _run() -> _LiveCombat:
+    async def _run() -> LiveCombat:
         start = await start_combat(
             session_id=f"closing-walk-{seed}",
             party=party,
@@ -91,7 +92,7 @@ def _turn(
             grid_scene=scene,
             rng_seed=seed,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         if prepare is not None:
             prepare(live)
         await advance_monster_turn(start.handle)
@@ -100,7 +101,7 @@ def _turn(
     return asyncio.run(_run())
 
 
-def _steps(live: _LiveCombat) -> list[tuple[str, str, int]]:
+def _steps(live: LiveCombat) -> list[tuple[str, str, int]]:
     return [
         (e.from_zone, e.to_zone, e.distance_ft)
         for e in live.event_log
@@ -108,7 +109,7 @@ def _steps(live: _LiveCombat) -> list[tuple[str, str, int]]:
     ]
 
 
-def _intent(live: _LiveCombat) -> str:
+def _intent(live: LiveCombat) -> str:
     [intent] = [
         e.intent_type
         for e in live.event_log
@@ -117,13 +118,13 @@ def _intent(live: _LiveCombat) -> str:
     return intent
 
 
-def _walker_swings(live: _LiveCombat) -> list[AttackRolled]:
+def _walker_swings(live: LiveCombat) -> list[AttackRolled]:
     return [
         e for e in live.event_log if isinstance(e, AttackRolled) and e.attacker_id == "mon:walker"
     ]
 
 
-def _no_shared_cell(live: _LiveCombat) -> bool:
+def _no_shared_cell(live: LiveCombat) -> bool:
     cells = list(live.actor_zone.values())
     return len(cells) == len(set(cells))
 
@@ -324,7 +325,7 @@ def test_a_walker_too_far_away_to_attack_comes_closer_round_difficult_terrain() 
 def test_with_its_action_spent_a_walker_cannot_dash_to_a_free_cell() -> None:
     # The free cell beside the target (8,1) needs a Dash; the Action is gone,
     # so the walker walks the route in and stops on its last free cell.
-    def spend_action(live: _LiveCombat) -> None:
+    def spend_action(live: LiveCombat) -> None:
         for idx, c in enumerate(live.initiative):
             if c.entity_id == "mon:walker":
                 live.initiative[idx] = c.model_copy(update={"action_available": False})
@@ -377,7 +378,7 @@ def test_an_opportunity_attack_can_leave_the_walker_on_its_allys_cell() -> None:
         opportunity_attack_weapon_id="club",
     )
 
-    def natural_twenties(live: _LiveCombat) -> None:
+    def natural_twenties(live: LiveCombat) -> None:
         live.rng = _MaxRandom()
 
     live = _turn(

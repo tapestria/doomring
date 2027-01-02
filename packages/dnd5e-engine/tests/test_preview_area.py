@@ -22,24 +22,21 @@ from dnd5e_engine import (
     AreaPreview,
     CombatHandle,
     GridScene,
+    IntentRejectedError,
     PartyMemberSpec,
     PlayerIntent,
+    end_combat,
     preview_area,
+    start_combat,
+    submit_player_intent,
 )
 from dnd5e_engine.areas import area_activity, area_template
 from dnd5e_engine.events import AreaTargeted, CastFailed, SaveRolled
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    UnknownHandleError,
-    _get_live,
-    _LiveCombat,
-    end_combat,
-    start_combat,
-    submit_player_intent,
-)
+from dnd5e_engine.orchestrator import UnknownHandleError
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import EncounterMemberSpec
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c20_support import events, foe, pc, wizard
 from tests.c21_support import anchor_effect, seat_summon, summoner
 
@@ -73,7 +70,7 @@ def _start(
     *,
     active_effects: tuple[Any, ...] = (),
     **scene: Any,
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     result = asyncio.run(
         start_combat(
             session_id="preview",
@@ -84,20 +81,20 @@ def _start(
             active_effects=list(active_effects),
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
 def _cast(spell_id: str, **fields: Any) -> PlayerIntent:
     return PlayerIntent(intent_type="cast_spell", spell_id=spell_id, **fields)
 
 
-def _snapshot(live: _LiveCombat) -> tuple[Any, ...]:
+def _snapshot(live: LiveCombat) -> tuple[Any, ...]:
     return repr(live), live.rng.getstate(), len(live.event_log), live.event_queue.qsize()
 
 
 def _preview(handle: CombatHandle, actor_id: str, intent: PlayerIntent) -> AreaPreview | None:
     """The preview, having checked that asking left the combat as it was."""
-    live = _get_live(handle)
+    live = registry[handle.handle_id]
     before = _snapshot(live)
     preview = preview_area(handle, actor_id, intent)
     assert _snapshot(live) == before
@@ -112,7 +109,7 @@ def _previewed_then_submitted(
     preview = _preview(handle, actor_id, intent)
     assert preview is not None
     asyncio.run(submit_player_intent(handle, actor_id, intent))
-    [area] = events(_get_live(handle), AreaTargeted)
+    [area] = events(registry[handle.handle_id], AreaTargeted)
     assert (area.shape, area.size_ft, area.origin, area.direction) == (
         preview.shape,
         preview.size_ft,

@@ -55,19 +55,16 @@ from dnd5e_srd_data.schema.monster import (
     SkillProficiencies,
 )
 
+from dnd5e_engine import advance_monster_turn, start_combat
 from dnd5e_engine.events import ActorMoved, AttackRolled, IntentSubmitted, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-)
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import (
     EncounterMemberSpec,
     GridScene,
     PartyMemberSpec,
 )
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells
 
 
@@ -295,7 +292,7 @@ def test_owlbear_multiattack_emits_two_attacks_at_pc():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -326,7 +323,7 @@ def test_out_of_range_melee_monster_moves_into_reach():
             grid_scene=_close_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -359,7 +356,7 @@ def test_out_of_range_melee_monster_skips_when_cannot_reach():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -386,7 +383,7 @@ def test_ranged_monster_in_band_attacks_without_moving():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -421,7 +418,7 @@ def test_self_centered_breath_weapon_does_not_force_close_resolves_from_position
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -456,7 +453,7 @@ def test_ranged_save_monster_out_of_range_closes_distance():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -495,7 +492,7 @@ def test_wounded_aggressive_monster_below_flee_threshold_passes():
             grid_scene=GridScene(width=10, height=10),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 

@@ -54,8 +54,14 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live
 from dnd5e_engine.spatial import cell_id as cell
+from dnd5e_engine.testing import (
+    emit_apply_damage,
+    legendary_action_uses_max,
+    legendary_resistance_max,
+    registry,
+    sync_legendary_resistance,
+)
 from dnd5e_engine.types.conditions import ActiveCondition
 
 
@@ -127,7 +133,7 @@ async def _start(party, encounter, *, seed=1, width=10, session="c18-units", sun
         grid_scene=GridScene(width=width, height=10, cell_size_ft=5, sunlight=sunlight),
         rng_seed=seed,
     )
-    return start.handle, _get_live(start.handle)
+    return start.handle, registry[start.handle.handle_id]
 
 
 async def _pass(handle):
@@ -759,7 +765,7 @@ def test_armed_use_is_kept_for_a_successful_save():
     assert save.succeeded is True
     assert not _events(live, LegendaryResistanceUsed)
     assert get_live(handle).legendary_resistances_by_entity["mon:foe"] == 3
-    assert _get_live(handle).legendary_resistance_armed.get("mon:foe") == 1
+    assert registry[handle.handle_id].legendary_resistance_armed.get("mon:foe") == 1
 
 
 def test_repeat_save_path_honours_an_armed_use():
@@ -824,7 +830,7 @@ def test_grapple_of_an_armed_dragon_converts_the_failed_save():
     assert used
     assert used[0].uses_remaining == 2
     assert not [e for e in _events(live, ConditionApplied) if e.condition == "grappled"]
-    assert _get_live(handle).legendary_resistance_armed.get("mon:foe", 0) == 0
+    assert registry[handle.handle_id].legendary_resistance_armed.get("mon:foe", 0) == 0
 
 
 def test_concentration_check_double_decrement_is_prevented_with_two_armed_uses():
@@ -855,7 +861,7 @@ def test_concentration_check_double_decrement_is_prevented_with_two_armed_uses()
     def _fail_a_concentration_check() -> list[LegendaryResistanceUsed]:
         live.concentration_chain["mon:foe"] = [("mon:foe", "eff:test", "spell:test")]
         pre = len(live.event_log)
-        orch._emit_apply_damage(
+        emit_apply_damage(
             live,
             orch.DamageApplied(
                 target_id="mon:foe",
@@ -868,20 +874,20 @@ def test_concentration_check_double_decrement_is_prevented_with_two_armed_uses()
         # Mirrors the enclosing resolution's own post-``resolve_activity``
         # call — the exact window that could re-process the helper's own
         # event.
-        orch._sync_legendary_resistance(live, pre)
+        sync_legendary_resistance(live, pre)
         return [e for e in live.event_log[pre:] if isinstance(e, LegendaryResistanceUsed)]
 
     first = _fail_a_concentration_check()
     assert first
     assert first[0].uses_remaining == 2
-    assert _get_live(handle).legendary_resistance_armed.get("mon:foe") == 1
+    assert registry[handle.handle_id].legendary_resistance_armed.get("mon:foe") == 1
     dragon = next(c for c in live.initiative if c.entity_id == "mon:foe")
     assert dragon.legendary_resistances_remaining == 2
 
     second = _fail_a_concentration_check()
     assert second
     assert second[0].uses_remaining == 1
-    assert _get_live(handle).legendary_resistance_armed.get("mon:foe", 0) == 0
+    assert registry[handle.handle_id].legendary_resistance_armed.get("mon:foe", 0) == 0
     dragon = next(c for c in live.initiative if c.entity_id == "mon:foe")
     assert dragon.legendary_resistances_remaining == 1
 
@@ -1222,7 +1228,7 @@ def test_concentration_conversion_emits_legendary_resistance_used_after_the_chec
 
     live.concentration_chain["mon:foe"] = [("mon:foe", "eff:test", "spell:test")]
     pre = len(live.event_log)
-    orch._emit_apply_damage(
+    emit_apply_damage(
         live,
         orch.DamageApplied(
             target_id="mon:foe",
@@ -1232,7 +1238,7 @@ def test_concentration_conversion_emits_legendary_resistance_used_after_the_chec
             is_overkill=False,
         ),
     )
-    orch._sync_legendary_resistance(live, pre)
+    sync_legendary_resistance(live, pre)
     tail = live.event_log[pre:]
     kinds = [
         type(e).__name__
@@ -1277,12 +1283,11 @@ def test_sync_legendary_resistance_is_idempotent_over_overlapping_windows():
         return live
 
     live = _run(go())
-    from dnd5e_engine import orchestrator as orch
 
     assert len(_events(live, LegendaryResistanceUsed)) == 1
     assert live.legendary_resistance_armed.get("mon:foe") == 1
-    orch._sync_legendary_resistance(live, 0)
-    orch._sync_legendary_resistance(live, 0)
+    sync_legendary_resistance(live, 0)
+    sync_legendary_resistance(live, 0)
     assert live.legendary_resistance_armed.get("mon:foe") == 1
     dragon = next(c for c in live.initiative if c.entity_id == "mon:foe")
     assert dragon.legendary_resistances_remaining == 2
@@ -1441,13 +1446,12 @@ def test_legendary_pools_hydrate_from_the_typed_dataset_counts():
 def test_untyped_legendary_pools_fall_back_to_three():
     """A host-supplied template without the typed counts keeps the untyped
     fallback: 3 legendary actions, 3 Legendary Resistance uses."""
-    from dnd5e_engine import orchestrator as orch
 
     dragon = BundledAssetLoader().get_monster("ancient-red-dragon")
     assert dragon is not None
     untyped = dragon.model_copy(
         update={"legendary_resistance_uses": None, "legendary_action_uses": None}
     )
-    assert orch._legendary_resistance_max(untyped) == 3
-    assert orch._legendary_action_uses_max(untyped) == 3
-    assert orch._legendary_resistance_max(dragon) == 4
+    assert legendary_resistance_max(untyped) == 3
+    assert legendary_action_uses_max(untyped) == 3
+    assert legendary_resistance_max(dragon) == 4

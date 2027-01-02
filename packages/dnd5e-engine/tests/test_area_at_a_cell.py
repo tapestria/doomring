@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import CombatHandle, GridScene, PlayerIntent, preview_area
+from dnd5e_engine import CombatHandle, GridScene, PlayerIntent, preview_area, start_combat
 from dnd5e_engine.events import (
     AreaTargeted,
     CastFailed,
@@ -19,8 +19,8 @@ from dnd5e_engine.events import (
     EffectApplied,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _get_live, _LiveCombat, start_combat
 from dnd5e_engine.specs import EncounterMemberSpec, WallSegment
+from dnd5e_engine.testing import LiveCombat, registry
 from tests.c20_support import act, combatant, events, foe, pc, wizard
 from tests.c21_support import monster_turn
 
@@ -31,7 +31,7 @@ def _foes(*cells: str) -> list[EncounterMemberSpec]:
     return [foe(entity_id=f"mon:{cell}", zone_id=cell) for cell in cells]
 
 
-def _start(*foes_at: str, at: str = "0,5", **scene: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _start(*foes_at: str, at: str = "0,5", **scene: Any) -> tuple[CombatHandle, LiveCombat]:
     """A wizard at ``at`` with every level of slots, and foes who fail most saves."""
     caster = wizard(
         initiative=20,
@@ -59,10 +59,10 @@ def _start(*foes_at: str, at: str = "0,5", **scene: Any) -> tuple[CombatHandle, 
             rng_seed=1,
         )
     )
-    return result.handle, _get_live(result.handle)
+    return result.handle, registry[result.handle.handle_id]
 
 
-def _cast(handle: CombatHandle, live: _LiveCombat, spell_id: str, **intent: Any) -> AreaTargeted:
+def _cast(handle: CombatHandle, live: LiveCombat, spell_id: str, **intent: Any) -> AreaTargeted:
     """Cast it: the area it reports, which ``preview_area`` announced."""
     fields = {"intent_type": "cast_spell", "spell_id": spell_id, **intent}
     preview = preview_area(handle, WIZ, PlayerIntent(**fields))
@@ -252,7 +252,7 @@ def test_a_range_in_miles_still_needs_a_clear_path() -> None:
             spell_id="meteor-swarm",
             target_zone_id="39,5",
         )
-        assert [e.reason for e in events(_get_live(result.handle), CastFailed)] == reasons
+        assert [e.reason for e in events(registry[result.handle.handle_id], CastFailed)] == reasons
 
 
 def test_a_necklace_of_fireballs_bead_goes_to_a_cell_within_its_60_feet() -> None:
@@ -268,7 +268,7 @@ def test_a_necklace_of_fireballs_bead_goes_to_a_cell_within_its_60_feet() -> Non
                 rng_seed=1,
             )
         )
-        live = _get_live(result.handle)
+        live = registry[result.handle.handle_id]
         act(
             result.handle,
             "char:hero",

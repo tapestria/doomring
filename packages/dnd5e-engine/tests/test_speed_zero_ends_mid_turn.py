@@ -17,7 +17,8 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, CombatHandle
+from dnd5e_engine import ActiveEffect, CombatHandle, IntentRejectedError
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     ActorMoved,
     ConditionApplied,
@@ -27,9 +28,8 @@ from dnd5e_engine.events import (
     HealingApplied,
     MoveFailed,
 )
-from dnd5e_engine.orchestrator import IntentRejectedError, _emit, _LiveCombat, _update_combatant
 from dnd5e_engine.spatial import cell_id
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, emit, rng_factory
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 _HERO = "char:hero"
@@ -44,7 +44,7 @@ def _d20_shows(face: int) -> type[random.Random]:
     return _Rigged
 
 
-def _start(*effects: ActiveEffect, d20: int = 10, **hero: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _start(*effects: ActiveEffect, d20: int = 10, **hero: Any) -> tuple[CombatHandle, LiveCombat]:
     """The hero's turn opens the combat; the foe is out of everyone's reach."""
     with rng_factory(_d20_shows(d20)):
         return start(
@@ -62,8 +62,8 @@ def _status(condition: str, origin: str = "cast:test:mon:foe") -> ActiveEffect:
     )
 
 
-def _expire(live: _LiveCombat, effect: ActiveEffect) -> None:
-    _emit(
+def _expire(live: LiveCombat, effect: ActiveEffect) -> None:
+    emit(
         live,
         EffectExpired(
             effect_id=effect.id, target_id=_HERO, origin=effect.origin, reason="duration"
@@ -71,7 +71,7 @@ def _expire(live: _LiveCombat, effect: ActiveEffect) -> None:
     )
 
 
-def _movement(live: _LiveCombat, entity_id: str = _HERO) -> int:
+def _movement(live: LiveCombat, entity_id: str = _HERO) -> int:
     return combatant(live, entity_id).movement_remaining
 
 
@@ -122,7 +122,7 @@ def test_a_natural_20_does_not_lift_another_effects_speed_0() -> None:
 def test_healing_above_0_on_its_own_turn_gives_the_movement_back() -> None:
     handle, live = _start(hp_current=0)
     assert _movement(live) == 0
-    _emit(live, HealingApplied(target_id=_HERO, amount=5))
+    emit(live, HealingApplied(target_id=_HERO, amount=5))
     assert _movement(live) == 30
     act(handle, _HERO, intent_type="stand_up")
     assert _movement(live) == 15
@@ -194,9 +194,9 @@ def test_movement_already_spent_is_not_given_back() -> None:
     act(handle, _HERO, intent_type="move", target_zone_id=cell_id(2, 0))
     assert _movement(live) == 20
     for _ in range(2):
-        _emit(live, ConditionApplied(target_id=_HERO, condition="paralyzed"))
+        emit(live, ConditionApplied(target_id=_HERO, condition="paralyzed"))
         assert _movement(live) == 0
-        _emit(live, ConditionRemoved(target_id=_HERO, condition="paralyzed"))
+        emit(live, ConditionRemoved(target_id=_HERO, condition="paralyzed"))
         assert _movement(live) == 20
 
 
@@ -208,9 +208,9 @@ def test_a_condition_gained_after_a_dash_keeps_the_dashs_movement(condition: str
     act(handle, _HERO, intent_type="dash")
     act(handle, _HERO, intent_type="move", target_zone_id=cell_id(2, 0))
     assert _movement(live) == 50
-    _emit(live, ConditionApplied(target_id=_HERO, condition=condition))
+    emit(live, ConditionApplied(target_id=_HERO, condition=condition))
     assert _movement(live) == (0 if condition == "grappled" else 50)
-    _emit(live, ConditionRemoved(target_id=_HERO, condition=condition))
+    emit(live, ConditionRemoved(target_id=_HERO, condition=condition))
     assert _movement(live) == 50
 
 
@@ -230,9 +230,9 @@ def test_a_slowed_dasher_loses_the_slows_10_feet_not_the_dash() -> None:
 
 def test_a_dash_at_speed_0_adds_no_movement_once_freed() -> None:
     handle, live = _start()
-    _emit(live, ConditionApplied(target_id=_HERO, condition="grappled"))
+    emit(live, ConditionApplied(target_id=_HERO, condition="grappled"))
     act(handle, _HERO, intent_type="dash")
-    _emit(live, ConditionRemoved(target_id=_HERO, condition="grappled"))
+    emit(live, ConditionRemoved(target_id=_HERO, condition="grappled"))
     assert _movement(live) == 30
 
 
@@ -243,15 +243,15 @@ def test_a_dashs_movement_does_not_outlast_its_turn() -> None:
     monster_turn(handle)
     assert live.current_actor_id == _HERO
     assert _movement(live) == 30
-    _emit(live, ConditionApplied(target_id=_HERO, condition="exhaustion"))
+    emit(live, ConditionApplied(target_id=_HERO, condition="exhaustion"))
     assert _movement(live) == 25
 
 
 def test_a_condition_without_speed_0_ending_adds_no_movement() -> None:
     handle, live = _start()
     act(handle, _HERO, intent_type="move", target_zone_id=cell_id(2, 0))
-    _emit(live, ConditionApplied(target_id=_HERO, condition="poisoned"))
-    _emit(live, ConditionRemoved(target_id=_HERO, condition="poisoned"))
+    emit(live, ConditionApplied(target_id=_HERO, condition="poisoned"))
+    emit(live, ConditionRemoved(target_id=_HERO, condition="poisoned"))
     assert _movement(live) == 20
 
 

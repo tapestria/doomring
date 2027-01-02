@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from dnd5e_engine import CombatHandle
+from dnd5e_engine.combat.roster import _update_combatant
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AttackRolled,
@@ -17,8 +18,8 @@ from dnd5e_engine.events import (
     EffectExpired,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _LiveCombat, _update_combatant
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene
+from dnd5e_engine.testing import LiveCombat
 from dnd5e_engine.types.senses import CombatantSenses
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
@@ -44,14 +45,14 @@ def _brute(**fields: Any) -> EncounterMemberSpec:
     return foe(**({"monster_template_slug": "commoner", "base_speed": 0} | fields))
 
 
-def _turn_over(handle: CombatHandle, live: _LiveCombat, who: str = HERO) -> None:
+def _turn_over(handle: CombatHandle, live: LiveCombat, who: str = HERO) -> None:
     if live.current_actor_id == who:
         act(handle, who, intent_type="pass")
 
 
 def _cast_and_be_hit(
     spell: str, *, seed: int, turns: int = 1, **of_foe: Any
-) -> tuple[CombatHandle, _LiveCombat]:
+) -> tuple[CombatHandle, LiveCombat]:
     handle, live = start([_mage(spell)], seed=seed, encounter=[_brute(**of_foe)])
     act(handle, HERO, intent_type="cast_spell", spell_id=spell, target_id=HERO)
     for _ in range(turns):
@@ -60,11 +61,11 @@ def _cast_and_be_hit(
     return handle, live
 
 
-def _rolls(live: _LiveCombat, by: str = FOE) -> list[AttackRolled]:
+def _rolls(live: LiveCombat, by: str = FOE) -> list[AttackRolled]:
     return [e for e in events(live, AttackRolled) if e.attacker_id == by]
 
 
-def _over(live: _LiveCombat, name: str) -> list[str]:
+def _over(live: LiveCombat, name: str) -> list[str]:
     return [e.reason for e in events(live, EffectExpired) if e.name == name]
 
 
@@ -114,7 +115,7 @@ def test_a_second_cast_ends_with_the_concentration_too(spell: str, name: str) ->
 # ── Mirror Image ─────────────────────────────────────────────────────────────
 
 
-def _mirrored(seeds: range, **of_foe: Any) -> list[_LiveCombat]:
+def _mirrored(seeds: range, **of_foe: Any) -> list[LiveCombat]:
     return [_cast_and_be_hit("mirror-image", seed=s, turns=8, **of_foe)[1] for s in seeds]
 
 
@@ -207,7 +208,7 @@ def test_every_ray_finds_the_duplicates_the_last_one_left() -> None:
 # ── Vicious Mockery ──────────────────────────────────────────────────────────
 
 
-def _mocked(seed: int, **of_foe: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _mocked(seed: int, **of_foe: Any) -> tuple[CombatHandle, LiveCombat]:
     bard = _mage("vicious-mockery", class_slug="bard", charisma=18)
     handle, live = start([bard], seed=seed, encounter=[_brute(**of_foe)])
     act(handle, HERO, intent_type="cast_spell", spell_id="vicious-mockery", target_id=FOE)

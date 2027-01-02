@@ -8,15 +8,15 @@ from typing import Any
 import pytest
 
 from dnd5e_engine.events import CastFailed, DamageApplied, HealingApplied, SaveRolled, SpellCast
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 HERO, FOE = "char:hero", "mon:foe"
 
 
-def _cast(spell: str, *, cell: int, seed: int = 1, target: str | None = FOE) -> _LiveCombat:
+def _cast(spell: str, *, cell: int, seed: int = 1, target: str | None = FOE) -> LiveCombat:
     hero = pc(
         class_slug="wizard",
         character_level=17,

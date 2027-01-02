@@ -28,10 +28,10 @@ creature.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import SaveRolled
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, run_async
 
 
@@ -67,7 +67,7 @@ def _cast_and_get_save(spell_slug: str) -> SaveRolled:
             grid_scene=GridScene(width=10, height=10, cover_cells={cell(5, 0): "half"}),
             rng_seed=13,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -140,7 +140,7 @@ def test_fireball_resolving_to_one_target_ignores_a_caster_line_cover_tag():
             grid_scene=GridScene(width=21, height=21, cover_cells={cell(5, 10): "half"}),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:wiz",

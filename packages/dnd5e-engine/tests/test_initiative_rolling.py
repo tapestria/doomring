@@ -29,11 +29,12 @@ from dnd5e_engine import (
     PartyMemberSpec,
     PlayerIntent,
     cell_id,
+    drain_pending_events,
     start_combat,
     submit_player_intent,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _get_live, drain_pending_events
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import ActiveEffect
 
 
@@ -100,7 +101,7 @@ def _run(
             rng_seed=seed,
             active_effects=active_effects,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         return {c.entity_id: c.initiative for c in live.initiative}
 
     return asyncio.run(_inner())
@@ -241,7 +242,7 @@ def test_fixed_initiative_is_a_no_op_even_when_surprised() -> None:
             grid_scene=GridScene(width=10, height=10),
             rng_seed=5,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         return next(c for c in live.initiative if c.entity_id == "char:ambushed").initiative
 
     assert asyncio.run(_inner()) == 17
@@ -285,7 +286,7 @@ def _goblin_initiative(**fields: object) -> int:
             grid_scene=GridScene(width=10, height=10),
             rng_seed=3,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         return next(c.initiative for c in live.initiative if c.entity_id == "mon:goblin")
 
     return asyncio.run(_inner())
@@ -346,7 +347,9 @@ def test_a_monster_adds_what_its_stat_block_prints(
             rng_seed=5,
         )
     )
-    seated = next(c for c in _get_live(start.handle).initiative if c.entity_id == "mon:foe")
+    seated = next(
+        c for c in registry[start.handle.handle_id].initiative if c.entity_id == "mon:foe"
+    )
     assert seated.initiative == random.Random(5).randint(1, 20) + adds
 
 
@@ -396,7 +399,7 @@ def test_identical_creatures_share_one_roll() -> None:
             rng_seed=5,
         )
     )
-    seated = {c.entity_id: c.initiative for c in _get_live(start.handle).initiative}
+    seated = {c.entity_id: c.initiative for c in registry[start.handle.handle_id].initiative}
     dice = random.Random(5)
     liches, plain_1 = dice.randint(1, 20) + 17, dice.randint(1, 20)
     late = min(dice.randint(1, 20), dice.randint(1, 20)) + 17

@@ -16,15 +16,10 @@ from __future__ import annotations
 
 import random
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.events import AttackRolled, DamageApplied
-from dnd5e_engine.orchestrator import (
-    _fire_opportunity_attacks_on_step,
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import fire_opportunity_attacks_on_step, registry
 from dnd5e_engine.types.conditions import ActiveCondition
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
@@ -106,9 +101,9 @@ def test_prone_reactor_aoo_rolls_disadvantage_with_condition_attacker_source():
 
     async def _run():
         start = await _start("t9-a-prone-reactor", hero_attack_bonus=0)
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _set_condition(live, "char:hero", "prone")
-        _fire_opportunity_attacks_on_step(
+        fire_opportunity_attacks_on_step(
             live, mover_id="mon:goblin", from_cell=GOBLIN_CELL, to_cell=cell(3, 0)
         )
         return live
@@ -126,9 +121,9 @@ def test_dodging_mover_imposes_disadvantage_on_the_aoo_against_it():
 
     async def _run():
         start = await _start("t9-b-dodging-mover")
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _set_dodging(live, "char:hero")
-        _fire_opportunity_attacks_on_step(
+        fire_opportunity_attacks_on_step(
             live, mover_id="char:hero", from_cell=HERO_CELL, to_cell=cell(0, 0)
         )
         return live
@@ -146,9 +141,9 @@ def test_exhausted_reactor_d20_test_penalty_reaches_the_aoo_total():
 
     async def _run():
         start = await _start("t9-c-exhausted-reactor", hero_attack_bonus=0)
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         _set_condition(live, "char:hero", "exhaustion", exhaustion_level=1)
-        _fire_opportunity_attacks_on_step(
+        fire_opportunity_attacks_on_step(
             live, mover_id="mon:goblin", from_cell=GOBLIN_CELL, to_cell=cell(3, 0)
         )
         return live
@@ -173,7 +168,7 @@ def test_condition_free_aoo_determinism_pin_matches_pre_change_natural():
             actor_id="char:hero",
             intent=PlayerIntent(intent_type="move", target_zone_id=cell(0, 0)),
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_run())
     rolled = next(
@@ -208,9 +203,9 @@ def test_opportunity_attack_nat_20_damage_is_attributed_and_flagged_crit():
 
     async def _run():
         start = await _start("t9-e-crit-oa-attribution", hero_attack_bonus=0)
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         live.rng = _NatTwentyRng()
-        _fire_opportunity_attacks_on_step(
+        fire_opportunity_attacks_on_step(
             live, mover_id="mon:goblin", from_cell=GOBLIN_CELL, to_cell=cell(3, 0)
         )
         return live

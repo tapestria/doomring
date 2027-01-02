@@ -24,10 +24,9 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.testing import rng_factory
+from dnd5e_engine.testing import LiveCombat, rng_factory
 from tests.c21_support import act, events, foe, monster_turn, pc, start
 
 WIZARD = "char:wiz"
@@ -82,7 +81,7 @@ def _asked(
 
 def _fight(
     slug: str, *d20s: int, wizard: Any = None, answer: Any = True, **foe_fields: Any
-) -> tuple[list[ReactionOffer], CombatHandle, _LiveCombat]:
+) -> tuple[list[ReactionOffer], CombatHandle, LiveCombat]:
     """The wizard passes and the monster takes its turn with these d20s."""
     offers, choose = _asked(answer)
     with rng_factory(_d20s(*d20s)):

@@ -23,7 +23,7 @@ from dnd5e_engine.events import (
     Unconscious,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, pc, start
 
 HERO = "char:hero"
@@ -37,7 +37,7 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _stung(seed: int = 1, *, stings: int = 1, **hero: Any) -> tuple[CombatHandle, _LiveCombat]:
+def _stung(seed: int = 1, *, stings: int = 1, **hero: Any) -> tuple[CombatHandle, LiveCombat]:
     """The hero (AC 1) after the Imp's Stings."""
     imp = foe(name="Imp", monster_template_slug="imp", initiative=30, hp_current=500, hp_max=500)
     handle, live = start([pc(ac=1, **hero)], seed=seed, encounter=[imp])
@@ -55,7 +55,7 @@ def _stung(seed: int = 1, *, stings: int = 1, **hero: Any) -> tuple[CombatHandle
     return handle, live
 
 
-def _failures_from_damage(live: _LiveCombat) -> int:
+def _failures_from_damage(live: LiveCombat) -> int:
     """The hero's Death Saving Throw failures its own turn-start saves did not
     roll."""
     cost = {"failure": 1, "crit_failure": 2}

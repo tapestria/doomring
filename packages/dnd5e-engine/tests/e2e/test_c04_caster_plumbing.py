@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.activities.scale import build_scale_values
 from dnd5e_engine.events import DamageApplied, SaveRolled
-from dnd5e_engine.orchestrator import _get_live, start_combat, submit_player_intent
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.e2e.harness import adjacent_cells, events_of, grid_scene, run_async
 
@@ -68,7 +68,7 @@ def test_c04_s01_cleric_spell_save_dc_uses_real_wis_formula():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -180,7 +180,7 @@ def test_c04_s03_rwak_damage_bucket_reaches_ranged_swing_damage():
             rng_seed=11,
             active_effects=active_effects,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

@@ -23,7 +23,7 @@ from dnd5e_engine.events import (
     EffectExpired,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, hold_person, pc, start, wizard
 
 
@@ -34,7 +34,7 @@ def _bundled_loader() -> Iterator[None]:
     set_lib_loader_for_tests(None)
 
 
-def _has(live: _LiveCombat, entity_id: str, condition: str) -> bool:
+def _has(live: LiveCombat, entity_id: str, condition: str) -> bool:
     return any(c.condition == condition for c in combatant(live, entity_id).conditions)
 
 
@@ -113,7 +113,7 @@ def test_hold_person_on_a_grappler_releases_its_grapple() -> None:
     assert not _has(live, "mon:foe", "grappled")
 
 
-def _paralysis_span(live: _LiveCombat, mark: int) -> list[type]:
+def _paralysis_span(live: LiveCombat, mark: int) -> list[type]:
     """The event types from Hold Person's ``EffectApplied`` to its
     ``ConditionApplied``, both included, after ``mark``."""
     tail = live.event_log[mark:]

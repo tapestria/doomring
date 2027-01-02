@@ -8,9 +8,8 @@ from typing import Any
 import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
-from dnd5e_engine import CombatInstance, build_party_member, make_build_spec
+from dnd5e_engine import CombatInstance, build_party_member, make_build_spec, open_bonus_attacks
 from dnd5e_engine.build_spec import DerivedSheet, derive_sheet
-from dnd5e_engine.orchestrator import open_bonus_attacks
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
 

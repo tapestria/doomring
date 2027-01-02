@@ -25,8 +25,8 @@ from dnd5e_engine.events import (
     SpellCast,
     Stabilized,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, combatant, events, foe, monster_turn, pc, start
 
 ALLY = "npc:ally"
@@ -49,7 +49,7 @@ def _ally(slug: str, **fields: Any) -> Any:
     return foe(**(base | fields))
 
 
-def _ally_turn(*allies: Any, seed: int = 1, foe_at: str = "1,1", **down: Any) -> _LiveCombat:
+def _ally_turn(*allies: Any, seed: int = 1, foe_at: str = "1,1", **down: Any) -> LiveCombat:
     """The turn of each of ``allies`` while a hero lies dying at 1,2."""
     fallen = pc(DOWN, initiative=1, **({"hp_current": 0, "zone_id": cell_id(1, 2)} | down))
     handle, live = start(
@@ -61,7 +61,7 @@ def _ally_turn(*allies: Any, seed: int = 1, foe_at: str = "1,1", **down: Any) ->
     return live
 
 
-def _of_ally[T: CombatEvent](live: _LiveCombat, kind: type[T]) -> list[T]:
+def _of_ally[T: CombatEvent](live: LiveCombat, kind: type[T]) -> list[T]:
     return [e for e in events(live, kind) if getattr(e, "actor_id", None) == ALLY]
 
 
@@ -213,7 +213,7 @@ def test_uses_spent_before_the_fight_are_gone(spent: int, left: int) -> None:
     assert uses["divine-aid"].uses_remaining == {"divine-aid": left}
 
 
-def _healed(live: _LiveCombat) -> list[str]:
+def _healed(live: LiveCombat) -> list[str]:
     return [e.target_id for e in events(live, HealingApplied)]
 
 

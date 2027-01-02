@@ -13,11 +13,11 @@ import logging
 
 import pytest
 
+from dnd5e_engine import start_combat
 from dnd5e_engine.events import ConcentrationCheck, MoveFailed, SaveRolled
-from dnd5e_engine.orchestrator import _extends_rage, start_combat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
-from dnd5e_engine.testing import registry
+from dnd5e_engine.testing import extends_rage, registry
 from tests.c20_support import act, combatant, events, foe, pc, start, wizard
 
 
@@ -65,7 +65,7 @@ def test_an_unmappable_area_targets_the_named_target_only(caplog: pytest.LogCapt
     near = foe(entity_id="mon:a", name="A", zone_id=cell_id(4, 0))
     neighbour = foe(entity_id="mon:b", name="B", zone_id=cell_id(4, 1))
     handle, live = start([caster], seed=1, encounter=[near, neighbour])
-    with caplog.at_level(logging.WARNING, logger="dnd5e_engine.orchestrator"):
+    with caplog.at_level(logging.WARNING, logger="dnd5e_engine"):
         act(
             handle,
             "char:wiz",
@@ -85,5 +85,5 @@ def test_an_enemy_concentration_check_does_not_extend_rage() -> None:
     _handle, live = start([pc("char:barb")], seed=1)
     check = ConcentrationCheck(target_id="mon:foe", dc=10, roll_total=3, succeeded=False)
     save = SaveRolled(target_id="mon:foe", ability="con", dc=10, roll_total=3, succeeded=False)
-    assert not _extends_rage(live, "char:barb", check)
-    assert _extends_rage(live, "char:barb", save)
+    assert not extends_rage(live, "char:barb", check)
+    assert extends_rage(live, "char:barb", save)

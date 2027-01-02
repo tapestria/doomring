@@ -43,7 +43,8 @@ def _topology() -> GridScene:
 
 def test_start_combat_default_active_effects_empty():
     """No active_effects parameter ⇒ engine starts with empty registry."""
-    from dnd5e_engine.orchestrator import _get_live, start_combat
+    from dnd5e_engine import start_combat
+    from dnd5e_engine.testing import registry
 
     result = asyncio.run(
         start_combat(
@@ -54,13 +55,14 @@ def test_start_combat_default_active_effects_empty():
             rng_seed=1,
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     assert live.active_effects == {}
 
 
 def test_start_combat_seeds_active_effects():
     """Non-empty active_effects ⇒ partitioned by target_id in registry."""
-    from dnd5e_engine.orchestrator import _get_live, start_combat
+    from dnd5e_engine import start_combat
+    from dnd5e_engine.testing import registry
     from dnd5e_engine.types.effects import (
         ActiveEffect,
         ActiveEffectChange,
@@ -86,14 +88,15 @@ def test_start_combat_seeds_active_effects():
             active_effects=(bless,),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     assert "char:aaaaaaaaaaaa" in live.active_effects
     assert live.active_effects["char:aaaaaaaaaaaa"][0].id == "effect:bless00000001"
 
 
 def test_start_combat_unions_statuses_into_combatant_conditions():
     """Effect.statuses are unioned into the target combatant's conditions."""
-    from dnd5e_engine.orchestrator import _get_live, start_combat
+    from dnd5e_engine import start_combat
+    from dnd5e_engine.testing import registry
     from dnd5e_engine.types.effects import ActiveEffect
 
     hold = ActiveEffect(
@@ -113,7 +116,7 @@ def test_start_combat_unions_statuses_into_combatant_conditions():
             active_effects=(hold,),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     pc = next(c for c in live.initiative if c.entity_id == "char:aaaaaaaaaaaa")
     condition_slugs = {ac.condition for ac in pc.conditions}
     assert "paralyzed" in condition_slugs
@@ -126,7 +129,8 @@ def test_start_combat_unions_statuses_into_combatant_conditions():
 def test_start_combat_skips_effect_targeting_unknown_entity():
     """Effect for an entity not in this combat ⇒ stored in registry but no
     combatant mutation (no raise)."""
-    from dnd5e_engine.orchestrator import _get_live, start_combat
+    from dnd5e_engine import start_combat
+    from dnd5e_engine.testing import registry
     from dnd5e_engine.types.effects import ActiveEffect
 
     stray = ActiveEffect(
@@ -146,7 +150,7 @@ def test_start_combat_skips_effect_targeting_unknown_entity():
             active_effects=(stray,),
         )
     )
-    live = _get_live(result.handle)
+    live = registry[result.handle.handle_id]
     # Registry still partitions by the (unknown) target_id.
     assert "char:zzzzzzzzzzzz" in live.active_effects
     # No combatant gained the paralyzed status.

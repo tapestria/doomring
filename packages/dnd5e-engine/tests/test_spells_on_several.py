@@ -15,9 +15,9 @@ from dnd5e_engine.events import (
     SaveRolled,
     TempHpApplied,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import GridScene
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import act, events, foe, pc, start
 
 HERO = "char:hero"
@@ -33,7 +33,7 @@ def _cast(
     foes: tuple[int, ...] = (6, 7, 8, 9),
     hp_max: int = 40,
     **intent: Any,
-) -> _LiveCombat:
+) -> LiveCombat:
     """The hero, three hurt friends beside them, and four foes at ``foes`` of the row."""
     party = [
         pc(
@@ -67,7 +67,7 @@ def _cast(
     return live
 
 
-def _refused(live: _LiveCombat) -> list[str]:
+def _refused(live: LiveCombat) -> list[str]:
     failed = events(live, CastFailed)
     if failed:
         assert live.spell_slots_by_entity[HERO] == SLOTS, "a refusal spent the slot"

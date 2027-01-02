@@ -24,17 +24,12 @@ from dnd5e_srd_data import MemoryAssetLoader
 from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.item import Item
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.events import CastFailed, DamageApplied, SaveRolled
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import adjacent_cells, grid_scene
 
 # Chosen via the scan in the task brief (Step 1): the non-cast charged item
@@ -144,7 +139,7 @@ def test_use_item_spends_a_charge():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -171,7 +166,7 @@ def test_use_item_rejected_when_exhausted():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -217,7 +212,7 @@ def test_use_item_without_pool_is_ungated():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -248,7 +243,7 @@ def test_partial_seed_spend_accumulates():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         # ``pipes-of-haunting``'s save activity is a full Action — it ends the
         # actor's turn, so a second use this same combat needs a monster turn
         # in between (mirrors ``test_c09_s03_second_wind_has_no_per_rest_
@@ -315,7 +310,7 @@ def test_multi_activity_item_usable_at_full_pool():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -350,7 +345,7 @@ def test_symbolic_and_negative_targets_ignored():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         intent = PlayerIntent(
             intent_type="use_item",
             item_id="ball-bearings",
@@ -402,7 +397,7 @@ def test_activity_id_selects_invocation_and_cost():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -421,16 +416,16 @@ def test_activity_id_selects_invocation_and_cost():
 
 
 def test_eval_consumption_max_grammar():
-    from dnd5e_engine.orchestrator import _eval_consumption_max
+    from dnd5e_engine.testing import eval_consumption_max
 
-    assert _eval_consumption_max("", remaining=5, cap=7) is None
-    assert _eval_consumption_max("3", remaining=5, cap=7) == 3
-    assert _eval_consumption_max("@item.uses.value", remaining=5, cap=7) == 5
-    assert _eval_consumption_max("@item.uses.max", remaining=5, cap=7) == 7
-    assert _eval_consumption_max("min(@item.uses.value,3)", remaining=5, cap=7) == 3
-    assert _eval_consumption_max("min(@item.uses.value,3)", remaining=2, cap=7) == 2
-    assert _eval_consumption_max("min(5, @item.uses.value)", remaining=3, cap=7) == 3
-    assert _eval_consumption_max("@scale.rogue.sneak", remaining=5, cap=7) is None
+    assert eval_consumption_max("", remaining=5, cap=7) is None
+    assert eval_consumption_max("3", remaining=5, cap=7) == 3
+    assert eval_consumption_max("@item.uses.value", remaining=5, cap=7) == 5
+    assert eval_consumption_max("@item.uses.max", remaining=5, cap=7) == 7
+    assert eval_consumption_max("min(@item.uses.value,3)", remaining=5, cap=7) == 3
+    assert eval_consumption_max("min(@item.uses.value,3)", remaining=2, cap=7) == 2
+    assert eval_consumption_max("min(5, @item.uses.value)", remaining=3, cap=7) == 3
+    assert eval_consumption_max("@scale.rogue.sneak", remaining=5, cap=7) is None
 
 
 # wand-of-lightning-bolts: uses.max="7", single ``cast`` activity, itemUses
@@ -472,7 +467,7 @@ def test_charges_to_spend_over_scaling_max_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -512,7 +507,7 @@ def test_charges_to_spend_spends_that_many():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -539,7 +534,7 @@ def test_charges_to_spend_on_unscalable_item_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -578,7 +573,7 @@ def test_charges_to_spend_on_pool_less_item_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -630,7 +625,7 @@ def test_wand_cast_delegates_to_spell(caplog):
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         with caplog.at_level(logging.WARNING):
             await submit_player_intent(
                 start.handle,
@@ -679,7 +674,7 @@ def test_wand_upcast_spends_and_scales():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -758,7 +753,7 @@ def test_item_cast_without_challenge_override_resolves():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -807,7 +802,7 @@ def test_unselected_multi_cast_item_resolves_single_activity():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -847,7 +842,7 @@ def test_charges_to_spend_on_non_cast_activity_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -887,7 +882,7 @@ def test_charges_to_spend_on_recharge_activity_rejected():
             grid_scene=_topology(),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

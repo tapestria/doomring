@@ -26,13 +26,17 @@ from dnd5e_engine import (
     end_combat,
     get_live,
     narration_events,
-    orchestrator,
     release_combat,
     start_combat,
 )
 from dnd5e_engine.events import CombatEnded
 from dnd5e_engine.orchestrator import UnknownHandleError
-from dnd5e_engine.testing import registry, reset_registry
+from dnd5e_engine.testing import (
+    ended_combats_kept,
+    patch_ended_combats_kept,
+    registry,
+    reset_registry,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +104,7 @@ def test_a_late_narration_consumer_still_terminates() -> None:
 
 
 def test_only_the_most_recently_ended_combats_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(orchestrator, "_ENDED_COMBATS_KEPT", 2)
+    patch_ended_combats_kept(monkeypatch, 2)
     handles = [_start(f"retention-{n}") for n in range(3)]
     for handle in handles:
         _end(handle)
@@ -113,7 +117,7 @@ def test_only_the_most_recently_ended_combats_are_kept(monkeypatch: pytest.Monke
 
 
 def test_a_live_combat_is_never_released(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(orchestrator, "_ENDED_COMBATS_KEPT", 1)
+    patch_ended_combats_kept(monkeypatch, 1)
     running = _start("retention-running")
     for n in range(3):
         _end(_start(f"retention-closed-{n}"))
@@ -125,7 +129,7 @@ def test_a_reused_handle_id_keeps_its_new_combat(monkeypatch: pytest.MonkeyPatch
     """``start_combat`` derives the handle id from the session and the seed, so
     a host that reuses both registers its next combat under the id an ended one
     still holds. Releasing the ended combat must not drop the new one."""
-    monkeypatch.setattr(orchestrator, "_ENDED_COMBATS_KEPT", 1)
+    patch_ended_combats_kept(monkeypatch, 1)
     first = _start("retention-reuse")
     _end(first)
     second = _start("retention-reuse")
@@ -135,9 +139,9 @@ def test_a_reused_handle_id_keeps_its_new_combat(monkeypatch: pytest.MonkeyPatch
 
 
 def test_many_closed_combats_leave_a_bounded_registry() -> None:
-    for n in range(orchestrator._ENDED_COMBATS_KEPT + 10):
+    for n in range(ended_combats_kept() + 10):
         _end(_start(f"retention-bulk-{n}"))
-    assert len(registry) == orchestrator._ENDED_COMBATS_KEPT
+    assert len(registry) == ended_combats_kept()
 
 
 def test_a_released_combat_is_gone_at_once() -> None:
@@ -174,6 +178,6 @@ def test_releasing_a_reused_handle_id_leaves_the_ended_combat_to_its_turn() -> N
     release_combat(second)
     with pytest.raises(UnknownHandleError):
         get_live(first)
-    for n in range(orchestrator._ENDED_COMBATS_KEPT + 1):
+    for n in range(ended_combats_kept() + 1):
         _end(_start(f"retention-after-release-{n}"))
-    assert len(registry) == orchestrator._ENDED_COMBATS_KEPT
+    assert len(registry) == ended_combats_kept()

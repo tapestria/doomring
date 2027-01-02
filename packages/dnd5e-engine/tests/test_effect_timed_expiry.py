@@ -24,16 +24,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import EffectApplied, EffectExpired, TurnEnded, TurnStarted
-from dnd5e_engine.orchestrator import (
-    _emit,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import emit, registry
 from dnd5e_engine.types.effects import (
     ActiveEffect,
     ActiveEffectDuration,
@@ -115,7 +109,7 @@ def test_turns_tick_at_target_turn_end_not_caster() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-turns", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)  # caster's turn end — no tick
         assert _effects_of(live, "mon:foe"), "turns must not tick at the caster's turn end"
         assert _effects_of(live, "mon:foe")[0].duration.turns == 1
@@ -143,7 +137,7 @@ def test_turns_multi_decrements_once_per_target_turn() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-turns-2", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         await _foe_turn(start.handle)
         assert _effects_of(live, "mon:foe")[0].duration.turns == 1
@@ -168,7 +162,7 @@ def test_turns_exempt_for_concentration_effects() -> None:
             flags={"concentration": True},
         )
         start = await _start("sess-turns-conc", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         await _foe_turn(start.handle)
         return live
@@ -194,7 +188,7 @@ def test_seconds_twelve_behaves_as_two_rounds() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-seconds", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)  # round 1 caster turn end: 2 → 1
         assert _effects_of(live, "char:hero"), "12s must outlive one caster turn end"
         assert _effects_of(live, "char:hero")[0].duration.rounds == 1
@@ -231,7 +225,7 @@ def test_seconds_six_expires_at_first_caster_turn_end() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-seconds-ceil", (one, two))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         return live
 
@@ -262,7 +256,7 @@ def test_seconds_sixty_expires_at_the_casters_tenth_turn_end() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-seconds-60", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         for turn_ends in range(1, 10):
             await _hero_turn(start.handle)  # the caster's Nth turn end
             remaining = _effects_of(live, "char:hero")
@@ -304,7 +298,7 @@ def test_seconds_exempt_for_concentration_effects() -> None:
             flags={"concentration": True},
         )
         start = await _start("sess-seconds-conc", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         return live
 
@@ -328,7 +322,7 @@ def test_rounds_wins_over_seconds() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-rounds-wins", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         return live
 
@@ -353,7 +347,7 @@ def test_short_seconds_never_shortens_a_longer_rounds_counter() -> None:
             flags={"concentration": False},
         )
         start = await _start("sess-mixed", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         return live
 
@@ -378,7 +372,7 @@ def test_until_end_of_next_turn_expires_at_that_actors_turn_end() -> None:
             flags={"until_end_of_next_turn_of": "mon:foe"},
         )
         start = await _start("sess-ueont", (eff,))
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)
         assert _effects_of(live, "char:hero"), "must survive an unrelated actor's turn end"
         await _foe_turn(start.handle)
@@ -398,7 +392,7 @@ def test_until_end_of_next_turn_applied_during_own_turn_survives_that_turn() -> 
 
     async def _run() -> Any:
         start = await _start("sess-ueont-own", ())
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)  # now it is the foe's turn
         eff = ActiveEffect(
             id="effect:marked",
@@ -408,7 +402,7 @@ def test_until_end_of_next_turn_applied_during_own_turn_survives_that_turn() -> 
             duration=ActiveEffectDuration(),
             flags={"until_end_of_next_turn_of": "mon:foe"},
         )
-        _emit(live, EffectApplied(effect=eff))
+        emit(live, EffectApplied(effect=eff))
         await _foe_turn(start.handle)  # the foe's CURRENT turn ends — survives
         assert _effects_of(live, "char:hero"), "must survive the turn it was applied on"
         await _hero_turn(start.handle)
@@ -435,7 +429,7 @@ def test_reaction_effect_still_expires_at_owner_turn_start() -> None:
 
     async def _run() -> Any:
         start = await _start("sess-shield", ())
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await _hero_turn(start.handle)  # the reaction fires on the FOE's turn
         shield = ActiveEffect(
             id="effect:imperceptible-barrier",
@@ -445,7 +439,7 @@ def test_reaction_effect_still_expires_at_owner_turn_start() -> None:
             duration=ActiveEffectDuration(rounds=1),
             flags={"concentration": False},
         )
-        _emit(live, EffectApplied(effect=shield))
+        emit(live, EffectApplied(effect=shield))
         live.reaction_effects_pending_expiry.setdefault("char:hero", []).append(
             ("char:hero", shield.id, shield.origin)
         )

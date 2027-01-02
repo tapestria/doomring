@@ -15,7 +15,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.monster import CreatureSize, Monster
 from dnd5e_srd_data.schema.species import Species
 
-from dnd5e_engine import CombatHandle, IntentRejectedError, adjudicate
+from dnd5e_engine import CombatHandle, IntentRejectedError, adjudicate, advance_monster_turn
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AttackRolled,
@@ -29,9 +29,9 @@ from dnd5e_engine.events import (
     SaveRolled,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _LiveCombat, advance_monster_turn
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import Adjudication
+from dnd5e_engine.testing import LiveCombat
 from tests.c21_support import (
     act,
     anchor_effect,
@@ -84,11 +84,11 @@ def hero(entity_id: str = "char:hero", **fields: Any) -> Any:
     return pc(entity_id, **({"ac": 1, "hp_current": 900, "hp_max": 900} | WEAK | fields))
 
 
-def fight(slug: str, *party: Any, seed: int = 3, **fields: Any) -> tuple[CombatHandle, _LiveCombat]:
+def fight(slug: str, *party: Any, seed: int = 3, **fields: Any) -> tuple[CombatHandle, LiveCombat]:
     return start(list(party) or [hero()], seed=seed, encounter=[beast(slug, **fields)])
 
 
-def round_of(handle: CombatHandle, live: _LiveCombat, *heroes: str) -> list[CombatEvent]:
+def round_of(handle: CombatHandle, live: LiveCombat, *heroes: str) -> list[CombatEvent]:
     """Every hero passes and the monster takes its turn; what that did."""
     before = len(live.event_log)
     for name in heroes or ("char:hero",):
@@ -97,7 +97,7 @@ def round_of(handle: CombatHandle, live: _LiveCombat, *heroes: str) -> list[Comb
     return live.event_log[before:]
 
 
-def held(live: _LiveCombat, entity_id: str = "char:hero") -> set[str]:
+def held(live: LiveCombat, entity_id: str = "char:hero") -> set[str]:
     names = {c.condition for c in combatant(live, entity_id).conditions}
     assert names == live.active_conditions.get(entity_id, set())
     return names
@@ -129,7 +129,7 @@ def test_a_miss_leaves_nobody_prone() -> None:
     assert held(live) == set()
 
 
-def against(slug: str, victim: str, *, seed: int = 3, **fields: Any) -> _LiveCombat:
+def against(slug: str, victim: str, *, seed: int = 3, **fields: Any) -> LiveCombat:
     """``slug`` hits the hero's ally, the bundled monster ``victim``."""
     stat_block = BundledAssetLoader().get_monster(victim)
     assert stat_block is not None
@@ -397,7 +397,7 @@ def test_until_the_end_of_the_targets_next_turn() -> None:
 # ── A save the hit forces ────────────────────────────────────────────────────
 
 
-def _ghoul_claws(victim: Any, seed: int = 4) -> tuple[_LiveCombat, list[CombatEvent]]:
+def _ghoul_claws(victim: Any, seed: int = 4) -> tuple[LiveCombat, list[CombatEvent]]:
     handle, live = fight("ghoul/claw", victim, seed=seed)
     return live, round_of(handle, live)
 

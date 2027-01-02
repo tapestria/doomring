@@ -10,7 +10,7 @@ breaker's, with its id read from ``CombatantJoined``.
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.events import (
     AttackRolled,
     CombatantJoined,
@@ -20,13 +20,8 @@ from dnd5e_engine.events import (
     EffectApplied,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, run_async
 
 
@@ -70,7 +65,7 @@ def test_c21_s01_summon_dragon_casts_with_zero_roster_growth():
             grid_scene=GridScene(width=10, height=10, wall_segments=[]),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         roster_before = len(live.initiative)
         await submit_player_intent(
             start.handle,
@@ -149,7 +144,7 @@ def test_c21_s02_losing_concentration_dismisses_the_summoned_dragon():
             grid_scene=GridScene(width=10, height=10, wall_segments=[]),
             rng_seed=4,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:druid",
@@ -221,7 +216,7 @@ def test_c21_s03_spiritual_weapon_casts_with_no_attack_roll():
             grid_scene=GridScene(width=5, height=5, wall_segments=[]),
             rng_seed=9,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:cleric",
@@ -287,7 +282,7 @@ def test_c21_s04_magic_weapon_enchant_grants_plus1_to_hit_and_damage():
                 grid_scene=GridScene(width=5, height=5, wall_segments=[]),
                 rng_seed=11,
             )
-            live = _get_live(start.handle)
+            live = registry[start.handle.handle_id]
             if enchant:
                 await submit_player_intent(
                     start.handle,
@@ -374,7 +369,7 @@ def test_c21_s05_wild_shape_does_not_swap_stat_block_today():
             grid_scene=GridScene(width=5, height=5, wall_segments=[]),
             rng_seed=13,
         )
-        live0 = _get_live(start.handle)
+        live0 = registry[start.handle.handle_id]
         baseline = next(c for c in live0.initiative if c.entity_id == "char:druid")
         await submit_player_intent(
             start.handle,
@@ -386,7 +381,7 @@ def test_c21_s05_wild_shape_does_not_swap_stat_block_today():
                 form_id="giant-badger",
             ),
         )
-        live1 = _get_live(start.handle)
+        live1 = registry[start.handle.handle_id]
         after_shape = next(c for c in live1.initiative if c.entity_id == "char:druid")
         # Read now: ``live1`` is the live combat, and the breaker's hit spends
         # these Temporary Hit Points.
@@ -453,7 +448,7 @@ def test_c21_s06_polymorph_save_kind_resolves_save_but_no_transform_effect():
             grid_scene=GridScene(width=5, height=5, wall_segments=[]),
             rng_seed=1,
         )
-        live0 = _get_live(start.handle)
+        live0 = registry[start.handle.handle_id]
         baseline = next(c for c in live0.initiative if c.entity_id == "mon:foe")
         await submit_player_intent(
             start.handle,
@@ -465,7 +460,7 @@ def test_c21_s06_polymorph_save_kind_resolves_save_but_no_transform_effect():
                 form_id="giant-badger",
             ),
         )
-        live1 = _get_live(start.handle)
+        live1 = registry[start.handle.handle_id]
         return baseline, live1
 
     baseline, live1 = run_async(_run())

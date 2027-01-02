@@ -24,17 +24,12 @@ S03, which uses the same convention).
 
 from __future__ import annotations
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
+from dnd5e_engine import ActiveEffect, PlayerIntent, start_combat, submit_player_intent
+from dnd5e_engine.combat.targeting import _hostile_adjacent_to_attacker, _weapon_attack_range_ft
 from dnd5e_engine.events import AttackFailed, AttackRolled
 from dnd5e_engine.lib_loader import get_lib_loader
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    _hostile_adjacent_to_attacker,
-    _weapon_attack_range_ft,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, run_async
 
 LIGHT_CROSSBOW = get_lib_loader().get_weapon("light-crossbow")
@@ -98,7 +93,7 @@ def _attack_at(weapon_id: str, col: int, session_id: str, *, hero: PartyMemberSp
             grid_scene=GridScene(width=200, height=10),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -251,7 +246,7 @@ def _weapon_attack(
             active_effects=list(active_effects),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -332,7 +327,7 @@ def test_hostile_adjacent_helper_excludes_a_hostile_that_cannot_see_the_attacker
             grid_scene=GridScene(width=200, height=10, lighting={cell(0, 0): "dark"}),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_inner())
     hero_combatant = next(c for c in live.initiative if c.entity_id == "char:hero")
@@ -350,7 +345,7 @@ def test_hostile_adjacent_helper_true_for_a_seeing_adjacent_hostile():
             grid_scene=GridScene(width=200, height=10),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_inner())
     hero_combatant = next(c for c in live.initiative if c.entity_id == "char:hero")
@@ -453,7 +448,7 @@ def test_a_ranged_spell_attack_is_disadvantaged_by_an_adjacent_hostile():
                 actor_id="char:hero",
                 intent=PlayerIntent(intent_type="cast_spell", spell_id=spell, target_id="mon:near"),
             )
-            return _get_live(start.handle)
+            return registry[start.handle.handle_id]
 
         [rolled] = events_of(run_async(cast()), AttackRolled)
         sources[spell] = "ranged_in_melee" in rolled.sources

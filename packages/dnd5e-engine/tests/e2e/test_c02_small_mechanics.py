@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-from dnd5e_engine import PlayerIntent
+from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.check import CheckSpec, resolve_check
 from dnd5e_engine.events import ActorMoved, DamageApplied
-from dnd5e_engine.orchestrator import (
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
 from tests.e2e.harness import adjacent_cells, cell, events_of, grid_scene, run_async
 
@@ -70,7 +65,7 @@ def test_c02_s01_weapon_tagged_damage_bonus_reaches_swing_damage():
             rng_seed=11,
             active_effects=active_effects,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",
@@ -181,7 +176,7 @@ def test_c02_s03_reach_ft_threads_onto_live_combatant():
             grid_scene=grid_scene(),
             rng_seed=1,
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = run_async(_run())
     hero = next(c for c in live.initiative if c.entity_id == "char:hero")
@@ -233,7 +228,7 @@ def test_c02_s04_monster_can_dash_to_double_movement_budget():
             grid_scene=grid_scene(width=9),
             rng_seed=7,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 

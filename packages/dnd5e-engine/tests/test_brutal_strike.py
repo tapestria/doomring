@@ -23,9 +23,9 @@ from dnd5e_engine.events import (
     IntentSubmitted,
     SaveRolled,
 )
-from dnd5e_engine.orchestrator import _LiveCombat
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
+from dnd5e_engine.testing import LiveCombat
 from tests.c20_support import act, combatant, events, foe, monster_turn, pc, start, wizard
 
 HERO, FOE = "char:hero", "mon:foe"
@@ -48,7 +48,7 @@ def strike(handle: Any, *blows: str, reckless: bool = True, by: str = HERO, **in
     act(handle, by, **(base | rider | {"brutal_strike": blows} | intent))
 
 
-def rolls(live: _LiveCombat, attacker: str = HERO) -> list[AttackRolled]:
+def rolls(live: LiveCombat, attacker: str = HERO) -> list[AttackRolled]:
     return [r for r in events(live, AttackRolled) if r.attacker_id == attacker]
 
 
@@ -125,7 +125,7 @@ def test_a_roll_with_disadvantage_is_an_ordinary_one() -> None:
     assert rolls(live)[-1].causes == ["Brutal Strike"]
 
 
-def _forceful(to: str | None, **foe_fields: Any) -> _LiveCombat:
+def _forceful(to: str | None, **foe_fields: Any) -> LiveCombat:
     """A Forceful Blow at 0,0 on the foe at 1,0, with another foe beside the barbarian."""
     guard = foe(entity_id="mon:guard", zone_id=cell_id(0, 1), **BRUTE)
     handle, live = start([barbarian()], seed=2, encounter=[foe(**foe_fields), guard])

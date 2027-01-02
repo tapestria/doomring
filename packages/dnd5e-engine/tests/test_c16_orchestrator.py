@@ -9,16 +9,12 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine import events as events_module
 from dnd5e_engine.events import ALL_COMBAT_EVENT_TYPES, CombatEvent, MoveFailed
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import (
-    PlayerIntent,
-    _get_live,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, GridScene, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, run_async
 
 
@@ -106,7 +102,7 @@ async def _cast(
         grid_scene=scene,
         rng_seed=seed,
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     await submit_player_intent(start.handle, actor_id="char:wiz", intent=intent)
     return live
 
@@ -345,7 +341,7 @@ async def _shoot(
         grid_scene=scene,
         rng_seed=seed,
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     await submit_player_intent(
         start.handle,
         actor_id="char:hero",
@@ -355,7 +351,7 @@ async def _shoot(
 
 
 def test_occupied_cells_lists_alive_combatants_minus_exclusions() -> None:
-    from dnd5e_engine.orchestrator import _occupied_cells
+    from dnd5e_engine.combat.targeting import _occupied_cells
 
     live = run_async(
         _shoot(
@@ -428,7 +424,7 @@ async def _move(
         grid_scene=scene,
         rng_seed=1,
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     await submit_player_intent(
         start.handle,
         actor_id=actor,
@@ -659,7 +655,7 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved():
     because the damage it deals can trigger a later ``SaveRolled`` (Undead
     Fortitude's Constitution save); a target that SAVED against the spell
     must not be shoved because of it."""
-    from dnd5e_engine.orchestrator import _apply_forced_movement_riders
+    from dnd5e_engine.testing import apply_forced_movement_riders
 
     live = run_async(
         _move(
@@ -689,7 +685,7 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved():
     live.event_log.append(_save(True))
     live.event_log.append(_save(False))
     intent = PlayerIntent(intent_type="cast_spell", spell_id="thunderwave", target_id="mon:foe")
-    _apply_forced_movement_riders(live, caster, intent, pre)
+    apply_forced_movement_riders(live, caster, intent, pre)
     assert not [e for e in live.event_log if isinstance(e, events_module.CombatantMoved)]
     assert live.actor_zone["mon:foe"] == cell(1, 0)
 
@@ -697,7 +693,7 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved():
     pre = len(live.event_log)
     live.event_log.append(_save(False))
     live.event_log.append(_save(False))
-    _apply_forced_movement_riders(live, caster, intent, pre)
+    apply_forced_movement_riders(live, caster, intent, pre)
     pushes = [e for e in live.event_log if isinstance(e, events_module.CombatantMoved)]
     assert len(pushes) == 1
     assert pushes[0].to_zone == cell(3, 0)
@@ -729,7 +725,7 @@ def test_start_combat_with_grid_scene_does_not_warn():
 
 def test_visibility_maps_are_directional_and_read_senses() -> None:
     from dnd5e_engine.activities.passive_stats import CombatantSenses
-    from dnd5e_engine.orchestrator import _target_visibility_maps
+    from dnd5e_engine.combat.targeting import _target_visibility_maps
 
     hero = _hero(cell(0, 0), senses=CombatantSenses(darkvision=60))
     live = run_async(
@@ -754,7 +750,7 @@ def test_visibility_maps_are_directional_and_read_senses() -> None:
 def test_monster_attack_against_unseen_pc_has_advantage() -> None:
     from dnd5e_srd_data import MemoryAssetLoader
 
-    from dnd5e_engine.orchestrator import advance_monster_turn
+    from dnd5e_engine import advance_monster_turn
     from tests.test_orchestrator_monster_typed import _melee_attack, _monster
 
     async def _go() -> Any:
@@ -777,7 +773,7 @@ def test_monster_attack_against_unseen_pc_has_advantage() -> None:
             grid_scene=GridScene(width=10, height=10, lighting={cell(1, 0): "dark"}),
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await advance_monster_turn(start.handle)
         return live
 
@@ -831,7 +827,7 @@ def test_condition_advantage_and_unseen_disadvantage_compose(
             active_effects=effects,
             rng_seed=1,
         )
-        live = _get_live(start.handle)
+        live = registry[start.handle.handle_id]
         await submit_player_intent(
             start.handle,
             actor_id="char:hero",

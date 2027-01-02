@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from dnd5e_engine import ActiveEffect, PlayerIntent
+from dnd5e_engine import (
+    ActiveEffect,
+    IntentRejectedError,
+    PlayerIntent,
+    advance_monster_turn,
+    start_combat,
+    submit_player_intent,
+)
 from dnd5e_engine.events import (
     ActorMoved,
     AttackFailed,
@@ -21,14 +28,8 @@ from dnd5e_engine.events import (
     SaveRolled,
     TurnEnded,
 )
-from dnd5e_engine.orchestrator import (
-    IntentRejectedError,
-    _get_live,
-    advance_monster_turn,
-    start_combat,
-    submit_player_intent,
-)
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
+from dnd5e_engine.testing import registry
 from tests.e2e.harness import cell, events_of, grid_scene, run_async
 
 
@@ -121,7 +122,7 @@ def test_incapacitating_condition_rejects_an_attack(status: str) -> None:
             )
         )
     assert exc.value.reason == "actor_incapacitated"
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert not events_of(live, IntentSubmitted)  # rejected BEFORE IntentSubmitted
 
 
@@ -132,7 +133,7 @@ def test_incapacitated_actor_may_still_pass_the_turn() -> None:
             start.handle, actor_id="char:hero", intent=PlayerIntent(intent_type="pass")
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert [e.actor_id for e in events_of(live, TurnEnded)] == ["char:hero"]
 
 
@@ -151,7 +152,7 @@ def test_stunned_actor_may_still_move_but_not_dash() -> None:
             intent=PlayerIntent(intent_type="move", target_zone_id=cell(1, 0)),
         )
     )
-    assert _get_live(start.handle).actor_zone["char:hero"] == cell(1, 0)
+    assert registry[start.handle.handle_id].actor_zone["char:hero"] == cell(1, 0)
     with pytest.raises(IntentRejectedError) as exc:
         run_async(
             submit_player_intent(
@@ -172,7 +173,7 @@ def test_incapacitated_monster_turn_records_a_pass() -> None:
     # canonical SRD slug and would make this assertion vacuous via
     # monster_unresolved).
     run_async(advance_monster_turn(start.handle))
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert not events_of(live, AttackRolled)
     submitted = events_of(live, IntentSubmitted)
     assert submitted
@@ -194,7 +195,7 @@ def test_speed_zero_condition_projects_zero_movement_and_fails_moves(status: str
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", status)],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert _combatant(live, "char:hero").movement_remaining == 0
     run_async(
         submit_player_intent(
@@ -222,7 +223,7 @@ def test_dash_cannot_increase_a_zero_speed() -> None:
             start.handle, actor_id="char:hero", intent=PlayerIntent(intent_type="dash")
         )
     )
-    assert _combatant(_get_live(start.handle), "char:hero").movement_remaining == 0
+    assert _combatant(registry[start.handle.handle_id], "char:hero").movement_remaining == 0
 
 
 def test_exhaustion_reduces_the_movement_budget_by_five_feet_per_level() -> None:
@@ -232,12 +233,12 @@ def test_exhaustion_reduces_the_movement_budget_by_five_feet_per_level() -> None
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", "exhaustion")],
     )
-    assert _combatant(_get_live(start.handle), "char:hero").movement_remaining == 25
+    assert _combatant(registry[start.handle.handle_id], "char:hero").movement_remaining == 25
 
 
 def test_unconditioned_actor_keeps_the_full_budget() -> None:
     start = _start("c12-speed-baseline", [_hero()], [_foe(zone_id=cell(5, 5))])
-    assert _combatant(_get_live(start.handle), "char:hero").movement_remaining == 30
+    assert _combatant(registry[start.handle.handle_id], "char:hero").movement_remaining == 30
 
 
 def test_speed_zero_monster_cannot_dash_toward_its_target() -> None:
@@ -251,7 +252,7 @@ def test_speed_zero_monster_cannot_dash_toward_its_target() -> None:
         [_status("mon:foe", "grappled")],
     )
     run_async(advance_monster_turn(start.handle))
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert live.actor_zone["mon:foe"] == cell(3, 0)
     assert not [e for e in events_of(live, ActorMoved) if e.actor_id == "mon:foe"]
     assert _combatant(live, "mon:foe").movement_remaining == 0
@@ -267,7 +268,7 @@ def test_end_of_turn_repeat_save_honours_auto_fail_and_restrained_disadvantage()
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", "paralyzed")],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     live.repeat_save_on_turn_end[("char:hero", "effect:hold", "cast:hold-person:mon:foe")] = [
         {"ability": "wis", "dc": 13, "condition": "paralyzed", "caster_id": "mon:foe"}
     ]
@@ -289,7 +290,7 @@ def test_end_of_turn_repeat_save_honours_auto_fail_and_restrained_disadvantage()
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", "restrained")],
     )
-    live2 = _get_live(start2.handle)
+    live2 = registry[start2.handle.handle_id]
     live2.repeat_save_on_turn_end[("char:hero", "effect:web", "cast:web:mon:foe")] = [
         {"ability": "dex", "dc": 13, "condition": "restrained", "caster_id": "mon:foe"}
     ]
@@ -308,7 +309,7 @@ def test_end_of_turn_repeat_save_honours_auto_fail_and_restrained_disadvantage()
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", "paralyzed")],
     )
-    live3 = _get_live(start3.handle)
+    live3 = registry[start3.handle.handle_id]
     live3.repeat_save_on_turn_end[("char:hero", "effect:hold2", "cast:hold-person:mon:foe")] = [
         {"ability": "str", "dc": 13, "condition": "paralyzed", "caster_id": "mon:foe"}
     ]
@@ -368,7 +369,7 @@ def _stab(start: Any) -> Any:
             ),
         )
     )
-    return _get_live(start.handle)
+    return registry[start.handle.handle_id]
 
 
 def test_character_at_zero_hp_gains_unconscious_and_is_incapacitated_and_prone() -> None:
@@ -424,7 +425,7 @@ def test_damage_while_at_zero_hp_is_a_death_save_failure() -> None:
         ],
         [_foe(initiative=5, hp_current=20, hp_max=20, ac=99, zone_id=cell(5, 5))],
     )
-    live_for_rng = _get_live(start.handle)
+    live_for_rng = registry[start.handle.handle_id]
     live_for_rng.rng = _ForcedNatFifteenRng()
 
     def _shoot() -> Any:
@@ -437,7 +438,7 @@ def test_damage_while_at_zero_hp_is_a_death_save_failure() -> None:
                 ),
             )
         )
-        return _get_live(start.handle)
+        return registry[start.handle.handle_id]
 
     live = _shoot()
     # Attacker's turn ended; skip the foe and the victim (victim rolls a death
@@ -455,10 +456,10 @@ def test_damage_while_at_zero_hp_is_a_death_save_failure() -> None:
 
 def test_healing_from_zero_removes_unconscious_and_leaves_prone() -> None:
     from dnd5e_engine.events import HealingApplied
-    from dnd5e_engine.orchestrator import _emit
+    from dnd5e_engine.testing import emit
 
     live = _stab(_duel("c12-revive", _victim()))
-    _emit(live, HealingApplied(target_id="char:victim", amount=5))
+    emit(live, HealingApplied(target_id="char:victim", amount=5))
     names = [c.condition for c in _combatant(live, "char:victim").conditions]
     assert "unconscious" not in names
     assert "prone" in names
@@ -482,7 +483,7 @@ def test_monster_at_zero_hp_dies_outright_with_no_death_save_path() -> None:
             intent=PlayerIntent(intent_type="attack", weapon_id="longsword", target_id="mon:foe"),
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     deaths = [e for e in events_of(live, Death) if e.target_id == "mon:foe"]
     assert [e.reason for e in deaths] == ["damage"]
     assert not [e for e in events_of(live, ConditionApplied) if e.target_id == "mon:foe"]
@@ -506,20 +507,20 @@ def test_condition_removed_keeps_a_condition_another_live_effect_still_imposes()
     # survive on the still-imposing effect — same multi-source stacking guard
     # ``_emit_apply_effect_expired`` already honours.
     from dnd5e_engine.events import EffectExpired
-    from dnd5e_engine.orchestrator import _emit
+    from dnd5e_engine.testing import emit
 
     web = _status("char:hero", "restrained", origin="cast:web:mon:foe")
     web = web.model_copy(update={"id": "effect:web:char:hero"})
     vine = _status("char:hero", "restrained", origin="cast:vine:mon:foe")
     vine = vine.model_copy(update={"id": "effect:vine:char:hero"})
     start = _start("c12-two-sources", [_hero()], [_foe(zone_id=cell(5, 5))], [web, vine])
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert [c.condition for c in _combatant(live, "char:hero").conditions] == [
         "restrained",
         "restrained",
     ]
 
-    _emit(
+    emit(
         live,
         EffectExpired(
             target_id="char:hero",
@@ -528,7 +529,7 @@ def test_condition_removed_keeps_a_condition_another_live_effect_still_imposes()
             reason="concentration_drop",
         ),
     )
-    _emit(live, ConditionRemoved(target_id="char:hero", condition="restrained"))
+    emit(live, ConditionRemoved(target_id="char:hero", condition="restrained"))
 
     names = [c.condition for c in _combatant(live, "char:hero").conditions]
     assert names == ["restrained"]
@@ -536,7 +537,7 @@ def test_condition_removed_keeps_a_condition_another_live_effect_still_imposes()
 
 
 def test_nat_twenty_death_save_revive_is_event_symmetric_and_leaves_prone() -> None:
-    from dnd5e_engine.orchestrator import _maybe_roll_death_save
+    from dnd5e_engine.testing import maybe_roll_death_save
 
     start = _duel("c12-nat20-revive", _victim())
     live = _stab(start)
@@ -546,7 +547,7 @@ def test_nat_twenty_death_save_revive_is_event_symmetric_and_leaves_prone() -> N
         i for i, c in enumerate(live.initiative) if c.entity_id == "char:victim"
     )
     live.rng = _FixedRng(20)  # type: ignore[assignment]
-    _maybe_roll_death_save(live)
+    maybe_roll_death_save(live)
 
     assert "unconscious" not in live.active_conditions.get("char:victim", set())
     names = [c.condition for c in _combatant(live, "char:victim").conditions]
@@ -565,11 +566,11 @@ def test_zero_damage_at_zero_hp_is_not_a_death_save_failure() -> None:
     # immune damage type (or one fully absorbed by temp HP) arrives with
     # ``amount=0``. SRD 5.2 charges a failure for *damage taken* only.
     from dnd5e_engine.events import DamageApplied
-    from dnd5e_engine.orchestrator import _emit
+    from dnd5e_engine.testing import emit
 
     live = _stab(_duel("c12-zero-damage", _victim()))
     before = _combatant(live, "char:victim").death_saves.get("failures", 0)
-    _emit(
+    emit(
         live,
         DamageApplied(target_id="char:victim", amount=0, damage_type="fire", is_overkill=False),
     )
@@ -595,7 +596,7 @@ def test_charmed_actor_cannot_attack_the_charmer() -> None:
             intent=PlayerIntent(intent_type="attack", weapon_id="longsword", target_id="mon:foe"),
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     failed = events_of(live, AttackFailed)
     assert failed
     assert failed[-1].reason == "target_is_charmer"
@@ -614,7 +615,7 @@ def test_charmed_actor_may_attack_someone_else() -> None:
             intent=PlayerIntent(intent_type="attack", weapon_id="longsword", target_id="mon:other"),
         )
     )
-    assert events_of(_get_live(start.handle), AttackRolled)
+    assert events_of(registry[start.handle.handle_id], AttackRolled)
 
 
 def test_charmed_actor_cannot_target_the_charmer_with_a_harmful_spell() -> None:
@@ -633,7 +634,7 @@ def test_charmed_actor_cannot_target_the_charmer_with_a_harmful_spell() -> None:
             ),
         )
     )
-    failed = events_of(_get_live(start.handle), CastFailed)
+    failed = events_of(registry[start.handle.handle_id], CastFailed)
     assert failed
     assert failed[-1].reason == "target_is_charmer"
 
@@ -655,7 +656,7 @@ def test_charmed_actor_may_target_the_charmer_with_a_beneficial_spell() -> None:
             intent=PlayerIntent(intent_type="cast_spell", spell_id="guidance", target_id="mon:foe"),
         )
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert not events_of(live, CastFailed)
     submitted = [e for e in events_of(live, IntentSubmitted) if e.intent_type == "cast_spell"]
     assert submitted
@@ -671,7 +672,7 @@ def test_unknown_charmer_imposes_no_restriction() -> None:
             intent=PlayerIntent(intent_type="attack", weapon_id="longsword", target_id="mon:foe"),
         )
     )
-    assert events_of(_get_live(start.handle), AttackRolled)
+    assert events_of(registry[start.handle.handle_id], AttackRolled)
 
 
 # ---------------------------------------------------------------------------
@@ -698,14 +699,14 @@ def test_condition_immunity_keeps_an_effect_status_off_the_combatant() -> None:
         ],
         [_status("mon:foe", "paralyzed")],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     foe = _combatant(live, "mon:foe")
     assert [ac.condition for ac in foe.conditions] == []
     # Speed is untouched: the Paralyzed Speed-0 row never applies.
     assert foe.movement_remaining == 30
     # ...and it is free to take its turn.
     run_async(advance_monster_turn(start.handle))
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert events_of(live, AttackRolled)
     submitted = [e for e in events_of(live, IntentSubmitted) if e.actor_id == "mon:foe"]
     assert submitted[-1].intent_type != "pass"
@@ -716,15 +717,15 @@ def test_condition_immunity_gates_the_runtime_effect_applied_fold() -> None:
     honours the immunity, so ``Combatant.conditions`` and the host-facing
     ``live.active_conditions`` stay in agreement."""
     from dnd5e_engine.events import EffectApplied
-    from dnd5e_engine.orchestrator import _emit
+    from dnd5e_engine.testing import emit
 
     start = _start(
         "c12-immune-runtime",
         [_hero(condition_immunities=["paralyzed"])],
         [_foe()],
     )
-    live = _get_live(start.handle)
-    _emit(live, EffectApplied(effect=_status("char:hero", "paralyzed")))
+    live = registry[start.handle.handle_id]
+    emit(live, EffectApplied(effect=_status("char:hero", "paralyzed")))
     assert [ac.condition for ac in _combatant(live, "char:hero").conditions] == []
     assert live.active_conditions.get("char:hero", set()) == set()
     assert _combatant(live, "char:hero").movement_remaining == 30
@@ -739,7 +740,7 @@ def test_condition_immunity_does_not_auto_fail_saves() -> None:
         [_foe(zone_id=cell(5, 5))],
         [_status("char:hero", "paralyzed")],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     live.repeat_save_on_turn_end[("char:hero", "effect:hold", "cast:hold-person:mon:foe")] = [
         {"ability": "str", "dc": 13, "condition": "paralyzed", "caster_id": "mon:foe"}
     ]
@@ -765,7 +766,7 @@ def test_charmed_monster_will_not_attack_its_charmer() -> None:
         [_charm("mon:foe", "char:hero")],
     )
     run_async(advance_monster_turn(start.handle))
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert not events_of(live, AttackRolled)
     submitted = [e for e in events_of(live, IntentSubmitted) if e.actor_id == "mon:foe"]
     assert submitted
@@ -781,7 +782,7 @@ def test_charmed_monster_still_attacks_someone_who_is_not_its_charmer() -> None:
         [_charm("mon:foe", "char:hero")],
     )
     run_async(advance_monster_turn(start.handle))
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     assert events_of(live, AttackRolled)
     assert events_of(live, AttackRolled)[-1].target_id == "char:other"
 
@@ -800,7 +801,7 @@ def test_character_hydrated_at_zero_hp_starts_unconscious() -> None:
         [_hero(hp_current=0)],
         [_foe()],
     )
-    live = _get_live(start.handle)
+    live = registry[start.handle.handle_id]
     hero = _combatant(live, "char:hero")
     # BOTH condition stores must agree: the typed list every projection reads,
     # and the coarse name set ``views.py`` shows the host (and the bridge

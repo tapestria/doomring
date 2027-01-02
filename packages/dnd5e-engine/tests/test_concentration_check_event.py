@@ -18,7 +18,7 @@ from typing import Any, cast
 import pytest
 
 from dnd5e_engine.events import ConcentrationCheck, SaveRolled
-from dnd5e_engine.orchestrator import _LiveCombat
+from dnd5e_engine.testing import LiveCombat, emit_apply_damage
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -36,8 +36,8 @@ def _caster() -> Combatant:
     )
 
 
-def _fake_live() -> _LiveCombat:
-    return _LiveCombat(
+def _fake_live() -> LiveCombat:
+    return LiveCombat(
         handle_id="h",
         session_id="s",
         initiative=[],
@@ -50,7 +50,7 @@ def _fake_live() -> _LiveCombat:
     )
 
 
-def _damage(amount: int, *, concentrating: bool = True) -> _LiveCombat:
+def _damage(amount: int, *, concentrating: bool = True) -> LiveCombat:
     from dnd5e_engine import orchestrator as orch
 
     live = _fake_live()
@@ -60,7 +60,7 @@ def _damage(amount: int, *, concentrating: bool = True) -> _LiveCombat:
     live.tracked_hp = {caster.entity_id: 40}
     if concentrating:
         live.concentration_chain = {caster.entity_id: [("mon:x", "eff:1", "spell:hold-person")]}
-    orch._emit_apply_damage(
+    emit_apply_damage(
         live,
         orch.DamageApplied(
             target_id=caster.entity_id,
@@ -73,7 +73,7 @@ def _damage(amount: int, *, concentrating: bool = True) -> _LiveCombat:
     return live
 
 
-def _events(live: _LiveCombat, kind: type) -> list[Any]:
+def _events(live: LiveCombat, kind: type) -> list[Any]:
     return [e for e in live.event_log if isinstance(e, kind)]
 
 
@@ -132,7 +132,7 @@ def test_concentration_check_draws_exactly_one_d20() -> None:
     expected_natural = reference.randint(1, 20)
     expected_next = reference.randint(1, 20)
 
-    orch._emit_apply_damage(
+    emit_apply_damage(
         live,
         orch.DamageApplied(
             target_id=caster.entity_id,

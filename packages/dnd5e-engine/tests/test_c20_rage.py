@@ -27,9 +27,9 @@ from dnd5e_engine.events import (
     SpellCast,
 )
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
-from dnd5e_engine.orchestrator import _emit
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import PartyMemberSpec
+from dnd5e_engine.testing import emit
 from dnd5e_engine.types.effects import ActiveEffect
 from tests.c20_support import (
     act,
@@ -166,7 +166,7 @@ def test_the_incapacitated_condition_ends_the_rage_at_once(condition: str, ends:
     covers one an effect imposes."""
     handle, live = start([_barbarian()], seed=1)
     act(handle, "char:hero", intent_type="use_feature", feature_id="rage")
-    _emit(live, ConditionApplied(target_id="char:hero", condition=condition))
+    emit(live, ConditionApplied(target_id="char:hero", condition=condition))
     assert _rage_ends(live) == (["incapacitated"] if ends else [])
     assert _raging(live) is not ends
 
@@ -224,7 +224,7 @@ def test_only_unconscious_ends_a_persistent_rage_early(level: int) -> None:
     hold_person(handle, "char:hero")
     assert any(c.condition == "paralyzed" for c in combatant(live).conditions)
     assert (_rage_ends(live), _raging(live)) == ([], True)
-    _emit(live, ConditionApplied(target_id="char:hero", condition="unconscious"))
+    emit(live, ConditionApplied(target_id="char:hero", condition="unconscious"))
     assert (_rage_ends(live), _raging(live)) == (["incapacitated"], False)
 
 
