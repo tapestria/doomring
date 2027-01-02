@@ -755,7 +755,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   5.2 Stunning Strike: "Once per turn when you hit a creature with a Monk weapon
   or an Unarmed Strike". A hit on another creature's turn can't be followed by
   `use_feature`, which is taken on the monk's own turn.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_stunning_strike_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_stunning_strike_failure`)
 - **Sacred Weapon is partly modelled (2026-12-26).** SRD 5.2: "The weapon also
   emits Bright Light in a 20-foot radius" and "You can end this effect early (no
   action required)": neither is modelled. An Opportunity Attack with the weapon
@@ -822,14 +822,14 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   action per turn: after a surge, a Heavy Crossbow shot on the extra action is
   refused with `AttackFailed(reason="weapon_already_fired")`, although that
   action starts a new Attack action.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_loading_weapon_already_fired_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_loading_weapon_already_fired_failure`)
 - **Two Hand Crossbows get no Light extra attack (2026-12-21).** The same
   one-shot-per-turn Loading cap refuses the Bonus Action shot with a second
   Hand Crossbow (`AttackFailed(reason="weapon_already_fired")`, nothing
   spent), although the Loading text above allows one shot per action, Bonus
   Action or Reaction. The Hand Crossbow is the only dataset weapon with both
   properties.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_loading_weapon_already_fired_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_loading_weapon_already_fired_failure`)
 - **Magic Weapon enchants every copy of a weapon (2026-12-21).** SRD 5.2
   Magic Weapon: "You touch a nonmagical weapon." An intent names a weapon by
   slug and the enchantment binds to that slug, so for a character with two
@@ -1095,7 +1095,7 @@ zone + apply logic:
   or used up and `out_of_range` when its origin is beyond its range;
   `_mark_monster_action_used` when it commits; and, for a summon, the caster's
   save DC and the Draconic Spirit's damage-type choice.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_stat_block_attack_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_stat_block_attack_failure`)
 - **No monster changes its form (2026-12-24).** The AI never picks a Shape-Shift, which
   the dataset has as text. The five lycanthropes fight in their hybrid form, where "(Wolf or
   Hybrid Form Only)" and "(Humanoid or Hybrid Form Only)" both hold, so every action of the block is
@@ -1111,12 +1111,12 @@ zone + apply logic:
   Polymorph: "The creature can't use or otherwise benefit from any of that
   equipment" — and a polymorphed creature can still `use_feature`, though
   Polymorph replaces its game statistics (only its Wild Shape is refused).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_shape_shifted_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_shape_shifted_failure`)
 - **Beast Spells (Druid 18) is not modelled (2026-09-25, C21a).** SRD 5.2:
   "While using Wild Shape, you can cast spells in Beast form, except for any
   spell that has a Material component with a cost specified or that consumes
   its Material component." A Druid 18 in a form is refused every spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_shape_shifted_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_shape_shifted_failure`)
 - **A form can't be carried into a combat (2026-09-25, C21a).** An effect
   flagged `transform_form` passed to `start_combat(active_effects=...)` sits
   on the creature without swapping its statistics, so a Wild Shape or
@@ -1145,7 +1145,7 @@ zone + apply logic:
 - **Spiritual Weapon's force moves through walls (2026-09-25, C21a).** Its
   Bonus-Action move is checked as a distance (the force floats), with no
   pathing, so it can cross a wall to a cell 20 feet away.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_construct_attack_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_construct_attack_failure`)
 - **A monster-turn attacker's ally-enchanted weapon grants no Magic Weapon
   bonus (2026-09-25, C21a; amended 2026-10-03, C24).** Magic Weapon's
   `enchanted_weapon` flag and `weapon_enchantment_to_hit` reach only the
@@ -1251,7 +1251,7 @@ zone + apply logic:
   Weapon and Polymorph are: the reaction queue's `_PendingReaction` carries
   only the spell and its slot level, never the space, weapon or form the
   conjuration needs.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_readied_conjuration_failure`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/gates.py::_readied_conjuration_failure`)
 - **Summon Dragon's "space that you can see" ignores light (2026-09-27,
   C21b).** SRD 5.2: "It manifests in an unoccupied space that you can see
   within range." Placement reads range, line of sight, total cover and a

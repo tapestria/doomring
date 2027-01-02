@@ -1,7 +1,6 @@
 {
   "alert": 1,
-  "counterspell": 2,
-  "druid": 1,
+  "counterspell": 1,
   "feral-instinct": 1,
   "frenzy": 2,
   "heroism": 3,
@@ -9,7 +8,6 @@
   "magic-missile": 3,
   "mass-heal": 1,
   "maze": 1,
-  "polymorph": 1,
   "remarkable-athlete": 1,
   "shield": 3,
   "survivor": 1,

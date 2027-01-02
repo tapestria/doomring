@@ -1,11 +1,10 @@
 {
   "get_armor": 1,
   "get_class": 1,
-  "get_feature": 2,
-  "get_item": 3,
-  "get_lib_loader": 32,
+  "get_feature": 1,
+  "get_lib_loader": 21,
   "get_monster": 7,
-  "get_spell": 11,
-  "get_weapon": 9,
+  "get_spell": 6,
+  "get_weapon": 5,
   "list_slugs": 1
 }
