@@ -27,7 +27,7 @@ from dnd5e_srd_data.schema.spell import Spell, SpellRangeUnits
 
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
-from dnd5e_engine.activities.effects import is_condition_immune
+from dnd5e_engine.activities.effects import WARDED_CONDITIONS, is_condition_immune
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
 from dnd5e_engine.activities.monster_actions import (
     MULTIATTACK_SLUG,
@@ -63,7 +63,11 @@ from dnd5e_engine.areas import (
     is_harmful,
     select_affected,
 )
-from dnd5e_engine.combat.effect_projection import _build_hydration_payload, _settled_saves
+from dnd5e_engine.combat.effect_projection import (
+    _build_hydration_payload,
+    _is_warded,
+    _settled_saves,
+)
 from dnd5e_engine.combat.event_folding import (
     _NO_SPELL,
     _SIZES,
@@ -867,7 +871,7 @@ def _measure_uses(
             _refuse_act(live, actor, action.slug, error, spell)
             return None
         effects = (
-            _spell_effects(live, caught, activities, spell, close_combat=in_close_combat)
+            _spell_effects(live, actor, caught, activities, spell, close_combat=in_close_combat)
             if spell is not None
             else _action_effects(live, actor, caught, action, close_combat=in_close_combat)
         )
@@ -996,7 +1000,7 @@ def _action_effects(
     for given in outcome.conditions:
         statuses = [given.condition, *given.with_it]
         gain = sum(
-            condition_turns(_lacking(target, statuses))
+            condition_turns(_lacking(live, actor, target, statuses))
             for target in subjects
             if given.max_size is None
             or _SIZES.index(_size_of(live, target)) <= _SIZES.index(given.max_size)
@@ -1013,9 +1017,9 @@ def _action_effects(
         }
         named = [str(c) for c in _conditions_at_stake(action) if c in CONDITION_TURNS]
         gain = sum(
-            condition_turns(_lacking(target, named)) if named else OTHER_EFFECT_TURNS
+            condition_turns(_lacking(live, actor, target, named)) if named else OTHER_EFFECT_TURNS
             for target in subjects
-            if target.entity_id not in had
+            if target.entity_id not in had and not _ward_stops(live, actor, target, action)
         )
         if gain:
             effects[action.slug] = hits * gain
@@ -1024,6 +1028,7 @@ def _action_effects(
 
 def _spell_effects(
     live: _LiveCombat,
+    actor: Combatant,
     targets: Sequence[Combatant],
     activities: Sequence[Any],
     spell: Spell,
@@ -1049,7 +1054,9 @@ def _spell_effects(
                 continue
             statuses = [str(status) for status in effect.statuses]
             gain = sum(
-                condition_turns(_lacking(target, statuses)) if statuses else OTHER_EFFECT_TURNS
+                condition_turns(_lacking(live, actor, target, statuses))
+                if statuses
+                else OTHER_EFFECT_TURNS
                 for target in targets
                 if (statuses or effect.changes)
                 and not any(
@@ -1063,14 +1070,18 @@ def _spell_effects(
     return effects
 
 
-def _lacking(target: Combatant, statuses: Sequence[str]) -> list[str]:
+def _lacking(
+    live: _LiveCombat, actor: Combatant, target: Combatant, statuses: Sequence[str]
+) -> list[str]:
+    """Those of ``statuses`` that count, which ``target`` lacks and can have from ``actor``."""
     has = _condition_names(target)
+    warded = _is_warded(live, target, actor)
     return [
         status
         for status in statuses
         if status in CONDITION_TURNS
         and not is_condition_active(Condition(status), has)
-        and not is_condition_immune(target, status, imposed=statuses)
+        and not is_condition_immune(target, status, imposed=statuses, warded=warded)
     ]
 
 
@@ -1187,6 +1198,19 @@ def _conditions_at_stake(action: MonsterAction | None) -> frozenset[str]:
         named = _NAMED_CONDITION_RE.findall(" ".join(action.outcome.text))
         given.update(name.lower() for name in named)
     return frozenset(given)
+
+
+def _ward_stops(
+    live: _LiveCombat, actor: Combatant, target: Combatant, action: MonsterAction
+) -> bool:
+    """Whether Protection from Evil and Good keeps ``target`` from all that the text of
+    ``action`` gives: SRD 5.2 "can't be possessed by or gain the Charmed or Frightened conditions
+    from them"."""
+    if action.outcome is None or not _is_warded(live, target, actor):
+        return False
+    text = " ".join(action.outcome.text)
+    named = {name.lower() for name in _NAMED_CONDITION_RE.findall(text)}
+    return "is possessed by" in text or (bool(named) and named <= WARDED_CONDITIONS)
 
 
 def _too_frail_for_damage(

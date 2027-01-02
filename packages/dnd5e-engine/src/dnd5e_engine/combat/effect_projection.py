@@ -18,9 +18,13 @@ from dnd5e_engine.activities.actor_stats import (
 from dnd5e_engine.activities.conjuration import ENCHANTED_WEAPON_FLAG
 from dnd5e_engine.activities.effects import (
     HP_MAX_KEY,
+    blurs,
+    is_duplicate,
     passive_effect_to_active_effect,
     shows_up,
+    spoils_next_attack,
     takes_invisibility_away,
+    wards_from,
 )
 from dnd5e_engine.activities.passive_stats import MOVE_WALK_KEY
 from dnd5e_engine.combat.live_state import _LiveCombat
@@ -39,19 +43,23 @@ from dnd5e_engine.combat.targeting import (
     _condition_check_sources,
     _fear_source_in_sight,
     _is_enemy,
+    _perceives_beyond_sight,
+    _target_visibility_maps,
 )
 from dnd5e_engine.lib_loader import get_lib_loader
 from dnd5e_engine.rules.conditions import (
+    Condition,
     active_condition_names,
     conditions_block_actions,
     d20_test_penalty,
+    is_condition_active,
     project_passive_check_modifiers,
     project_passive_damage_modifiers,
     project_passive_save_modifiers,
 )
 from dnd5e_engine.rules.dice import ability_modifier
 from dnd5e_engine.rules.effects import once_per_spell
-from dnd5e_engine.spell_clauses import save_clause
+from dnd5e_engine.spell_clauses import creature_type_of, save_clause
 from dnd5e_engine.spellcasting import on_hit_extra_damage
 from dnd5e_engine.types.combat import Combatant
 from dnd5e_engine.types.effects import ActiveEffect, ActiveEffectChange
@@ -101,6 +109,55 @@ def _shown_up_by(
             if spells := [spell for effect in effects if (spell := shows_up(effect, seen=seen))]:
                 found[target.entity_id] = spells[0]
     return found
+
+
+def _what_wards(
+    live: _LiveCombat, attacker: Combatant, targets: Sequence[Combatant]
+) -> dict[str, Any]:
+    """What the spells on ``targets``, and on ``attacker``, take from its attack rolls: the
+    arguments of ``build_activity_context``."""
+    borne = {target.entity_id: live.active_effects.get(target.entity_id, []) for target in targets}
+    blurred = {target_id for target_id, effects in borne.items() if any(map(blurs, effects))}
+    duplicates = {
+        target_id: sum(map(is_duplicate, effects)) for target_id, effects in borne.items()
+    }
+    # SRD 5.2 Mirror Image: "A creature is unaffected by this spell if it has the Blinded
+    # condition, Blindsight, or Truesight." It has that condition "while trying to see something in
+    # a Heavily Obscured space", Darkness among them.
+    unseen, _ = _target_visibility_maps(live, attacker, targets)
+    sees_through = (
+        attacker.senses.blindsight
+        or attacker.senses.truesight
+        or is_condition_active(Condition.BLINDED, active_condition_names(attacker.conditions))
+    )
+    return {
+        "blurred_ids": frozenset(
+            target.entity_id
+            for target in targets
+            if target.entity_id in blurred and not _perceives_beyond_sight(live, attacker, target)
+        ),
+        "warded_ids": frozenset(
+            target.entity_id for target in targets if _is_warded(live, target, attacker)
+        ),
+        "duplicates": {}
+        if sees_through
+        else {
+            target_id: count
+            for target_id, count in duplicates.items()
+            if count and not unseen.get(target_id, False)
+        },
+        "next_attack_spoiled_by": tuple(
+            filter(None, map(spoils_next_attack, live.active_effects.get(attacker.entity_id, [])))
+        ),
+    }
+
+
+def _is_warded(live: _LiveCombat, target: Combatant, other: Combatant | None) -> bool:
+    """Whether Protection from Evil and Good keeps ``target`` from ``other``."""
+    effects = live.active_effects.get(target.entity_id, [])
+    return other is not None and any(
+        wards_from(effect, creature_type_of(other)) for effect in effects
+    )
 
 
 def _settled_saves(
@@ -305,6 +362,8 @@ def _is_read(change: ActiveEffectChange, effect: ActiveEffect) -> bool:
         return change.value == "mage"
     if key == MOVE_WALK_KEY:
         return _from_spell(effect) and change.mode in ("add", "multiply", "downgrade")
+    if key.endswith(".mirrorImages"):
+        return is_duplicate(effect)
     if key.startswith(("flags.advantage.", "flags.disadvantage.")):
         return change.mode == "override"
     if key == "system.traits.ci.value" and change.value == "invisible":

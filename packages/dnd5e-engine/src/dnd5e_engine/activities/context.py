@@ -127,6 +127,15 @@ class ActivityResolutionContext:
     favored_by_text: dict[str, str] = field(default_factory=dict)
     # What gives every attack roll against a creature Advantage, by the creature.
     shown_up_by: dict[str, str] = field(default_factory=dict)
+    # The targets that Blur makes hard to hit for the caster, and those that Protection from
+    # Evil and Good keeps from it.
+    blurred_ids: frozenset[str] = frozenset()
+    warded_ids: frozenset[str] = frozenset()
+    # How many of Mirror Image's duplicates can still take a hit for a target. The resolver
+    # counts the destroyed ones off, so every beam of one spell finds what the last one left.
+    duplicates: dict[str, int] = field(default_factory=dict)
+    # The spells that give the caster Disadvantage on its next attack roll, by name.
+    next_attack_spoiled_by: tuple[str, ...] = ()
     # Player-supplied damage-type choice per activity id, for parts that offer a
     # CHOICE of damage type (``DamagePartBlock.types`` with >1 entry — e.g.
     # Chromatic Orb's [acid, cold, fire, ...]). Keyed by activity id; the chosen

@@ -306,6 +306,7 @@ from dnd5e_engine.combat.monster_planning import (
     _too_frail_for_damage,
     _validated_monster_target,
     _walks_into_reach,
+    _ward_stops,
 )
 from dnd5e_engine.combat.roster import (
     _SACRED_WEAPON_EFFECT_ID,
@@ -2064,6 +2065,8 @@ def _apply_action_outcome(
             for condition in outcome.conditions
         ]
         if outcome.hp_at_most is not None and target_id not in actx.spared_failure_damage:
+            continue
+        if _ward_stops(live, actor, target, action):
             continue
         # The rest of a grapple's text is about the hold it didn't take.
         if any(imposed) or all(c.condition != "grappled" for c in outcome.conditions):

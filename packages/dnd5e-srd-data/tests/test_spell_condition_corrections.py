@@ -32,3 +32,10 @@ def test_ray_of_sickness_poisons_what_it_hits() -> None:
 def test_only_the_willing_are_sequestered() -> None:
     [sequester] = LOADER.get_spell("sequester").activities
     assert sequester.target.affects.type == "willing"
+
+
+def test_blur_gives_its_effect() -> None:
+    spell = LOADER.get_spell("blur")
+    [effect] = spell.passive_effects
+    [cast] = spell.activities
+    assert [ref.id for ref in cast.effects] == [effect.id]
