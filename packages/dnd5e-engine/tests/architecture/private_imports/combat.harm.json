@@ -1,6 +1,8 @@
 {
   "combat.conjurations._end_polymorph_on_depletion": 1,
   "combat.conjurations._end_wild_shape": 1,
+  "combat.context._NO_SPELL": 1,
+  "combat.effect_projection._build_hydration_payload": 1,
   "combat.effects._ENDS_ON_DAMAGE_FLAG": 1,
   "combat.effects._death_ward_on": 1,
   "combat.effects._drop_concentration": 1,

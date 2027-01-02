@@ -6,8 +6,12 @@ from typing import Any, Final
 
 from dnd5e_srd_data.schema.spell import SpellEnding
 
+from dnd5e_engine.activities.apply import apply_damage
+from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.combat.conjurations import _end_polymorph_on_depletion, _end_wild_shape
+from dnd5e_engine.combat.context import _NO_SPELL
+from dnd5e_engine.combat.effect_projection import _build_hydration_payload
 from dnd5e_engine.combat.effects import (
     _ENDS_ON_DAMAGE_FLAG,
     _death_ward_on,
@@ -49,6 +53,7 @@ from dnd5e_engine.events import (
     ConditionApplied,
     ConditionRemoved,
     DamageApplied,
+    DamageType,
     Death,
     HealingApplied,
     HeldOn,
@@ -607,3 +612,25 @@ def _answer_damage(live: _LiveCombat, entity_id: str, dealer_id: str | None) -> 
             _end_hold(live, identity, spec, reason="damage")
         elif ending.save is not None and "damage" in ending.save.when:
             _repeat_save(live, identity, spec, better=ending.save.advantage_on_damage)
+
+
+def _deal_plain_damage(
+    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
+) -> None:
+    """Damage that no attack, spell or activity deals."""
+    payload = _build_hydration_payload(live)
+    apply_damage(
+        target,
+        {damage_type: amount},
+        build_activity_context(
+            target,
+            [target],
+            rng=live.rng,
+            event_emitter=lambda event: _emit(live, event),
+            **_NO_SPELL,
+            passive_damage_modifiers=payload["passive_damage_modifiers"],
+            save_modifiers=payload["save_modifiers"],
+            undead_fortitude_holds=live.undead_fortitude_holds,
+        ),
+        source_id=source_id,
+    )

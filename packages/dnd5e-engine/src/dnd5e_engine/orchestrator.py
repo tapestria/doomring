@@ -91,7 +91,6 @@ from dnd5e_engine.activities.actor_stats import (
     proficiency_bonus_of,
     save_modifier,
 )
-from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.attack import (
     STUDIED_ATTACKS,
     can_take_strength,
@@ -245,7 +244,7 @@ from dnd5e_engine.combat.feature_damage import (
     spell_damage_bonus_once,
     strike,
 )
-from dnd5e_engine.combat.harm import _hold_own_unconscious
+from dnd5e_engine.combat.harm import _deal_plain_damage, _hold_own_unconscious
 from dnd5e_engine.combat.intents import (
     CombatHandle,
     CombatSeamError,
@@ -455,7 +454,6 @@ from dnd5e_engine.events import (
     ConditionRemoved,
     ConditionType,
     DamageApplied,
-    DamageType,
     DashTaken,
     EffectApplied,
     HealingApplied,
@@ -9873,28 +9871,6 @@ def _check_adjudicated_condition(
             why = f"stays {condition}: what causes it is still there"
     if why:
         raise IntentRejectedError("target_invalid", f"{target.name} {why}")
-
-
-def _deal_plain_damage(
-    live: _LiveCombat, target: Combatant, amount: int, damage_type: DamageType, *, source_id: str
-) -> None:
-    """Damage that no attack, spell or activity deals."""
-    payload = _build_hydration_payload(live)
-    apply_damage(
-        target,
-        {damage_type: amount},
-        build_activity_context(
-            target,
-            [target],
-            rng=live.rng,
-            event_emitter=lambda event: _emit(live, event),
-            **_NO_SPELL,
-            passive_damage_modifiers=payload["passive_damage_modifiers"],
-            save_modifiers=payload["save_modifiers"],
-            undead_fortitude_holds=live.undead_fortitude_holds,
-        ),
-        source_id=source_id,
-    )
 
 
 def drain_pending_events(handle: CombatHandle) -> list[CombatEvent]:
