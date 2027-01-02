@@ -319,7 +319,7 @@ def test_c15_s05_loading_weapon_second_shot_rejected_for_the_right_reason():
     path and emitting a Loading-specific ``AttackFailed(reason=
     "weapon_already_fired")`` event — the same event-based surface as the
     sibling ``out_of_range``/``target_invalid``/``no_action_economy``
-    rejects (``orchestrator.py:4478-4540``): ``AttackFailed.reason=
+    rejects (``combat/player_act.py``): ``AttackFailed.reason=
     "weapon_already_fired"`` (NOT a new ``IntentRejectedError`` reason —
     that Literal stays closed).
     """

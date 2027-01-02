@@ -204,7 +204,8 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   the monster side) never pops a target's readied Shield, even though a
   spell attack roll is exactly the kind of "attack roll" Shield's SRD 5.2
   text protects against.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/player_act.py`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_acts.py`)
 - **Undead Fortitude's trigger ignores temporary HP on the live combat
   path (2026-09-23; narrowed 2026-12-27).** `activities/apply.py::_undead_fortitude_holds`
   compares the damage of the whole hit with the bearer's real Hit Points. The orchestrator
@@ -612,12 +613,6 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   fall back to the Python registry. Still open after C12 and C18 (neither
   reads the category); unowned.
   (`packages/dnd5e-engine/src/dnd5e_engine/rules/conditions.py`)
-- **`orchestrator.py` is still about 12,300 lines** after nine parts of it
-  moved to `combat/`. It holds the reaction queue, item/feature charge
-  accounting, the handlers of the intents, the conjurations, the opportunity
-  attacks and the turn loop. Those depend on each other more than what has
-  moved, so a further split needs a look at where their seams are.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py`)
 
 ## Spatial mechanics (grid backend is in place; these are additive)
 
@@ -1334,7 +1329,7 @@ zone + apply logic:
   one you're helping"; the attack-roll flavor's `help_grants` bookkeeping
   accepts any `target_id`, including the helper's own ally or self, with no
   validation.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_dispatch_simple_turn_ending_intent`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/player_act.py::_dispatch_simple_turn_ending_intent`)
 - **Monster AI never selects Dodge, Hide, Grapple, or Shove**, and Help only for first aid to a
   dying creature on the party's side (`_help_the_dying`).
   `advance_monster_turn` has no branch that chooses any other of the five C14
@@ -1472,7 +1467,7 @@ zone + apply logic:
 - **An escape ends the turn (2026-12-25).** SRD 5.2 lets a creature move after its
   action; a character that gets free with `escape_grapple` moves on its next turn. A
   creature the engine plays uses its movement at once.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_dispatch_simple_turn_ending_intent`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/player_act.py::_dispatch_simple_turn_ending_intent`)
 - **Empty `scaling.mode` is treated as whole-mode dice scaling on upcast
   (2026-09-03, C17).** `activities/dice.py::_scaling_steps` scales dice for
   any leveled spell whose damage part carries the corpus-default
