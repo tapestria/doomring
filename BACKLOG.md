@@ -322,7 +322,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   ritual), Animate Dead and Create Undead (1 minute each) can't be cast in a
   combat turn at all, and `start_combat` has no input for a creature summoned
   before the combat that outlives it, so all three stay narrative.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_classify_action_cost`)
 - **Concentration can start for a caster who fell Unconscious during its own
   cast (2026-09-26, C21a).** SRD 5.2 Incapacitated: "Your Concentration is
   broken." The fold records concentration after the resolution — C13's
@@ -776,7 +776,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Attack action. A Light off-hand attack, strikes a Flurry still owes and a
   Monk's Bonus Unarmed Strike keep the turn open; that strike then ends it, so
   the Monk moves before striking. SRD 5.2 imposes no such order.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_attack_action_is_spent`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_attack_action_is_spent`)
 - **Flurry of Blows strikes still owed are lost when a turn-ending Action
   comes next (2026-09-25).** SRD 5.2 Flurry of Blows: "You can expend 1 Focus
   Point to make two Unarmed Strikes as a Bonus Action." The Focus Point and
@@ -803,7 +803,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   so every `use_feature` and `use_item` counts as a Magic action, except
   Breath Weapon, which replaces an attack of the Attack action (amended
   2026-12-04).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_MAGIC_ACTION_INTENTS`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_MAGIC_ACTION_INTENTS`)
 - **Action Surge refuses an Attack action followed by a Magic action
   (2026-09-25).** SRD 5.2 Action Surge: "On your turn, you can take one
   additional action, except the Magic action." A surged turn may hold one
@@ -813,7 +813,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   a `cast_spell`, is refused (`CastFailed(reason="no_action_economy")`,
   nothing spent, turn kept), while the cast, then the attack, works, although
   the attack could have used the extra action.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_action_payment`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_action_payment`)
 - **A Loading weapon gets no second shot on Action Surge's extra action
   (2026-09-25).** SRD 5.2 Loading: "You can fire only one piece of ammunition
   from a Loading weapon when you use an action, a Bonus Action, or a Reaction
@@ -908,7 +908,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   through `choose_reaction`. Relentless
   Rage and Relentless Endurance answer a fall to 0 Hit Points by themselves (2026-12-27),
   whether or not the player would rather save the use.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_classify_action_cost`)
 - **What the Reactions to damage leave out (2026-12-26).** `_damage_reaction`
   asks for damage that an attack, a spell or another activity deals. Damage the
   host deals by `adjudicate` asks nobody, though SRD 5.2 Stone's Endurance is
@@ -1312,7 +1312,7 @@ zone + apply logic:
   turn: only a spell's `casting_time` routes to the Reaction budget, and an
   item reaction has no off-turn trigger path to fire from. A Bonus
   Action item already spends the Bonus Action.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_classify_action_cost`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/economy.py::_classify_action_cost`)
 - **`search`/`study`/`influence`/`utilize` do not exist as `IntentType`
   values at all (amended
   2026-12-04: Fast Hands' Sleight of Hand check resolves through

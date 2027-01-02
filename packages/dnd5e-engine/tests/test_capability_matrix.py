@@ -597,7 +597,7 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # resolve in mastery.py itself; vex/sap/slow/push report through the
     # ``ctx.mastery_procs`` writeback (their proc-append call sites);
     # cleave's chained attack lives in attack.py; Nick is pure action
-    # economy, gated in orchestrator.py's off-hand consume helper.
+    # economy, gated in combat/economy.py's off-hand consume helper.
     "All eight (C15)": (
         lambda: (
             "_resolve_graze(" in _src("activities/mastery.py")
