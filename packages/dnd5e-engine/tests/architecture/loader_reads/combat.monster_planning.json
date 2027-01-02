@@ -1,0 +1,5 @@
+{
+  "get_lib_loader": 4,
+  "get_monster": 3,
+  "get_spell_by_uuid": 1
+}

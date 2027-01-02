@@ -1,0 +1,11 @@
+{
+  "combat.live_state._LastingArea": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.roster._condition_names": 1,
+  "combat.roster._effective_speed": 1,
+  "combat.roster._find_combatant": 1,
+  "combat.roster._has_trait": 1,
+  "combat.roster._origin_entity": 1,
+  "combat.roster._speed_outside_areas": 1,
+  "combat.roster._turned_by": 1
+}

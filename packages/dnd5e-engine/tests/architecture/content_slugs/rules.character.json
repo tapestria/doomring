@@ -1,0 +1,20 @@
+{
+  "archery": 1,
+  "barbarian": 1,
+  "defense": 2,
+  "extra-attack": 1,
+  "fast-movement": 1,
+  "great-weapon-fighting": 1,
+  "hand-crossbow": 1,
+  "heavy-crossbow": 1,
+  "light-crossbow": 1,
+  "light-hammer": 1,
+  "mage": 1,
+  "roving": 1,
+  "shield": 2,
+  "three-extra-attacks": 1,
+  "two-extra-attacks": 1,
+  "two-weapon-fighting": 1,
+  "unarmored-movement": 1,
+  "war-pick": 1
+}

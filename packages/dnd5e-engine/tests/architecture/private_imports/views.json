@@ -1,0 +1,12 @@
+{
+  "combat.live_state._LastingArea": 1,
+  "combat.live_state._LiveCombat": 1,
+  "combat.roster._rage_effect": 1,
+  "combat.roster._sacred_weapons": 1,
+  "combat.roster._turned_by": 1,
+  "combat.roster._ways_out": 1,
+  "combat.targeting._condition_sources": 1,
+  "combat.targeting._covered_cells": 1,
+  "combat.targeting._marks_to_move": 1,
+  "combat.targeting._standing_in": 1
+}

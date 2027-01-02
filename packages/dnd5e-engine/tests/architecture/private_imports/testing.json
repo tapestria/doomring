@@ -1,0 +1,7 @@
+{
+  "combat.effect_projection._build_hydration_payload": 1,
+  "combat.event_folding._emit": 1,
+  "combat.live_state._LiveCombat": 1,
+  "orchestrator._REGISTRY": 1,
+  "orchestrator._reset_registry_for_tests": 1
+}

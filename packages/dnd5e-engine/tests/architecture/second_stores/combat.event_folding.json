@@ -1,0 +1,10 @@
+{
+  "active_conditions": 5,
+  "concentration_effect_id": 3,
+  "conditions_by_effect": 5,
+  "knocked_out_ids": 4,
+  "lit_by_guiding_bolt": 2,
+  "sundered_by": 2,
+  "tracked_hp": 15,
+  "tracked_temp_hp": 8
+}

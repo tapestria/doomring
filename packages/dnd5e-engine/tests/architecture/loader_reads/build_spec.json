@@ -1,0 +1,14 @@
+{
+  "get_armor": 1,
+  "get_background": 1,
+  "get_class": 2,
+  "get_feat": 5,
+  "get_feature": 2,
+  "get_item": 1,
+  "get_lib_loader": 2,
+  "get_species": 1,
+  "get_spell": 1,
+  "get_subclass": 1,
+  "get_weapon": 1,
+  "list_slugs": 1
+}

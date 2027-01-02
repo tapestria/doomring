@@ -1,0 +1,10 @@
+{
+  "function _build_foe_combatants": 125,
+  "function _handle_move": 152,
+  "function _handle_move_mark": 121,
+  "function _resolve_feature_invocation": 130,
+  "function _resolve_player_intent": 669,
+  "function advance_monster_turn": 260,
+  "function start_combat": 213,
+  "module lines": 12686
+}
