@@ -1,4 +1,7 @@
 {
+  "combat.conjurations._end_wild_shape": 1,
+  "combat.conjurations._follow_areas": 1,
+  "combat.conjurations._revert_transform_on_expiry": 1,
   "combat.effect_projection._avoided_with_advantage": 1,
   "combat.effect_projection._build_hydration_payload": 1,
   "combat.effect_projection._hp_max_raise": 1,
@@ -14,7 +17,6 @@
   "combat.harm._makes_bloodied": 1,
   "combat.harm._record_death": 1,
   "combat.harm._regained": 1,
-  "combat.live_state._LastingArea": 1,
   "combat.live_state._LiveCombat": 1,
   "combat.live_state._Volley": 1,
   "combat.reactions._damage_reaction": 2,
@@ -30,7 +32,6 @@
   "combat.roster._find_combatant": 1,
   "combat.roster._has_persistent_rage": 1,
   "combat.roster._hp_max_for": 1,
-  "combat.roster._is_wild_shaped": 1,
   "combat.roster._origin_entity": 1,
   "combat.roster._rage_effect": 1,
   "combat.roster._refit_movement": 1,
@@ -39,11 +40,8 @@
   "combat.roster._size_of": 1,
   "combat.roster._stat_block_athletics": 1,
   "combat.roster._stat_block_magnitudes_of": 1,
-  "combat.roster._transform_of": 1,
   "combat.roster._update_combatant": 1,
-  "combat.targeting._allied_ids": 1,
   "combat.targeting._attacker_vex_advantage_map": 1,
-  "combat.targeting._caught_in": 1,
   "combat.targeting._combatant_can_see": 1,
   "combat.targeting._condition_source_entity": 1,
   "combat.targeting._covered_cells": 1,
@@ -53,11 +51,8 @@
   "combat.targeting._marked_by": 1,
   "combat.targeting._monster_attack_range_ft": 1,
   "combat.targeting._pack_tactics_map": 1,
-  "combat.targeting._ruled_by": 1,
-  "combat.targeting._strongest_first": 1,
   "combat.targeting._target_cover_map": 1,
   "combat.targeting._target_distance_map": 1,
   "combat.targeting._target_help_advantage_map": 1,
-  "combat.targeting._target_visibility_maps": 1,
-  "combat.targeting._walked_through": 1
+  "combat.targeting._target_visibility_maps": 1
 }

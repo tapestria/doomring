@@ -7,6 +7,7 @@ from typing import Any, Final
 from dnd5e_srd_data.schema.spell import SpellEnding
 
 from dnd5e_engine.activities.effects import is_condition_immune
+from dnd5e_engine.combat.conjurations import _end_polymorph_on_depletion, _end_wild_shape
 from dnd5e_engine.combat.event_folding import (
     _ENDS_ON_DAMAGE_FLAG,
     _HUNTERS_MARK,
@@ -17,9 +18,7 @@ from dnd5e_engine.combat.event_folding import (
     _emit,
     _emit_legendary_resistance_used,
     _end_hold,
-    _end_polymorph_on_depletion,
     _end_turning_by,
-    _end_wild_shape,
     _expire_effect,
     _is_own_unconscious_entry,
     _leave_roster,

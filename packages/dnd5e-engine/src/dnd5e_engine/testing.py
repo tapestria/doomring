@@ -24,11 +24,11 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from dnd5e_engine import orchestrator
+from dnd5e_engine.combat.conjurations import _end_transform
 from dnd5e_engine.combat.effect_projection import _build_hydration_payload
 from dnd5e_engine.combat.event_folding import (
     _drop_concentration,
     _emit,
-    _end_transform,
     _leave_roster,
     _record_effect_lifecycle_links,
     _sync_legendary_resistance,

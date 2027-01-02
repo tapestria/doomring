@@ -426,7 +426,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   cast, but one turned later is caught when the ally walks near it, and that damage ends the turning.
   Of several castings of one spell the highest slot counts, then the newest, and the save DC of
   another caster isn't weighed.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_lay_ground`,
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_lay_ground`,
   `packages/dnd5e-engine/src/dnd5e_engine/spellcasting.py::lasting_ground`)
 - **Sculpt Spells protects from a cast only (2026-12-24).** An Evoker who casts an
   Evocation spell from an item can't name the creatures to protect: the intent is
@@ -1128,7 +1128,7 @@ zone + apply logic:
   larger and can't tell sources apart: Polymorph's end empties the bucket
   only when its grant raised it; otherwise the creature keeps the older
   Temporary Hit Points, and their running out ends the spell.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_revert_transform_on_expiry`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_revert_transform_on_expiry`)
 - **No monster casts a construct or summon spell (2026-09-26, C21a; amended
   2026-09-26, C21b).** The monster AI skips a spell with no attack, save or
   damage activity of its own, so no monster casts Spiritual Weapon or Summon
@@ -1172,7 +1172,7 @@ zone + apply logic:
   form's second swing. A monster's own turn has the same shape: a Giant
   Constrictor Snake form whose Bite breaks the Polymorph's concentration still
   resolves its Constrict, at the form's DC, after the revert.
-  (`packages/dnd5e-engine/src/dnd5e_engine/combat/event_folding.py::_revert_transform_on_expiry`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/conjurations.py::_revert_transform_on_expiry`)
 - **A second caster's Polymorph ends the first caster's concentration
   (2026-09-26, C21a).** SRD 5.2 Combining Spell Effects: "The most recent
   effect applies if the castings are equally potent and their durations

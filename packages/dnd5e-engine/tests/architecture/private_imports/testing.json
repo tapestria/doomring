@@ -1,8 +1,8 @@
 {
+  "combat.conjurations._end_transform": 1,
   "combat.effect_projection._build_hydration_payload": 1,
   "combat.event_folding._drop_concentration": 1,
   "combat.event_folding._emit": 1,
-  "combat.event_folding._end_transform": 1,
   "combat.event_folding._leave_roster": 1,
   "combat.event_folding._record_effect_lifecycle_links": 1,
   "combat.event_folding._sync_legendary_resistance": 1,

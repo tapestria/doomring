@@ -1,4 +1,6 @@
 {
+  "combat.conjurations._end_polymorph_on_depletion": 1,
+  "combat.conjurations._end_wild_shape": 1,
   "combat.event_folding._ENDS_ON_DAMAGE_FLAG": 1,
   "combat.event_folding._HUNTERS_MARK": 1,
   "combat.event_folding._consume_armed_legendary_resistance": 1,
@@ -8,9 +10,7 @@
   "combat.event_folding._emit": 1,
   "combat.event_folding._emit_legendary_resistance_used": 1,
   "combat.event_folding._end_hold": 1,
-  "combat.event_folding._end_polymorph_on_depletion": 1,
   "combat.event_folding._end_turning_by": 1,
-  "combat.event_folding._end_wild_shape": 1,
   "combat.event_folding._expire_effect": 1,
   "combat.event_folding._is_own_unconscious_entry": 1,
   "combat.event_folding._leave_roster": 1,

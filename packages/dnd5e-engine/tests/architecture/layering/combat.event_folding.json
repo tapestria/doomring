@@ -1,4 +1,7 @@
 {
+  "circle: combat.conjurations._end_wild_shape": 1,
+  "circle: combat.conjurations._follow_areas": 1,
+  "circle: combat.conjurations._revert_transform_on_expiry": 1,
   "circle: combat.harm._emit_apply_damage": 1,
   "circle: combat.harm._emit_apply_healing": 1,
   "circle: combat.harm._emit_apply_temp_hp": 1,
