@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Typed fields for rules the text states and that had no field. A field is left out of the JSON
+  where it says nothing.
+  - Spells: `save_clause`, `lasting_ground`, `teleport` and `forced_movement`.
+  - Items: `save_clause`. Features: `teleport` and `critical_hit_on`.
+  - Activities: `role`, `effects_choice` and `dies_at_hp`. `replaces_attack` on their activation;
+    `only_types`, `only_willing`, `has_any` and `at_zero_hp` on whom they affect; `hp_from` and
+    `hp_to` on the effects they apply.
+  - Effects: `ends` and `ends_on_damage`.
+
+  The new types are `ActivityRole`, `CaughtWhen`, `EffectEnd`, `ForcedMovementDirection`,
+  `ForcedMovementRider`, `ForcedMovementTrigger`, `LastingGround`, `SaveClause`, `SaveOutcome` and
+  `Teleport`.
+
 ### Fixed
 
 - Casting Blur gives its effect: the spell's activity named none.
