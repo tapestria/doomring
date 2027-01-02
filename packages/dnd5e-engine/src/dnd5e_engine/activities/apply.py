@@ -25,7 +25,7 @@ multi-type application).
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Final, cast, get_args
 
 from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
@@ -54,7 +54,7 @@ _PHYSICAL_TYPES: Final[frozenset[str]] = frozenset({"bludgeoning", "piercing", "
 
 
 def _effective_resistances(
-    target: Combatant, sidecar: dict[str, list[str]], *, magical: bool
+    target: Combatant, sidecar: Mapping[str, Sequence[str]], *, magical: bool
 ) -> set[str]:
     """Static ``Combatant.damage_resistances`` + sidecar (effect-granted)
     resistances, minus the B/P/S entries a magical source overcomes.

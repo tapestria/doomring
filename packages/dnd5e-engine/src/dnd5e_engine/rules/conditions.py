@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from typing import Final
 
@@ -151,7 +151,7 @@ _ACTIVE_BY: Final = {
 }
 
 
-def is_condition_active(condition: Condition, active_conditions: list[str]) -> bool:
+def is_condition_active(condition: Condition, active_conditions: Sequence[str]) -> bool:
     """Check if a condition (or one that implies it) is active."""
     if not active_conditions:
         return False
@@ -319,8 +319,8 @@ def conditions_hindering_checks(
 
 
 def conditions_grant_advantage_on_attack(
-    attacker_conditions: list[str],
-    target_conditions: list[str],
+    attacker_conditions: Sequence[str],
+    target_conditions: Sequence[str],
     *,
     distance_ft: int | None = None,
     grappler_id: str | None = None,
@@ -479,14 +479,14 @@ def project_speed(base_speed: int, condition_names: list[str], exhaustion_level:
     return max(0, base_speed - EXHAUSTION_SPEED_PENALTY_PER_LEVEL * exhaustion_level)
 
 
-def conditions_block_actions(condition_names: list[str]) -> bool:
+def conditions_block_actions(condition_names: Sequence[str]) -> bool:
     """SRD 5.2 Incapacitated: "You can't take any action, Bonus Action, or
     Reaction." True when Incapacitated is active directly or via
     ``CONDITION_IMPLIES`` (Paralyzed, Petrified, Stunned, Unconscious)."""
     return is_condition_active(Condition.INCAPACITATED, condition_names)
 
 
-def conditions_auto_crit_within_5ft(target_condition_names: list[str]) -> bool:
+def conditions_auto_crit_within_5ft(target_condition_names: Sequence[str]) -> bool:
     """True when a hit on this target from within 5 ft is automatically a
     Critical Hit (SRD 5.2 Paralyzed / Unconscious)."""
     active = {c.lower() for c in target_condition_names}

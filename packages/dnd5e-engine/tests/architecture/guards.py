@@ -225,13 +225,29 @@ def private_imports(module: Module) -> Findings:
     return _counted(places)
 
 
-# -- One caller builds the context of a resolution, and nobody patches it after. --
+# -- One caller builds the context of a resolution, and nobody changes it after. --
 
 _BUILDER = "build_activity_context"
 _CONTEXT_CLASS = "ActivityResolutionContext"
 _CONTEXT_MODULE = "activities.context"
 _BUILDER_MODULE = "activities.build_context"
 _ONE_BUILDER_CALL_IN = "combat.context"
+_MUTATORS = frozenset(
+    [
+        "add",
+        "append",
+        "clear",
+        "discard",
+        "extend",
+        "insert",
+        "pop",
+        "popitem",
+        "remove",
+        "setdefault",
+        "sort",
+        "update",
+    ]
+)
 
 
 @cache
@@ -246,11 +262,39 @@ def _context_fields() -> frozenset[str]:
     raise LookupError(f"{_CONTEXT_CLASS} is no longer in {_CONTEXT_MODULE}")
 
 
+def _names_a_context(node: ast.AST) -> bool:
+    name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
+    return name.endswith(("ctx", "context"))
+
+
+def _of_a_context(node: ast.AST) -> bool:
+    """A field of a context, or an item at any depth within one."""
+    while isinstance(node, ast.Subscript):
+        node = node.value
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr in _context_fields()
+        and _names_a_context(node.value)
+    )
+
+
+def _writes_a_context(node: ast.AST) -> bool:
+    """Assigns or deletes a field or an item in one, or calls what changes a container."""
+    if isinstance(node, ast.Attribute | ast.Subscript):
+        return not isinstance(node.ctx, ast.Load) and _of_a_context(node)
+    if not isinstance(node, ast.Call):
+        return False
+    if called_name(node) in {"setattr", "__setattr__"}:
+        return bool(node.args) and _names_a_context(node.args[0])
+    func = node.func
+    return isinstance(func, ast.Attribute) and func.attr in _MUTATORS and _of_a_context(func.value)
+
+
 def _replaces_a_context(node: ast.Call, replacers: set[str]) -> bool:
     if called_name(node) not in replacers or not node.args:
         return False
     first = node.args[0]
-    if isinstance(first, ast.Name) and first.id.endswith(("ctx", "context")):
+    if _names_a_context(first):
         return True
     # ``**fields`` has no name to go by, so it counts as a context's.
     keywords = [keyword.arg for keyword in node.keywords]
@@ -288,6 +332,11 @@ def context_builds(module: Module) -> Findings:
             or (isinstance(node, ast.Attribute) and node.attr in classes)
         ]
     if module.name != _CONTEXT_MODULE:
+        places += [
+            (f"write({_CONTEXT_CLASS})", node.lineno)
+            for node in ast.walk(module.tree)
+            if _writes_a_context(node)
+        ]
         replacers = local_names(module, "replace")
         places += [
             (f"replace({_CONTEXT_CLASS})", node.lineno)

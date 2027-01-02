@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import fields
 from pathlib import Path
 from typing import get_args
 
 from dnd5e_engine import events
+from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.act import (
     PATH_DIFFERENCES,
@@ -68,3 +70,12 @@ def test_the_output_of_an_act_starts_empty_and_shares_nothing() -> None:
     first.spent.add("strike")
     first.carried.duplicates["a"] = 1
     assert second == ActOutput()
+
+
+def test_a_context_cannot_be_changed() -> None:
+    assert ActivityResolutionContext.__dataclass_params__.frozen  # type: ignore[attr-defined]
+    annotations = ActivityResolutionContext.__annotations__
+    mutable = [
+        name for name, said in annotations.items() if re.search(r"\b(dict|list|set)\b", said)
+    ]
+    assert mutable == []

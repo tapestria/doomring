@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
@@ -565,7 +566,7 @@ def _attack_roll_sources(
     weapon: Weapon | None,
     *,
     distance_ft: int | None,
-    target_conditions: list[str],
+    target_conditions: Sequence[str],
     attacker_has_advantage: bool,
     attacker_has_disadvantage: bool,
     heavy_disadvantage: bool,
@@ -809,7 +810,7 @@ def _dedupe_preserve_order(sources: list[AdvantageSource]) -> list[AdvantageSour
 
 
 def _is_elusive(
-    target: Combatant, ctx: ActivityResolutionContext, target_conditions: list[str]
+    target: Combatant, ctx: ActivityResolutionContext, target_conditions: Sequence[str]
 ) -> bool:
     return ctx.has_feature(target, _ELUSIVE) and not conditions_block_actions(target_conditions)
 

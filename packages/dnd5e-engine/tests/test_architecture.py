@@ -138,6 +138,13 @@ _BREACHES = [
         {"replace(ActivityResolutionContext)": 2},
     ),
     (
+        Guard.CONTEXT_BUILDS,
+        "rest",
+        "ctx.rng = rng\ndel actx.variables['a']\nctx.passive_save_adv[key].append('dex')\n"
+        "self.ctx.targets += [t]\nobject.__setattr__(context, 'rng', rng)",
+        {"write(ActivityResolutionContext)": 5},
+    ),
+    (
         Guard.SECOND_STORES,
         "rest",
         "live.legendary_resistance_applied_event_indices.add(1)\ncombatant.sundered_by",
@@ -171,6 +178,7 @@ def test_every_guard_sees_one() -> None:
         (Guard.LAYERING, "if TYPE_CHECKING:\n    from dnd5e_engine.combat import event_folding"),
         (Guard.PRIVATE_IMPORTS, "from .live_state import LiveCombat as _Live\nself._x = _Live"),
         (Guard.CONTEXT_BUILDS, "name.replace('-', ' ')\ndef f(c: ActivityResolutionContext): ..."),
+        (Guard.CONTEXT_BUILDS, "ctx.variables.get('a')\nout.spent.add('a')\nself.context = ctx"),
         (Guard.CONTENT_SLUGS, "raise ValueError('the source of fear is in sight')"),
         (Guard.LOADER_READS, "known = ('other', slug) in seen"),
     ],

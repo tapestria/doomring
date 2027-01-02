@@ -78,9 +78,9 @@ class ActivityResolutionContext:
 
     rng: random.Random
     caster: Combatant
-    targets: list[Combatant]
+    targets: Sequence[Combatant]
     event_emitter: Callable[[CombatEvent], None]
-    caster_abilities: dict[str, int]  # {"str":..,"dex":..,...} six scores
+    caster_abilities: Mapping[str, int]  # {"str":..,"dex":..,...} six scores
     caster_proficiency_bonus: int = 2
     # Caster's total character level, drives cantrip damage scaling (SRD §Cantrips:
     # 1 die ≤4, 2 dice 5–10, 3 dice 11–16, 4 dice 17+). Only consulted for cantrips
@@ -140,15 +140,15 @@ class ActivityResolutionContext:
     caster_checks: bool = False
     # Saves that go one way without a die, as the text of the spell or item says of such a
     # creature, and why (``spell_clauses.save_clause``).
-    settled_saves: dict[str, tuple[bool, str]] = field(default_factory=dict)
+    settled_saves: Mapping[str, tuple[bool, str]] = field(default_factory=dict)
     # The attack whose damage a stat block's hit deals instead, and whether only with
     # Advantage on the roll: "plus 2 (1d4) Slashing damage if the attack roll had Advantage".
     other_damage: tuple[AttackActivity, bool] | None = None
     # What gives a stat block's attack roll Advantage against a creature by its own text, by
     # the creature: "with Advantage if the target is Grappled by the bugbear".
-    favored_by_text: dict[str, str] = field(default_factory=dict)
+    favored_by_text: Mapping[str, str] = field(default_factory=dict)
     # What gives every attack roll against a creature Advantage, by the creature.
-    shown_up_by: dict[str, str] = field(default_factory=dict)
+    shown_up_by: Mapping[str, str] = field(default_factory=dict)
     # The targets that Blur makes hard to hit for the caster, and those that Protection from
     # Evil and Good keeps from it.
     blurred_ids: frozenset[str] = frozenset()
@@ -161,28 +161,30 @@ class ActivityResolutionContext:
     # value must be one of the part's listed types. Absent → the first listed
     # type is used (logged at INFO). Filled for a feature activity: the user's
     # Draconic Ancestry for Breath Weapon, else ``PlayerIntent.damage_type``.
-    damage_type_choices: dict[str, str] = field(default_factory=dict)
+    damage_type_choices: Mapping[str, str] = field(default_factory=dict)
     # The fewest Hit Points a heal activity restores, keyed by activity id:
     # SRD 5.2 Wholeness of Body, "(minimum of 1 Hit Point regained)". Absent,
     # a heal restores at least 0: a negative roll never takes Hit Points away.
-    healing_minimums: dict[str, int] = field(default_factory=dict)
+    healing_minimums: Mapping[str, int] = field(default_factory=dict)
     # Reuse the engine's EXISTING passive-damage sidecar shape
     # (entity_id -> {"resistances","immunities","vulnerabilities"}). Do NOT invent a separate
     # target_vulnerabilities carrier.
-    passive_damage_modifiers: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    passive_damage_modifiers: Mapping[str, Mapping[str, Sequence[str]]] = field(
+        default_factory=dict
+    )
     # Per-target saving-throw modifier sidecar, keyed entity_id -> {ability ->
     # resolved save bonus} — the resolved per-ability integer, NOT rebuilt from
     # ability score + proficiency. ``Combatant`` carries no per-ability save
     # table, so the save handler reads this sidecar; an absent target / ability
     # contributes +0. Supplied by the orchestrator from target stat blocks.
-    passive_save_modifiers: dict[str, dict[str, int]] = field(default_factory=dict)
+    passive_save_modifiers: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     # Per-target additive save bonus, keyed entity_id -> a signed dice-expression
     # STRING (e.g. ``"+1d4"`` for Bless, ``"-1d4"`` for Bane; stacked sources
     # pre-joined as ``"a + b"``), projected from the orchestrator's hydration
     # (``hydration_payload``); rolled through ``ctx.rng`` so the
     # bless/bane d4 lands in the same seed stream as the save d20. Absent target →
     # +0 (no bonus). Empty default keeps the golden corpus identical.
-    passive_save_bonus: dict[str, str] = field(default_factory=dict)
+    passive_save_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive to-hit bonus for ANY attack roll, keyed entity_id -> a
     # signed dice-expression STRING (an untagged ``attack.roll.bonus`` change;
     # stacked sources pre-joined). The attacker-side analogue of
@@ -193,7 +195,7 @@ class ActivityResolutionContext:
     # projection; rolled through ``ctx.rng`` so the d4 lands in the same seed
     # stream as the attack d20. Absent → +0. Empty default keeps the golden
     # corpus identical.
-    passive_attack_bonus: dict[str, str] = field(default_factory=dict)
+    passive_attack_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive damage bonus for ANY attack roll that hits, keyed
     # entity_id -> a signed numeric/dice STRING (an untagged ``damage.bonus``
     # change; stacked sources pre-joined). The damage analogue of
@@ -202,7 +204,7 @@ class ActivityResolutionContext:
     # ``passive_weapon_damage_bonus``. Sourced from the orchestrator's
     # ``passive_damage_modifiers[id]["passive_damage_bonus"]`` projection;
     # consumed in ``attack.py:_apply_on_hit_damage``. Absent attacker → +0.
-    passive_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive WEAPON-ONLY to-hit bonus, keyed entity_id -> a
     # signed dice-expression STRING. The to-hit analogue of
     # ``passive_weapon_damage_bonus``: a +N weapon / weapon-tagged
@@ -215,7 +217,7 @@ class ActivityResolutionContext:
     # consumed in ``attack.py`` gated on a weapon being present, symmetric
     # with ``passive_weapon_damage_bonus``. Absent attacker → +0. Empty
     # default keeps the golden corpus identical.
-    passive_weapon_attack_bonus: dict[str, str] = field(default_factory=dict)
+    passive_weapon_attack_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive MELEE-WEAPON damage bonus, keyed entity_id -> a signed
     # numeric/dice STRING (Rage's ``+2`` at L5; stacked sources pre-joined). The
     # melee-damage analogue of ``passive_attack_bonus``: Foundry's
@@ -224,11 +226,11 @@ class ActivityResolutionContext:
     # caster's active effects in the orchestrator's ``hydration_payload``
     # and consumed in ``attack.py:_apply_on_hit_damage`` gated to a melee weapon.
     # Absent attacker → +0. Empty default keeps the golden corpus identical.
-    passive_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_melee_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Rage's, which only an attack using Strength adds.
-    passive_strength_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_strength_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # The same for a melee weapon but no Unarmed Strike (Divine Favor's 1d4 Radiant).
-    passive_held_melee_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_held_melee_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive WEAPON damage bonus, keyed entity_id -> a signed
     # numeric/dice STRING (a +N weapon / weapon-tagged buff's ``damage.bonus``
     # change; stacked sources pre-joined). SRD §Making an Attack / §Magic
@@ -241,7 +243,7 @@ class ActivityResolutionContext:
     # consumed in ``attack.py:_apply_on_hit_damage`` gated on a weapon being
     # present. Absent attacker → +0. Empty default keeps the golden corpus
     # identical.
-    passive_weapon_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_weapon_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive RANGED-WEAPON damage bonus, keyed entity_id -> a
     # signed numeric/dice STRING. Foundry's ``system.bonuses.rwak.damage``
     # (ranged weapon attack damage) — the ranged analog of
@@ -250,43 +252,43 @@ class ActivityResolutionContext:
     # ``hydration_payload`` and consumed in
     # ``attack.py:_apply_on_hit_damage`` gated to a ranged weapon. Absent
     # attacker -> +0. Empty default keeps the golden corpus identical.
-    passive_ranged_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_ranged_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive MELEE-SPELL-ATTACK damage bonus, keyed entity_id ->
     # a signed numeric/dice STRING. Foundry's ``system.bonuses.msak.damage``
     # (melee spell attack damage — e.g. Shocking Grasp). Consumed in
     # ``attack.py`` gated on a no-weapon melee-classified attack activity.
     # Absent attacker -> +0.
-    passive_melee_spell_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_melee_spell_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-ATTACKER additive RANGED-SPELL-ATTACK damage bonus, keyed entity_id ->
     # a signed numeric/dice STRING. Foundry's ``system.bonuses.rsak.damage``
     # (ranged spell attack damage — e.g. Fire Bolt). Consumed in ``attack.py``
     # gated on a no-weapon ranged-classified attack activity. Absent
     # attacker -> +0.
-    passive_ranged_spell_damage_bonus: dict[str, str] = field(default_factory=dict)
+    passive_ranged_spell_damage_bonus: Mapping[str, str] = field(default_factory=dict)
     # Per-target save-advantage / -disadvantage ability-code lists (UPPER-case:
     # ``"STR"``, ``"DEX"``, ...), keyed entity_id -> list[ability] (Faerie Fire,
     # Restrained, etc.). An ability present in both cancels to normal (SRD
     # §Advantage and Disadvantage). Empty defaults keep the golden corpus identical.
-    passive_save_adv: dict[str, list[str]] = field(default_factory=dict)
-    passive_save_dis: dict[str, list[str]] = field(default_factory=dict)
+    passive_save_adv: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    passive_save_dis: Mapping[str, Sequence[str]] = field(default_factory=dict)
     # What put an ability on those two lists, by name ("Dodge", "Haste"), keyed
     # entity_id -> ability -> list (``SaveRolled.causes``).
-    save_mode_causes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    save_mode_causes: Mapping[str, Mapping[str, Sequence[str]]] = field(default_factory=dict)
     # The slugs of the features each creature has in force, by ``entity_id``, for the
     # ones a resolver reads by name (Evasion, Elusive). Characters only.
-    features: dict[str, frozenset[str]] = field(default_factory=dict)
+    features: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # Per-target auto-fail ability-code list (UPPER-case), keyed entity_id ->
     # list[ability]. SRD §Conditions: Paralyzed / Stunned / Petrified /
     # Unconscious creatures auto-fail STR + DEX saves; Restrained does not. When
     # the rolled ability is listed the save short-circuits to failure with NO d20
     # draw (matching ``conditions.py`` semantics), so the
     # deterministic rng stream is not perturbed. Empty default = no auto-fail.
-    passive_save_auto_fail: dict[str, list[str]] = field(default_factory=dict)
+    passive_save_auto_fail: Mapping[str, Sequence[str]] = field(default_factory=dict)
     # Per-target conditions a species trait gives Advantage on saves to avoid,
     # keyed entity_id -> list[condition] (SRD 5.2 Dwarven Resilience, Brave, Fey
     # Ancestry), and the conditions a failed save gives when no effect of the
     # activity says so: a stat-block action's (``MonsterAction.outcome``).
-    save_adv_against: dict[str, list[str]] = field(default_factory=dict)
+    save_adv_against: Mapping[str, Sequence[str]] = field(default_factory=dict)
     save_conditions: frozenset[str] = frozenset()
     # Whom a failed save deals no damage, by ``entity_id``: SRD 5.2 Sea Hag, Death
     # Glare, "If the target has 20 Hit Points or fewer, it drops to 0 Hit Points.
@@ -301,7 +303,7 @@ class ActivityResolutionContext:
     # +2/+5 onto a DEXTERITY save's total only — SRD: cover grants "a bonus
     # to AC and Dexterity saving throws"). Absent target -> "none" (+0).
     # Empty default keeps the golden corpus identical (no cover geometry).
-    target_cover: dict[str, CoverDegree] = field(default_factory=dict)
+    target_cover: Mapping[str, CoverDegree] = field(default_factory=dict)
     # C16b — SRD 5.2 "Unseen Attackers and Targets". Per-target visibility
     # projected by the orchestrator (``target_visibility_maps`` via
     # ``SpatialTopology.can_see`` + ``Combatant.senses``). ``target_unseen[id]``
@@ -309,14 +311,14 @@ class ActivityResolutionContext:
     # ``attacker_unseen_by[id]`` True ⇒ that target cannot see the attacker ⇒
     # ``"unseen"`` advantage. Both present cancel to normal (``resolve_mode``).
     # Empty defaults ⇒ normal (golden corpus unchanged).
-    target_unseen: dict[str, bool] = field(default_factory=dict)
-    attacker_unseen_by: dict[str, bool] = field(default_factory=dict)
+    target_unseen: Mapping[str, bool] = field(default_factory=dict)
+    attacker_unseen_by: Mapping[str, bool] = field(default_factory=dict)
     # Per-TARGET attacker→target distance in feet (``SpatialTopology.distance_ft``),
     # computed once per resolution by the orchestrator (``target_distance_map``).
     # Consumed by ``attack.py`` for the SRD 5.2 Prone target row (advantage
     # within 5 ft, disadvantage otherwise). Absent target -> unknown -> that row
     # stays inert.
-    target_distance_ft: dict[str, int] = field(default_factory=dict)
+    target_distance_ft: Mapping[str, int] = field(default_factory=dict)
     # SRD 5.2 §Range: "Your attack roll has Disadvantage when
     # your target is beyond normal range, and you can't attack a target
     # beyond long range." Per-TARGET flag — True iff the attacker→target
@@ -328,7 +330,7 @@ class ActivityResolutionContext:
     # flag set is always a LEGAL, merely disadvantaged, attack. Consumed in
     # ``attack.py``, which appends the ``"range:long"`` disadvantage source.
     # Empty default keeps the golden corpus identical (no range geometry).
-    target_beyond_normal_range: dict[str, bool] = field(default_factory=dict)
+    target_beyond_normal_range: Mapping[str, bool] = field(default_factory=dict)
     # SRD 5.2 "Ranged Attacks in Close Combat": "you have
     # Disadvantage on the roll if you are within 5 feet of an enemy who can
     # see you and doesn't have the Incapacitated condition." Per-ATTACKER
@@ -353,7 +355,7 @@ class ActivityResolutionContext:
     # the DEX-save advantage half has no such conjunct and is folded
     # separately via ``passive_save_adv`` in the hydration payload. Empty
     # default keeps the golden corpus identical (no dodge geometry).
-    target_dodging: dict[str, bool] = field(default_factory=dict)
+    target_dodging: Mapping[str, bool] = field(default_factory=dict)
     # C16b — SRD 5.2 Invisible "can somehow see you" carve-out:
     # per-TARGET, does that target's own Blindsight/Truesight reach the
     # ATTACKER (and line of sight hold) — i.e. does the target pierce the
@@ -363,14 +365,14 @@ class ActivityResolutionContext:
     # ``conditions_grant_advantage_on_attack(..., attacker_invisibility_pierced=...)``
     # to drop the attacker's Invisible advantage against that one target.
     # Empty default keeps the golden corpus identical (no vision model wired).
-    attacker_invisibility_pierced_by: dict[str, bool] = field(default_factory=dict)
+    attacker_invisibility_pierced_by: Mapping[str, bool] = field(default_factory=dict)
     # C16b — the reverse direction: per-TARGET, does the ATTACKER's own
     # Blindsight/Truesight reach that (Invisible) target — i.e. does the
     # attacker pierce the target's Invisible condition? Consumed in
     # ``attack.py`` as ``target_invisibility_pierced=...`` to drop the
     # attacker's Invisible-target disadvantage against that one target. Empty
     # default keeps the golden corpus identical.
-    target_invisibility_pierced: dict[str, bool] = field(default_factory=dict)
+    target_invisibility_pierced: Mapping[str, bool] = field(default_factory=dict)
     # C16b — SRD 5.2 Frightened line-of-sight gate: is the
     # ATTACKER's own fear source in sight (or unknown/dead/untracked, in
     # which case the penalty stays — SRD-conservative)? A single flag, not a
@@ -392,7 +394,7 @@ class ActivityResolutionContext:
     # attacker reads its own entry in ``attack.py``, the saving creature in
     # ``save_primitive.py``, the checking actor in ``check.py``. Absent -> 0.
     # A flat modifier never adds a draw, so seeded streams are unmoved.
-    d20_test_penalty: dict[str, int] = field(default_factory=dict)
+    d20_test_penalty: Mapping[str, int] = field(default_factory=dict)
     # Per-actor ability/skill-check modifier sidecar, shaped
     # ``{entity_id: {"skills": {slug: mod}, "ability_mods": {ability: mod},
     # "disadvantage": bool}}``. The RESOLVED per-skill / per-ability integer
@@ -406,18 +408,18 @@ class ActivityResolutionContext:
     # ``"condition:attacker"`` source (a flagged actor draws two d20s and keeps
     # the lower).
     # Heterogeneous by construction, hence the ``Any`` value type.
-    check_modifiers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    check_modifiers: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     # Effect definitions riding the activity's applied-effect refs, to be
     # translated into runtime ``ActiveEffect``s (one per target) via
     # ``activities/effects.passive_effect_to_active_effect``. Supplied by the
     # orchestrator (resolving ``activity.effects[].id`` → the spell's typed
     # ``passive_effects``).
-    source_passive_effects: list[PassiveEffect] = field(default_factory=list)
+    source_passive_effects: Sequence[PassiveEffect] = field(default_factory=list)
     # Spell lookup table for `cast` delegation, keyed by Foundry spell uuid →
     # the typed Spell. A `cast` activity resolves `spell.uuid` here, then
     # re-enters resolve_activity for each of the referenced spell's activities.
     # Supplied by the orchestrator from the caster's known spells.
-    spell_book: dict[str, Spell] = field(default_factory=dict)
+    spell_book: Mapping[str, Spell] = field(default_factory=dict)
     # Recursion guard for `cast`: the chain of spell uuids already being cast
     # this resolution. A uuid already present means a spell-within-itself cycle —
     # the cast handler logs and no-ops rather than recursing infinitely.
@@ -431,12 +433,12 @@ class ActivityResolutionContext:
     # ``activities/scale.build_scale_values`` and passed in as plain data — the
     # ``@scale.*`` formula branch never touches a loader (purity). Empty default
     # keeps the golden corpus identical.
-    scale_values: dict[str, int | str] = field(default_factory=dict)
+    scale_values: Mapping[str, int | str] = field(default_factory=dict)
     # Pre-resolved class levels keyed by class slug (``{"fighter": 5}``) for the
     # ``@classes.<class>.levels`` token (Second Wind's HP heal scales by Fighter
     # level). Resolved at the same seam from the caster's class/level. Empty
     # default keeps the golden corpus identical.
-    class_levels: dict[str, int] = field(default_factory=dict)
+    class_levels: Mapping[str, int] = field(default_factory=dict)
     # The CASTER's own active effects, consulted by ``attack.py`` for the
     # attacker-side ``flags.advantage.attack`` / ``flags.disadvantage.attack``
     # override changes (SRD §Advantage and Disadvantage). Mirrors the
@@ -453,8 +455,8 @@ class ActivityResolutionContext:
     # Paralyzed/Stunned/Unconscious/Blinded on the target). Filled by
     # ``build_activity_context`` from ``Combatant.conditions``; empty defaults
     # leave every attack at ``normal``, byte-identical to the pre-F2b stream.
-    attacker_conditions: list[str] = field(default_factory=list)
-    target_conditions: dict[str, list[str]] = field(default_factory=dict)
+    attacker_conditions: Sequence[str] = field(default_factory=list)
+    target_conditions: Mapping[str, Sequence[str]] = field(default_factory=dict)
     # A damage type chosen for the weapon's own damage, in place of its normal
     # one (SRD 5.2 Sacred Weapon's Radiant).
     weapon_damage_type: str | None = None
@@ -467,7 +469,7 @@ class ActivityResolutionContext:
     # party allies) and passed in as plain data — the pure resolver never
     # touches the spatial seam. Absent target ⇒ no adjacent ally. Empty default
     # keeps the golden corpus identical.
-    sneak_attack_ally_adjacent: dict[str, bool] = field(default_factory=dict)
+    sneak_attack_ally_adjacent: Mapping[str, bool] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Pack Tactics":
     # "Advantage on an attack roll against a creature if at least one of the
     # [monster]'s allies is within 5 feet of the creature and the ally
@@ -476,13 +478,13 @@ class ActivityResolutionContext:
     # consumer mirroring ``sneak_attack_ally_adjacent``'s geometry) so this
     # pure resolver never touches ``spatial.py`` itself. Absent target ⇒ no
     # qualifying ally. Empty default keeps every non-bearer byte-identical.
-    pack_tactics_ally_adjacent: dict[str, bool] = field(default_factory=dict)
+    pack_tactics_ally_adjacent: Mapping[str, bool] = field(default_factory=dict)
     # SRD 5.2 Grappler: "You have Advantage on attack rolls against a creature
     # Grappled by you." Per-TARGET flag, PRE-RESOLVED by the orchestrator
     # (``combat.targeting.grappled_by_map``): is that target Grappled by the attacker?
     # ``attack.py`` applies it only to an attacker with the feat. Empty default
     # keeps the golden corpus identical.
-    target_grappled_by_attacker: dict[str, bool] = field(default_factory=dict)
+    target_grappled_by_attacker: Mapping[str, bool] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Sunlight
     # Sensitivity" (bundled corpus text): "While in sunlight, the monster
     # has Disadvantage on ability checks and attack rolls." Read for the
@@ -494,7 +496,7 @@ class ActivityResolutionContext:
     attacker_in_sunlight: bool = False
     # Test-determinism seams (our own code): variables["force_d20"],
     # variables["force_save_d20"], variables["in_crit"].
-    variables: dict[str, int] = field(default_factory=dict)
+    variables: Mapping[str, int] = field(default_factory=dict)
     # SRD 5.2 §Two-Weapon Fighting / Light property — "you don't add your
     # ability modifier to the extra attack's damage unless that modifier is
     # negative." Set True by the orchestrator only for an off-hand swing;
@@ -612,10 +614,10 @@ class ActivityResolutionContext:
     # category damage bonuses above. ``attack.py`` adds only the one of the
     # attack it rolls (``_attack_category``), so an effect that fills all four
     # (Bless, Bane) still counts once. Absent attacker -> +0.
-    passive_melee_attack_bonus: dict[str, str] = field(default_factory=dict)
-    passive_ranged_attack_bonus: dict[str, str] = field(default_factory=dict)
-    passive_melee_spell_attack_bonus: dict[str, str] = field(default_factory=dict)
-    passive_ranged_spell_attack_bonus: dict[str, str] = field(default_factory=dict)
+    passive_melee_attack_bonus: Mapping[str, str] = field(default_factory=dict)
+    passive_ranged_attack_bonus: Mapping[str, str] = field(default_factory=dict)
+    passive_melee_spell_attack_bonus: Mapping[str, str] = field(default_factory=dict)
+    passive_ranged_spell_attack_bonus: Mapping[str, str] = field(default_factory=dict)
     # The spell, item or feature ``source_passive_effects`` belong to, stamped
     # on each ``ActiveEffect`` built from them. ``resolve_cast`` replaces it
     # with the delegated spell, together with the definitions.
@@ -632,7 +634,7 @@ class ActivityResolutionContext:
     # roll, by target ``entity_id``: SRD 5.2 Hunter's Mark, "you deal an extra
     # 1d6 Force damage to the target whenever you hit it with an attack roll",
     # and Hex. Projected by ``combat/effect_projection.py::extra_damage_on_marked``.
-    on_hit_extra_damage: dict[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
+    on_hit_extra_damage: Mapping[str, tuple[DamagePartBlock, ...]] = field(default_factory=dict)
     # The creatures under the caster's own Hunter's Mark.
     hunted_ids: frozenset[str] = frozenset()
     # SRD 5.2 Potent Cantrip: "When you cast a cantrip at a creature and you miss
