@@ -255,6 +255,14 @@
     "attack_rolled"
    ]
   },
+  "Body": {
+   "mortality": [
+    "character",
+    "like_a_character",
+    "monster",
+    "summon"
+   ]
+  },
   "BonusAttack": {
    "kind": [
     "flurry",
@@ -596,6 +604,56 @@
     "damage_applied"
    ]
   },
+  "DamageDefenses": {
+   "immunities": [
+    "acid",
+    "all",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
+   ],
+   "resistances": [
+    "acid",
+    "all",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
+   ],
+   "vulnerabilities": [
+    "acid",
+    "all",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder"
+   ]
+  },
   "DamageReduced": {
    "type": [
     "damage_reduced"
@@ -651,6 +709,14 @@
   "DeathSaveStarted": {
    "type": [
     "death_save_started"
+   ]
+  },
+  "Defended": {
+   "adjustments": [
+    "evasion",
+    "immunity",
+    "resistance",
+    "vulnerability"
    ]
   },
   "DerivedSheet": {
@@ -826,6 +892,23 @@
     "emanation",
     "line",
     "sphere"
+   ]
+  },
+  "Harm": {
+   "fate": [
+    "dies",
+    "dies_of_death_saves",
+    "dies_outright",
+    "fails_death_saves",
+    "falls_unconscious",
+    "knocked_out",
+    "leaves"
+   ],
+   "held_by": [
+    "death_ward",
+    "relentless_endurance",
+    "relentless_rage",
+    "undead_fortitude"
    ]
   },
   "HealingApplied": {
@@ -1549,6 +1632,12 @@
    "type": "optional",
    "weapon_id": "optional or None"
   },
+  "Body": {
+   "hostile": "optional",
+   "hp_max": "required",
+   "mortality": "required",
+   "unconscious_immune": "optional"
+  },
   "BonusAttack": {
    "count": "optional",
    "kind": "required",
@@ -1916,6 +2005,11 @@
    "target_id": "required",
    "type": "optional"
   },
+  "DamageDefenses": {
+   "immunities": "optional",
+   "resistances": "optional",
+   "vulnerabilities": "optional"
+  },
   "DamageReduced": {
    "amount": "required",
    "damage_before": "required",
@@ -1979,6 +2073,10 @@
    "failures": "optional",
    "stable": "optional",
    "successes": "optional"
+  },
+  "Defended": {
+   "adjustments": "required",
+   "amount": "required"
   },
   "Defenses": {
    "ac": "required",
@@ -2135,6 +2233,21 @@
    "slot_level": "required",
    "spell_id": "required"
   },
+  "Harm": {
+   "absorbed": "optional",
+   "after": "required",
+   "before": "required",
+   "concentration_dc": "optional or None",
+   "fate": "optional or None",
+   "held_by": "optional or None",
+   "rage_used": "optional"
+  },
+  "Healing": {
+   "after": "required",
+   "before": "required",
+   "regained": "optional",
+   "woke": "optional"
+  },
   "HealingApplied": {
    "amount": "required",
    "regained": "optional or None",
@@ -2147,10 +2260,22 @@
    "target_id": "required",
    "type": "optional"
   },
+  "Hit": {
+   "amount": "required",
+   "by_a_character": "optional",
+   "critical": "optional",
+   "knock_out": "optional"
+  },
   "HitDicePool": {
    "dice_remaining": "required",
    "dice_total": "required",
    "hit_die_size": "required"
+  },
+  "Holds": {
+   "death_ward": "optional",
+   "relentless_endurance": "optional",
+   "relentless_rage": "optional or None",
+   "undead_fortitude_held": "optional"
   },
   "IntentSubmitted": {
    "actor_id": "required",
@@ -2426,6 +2551,11 @@
    "threshold": "required",
    "type": "optional"
   },
+  "RelentlessRage": {
+   "barbarian_level": "required",
+   "save": "required",
+   "uses_spent": "required"
+  },
   "RestOutcome": {
    "dice_remaining": "required",
    "dice_spent": "required",
@@ -2594,6 +2724,13 @@
    "class_levels": "optional",
    "proficiency_bonus": "optional or None",
    "scale_values": "optional"
+  },
+  "Vitals": {
+   "dead": "optional",
+   "death_saves": "optional",
+   "hp": "required",
+   "knocked_out": "optional",
+   "temp_hp": "optional"
   },
   "WallSegment": {
    "x1": "required",
@@ -2864,6 +3001,15 @@
    "forced",
    "victory"
   ],
+  "Fate": {
+   "DIES": "dies",
+   "DIES_OF_DEATH_SAVES": "dies_of_death_saves",
+   "DIES_OUTRIGHT": "dies_outright",
+   "FAILS_DEATH_SAVES": "fails_death_saves",
+   "FALLS_UNCONSCIOUS": "falls_unconscious",
+   "KNOCKED_OUT": "knocked_out",
+   "LEAVES": "leaves"
+  },
   "FightingStyle": [
    "archery",
    "defense",
@@ -2884,6 +3030,12 @@
    "line",
    "sphere"
   ],
+  "HeldBy": {
+   "DEATH_WARD": "death_ward",
+   "RELENTLESS_ENDURANCE": "relentless_endurance",
+   "RELENTLESS_RAGE": "relentless_rage",
+   "UNDEAD_FORTITUDE": "undead_fortitude"
+  },
   "HpMode": [
    "fixed",
    "rolled"
@@ -2925,6 +3077,12 @@
    "druid",
    "wizard"
   ],
+  "Mortality": {
+   "CHARACTER": "character",
+   "LIKE_A_CHARACTER": "like_a_character",
+   "MONSTER": "monster",
+   "SUMMON": "summon"
+  },
   "Obscurement": [
    "heavy",
    "light"
@@ -2999,6 +3157,10 @@
    "turn_end",
    "turn_start"
   ],
+  "WakeCause": {
+   "HEALING": "healing",
+   "NATURAL_20": "natural_20"
+  },
   "WornArmor": [
    "heavy",
    "light",
@@ -3315,6 +3477,28 @@
    "SaveRequest",
    "roll_check",
    "roll_save"
+  ],
+  "dnd5e_engine.creature.damage": [
+   "Body",
+   "DamageDefenses",
+   "Defended",
+   "Fate",
+   "Harm",
+   "Healing",
+   "HeldBy",
+   "Hit",
+   "Holds",
+   "Mortality",
+   "RelentlessRage",
+   "Vitals",
+   "WakeCause",
+   "after_defenses",
+   "gain_temp_hp",
+   "heal",
+   "kill_outright",
+   "regain_on_natural_20",
+   "take_damage",
+   "wakes"
   ],
   "dnd5e_engine.creature.numbers": [
    "CreatureNumbers"
