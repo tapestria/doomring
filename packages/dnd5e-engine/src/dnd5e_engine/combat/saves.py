@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from dnd5e_engine.activities.actor_stats import check_modifier
 from dnd5e_engine.activities.d20 import HALFLING_LUCK, AdvantageSources, D20Result, roll_d20_test
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.combat.effect_projection import _save_entry
 from dnd5e_engine.combat.event_folding import _emit
 from dnd5e_engine.combat.live_state import _LiveCombat
 from dnd5e_engine.combat.roster import _features_in_force, _find_combatant
+from dnd5e_engine.combat.targeting import _condition_check_sources
 from dnd5e_engine.events import (
     Ability,
     AdvantageSource,
+    CheckRolled,
     LegendaryResistanceUsed,
     SaveCause,
     SaveRolled,
+    Stabilized,
 )
 from dnd5e_engine.rules.conditions import d20_test_penalty
 from dnd5e_engine.types.combat import Combatant
@@ -174,3 +178,42 @@ def _roll_plain_save(
     if lr_remaining is not None:
         _emit_legendary_resistance_used(live, target.entity_id, lr_remaining)
     return save
+
+
+def _roll_skill_check(
+    live: _LiveCombat, current: Combatant, ability: str, skill: str, modifier: int, *, dc: int
+) -> bool:
+    """One ability check of an action, reported; whether it succeeded."""
+    # SRD 5.2 Exhaustion — "the roll is reduced by 2 times your Exhaustion
+    # level" on EVERY D20 Test, ability checks included. The grapple SAVE
+    # already threads this (mirroring ``_run_end_of_turn_saves``); the
+    # escape check must too.
+    modifier += d20_test_penalty(current.conditions)
+    lucky = HALFLING_LUCK in _features_in_force(live, current)
+    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current), lucky=lucky)
+    succeeded = roll.total >= dc
+    _emit(
+        live,
+        CheckRolled(
+            actor_id=current.entity_id,
+            ability=ability,
+            skill=skill,
+            dc=dc,
+            roll_total=roll.total,
+            succeeded=succeeded,
+            advantage=roll.mode,
+            natural=roll.kept,
+            modifier=roll.modifier,
+            sources=list(roll.sources),
+            causes=list(roll.causes),
+            dice=list(roll.dice),
+        ),
+    )
+    return succeeded
+
+
+def _try_to_stabilize(live: _LiveCombat, current: Combatant, fallen_id: str) -> None:
+    """The check of ``_help_stabilizes``."""
+    medicine = check_modifier(current, "wis", "medicine").total
+    if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
+        _emit(live, Stabilized(target_id=fallen_id))

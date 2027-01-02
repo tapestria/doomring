@@ -393,7 +393,12 @@ from dnd5e_engine.combat.roster import (
     _ways_out,
     can_use_mastery,
 )
-from dnd5e_engine.combat.saves import _roll_plain_save, _sync_legendary_resistance
+from dnd5e_engine.combat.saves import (
+    _roll_plain_save,
+    _roll_skill_check,
+    _sync_legendary_resistance,
+    _try_to_stabilize,
+)
 from dnd5e_engine.combat.targeting import (
     _affordable_prefix,
     _allied_ids,
@@ -403,7 +408,6 @@ from dnd5e_engine.combat.targeting import (
     _cleave_available,
     _cleave_candidate,
     _combatant_can_see,
-    _condition_check_sources,
     _condition_source_entity,
     _hostile_adjacent_to_attacker,
     _id_reaches,
@@ -445,7 +449,6 @@ from dnd5e_engine.events import (
     AttackRolled,
     CastFailed,
     CastFailedReason,
-    CheckRolled,
     CombatantJoined,
     CombatantMoved,
     CombatEnded,
@@ -491,7 +494,6 @@ from dnd5e_engine.rules.conditions import (
     Condition,
     active_condition_names,
     conditions_block_actions,
-    d20_test_penalty,
     is_condition_active,
 )
 from dnd5e_engine.rules.dice import ability_modifier, proficiency_bonus
@@ -2706,45 +2708,6 @@ def _break_free(live: _LiveCombat, actor: Combatant, hold: _Hold) -> None:
 def _put_out_the_flames(live: _LiveCombat, burning_id: str) -> None:
     for flames in _flames_on(live, burning_id):
         _expire_effect(live, flames, "freed")
-
-
-def _roll_skill_check(
-    live: _LiveCombat, current: Combatant, ability: str, skill: str, modifier: int, *, dc: int
-) -> bool:
-    """One ability check of an action, reported; whether it succeeded."""
-    # SRD 5.2 Exhaustion — "the roll is reduced by 2 times your Exhaustion
-    # level" on EVERY D20 Test, ability checks included. The grapple SAVE
-    # already threads this (mirroring ``_run_end_of_turn_saves``); the
-    # escape check must too.
-    modifier += d20_test_penalty(current.conditions)
-    lucky = HALFLING_LUCK in _features_in_force(live, current)
-    roll = roll_d20_test(live.rng, modifier, _condition_check_sources(live, current), lucky=lucky)
-    succeeded = roll.total >= dc
-    _emit(
-        live,
-        CheckRolled(
-            actor_id=current.entity_id,
-            ability=ability,
-            skill=skill,
-            dc=dc,
-            roll_total=roll.total,
-            succeeded=succeeded,
-            advantage=roll.mode,
-            natural=roll.kept,
-            modifier=roll.modifier,
-            sources=list(roll.sources),
-            causes=list(roll.causes),
-            dice=list(roll.dice),
-        ),
-    )
-    return succeeded
-
-
-def _try_to_stabilize(live: _LiveCombat, current: Combatant, fallen_id: str) -> None:
-    """The check of ``_help_stabilizes``."""
-    medicine = check_modifier(current, "wis", "medicine").total
-    if _roll_skill_check(live, current, "wis", "medicine", medicine, dc=10):
-        _emit(live, Stabilized(target_id=fallen_id))
 
 
 def _dispatch_simple_turn_ending_intent(
