@@ -31,7 +31,7 @@ from __future__ import annotations
 import ast
 import math
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
@@ -759,6 +759,13 @@ def spell_component_metadata(
     )
 
 
+def can_cast_prepared(spell: Spell, prepared: Collection[str]) -> bool:
+    """Whether a caster with the spells ``prepared`` (slugs) can cast ``spell`` with its own
+    spellcasting. SRD 5.2: a spell of level 1+ must be prepared; a cantrip needs no
+    preparing. A cast from an item, at will or without a slot is not asked about."""
+    return spell.level == 0 or spell.slug in prepared
+
+
 @dataclass(frozen=True)
 class RitualCast:
     """Out-of-combat resolution of a Ritual-tagged spell. SRD 5.2
@@ -823,6 +830,7 @@ __all__ = [
     "RitualCast",
     "SpellcastingProgression",
     "attack_count",
+    "can_cast_prepared",
     "cast_activities",
     "cast_options",
     "count_scales_with_cast_level",

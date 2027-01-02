@@ -687,6 +687,7 @@ def _purge_entity_state(live: _LiveCombat, entity_id: str) -> None:
         live.spell_slots_by_entity,
         live.pact_slots_by_entity,
         live.spells_known_by_entity,
+        live.spells_prepared_by_entity,
         live.custom_counters_by_entity,
         live.concentration_chain,
         live.concentration_rounds_remaining,

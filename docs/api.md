@@ -111,6 +111,7 @@ drive the engine from a different corpus.
         - derive_sheet
         - derive_multiclass_slots
         - derive_multiclass_pact_slots
+        - prepared_spell_limit
 
 ::: dnd5e_engine.rules.character
     options:
@@ -192,6 +193,7 @@ scaling, and out-of-combat Ritual resolution. Zero I/O, zero host imports.
         - damage_choices
         - resistance_choices
         - later_activities
+        - can_cast_prepared
         - resolve_ritual_cast
         - RitualCast
         - SPELL_SLOT_TABLE

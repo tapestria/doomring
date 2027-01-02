@@ -212,6 +212,8 @@ class CombatInstance(BaseModel):
     # ``{slot_level: count_remaining}``, spent by the orchestrator.
     pact_slots: dict[int, int] = Field(default_factory=dict)
     spells_known: tuple[str, ...] = ()
+    # ``PartyMemberSpec.spells_prepared``; ``None`` for a host that keeps one list.
+    spells_prepared: tuple[str, ...] | None = None
 
 
 def _normalize_abilities(raw: dict[str, int]) -> AbilityScores:
@@ -302,6 +304,20 @@ def derive_multiclass_pact_slots(
         loader = get_lib_loader()
     pact_levels = [lvl for prog, lvl in _progressions(classes, loader).values() if prog == "pact"]
     return derive_pact_slots(sum(pact_levels)) if pact_levels else {}
+
+
+def prepared_spell_limit(class_slug: str, level: int, *, loader: AssetLoader) -> int:
+    """How many spells of level 1+ the class table lets ``class_slug`` prepare at ``level``
+    (its Prepared Spells column); 0 for a class without one and for an unknown class.
+
+    SRD 5.2 Multiclassing: "You determine what spells you can prepare for each class
+    individually", so a multiclass caster's limit is the sum over its classes, each at its
+    own level. Spells that a feature says are always prepared don't count toward it.
+    """
+    scales = build_scale_values(
+        class_slug=class_slug, subclass_slug=None, species_slug=None, level=level, loader=loader
+    )
+    return int(scales.get(f"{class_slug}.max-prepared", 0))
 
 
 _log = logging.getLogger(__name__)
@@ -1088,4 +1104,5 @@ __all__ = [
     "derive_sheet",
     "derive_spell_slots",
     "make_build_spec",
+    "prepared_spell_limit",
 ]

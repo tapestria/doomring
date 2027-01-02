@@ -42,6 +42,7 @@ def test_reach_ft_threads_into_combatant_melee_reach_ft():
         spell_slots_by_entity={},
         pact_slots_by_entity={},
         spells_known_by_entity={},
+        spells_prepared_by_entity={},
         custom_counters_by_entity={},
     )
     assert combatants[0].melee_reach_ft == 10
@@ -57,6 +58,7 @@ def test_reach_ft_default_still_yields_five_on_combatant():
         spell_slots_by_entity={},
         pact_slots_by_entity={},
         spells_known_by_entity={},
+        spells_prepared_by_entity={},
         custom_counters_by_entity={},
     )
     assert combatants[0].melee_reach_ft == 5

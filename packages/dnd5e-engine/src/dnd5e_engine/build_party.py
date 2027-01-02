@@ -55,6 +55,10 @@ def build_party_member(
             *instance.spells_known,
             *(slug for slug in sheet.spell_abilities if slug not in instance.spells_known),
         ],
+        # SRD 5.2 Magic Initiate: "You always have that spell prepared."
+        spells_prepared=None
+        if instance.spells_prepared is None
+        else list(dict.fromkeys([*instance.spells_prepared, *sheet.spell_abilities])),
         spell_abilities=dict(sheet.spell_abilities),
         slotless_casts=sheet.slotless_casts,
         concentration_effect_id=instance.concentration_effect_id,

@@ -38,6 +38,7 @@ from dnd5e_engine.build_spec import (
     derive_sheet,
     derive_spell_slots,
     make_build_spec,
+    prepared_spell_limit,
 )
 from dnd5e_engine.check import CheckKind, CheckResult, CheckSpec, resolve_check
 from dnd5e_engine.events import AdvantageSource, CombatEvent, IntentType
@@ -101,6 +102,7 @@ from dnd5e_engine.specs import (
 from dnd5e_engine.spellcasting import (
     CastOption,
     RitualCast,
+    can_cast_prepared,
     cast_options,
     derive_pact_slots,
     later_activities,
@@ -159,6 +161,7 @@ __all__ = [
     "advance_monster_turn",
     "brutal_strike_choice",
     "build_party_member",
+    "can_cast_prepared",
     "can_use_mastery",
     "cast_options",
     "cell_id",
@@ -179,6 +182,7 @@ __all__ = [
     "narration_events",
     "open_bonus_attacks",
     "parse_cell",
+    "prepared_spell_limit",
     "preview_area",
     "recover_feature_uses",
     "recover_item_uses",
