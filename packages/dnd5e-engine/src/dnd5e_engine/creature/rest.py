@@ -19,6 +19,10 @@ Named differences from the SRD:
 * A Long Rest also gives back what returns at dawn or dusk. SRD: "Magic items often
   have charges or properties that recharge at the next dawn or some other specified
   time."
+* A reduced Hit Point maximum or ability score stays reduced: nothing in the engine
+  reduces either, so the caller restores both before the rest. SRD: "If your Hit Point
+  maximum was reduced, it returns to normal" and "If any of your ability scores were
+  reduced, they return to normal."
 """
 
 from __future__ import annotations
@@ -26,22 +30,13 @@ from __future__ import annotations
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Final, Literal
 
 from dnd5e_engine.creature.resources import Recovery, SlotPools, recover
 from dnd5e_engine.rest import RecoveryPeriod
 
-
-class RestKind(StrEnum):
-    SHORT = "short"
-    LONG = "long"
-
-
-_PERIODS: Final[Mapping[RestKind, tuple[RecoveryPeriod, ...]]] = {
-    RestKind.SHORT: ("sr",),
-    RestKind.LONG: ("lr", "sr", "day", "dawn", "dusk"),
-}
+_SHORT_REST_PERIODS: Final[tuple[RecoveryPeriod, ...]] = ("sr",)
+_LONG_REST_PERIODS: Final[tuple[RecoveryPeriod, ...]] = ("lr", "sr", "day", "dawn", "dusk")
 
 UntilFull = Literal["until_full"]
 
@@ -53,6 +48,7 @@ class Resting:
 
     hp: int
     hp_max: int
+    """The maximum with no reduction: a Long Rest ends at this number."""
     constitution_modifier: int
     exhaustion: int
     hit_dice: Mapping[int, int]
@@ -111,7 +107,7 @@ def short_rest(
         exhaustion=who.exhaustion,
         hit_dice=dice,
         slots=SlotPools(who.slots.spellcasting, dict(who.slots_max.pact)),
-        uses_spent=_recovered(who.uses_spent, RestKind.SHORT, recovery, rng),
+        uses_spent=_recovered(who.uses_spent, _SHORT_REST_PERIODS, recovery, rng),
         rolls=tuple(rolls),
     )
 
@@ -123,26 +119,25 @@ def long_rest(who: Resting, *, recovery: Mapping[str, Recovery], rng: random.Ran
         exhaustion=max(0, who.exhaustion - 1),
         hit_dice=dict(who.hit_dice_max),
         slots=SlotPools(dict(who.slots_max.spellcasting), dict(who.slots_max.pact)),
-        uses_spent=_recovered(who.uses_spent, RestKind.LONG, recovery, rng),
+        uses_spent=_recovered(who.uses_spent, _LONG_REST_PERIODS, recovery, rng),
         rolls=(),
     )
 
 
 def _recovered(
     uses_spent: Mapping[str, int],
-    kind: RestKind,
+    periods: tuple[RecoveryPeriod, ...],
     recovery: Mapping[str, Recovery],
     rng: random.Random,
 ) -> dict[str, int]:
     after = dict(uses_spent)
-    for period in _PERIODS[kind]:
+    for period in periods:
         after.update(recover(after, period, recovery=recovery, rng=rng))
     return after
 
 
 __all__ = [
     "HitDieRoll",
-    "RestKind",
     "Rested",
     "Resting",
     "UntilFull",

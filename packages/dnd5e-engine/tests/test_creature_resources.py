@@ -6,6 +6,7 @@ feature of the dataset.
 
 from __future__ import annotations
 
+import itertools
 import random
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -38,10 +39,13 @@ from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.orchestrator import (
     _activity_item_use_cost,
     _carried_charge_cap,
+    _cast_payable,
     _eval_consumption_max,
     _item_charge_activity,
     _item_charge_cap,
     _item_charge_cost,
+    _own_uses,
+    _pay_for_cast,
     _take_spell_slot,
 )
 from dnd5e_engine.rest import (
@@ -135,6 +139,67 @@ def test_nothing_pays_below_the_spells_level_or_from_empty_pools() -> None:
     assert _pay(1, uses_spent={}, pools=SlotPools({}, {})) is None
 
 
+@pytest.mark.parametrize("spell_level", [1, 2, 3])
+@pytest.mark.parametrize("slot_level", [0, 1, 2, 3, 4])
+def test_a_cast_is_paid_for_as_the_fight_pays(
+    spell_level: int, slot_level: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What only a fight knows: a mark that moves, and the slot already spent this turn.
+    monkeypatch.setattr("dnd5e_engine.orchestrator._marks_to_move", lambda *_: frozenset())
+    monkeypatch.setattr("dnd5e_engine.orchestrator._update_combatant", lambda *_, **__: None)
+    spell = SimpleNamespace(slug="bless", level=spell_level)
+    key = slotless_cast_key("bless")
+    for spellcasting, pact, at_will, slotless, spent in itertools.product(
+        ({}, {1: 1}, {1: 2, 2: 1}, {3: 1, 4: 1}),
+        ({}, {1: 1}, {2: 2}, {3: 1}),
+        ((), ("bless",)),
+        ((), ("bless",), ("bless", "bless", "bane")),
+        (0, 1, 2),
+    ):
+        uses_spent = {key: spent} if spent else {}
+        caster = SimpleNamespace(
+            entity_id="c",
+            at_will_casts=at_will,
+            slotless_casts=slotless,
+            spent_slot_this_turn=False,
+        )
+        live = SimpleNamespace(
+            spell_slots_by_entity={"c": dict(spellcasting)},
+            pact_slots_by_entity={"c": dict(pact)},
+            custom_counters_by_entity={"c": {k: {"spent": n} for k, n in uses_spent.items()}},
+        )
+        old_pays = _cast_payable(live, caster, spell, slot_level) and _pay_for_cast(
+            live, caster, spell, slot_level
+        )
+
+        paid = pay_for_cast(
+            "bless",
+            spell_level=spell_level,
+            slot_level=slot_level,
+            pools=SlotPools(spellcasting, pact),
+            uses_spent=uses_spent,
+            at_will=at_will,
+            slotless=slotless,
+        )
+
+        case = (spellcasting, pact, at_will, slotless, spent)
+        assert (paid is not None) == old_pays, case
+        if paid is None:
+            continue
+        counters = live.custom_counters_by_entity["c"]
+        assert paid.pools.spellcasting == live.spell_slots_by_entity["c"], case
+        assert paid.pools.pact == live.pact_slots_by_entity["c"], case
+        assert paid.uses_spent == {k: c["spent"] for k, c in counters.items()}, case
+        spent_by = {
+            CastPayment.SPELLCASTING_SLOT: paid.pools.spellcasting != spellcasting,
+            CastPayment.PACT_SLOT: paid.pools.pact != pact,
+            CastPayment.SLOTLESS: paid.uses_spent != uses_spent,
+        }
+        assert [by for by, changed in spent_by.items() if changed] == (
+            [] if paid.by is CastPayment.AT_WILL else [paid.by]
+        ), case
+
+
 def test_the_cap_of_a_feature_is_the_one_the_fight_counts_against() -> None:
     roll_data = UsesRollData(
         proficiency_bonus=3,
@@ -204,6 +269,25 @@ def test_charges_the_user_chooses_are_bounded_as_the_fight_bounds_them() -> None
                 assert most == (charges_left if ceiling is None else min(ceiling, charges_left))
                 seen.add(scaling.max)
     assert "min(@item.uses.value,3)" in seen
+
+
+def test_an_activitys_own_uses_and_their_key_are_the_ones_the_fight_counts() -> None:
+    caps = set()
+    for item in ITEMS:
+        for activity in item.activities:
+            own = activity_own_uses(activity)
+            new = None if own is None else (item_use_key(item.slug, activity.id), own)
+            intent = SimpleNamespace(item_id=item.slug, activity_id=activity.id)
+            assert new == _own_uses(intent), (item.slug, activity.id)
+            caps.add(own)
+    assert {None, 1, 2, 5, 7, 15, 30} <= caps
+
+
+def test_the_counter_keys_are_the_ones_in_saved_records() -> None:
+    assert feature_use_key("rage") == "feature_use:rage"
+    assert item_use_key("wand") == "item_use:wand"
+    assert item_use_key("staff", "act1") == "item_use:staff:act1"
+    assert slotless_cast_key("bless") == "slotless_cast:bless"
 
 
 def test_an_activity_has_uses_of_its_own_only_where_it_spends_them() -> None:

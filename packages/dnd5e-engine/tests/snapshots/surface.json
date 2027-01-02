@@ -3154,10 +3154,6 @@
    "lr",
    "sr"
   ],
-  "RestKind": {
-   "LONG": "long",
-   "SHORT": "short"
-  },
   "SaveCause": [
    "activity",
    "contest",
@@ -3592,7 +3588,6 @@
   ],
   "dnd5e_engine.creature.rest": [
    "HitDieRoll",
-   "RestKind",
    "Rested",
    "Resting",
    "UntilFull",
