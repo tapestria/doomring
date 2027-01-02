@@ -198,5 +198,13 @@
   "combat.targeting._walks_all": 1,
   "combat.targeting._weapon_attack_range_ft": 1,
   "combat.targeting._weapon_melee_reach_ft": 1,
-  "combat.targeting._within_5_ft": 1
+  "combat.targeting._within_5_ft": 1,
+  "combat.turn_log._attacked_this_turn": 1,
+  "combat.turn_log._current_turn_events": 1,
+  "combat.turn_log._die_floor_of": 1,
+  "combat.turn_log._effect_applied_during_current_turn": 1,
+  "combat.turn_log._goes_with": 1,
+  "combat.turn_log._hit_followed": 1,
+  "combat.turn_log._last_hits": 1,
+  "combat.turn_log._moved_this_turn": 1
 }
