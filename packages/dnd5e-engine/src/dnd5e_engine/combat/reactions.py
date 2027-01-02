@@ -18,6 +18,7 @@ from dnd5e_engine.activities.context import (
 from dnd5e_engine.activities.dice import rolled_damage_part
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
 from dnd5e_engine.activities.formula import resolve_damage_block
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import asked_level, spellcasting_ability_for
@@ -226,7 +227,7 @@ def _take_resistance(live: LiveCombat, reactor: Combatant, damage_type: str) -> 
         resistance,
         target_id=reactor.entity_id,
         caster_id=reactor.entity_id,
-        ctx=_own_feature_context(live, reactor, reactor, _SUPERIOR_HUNTERS_DEFENSE),
+        ctx=_own_feature_context(live, reactor, reactor, _SUPERIOR_HUNTERS_DEFENSE, ActOutput()),
         extra_flags={UNTIL_END_OF_TURN: True},
     )
     # The data counts one turn of the bearer, which would hold until the end of its next.
@@ -242,7 +243,7 @@ def _reduce(
     """Take ``reactor``'s Reaction, roll what ``feature_id`` takes off ``damage``, the
     amount its data has as a heal of its user, and return what is left of each type."""
     _react(live, reactor, feature_id)
-    ctx = _own_feature_context(live, reactor, reactor, feature_id)
+    ctx = _own_feature_context(live, reactor, reactor, feature_id, ActOutput())
     [heal] = [a for a in _feature_activities(feature_id) if isinstance(a, HealActivity)]
     rolled = rolled_damage_part(resolve_damage_block(heal.healing, ctx), live.rng)
     less = max(0, rolled.total)
@@ -310,7 +311,9 @@ def _throw_back(
         update={"damage": save.damage.model_copy(update={"parts": [force]})}
     )
     pre_event_count = len(live.event_log)
-    resolve_activity(redirected, _own_feature_context(live, monk, target, _DEFLECT_ATTACKS))
+    out = ActOutput()
+    ctx = _own_feature_context(live, monk, target, _DEFLECT_ATTACKS, out)
+    resolve_activity(redirected, ctx, out)
     sync_legendary_resistance(live, pre_event_count)
 
 
@@ -320,7 +323,7 @@ def _feature_activities(feature_id: str) -> Sequence[Any]:
 
 
 def _own_feature_context(
-    live: LiveCombat, owner: Combatant, target: Combatant, feature_id: str
+    live: LiveCombat, owner: Combatant, target: Combatant, feature_id: str, out: ActOutput
 ) -> ActivityResolutionContext:
     """A context for what ``owner``'s feature does to ``target`` off its turn."""
     feature = get_lib_loader().get_feature(feature_id)
@@ -339,6 +342,7 @@ def _own_feature_context(
             ),
             states_own_dc=True,
         ),
+        out=out,
     )
 
 
@@ -582,6 +586,7 @@ def _cast_as_reaction(
     popped: PendingReaction,
     targets: list[Combatant],
     path: ResolutionPath,
+    out: ActOutput,
 ) -> ActivityResolutionContext:
     """Take ``reactor``'s Reaction, pay for ``spell`` (``pay_for_cast``: its
     slotless cast, else a slot) and report both; the context its activities
@@ -615,6 +620,7 @@ def _cast_as_reaction(
             effect_source=EffectSource(kind="spell", id=spell.slug, name=spell.name),
             text_slug=spell.slug,
         ),
+        out=out,
     )
 
 
@@ -635,11 +641,14 @@ def _resolve_readied_spell_cast(
     if spell is None:
         return
 
-    actx = _cast_as_reaction(live, reactor, spell, popped, [reactor], ResolutionPath.READIED_CAST)
+    out = ActOutput()
+    actx = _cast_as_reaction(
+        live, reactor, spell, popped, [reactor], ResolutionPath.READIED_CAST, out
+    )
     pre_event_count = len(live.event_log)
     if lasting_emanation(spell) is None:  # not on its caster: ``raise_emanation``
         for activity in cast_activities(spell):
-            resolve_activity(activity, actx, weapon=None)
+            resolve_activity(activity, actx, out, weapon=None)
 
     # A readied concentration spell concentrates like an on-turn cast.
     fold_resolution_outcome(
@@ -647,6 +656,7 @@ def _resolve_readied_spell_cast(
         reactor,
         spell=spell,
         actx=actx,
+        out=out,
         pre_event_count=pre_event_count,
         concentration_max_rounds=max_concentration_rounds(spell),
     )
@@ -781,11 +791,12 @@ def counterspelled(live: LiveCombat, current: Combatant, spell_id: str) -> bool:
 
     # Counterspell is paid for whether or not it succeeds, only the
     # INTERRUPTED spell's slot is preserved, below.
+    out = ActOutput()
     actx = _cast_as_reaction(
-        live, reactor, counterspell, popped, [current], ResolutionPath.REACTION_CAST
+        live, reactor, counterspell, popped, [current], ResolutionPath.REACTION_CAST, out
     )
     pre_event_count = len(live.event_log)
-    resolve_activity(save_activity, actx, weapon=None)
+    resolve_activity(save_activity, actx, out, weapon=None)
     sync_legendary_resistance(live, pre_event_count)
     save_events = [
         ev

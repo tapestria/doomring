@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.types.combat import Combatant
 
@@ -32,11 +33,11 @@ def _ctx(seed: int = 1, cover: str | None = "half") -> tuple[ActivityResolutionC
 
 def test_dex_save_adds_cover_bonus_by_default() -> None:
     ctx, target = _ctx()
-    covered = roll_save(ctx, target, "dex", 10).total
+    covered = roll_save(ctx, ActOutput(), target, "dex", 10).total
     ctx2, target2 = _ctx(cover=None)
-    assert covered == roll_save(ctx2, target2, "dex", 10).total + 2
+    assert covered == roll_save(ctx2, ActOutput(), target2, "dex", 10).total + 2
 
 
 def test_ignore_cover_skips_the_cover_bonus() -> None:
     ctx, target = _ctx()
-    assert roll_save(ctx, target, "dex", 10, ignore_cover=True).modifier == 0
+    assert roll_save(ctx, ActOutput(), target, "dex", 10, ignore_cover=True).modifier == 0

@@ -35,6 +35,7 @@ from dnd5e_srd_data.schema.common import (
     UtilityActivity,
 )
 
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.spellcasting import cast_activities
 
 from .attack import attack_governing_ability as _attack_ability
@@ -76,7 +77,11 @@ _EVALUATED_KINDS = (
 
 
 def unresolvable_formula(
-    activities: Sequence[Any], ctx: ActivityResolutionContext, *, weapon: Weapon | None = None
+    activities: Sequence[Any],
+    ctx: ActivityResolutionContext,
+    out: ActOutput,
+    *,
+    weapon: Weapon | None = None,
 ) -> ValueError | None:
     """The error resolving ``activities`` in ``ctx`` would raise, or ``None``.
 
@@ -86,11 +91,11 @@ def unresolvable_formula(
     A ``MissingSpellcastingAbilityError`` when what is missing is the caster's
     spellcasting ability; any other ``ValueError`` when the engine doesn't
     evaluate the formula, whoever the caster is."""
-    # Rolling a weapon's dice marks Savage Attacker used.
-    scratch = ctx.trial(random.Random(0))  # nosec B311
+    scratch = ctx.with_rng(random.Random(0))  # nosec B311
+    marks = out.trial()
     try:
         for activity in activities:
-            _evaluate(activity, scratch, weapon)
+            _evaluate(activity, scratch, marks, weapon)
     except ValueError as exc:
         return exc
     return None
@@ -106,20 +111,22 @@ class _MiddlingDice(random.Random):
         return (a + b + self._up) // 2
 
 
-def average_damage(activity: Any, ctx: ActivityResolutionContext) -> int:
+def average_damage(activity: Any, ctx: ActivityResolutionContext, out: ActOutput) -> int:
     """The damage ``activity`` rolls in ``ctx`` with middling dice, before a hit or
     a save is asked for, without a type that none of its targets takes damage of. Raises
     the ``ValueError`` ``unresolvable_formula`` returns."""
-    return _evaluate(activity, ctx.trial(_MiddlingDice()))
+    return _evaluate(activity, ctx.with_rng(_MiddlingDice()), out)
 
 
-def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | None = None) -> int:
+def _evaluate(
+    activity: Any, ctx: ActivityResolutionContext, out: ActOutput, weapon: Weapon | None = None
+) -> int:
     damage = 0
     if isinstance(activity, CastActivity):
         delegated = delegate_cast(activity, ctx)
         if delegated is not None:
             spell, child_ctx = delegated
-            damage = sum(_evaluate(child, child_ctx) for child in cast_activities(spell))
+            damage = sum(_evaluate(child, child_ctx, out) for child in cast_activities(spell))
         return damage
     if not isinstance(activity, _EVALUATED_KINDS):
         return damage
@@ -132,7 +139,7 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
         if activity.damage.critical.bonus:
             rolled_formula(activity.damage.critical.bonus, ctx, ability=ctx.spellcasting_ability)
     elif isinstance(activity, AttackActivity):
-        damage = _evaluate_attack(activity, ctx, weapon)
+        damage = _evaluate_attack(activity, ctx, out, weapon)
     elif isinstance(activity, SaveActivity):
         _save_dc(activity, ctx)
         resolve_save_ability(activity)
@@ -147,7 +154,7 @@ def _evaluate(activity: Any, ctx: ActivityResolutionContext, weapon: Weapon | No
 
 
 def _evaluate_attack(
-    activity: AttackActivity, ctx: ActivityResolutionContext, weapon: Weapon | None
+    activity: AttackActivity, ctx: ActivityResolutionContext, out: ActOutput, weapon: Weapon | None
 ) -> int:
     ability = _attack_ability(activity, ctx, weapon)
     to_hit_bonus(activity, ctx, weapon, ability)
@@ -156,7 +163,7 @@ def _evaluate_attack(
         roll_expr(to_hit, ctx.rng)
     damage = sum(rolled.total for _, rolled in passive_damage(activity, ctx, weapon, ability))
     if activity.damage.include_base and weapon is not None:
-        roll_base_weapon_damage(weapon, ctx, defaultdict(RolledDice), ability, is_crit=False)
+        roll_base_weapon_damage(weapon, ctx, out, defaultdict(RolledDice), ability, is_crit=False)
     damage += _roll_parts(stat_block_damage_parts(activity, ctx, weapon), ctx, ability)
     if activity.damage.critical.bonus:
         rolled_formula(activity.damage.critical.bonus, ctx, ability=ability)

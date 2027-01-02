@@ -98,7 +98,7 @@ class LiveCombat:
     tracked_temp_hp: dict[str, int] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 stat-block trait
     # "Undead Fortitude" live write-back handshake (see
-    # ``ActivityResolutionContext.undead_fortitude_holds`` for the full
+    # ``Carried.undead_fortitude_holds`` for the full
     # contract). THE SAME dict object is threaded into every
     # ``build_activity_context`` call (never a disposable per-resolution
     # copy) so ``activities/apply.py`` mutating it from inside a resolution
@@ -275,7 +275,7 @@ class LiveCombat:
     # one-use consumption pop (after that attacker's next attack roll vs
     # the SAME target lands) happens at the PC/monster attack-context build
     # sites, mirroring ``help_grants``' ``pop_help_grant``. Populated by
-    # folding ``ActivityResolutionContext.mastery_procs`` post-resolution.
+    # folding ``ActOutput.procs`` post-resolution.
     vex_grants: dict[str, dict[str, int]] = field(default_factory=dict)
     # The same for a miss of a fighter with Studied Attacks.
     study_grants: dict[str, dict[str, int]] = field(default_factory=dict)
@@ -300,7 +300,7 @@ class LiveCombat:
     # beside the Help-grant expiry sweep); the one-use consumption pop
     # (after the sapped entity's own next attack roll resolves) happens at
     # the PC/monster attack-context build sites. Populated by folding
-    # ``ActivityResolutionContext.mastery_procs`` post-resolution.
+    # ``ActOutput.procs`` post-resolution.
     sap_marks: dict[str, str] = field(default_factory=dict)
     # SRD 5.2 §Weapon Mastery — Slow: *"If you hit a creature
     # with this weapon and deal damage to it, you can reduce its Speed by 10
@@ -315,7 +315,7 @@ class LiveCombat:
     # cleared at that SOURCE attacker's own next ``TurnStarted``
     # (``_emit_apply_turn_started``, beside the Sap sweep); an entry whose
     # set empties is dropped. Populated by folding
-    # ``ActivityResolutionContext.mastery_procs`` post-resolution.
+    # ``ActOutput.procs`` post-resolution.
     slow_marks: dict[str, set[str]] = field(default_factory=dict)
     # C18 §Monster action economy — per-entity, per-action-slug limited-use
     # state (recharge actions, N/Day trait uses). Hydrated at ``start_combat``

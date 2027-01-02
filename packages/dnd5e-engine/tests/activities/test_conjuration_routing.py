@@ -27,6 +27,7 @@ from dnd5e_engine.activities.conjuration import (
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import CombatEvent, EffectApplied
 from dnd5e_engine.types.combat import Combatant
@@ -97,7 +98,8 @@ def test_magic_weapon_enchants_the_named_weapon_at_its_tier(
         source_passive_effects=list(MAGIC_WEAPON.passive_effects),
         conjuration=ConjurationCarrier(source_slug="magic-weapon", weapon_slug="longsword"),
     )
-    resolve_activity(_only(MAGIC_WEAPON.activities), ctx)
+    out = ActOutput()
+    resolve_activity(_only(MAGIC_WEAPON.activities), ctx, out)
     [applied] = emitted
     assert isinstance(applied, EffectApplied)
     effect = applied.effect
@@ -112,7 +114,7 @@ def test_magic_weapon_enchants_the_named_weapon_at_its_tier(
         (c.key, c.mode, c.value) for c in effect.changes
     }
     assert effect.duration.seconds == 3600
-    assert (ctx.construct_requests, ctx.transform_requests) == ([], [])
+    assert out.requests == []
 
 
 # ── Spiritual Weapon: the construct ──────────────────────────────────────────
@@ -126,9 +128,10 @@ def test_spiritual_weapon_requests_a_construct(slot_level: int | None, expected_
         base_spell_level=2,
         conjuration=ConjurationCarrier(source_slug="spiritual-weapon", cell="1,0"),
     )
-    resolve_activity(_only(SPIRITUAL_WEAPON.activities), ctx)
+    out = ActOutput()
+    resolve_activity(_only(SPIRITUAL_WEAPON.activities), ctx, out)
     assert emitted == []
-    assert ctx.construct_requests == [
+    assert out.requests == [
         ConstructRequest(
             spell_id="spiritual-weapon",
             owner_id="char:hero",
@@ -137,7 +140,6 @@ def test_spiritual_weapon_requests_a_construct(slot_level: int | None, expected_
             target_ids=("mon:foe",),
         )
     ]
-    assert ctx.transform_requests == []
 
 
 # ── Wild Shape: the transform ────────────────────────────────────────────────
@@ -147,12 +149,12 @@ def test_wild_shape_requests_a_transform_of_its_user() -> None:
     ctx, emitted = _ctx(
         conjuration=ConjurationCarrier(source_slug="wild-shape", form_slug="giant-badger"),
     )
-    resolve_activity(_only(WILD_SHAPE.activities), ctx)
+    out = ActOutput()
+    resolve_activity(_only(WILD_SHAPE.activities), ctx, out)
     assert emitted == []
-    assert ctx.transform_requests == [
+    assert out.requests == [
         TransformRequest(target_id="char:hero", form_slug="giant-badger", source="wild-shape")
     ]
-    assert ctx.construct_requests == []
 
 
 # ── Everything else stays narrative ──────────────────────────────────────────
@@ -194,9 +196,10 @@ def test_anything_the_carrier_does_not_cover_stays_narrative(
         conjuration=carrier,
     )
     with caplog.at_level(logging.INFO, logger="dnd5e_engine.activities.resolver"):
-        resolve_activity(activity, ctx)
+        out = ActOutput()
+        resolve_activity(activity, ctx, out)
     assert emitted == []
-    assert (ctx.construct_requests, ctx.transform_requests) == ([], [])
+    assert out.requests == []
     assert any("activity_kind_narrative" in r.getMessage() for r in caplog.records)
 
 
@@ -209,9 +212,10 @@ def test_a_monster_summon_rider_stays_narrative(caplog: pytest.LogCaptureFixture
     [summon] = [a for a in swipe.activities if a.kind == "summon"]
     ctx, emitted = _ctx()
     with caplog.at_level(logging.INFO, logger="dnd5e_engine.activities.resolver"):
-        resolve_activity(summon, ctx)
+        out = ActOutput()
+        resolve_activity(summon, ctx, out)
     assert emitted == []
-    assert ctx.construct_requests == []
+    assert out.requests == []
     assert any("activity_kind_narrative" in r.getMessage() for r in caplog.records)
 
 

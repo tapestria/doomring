@@ -274,7 +274,7 @@ class Combatant(BaseModel):
     # SRD §Sneak Attack (Rogue), "Once per turn" — True once this combatant has
     # already dealt Sneak Attack damage during the current turn. Gates the
     # rider fold in ``activities/attack.py`` (projected per intent into
-    # ``ActivityResolutionContext.sneak_attack_spent``). Reset to False at
+    # ``Carried.sneak_attack_spent``). Reset to False at
     # every TurnStarted, any creature's (C24): an opportunity attack on another
     # creature's turn can deal Sneak Attack again. Defaults False (rider may
     # fire) for every combatant.
@@ -322,7 +322,7 @@ class Combatant(BaseModel):
     # SRD 5.2 Savage Attacker, "Once per turn" — True once this creature has
     # rolled a weapon's damage dice twice this turn. Gates the second roll in
     # ``activities/attack.py`` (projected per resolution into
-    # ``ActivityResolutionContext.savage_attacker_spent``). Reset at every
+    # ``Carried.savage_attacker_spent``). Reset at every
     # TurnStarted, any creature's, as Sneak Attack's is: an opportunity attack
     # on another creature's turn can use it again.
     savage_attacker_spent_this_turn: bool = False

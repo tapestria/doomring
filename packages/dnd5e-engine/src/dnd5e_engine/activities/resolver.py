@@ -17,6 +17,8 @@ from dnd5e_srd_data.schema.common import (
     UtilityActivity,
 )
 
+from dnd5e_engine.activities.output import ActOutput
+
 from .attack import resolve_attack
 from .cast import resolve_cast
 from .check import resolve_check
@@ -41,7 +43,9 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-def _resolve_conjuration(activity: Activity, ctx: ActivityResolutionContext) -> bool:
+def _resolve_conjuration(
+    activity: Activity, ctx: ActivityResolutionContext, out: ActOutput
+) -> bool:
     """Resolve an allowlisted ``summon`` / ``enchant`` / ``transform`` activity
     from the orchestrator's pre-validated carrier, returning whether it did.
 
@@ -56,7 +60,7 @@ def _resolve_conjuration(activity: Activity, ctx: ActivityResolutionContext) -> 
     kind = CONJURATION_ALLOWLIST.get(carrier.source_slug)
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
     if isinstance(activity, SummonActivity) and kind == "construct" and carrier.cell:
-        ctx.construct_requests.append(
+        out.requests.append(
             ConstructRequest(
                 spell_id=carrier.source_slug,
                 owner_id=ctx.caster.entity_id,
@@ -67,7 +71,7 @@ def _resolve_conjuration(activity: Activity, ctx: ActivityResolutionContext) -> 
         )
         return True
     if isinstance(activity, SummonActivity) and kind == "summon" and carrier.cell:
-        ctx.summon_requests.append(
+        out.requests.append(
             SummonRequest(
                 spell_id=carrier.source_slug,
                 owner_id=ctx.caster.entity_id,
@@ -92,7 +96,7 @@ def _resolve_conjuration(activity: Activity, ctx: ActivityResolutionContext) -> 
             )
         return True
     if isinstance(activity, TransformActivity) and kind == "transform" and carrier.form_slug:
-        ctx.transform_requests.append(
+        out.requests.append(
             TransformRequest(
                 target_id=ctx.caster.entity_id,
                 form_slug=carrier.form_slug,
@@ -107,6 +111,7 @@ def _resolve_conjuration(activity: Activity, ctx: ActivityResolutionContext) -> 
 def resolve_activity(
     activity: Activity,
     ctx: ActivityResolutionContext,
+    out: ActOutput | None = None,
     *,
     weapon: Weapon | None = None,
 ) -> None:
@@ -130,18 +135,20 @@ def resolve_activity(
     ``activity_kind_unhandled`` WARNING is an unreachable defensive guard for a
     malformed (non-``Activity``) input.
     """
+    if out is None:
+        out = ActOutput()
     if isinstance(activity, HealActivity):
         return resolve_heal(activity, ctx)
     if isinstance(activity, DamageActivity):
-        return resolve_damage(activity, ctx)
+        return resolve_damage(activity, ctx, out)
     if isinstance(activity, AttackActivity):
-        return resolve_attack(activity, ctx, weapon=weapon)
+        return resolve_attack(activity, ctx, out, weapon=weapon)
     if isinstance(activity, SaveActivity):
-        return resolve_save(activity, ctx)
+        return resolve_save(activity, ctx, out)
     if isinstance(activity, CheckActivity):
         return resolve_check(activity, ctx)
     if isinstance(activity, CastActivity):
-        return resolve_cast(activity, ctx)
+        return resolve_cast(activity, ctx, out)
     if isinstance(activity, UtilityActivity) and activity.effects:
         # A utility activity that carries effect riders applies them per target,
         # unconditionally (no attack/save gate). cast_level is derived exactly as
@@ -152,7 +159,7 @@ def resolve_activity(
                 activity, ctx, target, save_succeeded=None, cast_level=cast_level
             )
         return None
-    if _resolve_conjuration(activity, ctx):
+    if _resolve_conjuration(activity, ctx, out):
         return None
     if isinstance(
         activity,

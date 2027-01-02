@@ -15,6 +15,7 @@ from typing import Any
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackRolled, CombatEvent, DamageApplied
 from dnd5e_engine.types.combat import Combatant
@@ -63,8 +64,13 @@ def _foe(entity_id: str = "mon:foe") -> Combatant:
 
 
 def _swing(
-    weapon_slug: str, faces: list[int], *, hero: Combatant | None = None, **context: Any
-) -> tuple[list[CombatEvent], ActivityResolutionContext, _Scripted]:
+    weapon_slug: str,
+    faces: list[int],
+    *,
+    hero: Combatant | None = None,
+    savage_attacker_spent: dict[str, bool] | None = None,
+    **context: Any,
+) -> tuple[list[CombatEvent], ActOutput, _Scripted]:
     """Resolve one attack with ``weapon_slug`` against ``mon:foe`` on ``faces``."""
     weapon = LOADER.get_weapon(weapon_slug)
     assert weapon is not None
@@ -88,8 +94,10 @@ def _swing(
         caster_proficiency_bonus=2,
         **context,
     )
-    resolve_activity(activity, ctx, weapon=weapon)
-    return events, ctx, rng
+    out = ActOutput()
+    out.carried.savage_attacker_spent = dict(savage_attacker_spent or {})
+    resolve_activity(activity, ctx, out, weapon=weapon)
+    return events, out, rng
 
 
 def _damage(events: list[CombatEvent]) -> list[int]:
@@ -98,9 +106,9 @@ def _damage(events: list[CombatEvent]) -> list[int]:
 
 def test_savage_attacker_keeps_the_higher_of_two_weapon_rolls() -> None:
     # Greatsword 2d6 + STR 3: a d20 of 15 hits AC 1; rolls 2+1 and 6+5.
-    events, ctx, rng = _swing("greatsword", [15, 2, 1, 6, 5])
+    events, out, rng = _swing("greatsword", [15, 2, 1, 6, 5])
     assert _damage(events) == [11 + 3]
-    assert ctx.savage_attacker_spent == {"char:hero": True}
+    assert out.carried.savage_attacker_spent == {"char:hero": True}
     assert rng.faces == []
     # The first roll is kept when the second is lower; the modifier is added once.
     events, _, _ = _swing("greatsword", [15, 6, 5, 2, 1])
@@ -108,16 +116,16 @@ def test_savage_attacker_keeps_the_higher_of_two_weapon_rolls() -> None:
 
 
 def test_without_the_feat_the_weapon_rolls_once() -> None:
-    events, ctx, rng = _swing("greatsword", [15, 2, 1], hero=_hero(feats=()))
+    events, out, rng = _swing("greatsword", [15, 2, 1], hero=_hero(feats=()))
     assert _damage(events) == [3 + 3]
-    assert ctx.savage_attacker_spent == {}
+    assert out.carried.savage_attacker_spent == {}
     assert rng.faces == []
 
 
 def test_savage_attacker_used_this_turn_rolls_once() -> None:
-    events, ctx, rng = _swing("greatsword", [15, 2, 1], savage_attacker_spent={"char:hero": True})
+    events, out, rng = _swing("greatsword", [15, 2, 1], savage_attacker_spent={"char:hero": True})
     assert _damage(events) == [3 + 3]
-    assert ctx.savage_attacker_spent == {"char:hero": True}
+    assert out.carried.savage_attacker_spent == {"char:hero": True}
     assert rng.faces == []
 
 
@@ -133,14 +141,14 @@ def test_savage_attacker_rerolls_critical_dice_and_the_great_weapon_fighting_flo
 def test_savage_attacker_skips_an_unarmed_strike() -> None:
     # A Monk's Unarmed Strike rolls its Martial Arts die (1d8) once: an
     # Unarmed Strike is not a weapon.
-    events, ctx, rng = _swing(
+    events, out, rng = _swing(
         "unarmed-strike",
         [15, 4],
         martial_arts=True,
         scale_values={"monk.die": "d8"},
     )
     assert _damage(events) == [4 + 3]
-    assert ctx.savage_attacker_spent == {}
+    assert out.carried.savage_attacker_spent == {}
     assert rng.faces == []
 
 
@@ -148,14 +156,15 @@ def test_a_cleave_hit_in_the_same_attack_rolls_once() -> None:
     # Greataxe 1d12: the main hit rolls 1 and 12 and keeps 12 (+3); the Cleave
     # chain (d20 15) rolls its 1d12 once (5, no modifier).
     second = _foe("mon:second")
-    events, ctx, rng = _swing(
+    events, out, rng = _swing(
         "greataxe",
         [15, 1, 12, 15, 5],
         cleave_available=True,
         cleave_candidate=second,
     )
     assert _damage(events) == [12 + 3, 5]
-    assert ctx.savage_attacker_spent == {"char:hero": True}
+    assert out.carried.savage_attacker_spent == {"char:hero": True}
+    assert [hit.target_id for hit in out.hits] == ["mon:foe", "mon:second"]
     assert rng.faces == []
 
 

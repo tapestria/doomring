@@ -19,6 +19,7 @@ from __future__ import annotations
 import random
 
 from dnd5e_engine.activities.build_context import build_activity_context
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -52,6 +53,7 @@ def _build(*, activities_state_own_dc: bool):
         passive_damage_modifiers={},
         save_modifiers={},
         activities_state_own_dc=activities_state_own_dc,
+        out=ActOutput(),
     )
 
 

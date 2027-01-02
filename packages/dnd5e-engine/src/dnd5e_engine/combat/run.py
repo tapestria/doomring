@@ -7,6 +7,7 @@ from collections.abc import Collection
 from dnd5e_srd_data.schema.spell import Spell
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.aiming import asked_level, spell_cast_by
 from dnd5e_engine.combat.conjurations import (
     apply_construct_requests,
@@ -32,6 +33,7 @@ def fold_resolution_outcome(
     *,
     spell: Spell | None,
     actx: ActivityResolutionContext | None,
+    out: ActOutput,
     pre_event_count: int,
     concentration_max_rounds: int | None = None,
     spared_ids: Collection[str] | None = None,
@@ -42,15 +44,16 @@ def fold_resolution_outcome(
     links see it like any concentration effect: they record the
     chain and end a different concentration the caster held before this
     resolution. ``actx`` is the resolution's context, ``None`` when nothing
-    resolved. ``spared_ids`` is ``raise_emanation``'s. ``placed_since`` counts the events
+    resolved, and ``out``
+    what it gave back. ``spared_ids`` is ``raise_emanation``'s. ``placed_since`` counts the events
     before its area was placed, where that came before ``pre_event_count``."""
-    apply_transform_requests(live, caster, actx)
+    apply_transform_requests(live, caster, actx, out)
     apply_transform_riders(live, caster, actx, pre_event_count)
     end_superseded_enchantments(live, caster, actx, pre_event_count)
     apply_concentration_anchor(live, caster, spell, pre_event_count)
-    apply_construct_requests(live, caster, actx)
+    apply_construct_requests(live, caster, out)
     raise_emanation(live, caster, spell, actx, spared_ids)
-    apply_summon_requests(live, caster, actx)
+    apply_summon_requests(live, caster, out)
     record_effect_lifecycle_links(
         live,
         caster,

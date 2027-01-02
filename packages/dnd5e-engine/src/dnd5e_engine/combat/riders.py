@@ -11,6 +11,7 @@ from dnd5e_srd_data.schema.spell import Spell, SpellComponent
 
 from dnd5e_engine.activities.attack import STUDIED_ATTACKS
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.brutal_strike import FORCEFUL_BLOW, HAMSTRUNG, left_by
 from dnd5e_engine.combat.economy import AttackFunding
@@ -142,7 +143,7 @@ def consume_attack_roll_grants(
     this resolution's event slice, so a resolution without one loses nothing.
 
     Mastery-proc FOLDING (``fold_mastery_procs``) is deliberately NOT
-    included here — it needs the resolved ``ActivityResolutionContext`` and
+    included here — it needs the resolution's ``ActOutput`` and
     only ever matters for an actual ``Weapon`` swing, which neither a
     monster attack nor a monster cast ever has; callers fold it separately.
     """
@@ -151,10 +152,10 @@ def consume_attack_roll_grants(
     pop_sap_mark(live, current.entity_id, pre_event_count)
 
 
-def fold_mastery_procs(live: LiveCombat, attacker_id: str, ctx: ActivityResolutionContext) -> None:
+def fold_mastery_procs(live: LiveCombat, attacker_id: str, out: ActOutput) -> None:
     """SRD 5.2 §Weapon Mastery — proc writeback. Fold
     every ``(mastery_slug, target_id)`` the pure resolver
-    appended to ``ctx.mastery_procs`` this resolution into live combat
+    appended to ``ActOutput.procs`` this resolution into live combat
     state:
 
     * ``"vex"`` -> ``live.vex_grants[attacker_id][target_id] = 2, or 1 for a
@@ -180,7 +181,7 @@ def fold_mastery_procs(live: LiveCombat, attacker_id: str, ctx: ActivityResoluti
     append/increment).
     """
     attacker_cell = live.actor_zone.get(attacker_id)
-    for mastery_slug, target_id in ctx.mastery_procs:
+    for mastery_slug, target_id in out.procs:
         if mastery_slug in ("vex", STUDIED_ATTACKS):
             # "before the end of your next turn": on the attacker's own turn
             # that is two of its turn ends; on another creature's turn (an
@@ -200,31 +201,27 @@ def fold_mastery_procs(live: LiveCombat, attacker_id: str, ctx: ActivityResoluti
             update_combatant(live, attacker_id, cleave_spent_this_turn=True)
 
 
-def record_sneak_attack_spent(
-    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext
-) -> None:
+def record_sneak_attack_spent(live: LiveCombat, caster: Combatant, out: ActOutput) -> None:
     """SRD §Sneak Attack, "Once per turn" — flip the caster's per-turn
     ``sneak_attack_spent_this_turn`` once the resolver added its dice (it marks
-    ``actx.sneak_attack_spent``). The flag clears at every ``TurnStarted``
+    ``out.carried.sneak_attack_spent``). The flag clears at every ``TurnStarted``
     (``_emit_apply_turn_started``), so an opportunity attack on another
     creature's turn can deal Sneak Attack again."""
-    if actx.sneak_attack_spent.get(caster.entity_id):
+    if out.carried.sneak_attack_spent.get(caster.entity_id):
         update_combatant(live, caster.entity_id, sneak_attack_spent_this_turn=True)
     # Frenzy's one target has been hit, too.
-    if "frenzy" in actx.spent_once:
+    if "frenzy" in out.spent:
         update_combatant(live, caster.entity_id, frenzy_ready=False)
-    if "strike" in actx.spent_once:
+    if "strike" in out.spent:
         update_combatant(live, caster.entity_id, strike_spent_this_turn=True)
 
 
-def record_savage_attacker_spent(
-    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext
-) -> None:
+def record_savage_attacker_spent(live: LiveCombat, caster: Combatant, out: ActOutput) -> None:
     """SRD 5.2 Savage Attacker, "Once per turn" — flip the caster's
     ``savage_attacker_spent_this_turn`` once the resolver rolled a weapon's
-    damage dice twice (it marks ``actx.savage_attacker_spent``). The flag
+    damage dice twice (it marks ``out.carried.savage_attacker_spent``). The flag
     clears at every ``TurnStarted`` (``_emit_apply_turn_started``)."""
-    if actx.savage_attacker_spent.get(caster.entity_id):
+    if out.carried.savage_attacker_spent.get(caster.entity_id):
         update_combatant(live, caster.entity_id, savage_attacker_spent_this_turn=True)
 
 
@@ -241,12 +238,13 @@ def apply_action_outcome(
     actor: Combatant,
     action: MonsterAction,
     actx: ActivityResolutionContext,
+    out: ActOutput,
     since: int,
 ) -> None:
     """Resolve ``action.outcome`` for the creatures the events from ``since`` on
     say it hit, that failed its save, or that it hurt without either. A save that
     ``actor`` didn't force, against its own blow thrown back (Deflect Attacks), is none
-    of the action's. ``actx`` is the context the action itself resolved in."""
+    of the action's. ``actx`` and ``out`` are those the action itself resolved with."""
     outcome = action.outcome
     if outcome is None:
         return
@@ -264,7 +262,7 @@ def apply_action_outcome(
         for target in [find_combatant(live, target_id) for target_id in hit]:
             if target is not None and target.is_alive and is_subject(target, outcome.save):
                 at_stake = conditions_at_stake(action)
-                resolve_activity(forced, actx.forced_save(target, at_stake), weapon=None)
+                resolve_activity(forced, actx.forced_save(target, at_stake), out, weapon=None)
         hit = []
         results = live.event_log[since:]
     failed = {
@@ -331,14 +329,12 @@ def break_hide(live: LiveCombat, entity_id: str) -> None:
     live.hidden_entities.discard(entity_id)
 
 
-def expend_granted_die(
-    live: LiveCombat, holder: Combatant, actx: ActivityResolutionContext
-) -> None:
+def expend_granted_die(live: LiveCombat, holder: Combatant, out: ActOutput) -> None:
     """SRD 5.2: "A Bardic Inspiration die is expended when it's rolled." Ends the
     holder's "Inspired" effect once ``attack.py`` rolled the die; a hit or a
     natural 1 left it unrolled and banked."""
     effect = inspiration_effect(live, holder.entity_id)
-    if not actx.granted_die_rolls or effect is None:
+    if not out.granted or effect is None:
         return
     expire_effect(live, effect, "expended")
 
@@ -408,14 +404,12 @@ def bless_healer(live: LiveCombat, current: Combatant, slot: int, since: int) ->
         emit_event(live, HealingApplied(target_id=current.entity_id, amount=LIFE_HEALING + slot))
 
 
-def brutal_blows(
-    live: LiveCombat, attacker_id: str, intent: PlayerIntent, actx: ActivityResolutionContext
-) -> None:
+def brutal_blows(live: LiveCombat, attacker_id: str, intent: PlayerIntent, out: ActOutput) -> None:
     """The effects of a Brutal Strike (``combat.brutal_strike``) on the creature it hit."""
-    if "brutal_roll" in actx.spent_once:
+    if "brutal_roll" in out.spent:
         update_combatant(live, attacker_id, brutal_strike_used_this_turn=True)
     target = find_combatant(live, intent.target_id or "")
-    if "brutal_hit" not in actx.spent_once or target is None:
+    if "brutal_hit" not in out.spent or target is None:
         return
     for blow in intent.brutal_strike:
         if blow == FORCEFUL_BLOW:

@@ -84,6 +84,7 @@ from dnd5e_engine.activities.formula import (
     rolled_formula,
 )
 from dnd5e_engine.activities.mastery import apply_mastery_on_hit, apply_mastery_on_miss
+from dnd5e_engine.activities.output import ActOutput, Proc
 from dnd5e_engine.events import AdvantageMode, AdvantageSource, AttackRolled
 from dnd5e_engine.rules.conditions import (
     active_condition_names,
@@ -181,6 +182,7 @@ def _attack_category(
 def resolve_attack(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
+    out: ActOutput | None = None,
     *,
     weapon: Weapon | None = None,
 ) -> None:
@@ -193,6 +195,8 @@ def resolve_attack(
     (``EffectApplied`` then ``ConditionApplied``). Foundry applies attack riders on
     a HIT only — a miss applies no rider.
     """
+    if out is None:
+        out = ActOutput()
     governing_ability = attack_governing_ability(activity, ctx, weapon)
     # SRD 5.2 Exhaustion — an attack roll is a D20 Test, so the flat
     # ``-2 x level`` penalty rides on the attack bonus (no extra draw).
@@ -228,6 +232,7 @@ def resolve_attack(
         sources = _attack_roll_sources(
             activity,
             ctx,
+            out,
             target,
             weapon,
             distance_ft=distance_ft,
@@ -236,7 +241,7 @@ def resolve_attack(
             attacker_has_disadvantage=attacker_has_disadvantage,
             heavy_disadvantage=heavy_disadvantage,
         )
-        to_hit = attack_bonus + _sundered_bonus(target, ctx)
+        to_hit = attack_bonus + _sundered_bonus(target, ctx, out)
         roll = roll_d20_test(
             ctx.rng, to_hit, sources, forced_natural=_forced_d20(ctx, index), lucky=lucky
         )
@@ -254,7 +259,7 @@ def resolve_attack(
         effective_ac = (
             target.ac
             + cover_bonus(ctx.target_cover.get(target.entity_id, "none"))
-            + ctx.passive_ac_bonus.get(target.entity_id, 0)
+            + out.carried.passive_ac_bonus.get(target.entity_id, 0)
         )
         auto_crit = (
             distance_ft is not None
@@ -267,8 +272,8 @@ def resolve_attack(
         if weapon is None:
             # Each beam or ray is an attack roll of its own, and what helps or
             # hinders "the next attack roll" is spent on the first of them.
-            ctx.target_help_advantage.pop(target.entity_id, None)
-            ctx.attacker_vex_advantage.pop(target.entity_id, None)
+            out.carried.target_help_advantage.pop(target.entity_id, None)
+            out.carried.attacker_vex_advantage.pop(target.entity_id, None)
             ctx = ctx.sap_spent()
 
         # SRD 5.2 Bardic Inspiration: "Once within the next hour when the
@@ -278,15 +283,15 @@ def resolve_attack(
         # Bless-style dice, only on a miss the die could turn — a natural 1
         # "misses regardless of any modifiers or the target's AC" — and once
         # ("A Bardic Inspiration die is expended when it's rolled").
-        if ctx.granted_die and not is_hit and natural != 1 and not ctx.granted_die_rolls:
+        if ctx.granted_die and not is_hit and natural != 1 and not out.granted:
             inspiration = roll_expr(ctx.granted_die, ctx.rng)
-            ctx.granted_die_rolls.append(inspiration)
+            out.granted.append(inspiration)
             total += inspiration
             is_crit, is_hit = _resolve_hit_outcome(
                 natural, total, effective_ac, threshold, auto_crit_on_hit=auto_crit
             )
 
-        duplicate_dice = _duplicate_dice(ctx, target) if is_hit else []
+        duplicate_dice = _duplicate_dice(ctx, out, target) if is_hit else []
         hit_duplicate = _takes_the_hit(duplicate_dice)
         if hit_duplicate:
             is_crit = is_hit = False
@@ -297,39 +302,40 @@ def resolve_attack(
                 return _resolve_hit_outcome(natural, total, ac, threshold)[1]
 
             if bonus := ctx.hit_reaction(target, total, effective_ac, hits):
-                ctx.passive_ac_bonus[target.entity_id] = (
-                    ctx.passive_ac_bonus.get(target.entity_id, 0) + bonus
+                out.carried.passive_ac_bonus[target.entity_id] = (
+                    out.carried.passive_ac_bonus.get(target.entity_id, 0) + bonus
                 )
                 is_hit = hits(effective_ac + bonus)
                 is_crit = is_crit and is_hit
 
-        ctx.event_emitter(
-            AttackRolled(
-                attacker_id=ctx.caster.entity_id,
-                target_id=target.entity_id,
-                roll_total=total,
-                advantage=mode,
-                is_crit=is_crit,
-                is_hit=is_hit,
-                is_opportunity_attack=ctx.is_opportunity_attack,
-                target_cover=ctx.target_cover.get(target.entity_id, "none"),
-                weapon_id=weapon.slug if weapon is not None else None,
-                thrown=weapon is not None
-                and WeaponProperty.THROWN in weapon.properties
-                and _attack_is_effectively_ranged(
-                    activity, weapon, ctx.target_distance_ft.get(target.entity_id)
-                ),
-                natural=roll.kept,
-                modifier=to_hit,
-                sources=list(roll.sources),
-                dice=list(roll.dice),
-                advantage_sources=list(sources.advantage),
-                disadvantage_sources=list(sources.disadvantage),
-                causes=list(roll.causes),
-                duplicate_dice=duplicate_dice,
-                hit_duplicate=hit_duplicate,
-            )
+        rolled = AttackRolled(
+            attacker_id=ctx.caster.entity_id,
+            target_id=target.entity_id,
+            roll_total=total,
+            advantage=mode,
+            is_crit=is_crit,
+            is_hit=is_hit,
+            is_opportunity_attack=ctx.is_opportunity_attack,
+            target_cover=ctx.target_cover.get(target.entity_id, "none"),
+            weapon_id=weapon.slug if weapon is not None else None,
+            thrown=weapon is not None
+            and WeaponProperty.THROWN in weapon.properties
+            and _attack_is_effectively_ranged(
+                activity, weapon, ctx.target_distance_ft.get(target.entity_id)
+            ),
+            natural=roll.kept,
+            modifier=to_hit,
+            sources=list(roll.sources),
+            dice=list(roll.dice),
+            advantage_sources=list(sources.advantage),
+            disadvantage_sources=list(sources.disadvantage),
+            causes=list(roll.causes),
+            duplicate_dice=duplicate_dice,
+            hit_duplicate=hit_duplicate,
         )
+        ctx.event_emitter(rolled)
+        if is_hit:
+            out.hits.append(rolled)
 
         if hit_duplicate:
             continue
@@ -337,13 +343,16 @@ def resolve_attack(
             damage_dealt = _apply_on_hit_damage(
                 _with_its_damage(activity, ctx, mode),
                 ctx,
+                out,
                 target,
                 weapon,
                 governing_ability,
                 is_crit=is_crit,
                 mode=mode,
             )
-            apply_mastery_on_hit(weapon, ctx, target, governing_ability, damage_dealt=damage_dealt)
+            apply_mastery_on_hit(
+                weapon, ctx, out, target, governing_ability, damage_dealt=damage_dealt
+            )
             apply_activity_effects(
                 activity, ctx, target, save_succeeded=None, cast_level=cast_level
             )
@@ -364,6 +373,7 @@ def resolve_attack(
                     activity,
                     # A Brutal Strike was the roll against the creature that was named.
                     ctx.without_brutal_dice(),
+                    out,
                     weapon,
                     ctx.cleave_candidate,
                     governing_ability,
@@ -377,6 +387,7 @@ def resolve_attack(
             apply_mastery_on_miss(
                 weapon,
                 ctx,
+                out,
                 target,
                 governing_ability,
                 knock_out=_pulls_blow(activity, ctx, weapon, target),
@@ -385,11 +396,12 @@ def resolve_attack(
             # and miss, you have Advantage on your next attack roll against that
             # creature before the end of your next turn."
             if ctx.has_feature(ctx.caster, STUDIED_ATTACKS):
-                ctx.mastery_procs.append((STUDIED_ATTACKS, target.entity_id))
+                out.procs.append(Proc(STUDIED_ATTACKS, target.entity_id))
             if ctx.potent_cantrip:
                 _apply_on_hit_damage(
                     activity,
                     ctx,
+                    out,
                     target,
                     weapon,
                     governing_ability,
@@ -402,6 +414,7 @@ def resolve_attack(
 def _resolve_cleave_chain(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     weapon: Weapon,
     candidate: Combatant,
     governing_ability: str | None,
@@ -433,14 +446,13 @@ def _resolve_cleave_chain(
     * Damage reuses ``_apply_on_hit_damage`` under a LOCAL
       copy of the context ``without_ability_damage`` (the Light-property
       mechanic, same wording) — the shared ``ctx`` is never flipped. The
-      shallow copy shares ``rng`` / ``variables`` / ``mastery_procs`` /
-      ``event_emitter``, so the seeded stream and the writeback channel are
-      the same objects. Attribution is ``source_id="mastery:cleave"``.
+      shallow copy shares ``rng`` / ``variables`` / ``event_emitter``, and the
+      chain fills the same ``ActOutput``. Attribution is ``source_id="mastery:cleave"``.
     * NO re-proc: this chain never calls ``apply_mastery_on_hit`` /
       ``apply_mastery_on_miss`` or ``apply_activity_effects`` — a chained
       hit cannot cleave again (or vex/sap/slow/push/topple), by construction.
     * The ``("cleave", candidate_id)`` marker is appended to
-      ``ctx.mastery_procs`` whenever the chain ROLLS (hit or miss — "you can
+      ``out.procs`` whenever the chain ROLLS (hit or miss — "you can
       make this extra attack only once per turn" caps the attack, not the
       hit); the orchestrator folds it into ``cleave_spent_this_turn``.
     """
@@ -452,6 +464,7 @@ def _resolve_cleave_chain(
     sources = _attack_roll_sources(
         activity,
         ctx,
+        out,
         candidate,
         weapon,
         distance_ft=distance_ft,
@@ -461,7 +474,7 @@ def _resolve_cleave_chain(
         heavy_disadvantage=heavy_disadvantage,
     )
     lucky = ctx.has_feature(ctx.caster, HALFLING_LUCK)
-    to_hit = attack_bonus + _sundered_bonus(candidate, ctx)
+    to_hit = attack_bonus + _sundered_bonus(candidate, ctx, out)
     roll = roll_d20_test(ctx.rng, to_hit, sources, lucky=lucky)
     total = roll.total
     if attack_bonus_expr:
@@ -469,7 +482,7 @@ def _resolve_cleave_chain(
     effective_ac = (
         candidate.ac
         + cover_bonus(ctx.target_cover.get(cid, "none"))
-        + ctx.passive_ac_bonus.get(cid, 0)
+        + out.carried.passive_ac_bonus.get(cid, 0)
     )
     auto_crit = (
         distance_ft is not None
@@ -483,40 +496,42 @@ def _resolve_cleave_chain(
         _critical_threshold(activity, ctx, weapon),
         auto_crit_on_hit=auto_crit,
     )
-    duplicate_dice = _duplicate_dice(ctx, candidate) if is_hit else []
+    duplicate_dice = _duplicate_dice(ctx, out, candidate) if is_hit else []
     hit_duplicate = _takes_the_hit(duplicate_dice)
     if hit_duplicate:
         is_crit = is_hit = False
-    ctx.event_emitter(
-        AttackRolled(
-            attacker_id=ctx.caster.entity_id,
-            target_id=cid,
-            roll_total=total,
-            advantage=roll.mode,
-            is_crit=is_crit,
-            is_hit=is_hit,
-            is_opportunity_attack=ctx.is_opportunity_attack,
-            target_cover=ctx.target_cover.get(cid, "none"),
-            weapon_id=weapon.slug if weapon is not None else None,
-            cleave=True,
-            natural=roll.kept,
-            modifier=to_hit,
-            sources=list(roll.sources),
-            dice=list(roll.dice),
-            advantage_sources=list(sources.advantage),
-            disadvantage_sources=list(sources.disadvantage),
-            causes=list(roll.causes),
-            duplicate_dice=duplicate_dice,
-            hit_duplicate=hit_duplicate,
-        )
+    rolled = AttackRolled(
+        attacker_id=ctx.caster.entity_id,
+        target_id=cid,
+        roll_total=total,
+        advantage=roll.mode,
+        is_crit=is_crit,
+        is_hit=is_hit,
+        is_opportunity_attack=ctx.is_opportunity_attack,
+        target_cover=ctx.target_cover.get(cid, "none"),
+        weapon_id=weapon.slug if weapon is not None else None,
+        cleave=True,
+        natural=roll.kept,
+        modifier=to_hit,
+        sources=list(roll.sources),
+        dice=list(roll.dice),
+        advantage_sources=list(sources.advantage),
+        disadvantage_sources=list(sources.disadvantage),
+        causes=list(roll.causes),
+        duplicate_dice=duplicate_dice,
+        hit_duplicate=hit_duplicate,
     )
-    ctx.mastery_procs.append(("cleave", cid))
+    ctx.event_emitter(rolled)
+    if is_hit:
+        out.hits.append(rolled)
+    out.procs.append(Proc("cleave", cid))
     if not is_hit:
         return
     chain_ctx = ctx.without_ability_damage()
     _apply_on_hit_damage(
         activity,
         chain_ctx,
+        out,
         candidate,
         weapon,
         governing_ability,
@@ -526,13 +541,13 @@ def _resolve_cleave_chain(
     )
 
 
-def _duplicate_dice(ctx: ActivityResolutionContext, target: Combatant) -> list[int]:
+def _duplicate_dice(ctx: ActivityResolutionContext, out: ActOutput, target: Combatant) -> list[int]:
     """SRD 5.2 Mirror Image: "Each time a creature hits you with an attack roll ..., roll a d6
     for each of your remaining duplicates." """
-    left = ctx.duplicates.get(target.entity_id, 0)
+    left = out.carried.duplicates.get(target.entity_id, 0)
     dice = [ctx.rng.randint(1, 6) for _ in range(left)]
     if _takes_the_hit(dice):
-        ctx.duplicates[target.entity_id] = left - 1
+        out.carried.duplicates[target.entity_id] = left - 1
     return dice
 
 
@@ -545,6 +560,7 @@ def _takes_the_hit(dice: list[int]) -> bool:
 def _attack_roll_sources(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     weapon: Weapon | None,
     *,
@@ -673,11 +689,11 @@ def _attack_roll_sources(
         causes.append("Heavy weapon")
     # SRD 5.2 Steady Aim: "Advantage on your next attack roll on the current
     # turn". Collecting the sources is followed by the roll, which uses it up.
-    if ctx.caster.steady_aim and "steady_aim" not in ctx.spent_once:
-        ctx.spent_once.add("steady_aim")
+    if ctx.caster.steady_aim and "steady_aim" not in out.spent:
+        out.spent.add("steady_aim")
         adv_sources.append("trait")
         causes.append("Steady Aim")
-    opened = _what_opened(target, ctx)
+    opened = _what_opened(target, ctx, out)
     adv_sources += ["trait"] * len(opened)
     causes += opened
     # SRD 5.2 Reckless Attack: "Advantage on attack rolls using Strength until
@@ -693,23 +709,23 @@ def _attack_roll_sources(
     # ally-of-this-attacker grant (orchestrator-side); the one-use pop
     # happens after resolution regardless of hit/miss/cancellation — see
     # ``target_help_advantage`` docstring.
-    if ctx.target_help_advantage.get(target.entity_id):
+    if out.carried.target_help_advantage.get(target.entity_id):
         adv_sources.append("help")
         causes.append("Help")
     # SRD 5.2 §Weapon Mastery — Vex: "you have Advantage on
     # your next attack roll against that creature". No dedicated
     # ``AdvantageSource`` exists for mastery riders (the same "trait"
     # reuse as Heavy's) — the Literal is closed.
-    if ctx.attacker_vex_advantage.get(target.entity_id):
+    if out.carried.attacker_vex_advantage.get(target.entity_id):
         adv_sources.append("trait")
-        causes.append(ctx.attacker_vex_advantage[target.entity_id])
+        causes.append(out.carried.attacker_vex_advantage[target.entity_id])
     # SRD 5.2 §Weapon Mastery — Sap: "that creature has
     # Disadvantage on its next attack roll". Per-ATTACKER (the acting
     # caster may itself be sapped); reuses the SAME "trait" token.
     if ctx.attacker_sapped:
         dis_sources.append("trait")
         causes.append("Sap")
-    hinders = _what_hinders(target, ctx)
+    hinders = _what_hinders(target, ctx, out)
     dis_sources += ["trait"] * len(hinders)
     causes += hinders
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Pack
@@ -747,7 +763,7 @@ def _attack_roll_sources(
     ):
         dis_sources.append("trait")
         causes.append("Sunlight Sensitivity")
-    brutal = swings and not dis_sources and _is_the_brutal_strike(ctx)
+    brutal = swings and not dis_sources and _is_the_brutal_strike(ctx, out)
     # SRD 5.2 Elusive: "No attack roll can have Advantage against you unless you have the
     # Incapacitated condition."
     if brutal or (adv_sources and _is_elusive(target, ctx, target_conditions)):
@@ -766,12 +782,12 @@ def _attack_roll_sources(
     )
 
 
-def _is_the_brutal_strike(ctx: ActivityResolutionContext) -> bool:
+def _is_the_brutal_strike(ctx: ActivityResolutionContext, out: ActOutput) -> bool:
     """SRD 5.2 Brutal Strike: "you can forgo any Advantage on one Strength-based attack roll of
     your choice on your turn. The chosen attack roll mustn't have Disadvantage." """
-    if not ctx.brutal_dice or "brutal_roll" in ctx.spent_once:
+    if not ctx.brutal_dice or "brutal_roll" in out.spent:
         return False
-    ctx.spent_once.add("brutal_roll")
+    out.spent.add("brutal_roll")
     return True
 
 
@@ -798,7 +814,7 @@ def _is_elusive(
     return ctx.has_feature(target, _ELUSIVE) and not conditions_block_actions(target_conditions)
 
 
-def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]:
+def _what_opened(target: Combatant, ctx: ActivityResolutionContext, out: ActOutput) -> list[str]:
     """What about ``target`` gives this attack roll Advantage, by name. The roll that
     follows uses up what is good for "the next attack roll" alone."""
     # SRD 5.2 Stunning Strike, on a save: "the next attack roll made against the
@@ -808,7 +824,7 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
     # next turn has Advantage."
     if target.lit_by_guiding_bolt:
         opened[f"lit:{target.entity_id}"] = "Guiding Bolt"
-    now = [name for key, name in opened.items() if key not in ctx.spent_once]
+    now = [name for key, name in opened.items() if key not in out.spent]
     # SRD 5.2 Precise Hunter: "You have Advantage on attack rolls against the creature
     # currently marked by your Hunter's Mark." No roll uses that up.
     if target.entity_id in ctx.hunted_ids and ctx.has_feature(ctx.caster, _PRECISE_HUNTER):
@@ -818,15 +834,15 @@ def _what_opened(target: Combatant, ctx: ActivityResolutionContext) -> list[str]
         for by in (ctx.shown_up_by, ctx.favored_by_text)
         if target.entity_id in by
     ]
-    ctx.spent_once.update(opened)
+    out.spent.update(opened)
     return now
 
 
-def _what_hinders(target: Combatant, ctx: ActivityResolutionContext) -> list[str]:
+def _what_hinders(target: Combatant, ctx: ActivityResolutionContext, out: ActOutput) -> list[str]:
     """The spells that give this attack roll Disadvantage, by name. The roll that follows uses
     up what is for "the next attack roll" alone."""
-    hinders = [] if "spoiled" in ctx.spent_once else [*ctx.next_attack_spoiled_by]
-    ctx.spent_once.add("spoiled")
+    hinders = [] if "spoiled" in out.spent else [*ctx.next_attack_spoiled_by]
+    out.spent.add("spoiled")
     if target.entity_id in ctx.blurred_ids:
         hinders.append("Blur")
     if target.entity_id in ctx.warded_ids:
@@ -834,13 +850,13 @@ def _what_hinders(target: Combatant, ctx: ActivityResolutionContext) -> list[str
     return hinders
 
 
-def _sundered_bonus(target: Combatant, ctx: ActivityResolutionContext) -> int:
+def _sundered_bonus(target: Combatant, ctx: ActivityResolutionContext, out: ActOutput) -> int:
     """SRD 5.2 Sundering Blow: "the next attack roll made by another creature against the target
     gains a +5 bonus to the roll. An attack roll can gain only one Sundering Blow bonus." """
     used = f"sundered:{target.entity_id}"
-    if used in ctx.spent_once or not {*target.sundered_by} - {ctx.caster.entity_id}:
+    if used in out.spent or not {*target.sundered_by} - {ctx.caster.entity_id}:
         return 0
-    ctx.spent_once.add(used)
+    out.spent.add(used)
     return 5
 
 
@@ -1315,6 +1331,7 @@ def _with_its_damage(
 def _apply_on_hit_damage(
     activity: AttackActivity,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     weapon: Weapon | None,
     governing_ability: str | None,
@@ -1345,7 +1362,7 @@ def _apply_on_hit_damage(
 
     if activity.damage.include_base and weapon is not None:
         first_type = roll_base_weapon_damage(
-            weapon, ctx, by_type, governing_ability, is_crit=is_crit, die_floor=die_floor
+            weapon, ctx, out, by_type, governing_ability, is_crit=is_crit, die_floor=die_floor
         )
 
     for part in stat_block_damage_parts(activity, ctx, weapon):
@@ -1394,7 +1411,7 @@ def _apply_on_hit_damage(
     # 09_rules_glossary.md; the rider is part of the attack's damage dice) —
     # via the SAME ``_double_dice`` count-doubling idiom the base-weapon
     # crit path (``rolled_damage_part(crit=...)``) uses.
-    # The once-per-turn cap gates the FOLD itself (``sneak_attack_spent``)
+    # The once-per-turn cap gates the FOLD itself (``Carried.sneak_attack_spent``)
     # and is marked here, so a Cleave's second hit sees it; the orchestrator
     # copies the mark to a per-turn ``Combatant`` flag cleared at
     # ``TurnStarted``.
@@ -1403,7 +1420,7 @@ def _apply_on_hit_damage(
         first_type is not None
         and weapon is not None
         and not half_on_miss
-        and not ctx.sneak_attack_spent.get(ctx.caster.entity_id)
+        and not out.carried.sneak_attack_spent.get(ctx.caster.entity_id)
         and sneak_attack_triggers(ctx, weapon, target, mode=mode)
     ):
         sneak_dice = sneak_attack_dice(ctx)
@@ -1412,7 +1429,7 @@ def _apply_on_hit_damage(
                 sneak_dice, ctx.rng, crit=is_crit, die_floor=die_floor
             )
             sneak_attack_type = first_type
-            ctx.sneak_attack_spent[ctx.caster.entity_id] = True
+            out.carried.sneak_attack_spent[ctx.caster.entity_id] = True
 
     # SRD 5.2 Frenzy: "If you use Reckless Attack while your Rage is active,
     # you deal extra damage to the first target you hit on your turn with a
@@ -1426,33 +1443,33 @@ def _apply_on_hit_damage(
         and governing_ability == "str"
         and ctx.caster.frenzy_ready
         and not ctx.is_opportunity_attack
-        and "frenzy" not in ctx.spent_once
+        and "frenzy" not in out.spent
     ):
         dice = f"{ctx.scale_values['barbarian.rage-damage']}d6"
         by_type[first_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
         frenzy_type = first_type
-        ctx.spent_once.add("frenzy")
+        out.spent.add("frenzy")
 
     brutal_type: str | None = None
     if (
         first_type is not None
         and ctx.brutal_dice
         and not half_on_miss
-        and "brutal_roll" in ctx.spent_once
-        and "brutal_hit" not in ctx.spent_once
+        and "brutal_roll" in out.spent
+        and "brutal_hit" not in out.spent
     ):
         by_type[first_type] += rolled_expr(
             ctx.brutal_dice, ctx.rng, crit=is_crit, die_floor=die_floor
         )
         brutal_type = first_type
-        ctx.spent_once.add("brutal_hit")
+        out.spent.add("brutal_hit")
 
-    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+    for kind, more in feature_damage(ctx, out, first_type, tuple(by_type)):
         by_type[kind] += more
-    if ctx.strike is not None and not half_on_miss and "strike" not in ctx.spent_once:
+    if ctx.strike is not None and not half_on_miss and "strike" not in out.spent:
         dice, damage_type = ctx.strike
         by_type[damage_type] += rolled_expr(dice, ctx.rng, crit=is_crit, die_floor=die_floor)
-        ctx.spent_once.add("strike")
+        out.spent.add("strike")
 
     on_hit = () if half_on_miss else ctx.on_hit_extra_damage.get(target.entity_id, ())
     for part in on_hit:
@@ -1468,6 +1485,7 @@ def _apply_on_hit_damage(
             for damage_type, rolled in by_type.items()
         },
         ctx,
+        out=out,
         magical=(weapon is not None and weapon.magical) or ctx.base_spell_level is not None,
         source_id=_damage_source_id(activity, weapon, source_id_override),
         is_crit=is_crit,
@@ -1671,16 +1689,18 @@ def _martial_arts_parts(parts: list[DamagePart], die: int | str | None) -> list[
     return [parts[0].model_copy(update={"dice": martial_die}), *parts[1:]]
 
 
-def _savage_attacker_applies(ctx: ActivityResolutionContext, weapon: Weapon) -> bool:
+def _savage_attacker_applies(
+    ctx: ActivityResolutionContext, out: ActOutput, weapon: Weapon
+) -> bool:
     """SRD 5.2 Savage Attacker: "Once per turn when you hit a target with a
     weapon, you can roll the weapon's damage dice twice and use either roll
     against the target." The attacker has the feat and has not used it this
-    turn (``ctx.savage_attacker_spent``), and the hit is a weapon's — an
+    turn (``out.carried.savage_attacker_spent``), and the hit is a weapon's — an
     Unarmed Strike is not a weapon."""
     return (
         _SAVAGE_ATTACKER in ctx.caster.feats
         and weapon.slug != _UNARMED_STRIKE
-        and not ctx.savage_attacker_spent.get(ctx.caster.entity_id, False)
+        and not out.carried.savage_attacker_spent.get(ctx.caster.entity_id, False)
     )
 
 
@@ -1698,6 +1718,7 @@ def _roll_weapon_dice(
 def roll_base_weapon_damage(
     weapon: Weapon,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     by_type: dict[str, RolledDice],
     governing_ability: str | None,
     *,
@@ -1759,8 +1780,8 @@ def roll_base_weapon_damage(
         parts = [parts[0].model_copy(update={"damage_type": ctx.weapon_damage_type}), *parts[1:]]
 
     rolls = _roll_weapon_dice(parts, ctx, is_crit=is_crit, die_floor=die_floor)
-    if _savage_attacker_applies(ctx, weapon) and any("d" in part.dice for part in parts):
-        ctx.savage_attacker_spent[ctx.caster.entity_id] = True
+    if _savage_attacker_applies(ctx, out, weapon) and any("d" in part.dice for part in parts):
+        out.carried.savage_attacker_spent[ctx.caster.entity_id] = True
         again = _roll_weapon_dice(parts, ctx, is_crit=is_crit, die_floor=die_floor)
         # Both rolls are reported, in draw order; the one not kept adds nothing.
         if sum(roll.total for roll in again) > sum(roll.total for roll in rolls):

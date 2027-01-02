@@ -44,6 +44,7 @@ from dnd5e_engine.activities.d20 import (
     roll_d20_test,
 )
 from dnd5e_engine.activities.dice import roll_expr
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import AdvantageMode, AdvantageSource
 from dnd5e_engine.rules.conditions import AUTO_FAIL_STR_DEX
 from dnd5e_engine.spatial import CoverDegree, cover_bonus
@@ -104,6 +105,7 @@ class SaveRoll:
 
 def roll_save(
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     ability: str,
     dc: int,
@@ -156,11 +158,13 @@ def roll_save(
     if target.entity_id in ctx.settled_saves:
         succeeds, cause = ctx.settled_saves[target.entity_id]
         settled = replace(unrolled, succeeded=succeeds, causes=(cause,))
-        return _convert_if_legendary_resistance_armed(ctx, target, settled)
+        return _convert_if_legendary_resistance_armed(ctx, out, target, settled)
     if _is_auto_fail(ctx, target, ability):
         held = {c.condition for c in target.conditions} & AUTO_FAIL_STR_DEX
         why = tuple(sorted(condition.capitalize() for condition in held))
-        return _convert_if_legendary_resistance_armed(ctx, target, replace(unrolled, causes=why))
+        return _convert_if_legendary_resistance_armed(
+            ctx, out, target, replace(unrolled, causes=why)
+        )
     modifier = _target_save_modifier(ctx, target, ability)
     # SRD 5.2 Exhaustion — flat ``-2 x level`` on every D20 Test.
     modifier += ctx.d20_test_penalty.get(target.entity_id, 0)
@@ -175,6 +179,7 @@ def roll_save(
     total = roll.total + roll_passive_save_bonus(ctx, target)
     return _convert_if_legendary_resistance_armed(
         ctx,
+        out,
         target,
         SaveRoll(
             total=total,
@@ -191,14 +196,14 @@ def roll_save(
 
 
 def _convert_if_legendary_resistance_armed(
-    ctx: ActivityResolutionContext, target: Combatant, roll: SaveRoll
+    ctx: ActivityResolutionContext, out: ActOutput, target: Combatant, roll: SaveRoll
 ) -> SaveRoll:
     """SRD 5.2 Legendary Resistance — "If the monster fails a saving throw,
     it can choose to succeed instead."
 
     A no-op unless ``roll.succeeded`` is ``False`` AND the target has an
-    armed use pending (``ctx.legendary_resistance_armed``) AND at least one
-    use remains (``ctx.legendary_resistances_remaining_by_entity``) — a
+    armed use pending (``out.carried.legendary_resistance_armed``) AND at least one
+    use remains (``out.carried.legendary_resistances_remaining_by_entity``) — a
     successful save never spends a use (the SRD sentence only triggers on a
     FAILURE), and an armed-but-exhausted pool (a resolution that already
     burned every remaining use earlier in the same hydration payload's
@@ -210,13 +215,13 @@ def _convert_if_legendary_resistance_armed(
     if roll.succeeded:
         return roll
     entity_id = target.entity_id
-    armed = ctx.legendary_resistance_armed.get(entity_id, 0)
-    remaining = ctx.legendary_resistances_remaining_by_entity.get(entity_id, 0)
+    armed = out.carried.legendary_resistance_armed.get(entity_id, 0)
+    remaining = out.carried.legendary_resistances_remaining_by_entity.get(entity_id, 0)
     if armed <= 0 or remaining <= 0:
         return roll
-    ctx.legendary_resistance_armed[entity_id] = armed - 1
+    out.carried.legendary_resistance_armed[entity_id] = armed - 1
     new_remaining = remaining - 1
-    ctx.legendary_resistances_remaining_by_entity[entity_id] = new_remaining
+    out.carried.legendary_resistances_remaining_by_entity[entity_id] = new_remaining
     return replace(roll, succeeded=True, legendary_resistance_remaining=new_remaining)
 
 

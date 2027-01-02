@@ -17,6 +17,7 @@ from dnd5e_engine.activities.attack import expected_weapon_damage
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.forced_movement import FORCED_MOVEMENT_RIDERS
 from dnd5e_engine.activities.monster_actions import resolved_activities
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.aiming import (
@@ -907,7 +908,7 @@ def _opportunity_attack_weapon(
     def expected(attack: _OpportunityAttack) -> float:
         weapon = cast(Weapon, enchanted_weapon(live, reactor, attack.weapon))
         ctx = _weapon_opportunity_attack_context(
-            live, reactor, mover, attack, weapon, payload, **scratch_context_args()
+            live, reactor, mover, attack, weapon, payload, **scratch_context_args(), out=ActOutput()
         )
         return expected_weapon_damage(attack.activities[0], ctx, weapon, mover)
 
@@ -1003,6 +1004,7 @@ def _weapon_opportunity_attack_context(
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
+    out: ActOutput,
 ) -> ActivityResolutionContext:
     """The context a character's opportunity attack with ``weapon``
     (``attack.weapon``, enchanted) resolves in."""
@@ -1013,6 +1015,7 @@ def _weapon_opportunity_attack_context(
         Scene([mover]),
         rng=rng,
         event_emitter=event_emitter,
+        out=out,
         source=SourceFacts(activity_source_id=attack.source_id),
         swing=Swing(weapon=weapon, base_weapon=attack.weapon, opportunity=True),
         payload=payload,
@@ -1032,13 +1035,14 @@ def _opportunity_attack_refused(
         )
     weapon = enchanted_weapon(live, reactor, attack.weapon)
     error = formula_error(
-        lambda: _weapon_opportunity_attack_context(
+        lambda out: _weapon_opportunity_attack_context(
             live,
             reactor,
             mover,
             attack,
             weapon,
             **scratch_context_args(),
+            out=out,
         ),
         attack.activities,
         weapon,
@@ -1076,6 +1080,7 @@ def _resolve_opportunity_attack(
         live, trigger="hit_by_attack", triggering_actor_id=reactor.entity_id, targets=targets
     )
     pre_event_count = len(live.event_log)
+    out = ActOutput()
     actx = _weapon_opportunity_attack_context(
         live,
         reactor,
@@ -1084,15 +1089,18 @@ def _resolve_opportunity_attack(
         weapon,
         rng=live.rng,
         event_emitter=resolution_emitter(live, reactor),
+        out=out,
     )
     for activity in attack.activities:
-        resolve_activity(activity, actx, weapon=weapon)
+        resolve_activity(activity, actx, out, weapon=weapon)
     consume_attack_roll_grants(live, reactor, targets, pre_event_count)
-    fold_mastery_procs(live, reactor.entity_id, actx)
+    fold_mastery_procs(live, reactor.entity_id, out)
     break_hide(live, reactor.entity_id)
-    record_sneak_attack_spent(live, reactor, actx)
-    record_savage_attacker_spent(live, reactor, actx)
-    fold_resolution_outcome(live, reactor, spell=None, actx=actx, pre_event_count=pre_event_count)
+    record_sneak_attack_spent(live, reactor, out)
+    record_savage_attacker_spent(live, reactor, out)
+    fold_resolution_outcome(
+        live, reactor, spell=None, actx=actx, out=out, pre_event_count=pre_event_count
+    )
     sync_legendary_resistance(live, pre_event_count)
 
 

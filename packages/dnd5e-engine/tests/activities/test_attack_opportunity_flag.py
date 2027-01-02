@@ -16,6 +16,7 @@ from dnd5e_srd_data.schema.common import (
 from dnd5e_engine.activities.attack import resolve_attack
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import AttackRolled
 from dnd5e_engine.types.combat import Combatant
 
@@ -77,6 +78,11 @@ def test_build_activity_context_passes_the_flag_through() -> None:
         passive_damage_modifiers={},
         save_modifiers={},
     )
-    assert build_activity_context(caster, [target], **common).is_opportunity_attack is False
-    flagged = build_activity_context(caster, [target], is_opportunity_attack=True, **common)
+    assert (
+        build_activity_context(caster, [target], **common, out=ActOutput()).is_opportunity_attack
+        is False
+    )
+    flagged = build_activity_context(
+        caster, [target], is_opportunity_attack=True, **common, out=ActOutput()
+    )
     assert flagged.is_opportunity_attack is True

@@ -46,6 +46,7 @@ from dnd5e_engine.activities.formula import (
     resolve_damage_block,
     rolled_formula,
 )
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import Death
 from dnd5e_engine.spellcasting import count_scales_with_cast_level
 
@@ -71,7 +72,9 @@ def _without_those_who_die(ctx: ActivityResolutionContext) -> ActivityResolution
     return ctx.on_targets([t for t in ctx.targets if t not in dying])
 
 
-def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> None:
+def resolve_damage(
+    activity: DamageActivity, ctx: ActivityResolutionContext, out: ActOutput | None = None
+) -> None:
     """Roll ``activity.damage.parts`` ONCE and apply the shared roll to each target.
 
     SRD area auto-damage rolls its damage ONCE and shares that result across every
@@ -86,6 +89,8 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
     ``ConditionApplied``); a damage activity has no save, so riders apply
     unconditionally per target (``save_succeeded=None``).
     """
+    if out is None:
+        out = ActOutput()
     ctx = _without_those_who_die(ctx)
     if not ctx.targets:
         return
@@ -133,7 +138,7 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
         by_type[first_type] += rolled_formula(critical.bonus, ctx, ability=ctx.spellcasting_ability)
 
     raised = dict(by_type)
-    for kind, more in feature_damage(ctx, first_type, tuple(by_type)):
+    for kind, more in feature_damage(ctx, out, first_type, tuple(by_type)):
         raised[kind] += more
 
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
@@ -142,5 +147,7 @@ def resolve_damage(activity: DamageActivity, ctx: ActivityResolutionContext) -> 
         rolls = by_type if index and count_scales_via_targets else raised
         shared = {damage_type: rolled.total for damage_type, rolled in rolls.items()}
         # cast attribution is a C17+ seam — source_id left None here.
-        apply_damage(target, shared, ctx, magical=ctx.base_spell_level is not None, rolls=rolls)
+        apply_damage(
+            target, shared, ctx, out=out, magical=ctx.base_spell_level is not None, rolls=rolls
+        )
         apply_activity_effects(activity, ctx, target, save_succeeded=None, cast_level=cast_level)

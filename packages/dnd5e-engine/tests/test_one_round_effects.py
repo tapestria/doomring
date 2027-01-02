@@ -18,6 +18,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_engine import PartyMemberSpec
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import ConcentrationDropped, EffectExpired, TurnEnded, TurnStarted
 from dnd5e_engine.lib_loader import get_lib_loader, set_lib_loader_for_tests
@@ -156,6 +157,7 @@ def test_every_one_round_effect_ends_when_its_text_says() -> None:
                     passive_damage_modifiers={},
                     save_modifiers={},
                     effect_source=EffectSource(kind=category[:-1], id=slug, name=entry.name),
+                    out=ActOutput(),
                 )
                 effect = passive_effect_to_active_effect(
                     pe, target_id=_FOE, caster_id=_WIZ, ctx=ctx

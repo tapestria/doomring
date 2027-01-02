@@ -20,6 +20,7 @@ from dnd5e_engine.activities.effects import (
     opens_to_attack,
     spoils_next_attack,
 )
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.save import deal_failed_save_damage, spell_save_dc
 from dnd5e_engine.combat.act import ResolutionPath
 from dnd5e_engine.combat.brutal_strike import STAGGERED, SUNDERED
@@ -1196,6 +1197,7 @@ def _hurt_again(
     spell = get_lib_loader().get_spell(spec["spell_id"])
     if caster is None or spell is None:  # pragma: no cover - both held as the spell began
         return
+    out = ActOutput()
     ctx = context_for(
         live,
         ResolutionPath.FOLD_REPEATED_HURT,
@@ -1204,9 +1206,10 @@ def _hurt_again(
         rng=live.rng,
         event_emitter=resolution_emitter(live, caster),
         source=SourceFacts(slot_level=spec["slot_level"], base_spell_level=spell.level),
+        out=out,
     )
     [activity] = [a for a in spell.activities if a.id == activity_id]
-    deal_failed_save_damage(cast(SaveActivity, activity), ctx)
+    deal_failed_save_damage(cast(SaveActivity, activity), ctx, out)
 
 
 def _worsen(

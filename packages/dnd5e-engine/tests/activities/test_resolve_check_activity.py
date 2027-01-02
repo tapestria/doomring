@@ -34,6 +34,7 @@ from dnd5e_engine.activities.check import (
     resolve_check,
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import CheckRolled
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
@@ -448,6 +449,7 @@ def _f1d_ctx(payload: dict[str, Any], events: list[Any]) -> ActivityResolutionCo
         passive_damage_modifiers=payload["passive_damage_modifiers"],
         save_modifiers=payload["save_modifiers"],
         check_modifiers=payload["check_modifiers"],
+        out=ActOutput(),
     )
     ctx.variables[FORCE_CHECK_D20] = 10
     return ctx
@@ -585,6 +587,7 @@ def test_the_payload_reaches_the_activity_context_and_the_handler() -> None:
         passive_damage_modifiers=payload["passive_damage_modifiers"],
         save_modifiers=payload["save_modifiers"],
         check_modifiers=payload["check_modifiers"],
+        out=ActOutput(),
     )
 
     assert ctx.check_modifiers["char:a"]["skills"]["perception"] == 2 + 3 + 2
@@ -766,6 +769,7 @@ def test_a_poisoned_pc_draws_two_dice_through_the_live_orchestrator() -> None:
         passive_damage_modifiers=payload["passive_damage_modifiers"],
         save_modifiers=payload["save_modifiers"],
         check_modifiers=payload["check_modifiers"],
+        out=ActOutput(),
     )
     assert ctx.check_modifiers["char:a"]["disadvantage"] is True
 

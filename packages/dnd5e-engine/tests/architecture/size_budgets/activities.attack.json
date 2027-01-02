@@ -1,7 +1,7 @@
 {
-  "function _apply_on_hit_damage": 167,
-  "function _attack_roll_sources": 222,
-  "function _resolve_cleave_chain": 125,
-  "function resolve_attack": 219,
-  "module lines": 1782
+  "function _apply_on_hit_damage": 169,
+  "function _attack_roll_sources": 223,
+  "function _resolve_cleave_chain": 128,
+  "function resolve_attack": 230,
+  "module lines": 1803
 }

@@ -32,6 +32,7 @@ from dnd5e_srd_data.schema.monster import MonsterTraitMechanic
 
 from dnd5e_engine.activities.actor_stats import save_modifier
 from dnd5e_engine.activities.d20 import AdvantageSources, roll_d20_test
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import DamageAdjustment, DamageApplied, DamageType, SaveRolled
 
 if TYPE_CHECKING:
@@ -97,6 +98,7 @@ def apply_damage(
     attack: AttackKind | None = None,
     evaded: bool = False,
     potent_cantrip: bool = False,
+    out: ActOutput | None = None,
 ) -> int:
     """Apply a per-damage-type rolled amount to ``target`` and emit one
     ``DamageApplied`` per valid type.
@@ -147,6 +149,8 @@ def apply_damage(
     final damage must not proc the rider), not the pre-modifier rolled sum.
     Existing callers that ignore the return are unaffected.
     """
+    if out is None:
+        out = ActOutput()
     resistances, immunities, vulnerabilities = _defenses(target, ctx, magical=magical)
 
     rolled: dict[str, int] = {}
@@ -186,7 +190,7 @@ def apply_damage(
             resistances.add(reduction.resists)
         dealt = modified()
     total_dealt = sum(amount for _, amount in dealt)
-    held_on = _undead_fortitude_holds(target, dealt, ctx, is_crit=is_crit, knock_out=knock_out)
+    held_on = _undead_fortitude_holds(target, dealt, ctx, out, is_crit=is_crit, knock_out=knock_out)
     for part, (srd_type, amount) in enumerate(dealt, start=1):
         roll = rolls.get(srd_type) if rolls is not None else None
         ctx.event_emitter(
@@ -249,6 +253,7 @@ def _undead_fortitude_holds(
     target: Combatant,
     dealt: list[tuple[DamageType, int]],
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     *,
     is_crit: bool,
     knock_out: bool,
@@ -263,7 +268,7 @@ def _undead_fortitude_holds(
 
     The hit's ``DamageApplied`` events still report the full amounts ("took 12
     damage but held on"), so the orchestrator's own HP fold is told through
-    ``ctx.undead_fortitude_holds``, set before they are emitted: the emitter
+    ``out.carried.undead_fortitude_holds``, set before they are emitted: the emitter
     re-enters that fold at once."""
     total = sum(amount for _, amount in dealt)
     if (
@@ -300,7 +305,7 @@ def _undead_fortitude_holds(
         )
     )
     if succeeded:
-        ctx.undead_fortitude_holds[target.entity_id] = True
+        out.carried.undead_fortitude_holds[target.entity_id] = True
     return succeeded
 
 

@@ -677,7 +677,8 @@ def test_forced_movement_ignores_a_later_save_of_a_target_that_saved(
         """Thunderwave, resolved to ``saves`` of the one foe, and its pushes. ``earlier``
         are saves of the foe that the log holds from before the casting."""
         patch_resolve_activity(
-            monkeypatch, lambda _, actx, **__: [actx.event_emitter(_save(each)) for each in saves]
+            monkeypatch,
+            lambda _, actx, *__, **___: [actx.event_emitter(_save(each)) for each in saves],
         )
         live = run_async(
             _cast(

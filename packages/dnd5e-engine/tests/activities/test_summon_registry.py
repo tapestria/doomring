@@ -35,6 +35,7 @@ from dnd5e_engine.activities.conjuration import (
     summon_magnitudes,
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
@@ -212,9 +213,10 @@ def test_summon_dragon_requests_a_summon(slot_level: int | None, cast_level: int
         base_spell_level=5,
         conjuration=ConjurationCarrier(source_slug="summon-dragon", cell="0,1"),
     )
-    resolve_activity(SUMMON, ctx)
+    out = ActOutput()
+    resolve_activity(SUMMON, ctx, out)
     assert emitted == []
-    assert ctx.summon_requests == [
+    assert out.requests == [
         SummonRequest(
             spell_id="summon-dragon",
             owner_id="char:summoner",
@@ -224,7 +226,6 @@ def test_summon_dragon_requests_a_summon(slot_level: int | None, cast_level: int
             match=SUMMON.match,
         )
     ]
-    assert (ctx.construct_requests, ctx.transform_requests) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -235,7 +236,8 @@ def test_summon_dragon_without_a_space_stays_narrative(
 ) -> None:
     ctx, emitted = _ctx(slot_level=5, base_spell_level=5, conjuration=carrier)
     with caplog.at_level(logging.INFO, logger="dnd5e_engine.activities.resolver"):
-        resolve_activity(SUMMON, ctx)
+        out = ActOutput()
+        resolve_activity(SUMMON, ctx, out)
     assert emitted == []
-    assert ctx.summon_requests == []
+    assert out.requests == []
     assert any("activity_kind_narrative" in r.getMessage() for r in caplog.records)

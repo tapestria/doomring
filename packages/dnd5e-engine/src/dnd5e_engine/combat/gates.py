@@ -1086,12 +1086,13 @@ def unresolvable_formula_failure(
     # Only an active effect can give a bonus that the engine can't read.
     payload = None if any(live.active_effects.values()) else no_hydration()
     error = formula_error(
-        lambda: context_for(
+        lambda out: context_for(
             live,
             path_of(request),
             current,
             Scene([]),
             **scratch_context_args(),
+            out=out,
             source=SourceFacts(
                 slot_level=intent.slot_level,
                 base_spell_level=spell.level if spell is not None else None,
@@ -1139,12 +1140,13 @@ def unreadable_bonus_failure(
     )
     weapon = enchanted_weapon(live, current, resolved.fetched_weapon)
     error = formula_error(
-        lambda: context_for(
+        lambda out: context_for(
             live,
             path_of(intent),
             current,
             Scene([]),
             **scratch_context_args(),
+            out=out,
             source=SourceFacts(own_numbers=bool(intent.stat_block_action_id)),
             swing=Swing(weapon=weapon, base_weapon=resolved.fetched_weapon),
         ),

@@ -19,6 +19,7 @@ from dnd5e_engine import (
 )
 from dnd5e_engine.activities.conjuration import StatBlockMagnitudes
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat import context as combat_context
 from dnd5e_engine.combat.act import PATH_DIFFERENCES, Difference, ResolutionPath
 from dnd5e_engine.combat.context import Scene, SourceFacts, Swing, context_for
@@ -109,6 +110,7 @@ def _build(
     source: SourceFacts = _NO_SPELL,
     swing: Swing = _BARE,
     scene: Scene | None = None,
+    out: ActOutput | None = None,
 ) -> ActivityResolutionContext:
     by_id = {c.entity_id: c for c in live.initiative}
     return context_for(
@@ -120,6 +122,7 @@ def _build(
         event_emitter=lambda _event: None,
         source=source,
         swing=swing,
+        out=out or ActOutput(),
     )
 
 
@@ -209,13 +212,19 @@ def test_a_cell_of_the_table_is_real(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     live = _fight()
-    kept_out = _build(live, path)
+    kept, let = ActOutput(), ActOutput()
+    kept_out = _build(live, path, out=kept)
     facts = set(given)
     _without_cell(monkeypatch, path, difference)
-    let_in = _build(live, path)
+    let_in = _build(live, path, out=let)
     names = set(combat_context._LEFT_OUT[difference])
     assert given.keys() - facts == names
-    assert any(getattr(kept_out, name) != getattr(let_in, name) for name in names)
+    assert any(_built(kept_out, kept, name) != _built(let_in, let, name) for name in sorted(names))
+
+
+def _built(ctx: ActivityResolutionContext, out: ActOutput, name: str) -> object:
+    """A fact where the builder puts it: the context, or what the act carries."""
+    return getattr(out.carried if hasattr(out.carried, name) else ctx, name)
 
 
 def _without_cell(

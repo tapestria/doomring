@@ -77,6 +77,7 @@ from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.actor_stats import ABILITY_CODES, skill_ability
 from dnd5e_engine.activities.dice import RolledDice, rolled_expr
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.rules.skills import SKILL_CODE_TO_SLUG
 
 if TYPE_CHECKING:
@@ -337,19 +338,19 @@ def stated_dc(dc: SaveDcBlock, ctx: ActivityResolutionContext, *, field: str) ->
 
 
 def feature_damage(
-    ctx: ActivityResolutionContext, first: str | None, dealt: Iterable[str]
+    ctx: ActivityResolutionContext, out: ActOutput, first: str | None, dealt: Iterable[str]
 ) -> list[tuple[str, RolledDice]]:
     """What the caster's features add to this damage roll of the spell, which deals ``dealt``
     and ``first`` before the rest. No Critical Hit doubles it."""
     if first is None:
         return []
     added = [(first, ctx.spell_damage_bonus)]
-    if "spell_damage" not in ctx.spent_once:
+    if "spell_damage" not in out.spent:
         added.append((first, ctx.spell_damage_bonus_once))
-        ctx.spent_once.add("spell_damage")
-    if ctx.affinity is not None and ctx.affinity[0] in dealt and "affinity" not in ctx.spent_once:
+        out.spent.add("spell_damage")
+    if ctx.affinity is not None and ctx.affinity[0] in dealt and "affinity" not in out.spent:
         added.append(ctx.affinity)
-        ctx.spent_once.add("affinity")
+        out.spent.add("affinity")
     return [(kind, RolledDice(flat_bonus=bonus)) for kind, bonus in added if bonus]
 
 

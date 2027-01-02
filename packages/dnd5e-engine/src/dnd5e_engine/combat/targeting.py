@@ -498,7 +498,7 @@ def target_help_advantage_map(
     ``allied_ids``)? ``target == attacker_id``
     never qualifies — Help assists an ALLY's attack roll, not the
     helped-against target's own. Threaded into
-    ``ActivityResolutionContext.target_help_advantage``; the one-use pop
+    ``Carried.target_help_advantage``; the one-use pop
     happens after resolution (``pop_help_grant``) — this is a read-only
     projection.
     """
@@ -522,7 +522,7 @@ def attacker_vex_advantage_map(
     ``attacker_id`` hold a live Vex grant against that target
     (``live.vex_grants[attacker_id]``), or one of Studied Attacks, and which of
     the two? Threaded into
-    ``ActivityResolutionContext.attacker_vex_advantage``; the one-use pop
+    ``Carried.attacker_vex_advantage``; the one-use pop
     happens after resolution (``pop_vex_grants``) — this is a read-only
     projection, mirrors ``target_help_advantage_map``.
     """

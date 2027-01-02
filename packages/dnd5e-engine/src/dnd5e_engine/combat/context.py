@@ -29,6 +29,7 @@ from dnd5e_engine.activities.conjuration import (
 )
 from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.effects import is_condition_immune
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.act import PATH_DIFFERENCES, Difference, ResolutionPath
 from dnd5e_engine.combat.aiming import martial_arts_active
 from dnd5e_engine.combat.effect_projection import (
@@ -276,12 +277,14 @@ def context_for(
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
+    out: ActOutput,
     source: SourceFacts = _NO_SPELL,
     swing: Swing = _NO_SWING,
     payload: Hydration | None = None,
     act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
-    """The context of one resolution on ``path``. ``payload`` is everybody's modifiers,
+    """The context of one resolution on ``path``; what it carries from the fight goes
+    into ``out``. ``payload`` is everybody's modifiers,
     which ``hydration_payload`` gives: for a caller that changes them, or that shares them
     between several contexts."""
     payload = payload if payload is not None else hydration_payload(live)
@@ -308,6 +311,7 @@ def context_for(
         scene.targets,
         rng=rng,
         event_emitter=event_emitter,
+        out=out,
         slot_level=source.slot_level,
         base_spell_level=source.base_spell_level,
         spellcasting_ability=source.spellcasting_ability,
@@ -352,8 +356,8 @@ def _creature_facts(live: LiveCombat, actor: Combatant, payload: Hydration) -> _
         **payload,
         # C18 §Monster action economy, Undead Fortitude is a TARGET-side
         # trait, so this handshake dict goes into every context. See
-        # ``LiveCombat.undead_fortitude_holds`` / the ``ActivityResolutionContext``
-        # field docstring for the full contract — this MUST be the live
+        # ``LiveCombat.undead_fortitude_holds`` / ``Carried.undead_fortitude_holds``
+        # for the full contract — this MUST be the live
         # object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
         "damage_reaction": damage_reaction_for(live, actor),

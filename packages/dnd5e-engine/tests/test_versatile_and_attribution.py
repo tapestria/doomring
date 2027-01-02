@@ -17,6 +17,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.targeting import versatile_grip_applies
 from dnd5e_engine.death_saves import DeathSaveState
@@ -269,6 +270,7 @@ def test_passive_weapon_to_hit_bonus_lifted_into_typed_context_field():
         spell_book={},
         passive_damage_modifiers=payload,
         save_modifiers={},
+        out=ActOutput(),
     )
     assert ctx.passive_weapon_attack_bonus[c.entity_id] == "+3"
 

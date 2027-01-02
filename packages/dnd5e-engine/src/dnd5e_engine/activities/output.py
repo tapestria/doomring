@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
 from dnd5e_engine.activities.conjuration import ConstructRequest, SummonRequest, TransformRequest
@@ -23,7 +23,8 @@ type Request = ConstructRequest | TransformRequest | SummonRequest
 
 @dataclass
 class Carried:
-    """What one part of an act leaves to the next, by entity id."""
+    """What one part of an act leaves to the next, by entity id: the builder starts it
+    from the fight, and the resolvers take from it."""
 
     sneak_attack_spent: dict[str, bool] = field(default_factory=dict)
     savage_attacker_spent: dict[str, bool] = field(default_factory=dict)
@@ -34,7 +35,8 @@ class Carried:
     # By target: the name of what gave the attacker Vex against it.
     attacker_vex_advantage: dict[str, str] = field(default_factory=dict)
     passive_ac_bonus: dict[str, int] = field(default_factory=dict)
-    # May be the live fight's own mapping: the fold of the damage pops from it at once.
+    # Undead Fortitude's saves that held. In a fight this is the fight's own mapping: it pops
+    # from it while it folds the very damage the save was for.
     undead_fortitude_holds: dict[str, bool] = field(default_factory=dict)
     # Mirror Image's duplicates that can still take a hit.
     duplicates: dict[str, int] = field(default_factory=dict)
@@ -53,3 +55,9 @@ class ActOutput:
     # Every attack roll of the act that hit, not only the last.
     hits: list[AttackRolled] = field(default_factory=list)
     carried: Carried = field(default_factory=Carried)
+
+    def trial(self) -> ActOutput:
+        """For weighing an act before it is taken: rolling a weapon's dice marks
+        Savage Attacker used."""
+        spent = dict(self.carried.savage_attacker_spent)
+        return replace(self, carried=replace(self.carried, savage_attacker_spent=spent))

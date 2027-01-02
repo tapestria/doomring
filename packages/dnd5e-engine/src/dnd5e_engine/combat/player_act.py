@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dnd5e_srd_data.schema.item import WeaponProperty
 
 from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.aiming import (
     as_wielded,
@@ -679,6 +680,7 @@ async def resolve_player_intent(
     _resolve_construct_attack_intent(live, current, intent)
 
     actx: ActivityResolutionContext | None = None
+    out = ActOutput()
 
     if not activities:
         # A spell or item with no activities, or a non-resolving intent kind.
@@ -843,22 +845,23 @@ async def resolve_player_intent(
             ),
             payload=payload,
             act=act,
+            out=out,
         )
         with simultaneous_volley(
             live, simultaneous=strikes_simultaneously(intent, activities, cast_spell)
         ):
             for activity in activities:
-                resolve_activity(activity, actx, weapon=fetched_weapon)
+                resolve_activity(activity, actx, out, weapon=fetched_weapon)
         bless_healer(live, current, slot_spent, pre_event_count)
         drain_life(live, current, intent, pre_event_count)
         command = stat_block_action(
             current_stat_block_slug(live, actor_id), intent.stat_block_action_id
         )
         if command is not None:
-            apply_action_outcome(live, current, command[1], actx, pre_event_count)
+            apply_action_outcome(live, current, command[1], actx, out, pre_event_count)
 
         # SRD 5.2 Bardic Inspiration — a die rolled this resolution is spent.
-        expend_granted_die(live, current, actx)
+        expend_granted_die(live, current, out)
 
         # SRD 5.2 §Actions in Combat — Help: one-use pop. If this attack
         # landed against a target the caster's Help grant was folded onto
@@ -874,7 +877,7 @@ async def resolve_player_intent(
         # the attacker's/target's NEXT attack, not this one.
         pop_vex_grants(live, current.entity_id, grant_targets, pre_event_count)
         pop_sap_mark(live, current.entity_id, pre_event_count)
-        fold_mastery_procs(live, current.entity_id, actx)
+        fold_mastery_procs(live, current.entity_id, out)
 
         # SRD 5.2 §Actions in Combat — Hide, break clause: "the condition
         # ends on you immediately after ... you make an attack roll" or
@@ -886,8 +889,8 @@ async def resolve_player_intent(
 
         # "Once per turn": the resolver marks the use, the orchestrator owns the
         # actor-state write.
-        record_sneak_attack_spent(live, current, actx)
-        record_savage_attacker_spent(live, current, actx)
+        record_sneak_attack_spent(live, current, out)
+        record_savage_attacker_spent(live, current, out)
 
         # SRD 5.2 §Spell Descriptions — typed forced-movement riders (e.g.
         # Thunderwave's "pushed 10 feet away from you") fire after the
@@ -895,7 +898,7 @@ async def resolve_player_intent(
         # order and a target that died is left where it fell.
         apply_forced_movement_riders(live, current, intent, pre_event_count)
         repel(live, current, intent, pre_event_count)
-        brutal_blows(live, actor_id, intent, actx)
+        brutal_blows(live, actor_id, intent, out)
         after_stunning_strike(live, current.entity_id, intent, pre_event_count)
         after_open_hand(live, current.entity_id, intent, pre_event_count, funding)
 
@@ -942,6 +945,7 @@ async def resolve_player_intent(
         current,
         spell=cast_spell,
         actx=actx,
+        out=out,
         pre_event_count=pre_event_count,
         concentration_max_rounds=max_concentration_rounds(cast_spell),
         spared_ids=intent.excluded_target_ids,

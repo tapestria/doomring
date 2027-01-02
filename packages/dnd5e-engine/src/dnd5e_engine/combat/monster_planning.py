@@ -49,6 +49,7 @@ from dnd5e_engine.activities.monster_choice import (
     condition_turns,
     turn_damage,
 )
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.preflight import average_damage, unresolvable_formula
 from dnd5e_engine.areas import (
     AreaAim,
@@ -489,17 +490,18 @@ def scratch_context_args() -> dict[str, Any]:
 
 
 def formula_error(
-    build: Callable[[], ActivityResolutionContext],
+    build: Callable[[ActOutput], ActivityResolutionContext],
     activities: Sequence[Any],
     weapon: Weapon | None = None,
 ) -> ValueError | None:
     """The error an act would raise: from projecting its context (``build``, a
     malformed bonus an effect carries) or from its own formulas."""
+    out = ActOutput()
     try:
-        ctx = build()
+        ctx = build(out)
     except ValueError as exc:
         return exc
-    return unresolvable_formula(activities, ctx, weapon=weapon)
+    return unresolvable_formula(activities, ctx, out, weapon=weapon)
 
 
 def refuse_act(
@@ -554,12 +556,13 @@ def monster_act_refused(
     area = monster_area(activities)
     targets = [target] if area is None else [c for c in live.initiative if c.is_alive]
     error = formula_error(
-        lambda: monster_attack_context(
+        lambda out: monster_attack_context(
             live,
             actor,
             targets,
             is_opportunity_attack=is_opportunity_attack,
             **scratch_context_args(),
+            out=out,
         ),
         activities,
     )
@@ -807,20 +810,23 @@ def measure_uses(
     payload = from_here.payload
     in_close_combat = hostile_adjacent_to_attacker(live, actor)
 
-    swings: dict[tuple[str, ...], ActivityResolutionContext] = {}
+    swings: dict[tuple[str, ...], tuple[ActivityResolutionContext, ActOutput]] = {}
 
     def context(
         caught: list[Combatant], cast: CastActivity | None, spell: Spell | None
-    ) -> ActivityResolutionContext:
+    ) -> tuple[ActivityResolutionContext, ActOutput]:
         if cast is not None and spell is not None:
+            out = ActOutput()
             return monster_cast_context(
-                live, actor, caught, cast, spell, payload, **scratch_context_args()
-            )
+                live, actor, caught, cast, spell, payload, **scratch_context_args(), out=out
+            ), out
         ids = tuple(c.entity_id for c in caught)
         if ids not in swings:
-            swings[ids] = monster_attack_context(
-                live, actor, caught, payload, **scratch_context_args()
+            out = ActOutput()
+            ctx = monster_attack_context(
+                live, actor, caught, payload, **scratch_context_args(), out=out
             )
+            swings[ids] = ctx, out
         return swings[ids]
 
     def measure(
@@ -854,9 +860,9 @@ def measure_uses(
                 return None
             allies, reach = len(hit) - len(caught), None
         try:
-            ctx = context(caught, cast, spell)
+            ctx, out = context(caught, cast, spell)
             damage = _volley(actor, cast, spell) * sum(
-                average_damage(activity, ctx) * chance(activity, close_combat=in_close_combat)
+                average_damage(activity, ctx, out) * chance(activity, close_combat=in_close_combat)
                 for activity in activities
             )
         except ValueError as error:
@@ -1081,6 +1087,7 @@ def monster_attack_context(
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
+    out: ActOutput,
     is_opportunity_attack: bool = False,
     cover_origin: str | None = None,
     activity_source_id: str | None = None,
@@ -1100,6 +1107,7 @@ def monster_attack_context(
         Scene(target_list, cover_origin=cover_origin),
         rng=rng,
         event_emitter=event_emitter,
+        out=out,
         source=SourceFacts(own_numbers=True, activity_source_id=activity_source_id),
         swing=Swing(opportunity=is_opportunity_attack),
         payload=payload,
@@ -1140,6 +1148,7 @@ def monster_cast_context(
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
+    out: ActOutput,
     cover_origin: str | None = None,
     act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
@@ -1152,6 +1161,7 @@ def monster_cast_context(
         Scene(target_list, cover_origin=cover_origin),
         rng=rng,
         event_emitter=event_emitter,
+        out=out,
         source=SourceFacts(
             slot_level=monster_cast_level(activity, spell),
             base_spell_level=spell.level,

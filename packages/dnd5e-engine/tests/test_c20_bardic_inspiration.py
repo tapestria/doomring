@@ -11,6 +11,7 @@ import pytest
 from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackFailed, AttackRolled, CastFailed, DamageApplied, EffectExpired
 from dnd5e_engine.lib_loader import set_lib_loader_for_tests
@@ -239,7 +240,8 @@ def test_the_die_is_drawn_after_the_bless_die() -> None:
         passive_attack_bonus={"char:ally": "1d4"},
         granted_die="1d6",
     )
-    resolve_activity(activity, ctx, weapon=weapon)
+    out = ActOutput()
+    resolve_activity(activity, ctx, out, weapon=weapon)
     [attack] = [e for e in emitted if isinstance(e, AttackRolled)]
     assert (attack.natural, attack.modifier, attack.roll_total, attack.is_hit) == (9, 3, 21, True)
-    assert ctx.granted_die_rolls == [6]
+    assert out.granted == [6]

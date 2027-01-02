@@ -29,6 +29,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import PlayerIntent, advance_monster_turn, start_combat, submit_player_intent
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackRolled, ConditionApplied, SaveRolled
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
@@ -80,7 +81,7 @@ def _foe(**overrides: object) -> Combatant:
 def test_c_vex_hit_dealing_zero_final_damage_does_not_proc() -> None:
     """(c) SRD Vex requires the hit to "deal damage to the creature". A
     damage-immune target takes ZERO final (post-immunity) damage from a
-    vex-mastery hit — no proc is appended to ``ctx.mastery_procs``."""
+    vex-mastery hit — no proc is appended to ``ActOutput.procs``."""
     shortsword = _LOADER.get_weapon("shortsword")
     assert shortsword is not None
     assert shortsword.mastery == "vex"
@@ -96,9 +97,10 @@ def test_c_vex_hit_dealing_zero_final_damage_does_not_proc() -> None:
         variables={"force_d20": 15},
     )
 
-    resolve_activity(activity, ctx, weapon=shortsword)
+    out = ActOutput()
+    resolve_activity(activity, ctx, out, weapon=shortsword)
 
-    assert ctx.mastery_procs == []
+    assert out.procs == []
 
 
 def test_c_vex_hit_dealing_real_damage_procs() -> None:
@@ -118,9 +120,10 @@ def test_c_vex_hit_dealing_real_damage_procs() -> None:
         variables={"force_d20": 15},
     )
 
-    resolve_activity(activity, ctx, weapon=shortsword)
+    out = ActOutput()
+    resolve_activity(activity, ctx, out, weapon=shortsword)
 
-    assert ctx.mastery_procs == [("vex", "mon:foe")]
+    assert out.procs == [("vex", "mon:foe")]
 
 
 def test_e_topple_save_still_rolls_but_prone_is_suppressed_by_immunity() -> None:
@@ -207,9 +210,10 @@ def test_vex_advantage_makes_a_swing_a_sneak_attack() -> None:
             caster_level=5,
             variables={"force_d20": 15},
             scale_values={"rogue.sneak-attack": "1d6"},
-            attacker_vex_advantage={"mon:foe": "Vex"} if vex else {},
         )
-        resolve_activity(activity, ctx, weapon=shortsword)
+        out = ActOutput()
+        out.carried.attacker_vex_advantage = {"mon:foe": "Vex"} if vex else {}
+        resolve_activity(activity, ctx, out, weapon=shortsword)
         from dnd5e_engine.events import DamageApplied
 
         return sum(e.amount for e in events if isinstance(e, DamageApplied))
@@ -278,7 +282,7 @@ def test_a_vex_grant_applies_only_to_the_same_target() -> None:
     """(a) A shortsword (vex) hit + damage against ``mon:foe1`` grants
     Advantage on the hero's next attack roll vs the SAME target; the SAME
     setup attacking a DIFFERENT target next sees no benefit (per-target
-    gating, ``ctx.attacker_vex_advantage`` keyed by target_id)."""
+    gating, ``Carried.attacker_vex_advantage`` keyed by target_id)."""
 
     def _run(second_target: str):
         async def _inner():
@@ -681,8 +685,9 @@ def test_a_slow_hit_dealing_zero_damage_does_not_proc() -> None:
             caster_level=1,
             variables={"force_d20": 15},
         )
-        resolve_activity(activity, ctx, weapon=club)
-        return list(ctx.mastery_procs)
+        out = ActOutput()
+        resolve_activity(activity, ctx, out, weapon=club)
+        return list(out.procs)
 
     assert _procs(immune=True) == []
     assert _procs(immune=False) == [("slow", "mon:foe")]

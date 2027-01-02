@@ -97,9 +97,9 @@ def _run_use_feature(
 
         real = resolve_activity
 
-        def _spy(activity, actx, *, weapon=None):
+        def _spy(activity, actx, out, *, weapon=None):
             routed.append(activity)
-            return real(activity, actx, weapon=weapon)
+            return real(activity, actx, out, weapon=weapon)
 
         patch_resolve_activity(monkeypatch, _spy)
 

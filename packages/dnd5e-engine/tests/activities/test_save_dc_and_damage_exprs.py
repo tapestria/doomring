@@ -20,6 +20,7 @@ from dnd5e_srd_data.schema.common import (
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.formula import resolve_damage_block
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.save import _roll_shared_damage, resolve_dc
 from dnd5e_engine.types.combat import Combatant
 
@@ -117,7 +118,7 @@ def test_an_ability_dc_governs_mod_in_the_damage() -> None:
     constrict = next(a for act in snake.actions for a in act.activities if a.kind == "save")
     assert isinstance(constrict, SaveActivity)
     ctx = _ctx(rng=_MaxDice(0), caster_abilities={"str": 19}, spellcasting_ability=None)
-    [(damage_type, rolled)] = _roll_shared_damage(constrict, ctx)
+    [(damage_type, rolled)] = _roll_shared_damage(constrict, ctx, ActOutput())
     assert (damage_type, rolled.total) == ("bludgeoning", 2 * 8 + 4)
 
 

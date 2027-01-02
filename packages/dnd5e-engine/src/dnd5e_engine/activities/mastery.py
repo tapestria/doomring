@@ -4,7 +4,7 @@
 distinct axis from ``WeaponProperty``. The 2024 SRD defines eight masteries; all
 eight are live. Four resolve INSIDE the attack here; the other four are
 lingering / movement / multi-target riders that this pure resolver only
-REPORTS through the ``ctx.mastery_procs`` writeback channel for the
+REPORTS through the ``out.procs`` writeback channel for the
 orchestrator to fold into live combat state — or, for
 cleave / nick, are resolved elsewhere entirely:
 
@@ -22,7 +22,7 @@ cleave / nick, are resolved elsewhere entirely:
   rolls and ``SaveRolled`` still fires; only the emit is gated).
 * **vex** — on a HIT that DEALS DAMAGE (the post-immunity total,
   ``apply_damage``'s return), append ``("vex", target_id)`` to
-  ``ctx.mastery_procs``. The orchestrator folds the proc into a lingering
+  ``out.procs``. The orchestrator folds the proc into a lingering
   Advantage grant ("before the end of your next turn") after resolution.
 * **sap** — on a HIT (damage irrelevant), append
   ``("sap", target_id)``. The orchestrator folds it into a lingering
@@ -61,11 +61,12 @@ still does not import evaluator or orchestrator machinery.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.dice import RolledDice
 from dnd5e_engine.activities.effects import is_condition_immune
+from dnd5e_engine.activities.output import ActOutput, Proc
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.events import ConditionApplied, LegendaryResistanceUsed, SaveRolled
 
@@ -80,15 +81,16 @@ if TYPE_CHECKING:
 # ``nick`` (orchestrator off-hand economy) never route through here.
 _GRAZE = "graze"
 _TOPPLE = "topple"
-_VEX = "vex"
-_SAP = "sap"
-_SLOW = "slow"
-_PUSH = "push"
+_VEX: Final = "vex"
+_SAP: Final = "sap"
+_SLOW: Final = "slow"
+_PUSH: Final = "push"
 
 
 def apply_mastery_on_hit(
     weapon: Weapon | None,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     governing_ability: str | None,
     *,
@@ -99,7 +101,7 @@ def apply_mastery_on_hit(
     **topple** — the target makes a Con save vs the mastery DC and is knocked
     prone (immunity-gated) on a failure. **vex** — a hit that DEALT damage
     (``damage_dealt > 0``, the post-immunity total from ``apply_damage``)
-    appends a proc to ``ctx.mastery_procs`` for the orchestrator to fold into
+    appends a proc to ``out.procs`` for the orchestrator to fold into
     a lingering Advantage grant. **sap** — any hit appends a proc for a
     lingering Disadvantage mark on ``target``. **slow** — a hit that DEALT
     damage appends a proc for the -10 ft Speed mark. **push** — any hit
@@ -115,29 +117,29 @@ def apply_mastery_on_hit(
     if mastery is None:
         return
     if mastery == _TOPPLE:
-        _resolve_topple(ctx, target, governing_ability)
+        _resolve_topple(ctx, out, target, governing_ability)
         return
     if mastery == _VEX:
         # SRD §Vex: "hit a creature ... and deal damage to the creature" — a
         # hit that dealt ZERO final damage (e.g. a damage-immune target)
         # does not proc the rider.
         if damage_dealt > 0:
-            ctx.mastery_procs.append((_VEX, target.entity_id))
+            out.procs.append(Proc(_VEX, target.entity_id))
         return
     if mastery == _SAP:
         # SRD §Sap: "hit a creature with this weapon" — damage-independent.
-        ctx.mastery_procs.append((_SAP, target.entity_id))
+        out.procs.append(Proc(_SAP, target.entity_id))
         return
     if mastery == _SLOW:
         # SRD §Slow: "hit a creature with this weapon and deal damage to it"
         # — same damage-dealt gate as vex (zero final damage = no proc).
         if damage_dealt > 0:
-            ctx.mastery_procs.append((_SLOW, target.entity_id))
+            out.procs.append(Proc(_SLOW, target.entity_id))
         return
     if mastery == _PUSH:
         # SRD §Push: "If you hit a creature with this weapon" — damage-
         # independent, like sap. Size gate unmodelled (module docstring).
-        ctx.mastery_procs.append((_PUSH, target.entity_id))
+        out.procs.append(Proc(_PUSH, target.entity_id))
         return
     # graze triggers on a MISS, not a hit; cleave resolves in attack.py; nick
     # is orchestrator action-economy — nothing to do on a hit for any of them.
@@ -146,6 +148,7 @@ def apply_mastery_on_hit(
 def apply_mastery_on_miss(
     weapon: Weapon | None,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     governing_ability: str | None,
     *,
@@ -163,7 +166,7 @@ def apply_mastery_on_miss(
     attack's damage, so it carries the choice onto ``DamageApplied``.
     """
     if _mastery_of(weapon) == _GRAZE:
-        _resolve_graze(weapon, ctx, target, governing_ability, knock_out=knock_out)
+        _resolve_graze(weapon, ctx, out, target, governing_ability, knock_out=knock_out)
 
 
 def _mastery_of(weapon: Weapon | None) -> str | None:
@@ -179,6 +182,7 @@ def _mastery_of(weapon: Weapon | None) -> str | None:
 def _resolve_graze(
     weapon: Weapon | None,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     governing_ability: str | None,
     *,
@@ -203,6 +207,7 @@ def _resolve_graze(
         target,
         {damage_type: mod},
         ctx,
+        out=out,
         magical=weapon.magical,
         source_id="mastery:graze",
         is_crit=False,
@@ -228,6 +233,7 @@ def _weapon_damage_type(weapon: Weapon) -> str | None:
 
 def _resolve_topple(
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     governing_ability: str | None,
 ) -> None:
@@ -245,7 +251,7 @@ def _resolve_topple(
     gated by the shared ``is_condition_immune`` helper.
     """
     dc = _topple_dc(ctx, governing_ability)
-    roll = roll_save(ctx, target, "con", dc)
+    roll = roll_save(ctx, out, target, "con", dc)
 
     ctx.event_emitter(
         SaveRolled(

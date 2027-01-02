@@ -595,17 +595,17 @@ _PROBES: dict[str, tuple[Any, str]] = {
     # so the probe couldn't fail even if either mastery regressed. Probe
     # each mastery's actual dispatch/resolution site instead: graze/topple
     # resolve in mastery.py itself; vex/sap/slow/push report through the
-    # ``ctx.mastery_procs`` writeback (their proc-append call sites);
+    # ``ActOutput.procs`` writeback (their proc-append call sites);
     # cleave's chained attack lives in attack.py; Nick is pure action
     # economy, gated in combat/economy.py's off-hand consume helper.
     "All eight (C15)": (
         lambda: (
             "_resolve_graze(" in _src("activities/mastery.py")
             and "_resolve_topple(" in _src("activities/mastery.py")
-            and "ctx.mastery_procs.append((_VEX" in _src("activities/mastery.py")
-            and "ctx.mastery_procs.append((_SAP" in _src("activities/mastery.py")
-            and "ctx.mastery_procs.append((_SLOW" in _src("activities/mastery.py")
-            and "ctx.mastery_procs.append((_PUSH" in _src("activities/mastery.py")
+            and "out.procs.append(Proc(_VEX" in _src("activities/mastery.py")
+            and "out.procs.append(Proc(_SAP" in _src("activities/mastery.py")
+            and "out.procs.append(Proc(_SLOW" in _src("activities/mastery.py")
+            and "out.procs.append(Proc(_PUSH" in _src("activities/mastery.py")
             and "_resolve_cleave_chain(" in _src("activities/attack.py")
             and _fight_has('weapon.mastery == "nick"')
         ),

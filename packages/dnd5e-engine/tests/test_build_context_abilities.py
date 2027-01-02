@@ -12,6 +12,7 @@ from __future__ import annotations
 import random
 
 from dnd5e_engine.activities.build_context import build_activity_context
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.types.combat import Combatant
 
 
@@ -29,7 +30,7 @@ def _build(caster: Combatant, targets: list[Combatant], **kw):
         save_modifiers={},
     )
     params.update(kw)
-    return build_activity_context(caster, targets, **params)
+    return build_activity_context(caster, targets, **params, out=ActOutput())
 
 
 def test_pc_context_uses_real_abilities_and_level_pb():

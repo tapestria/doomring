@@ -20,6 +20,7 @@ from dnd5e_srd_data.schema.common import CastActivity
 from dnd5e_engine import get_live
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.cast import resolve_cast
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.preflight import unresolvable_formula
 from dnd5e_engine.combat.roster import update_combatant
 from dnd5e_engine.events import (
@@ -218,6 +219,7 @@ def test_a_mark_cast_through_an_item_lands_once() -> None:
         passive_damage_modifiers={},
         save_modifiers={},
         spell_book={spell.foundry_uuid: spell},
+        out=ActOutput(),
     )
     wrapper = CastActivity.model_validate(
         {"id": "a", "kind": "cast", "spell": {"uuid": spell.foundry_uuid}}
@@ -253,8 +255,9 @@ def test_only_what_the_cast_resolves_can_refuse_an_items_cast(broken: str) -> No
         passive_damage_modifiers={},
         save_modifiers={},
         spell_book={spell.foundry_uuid: spell},
+        out=ActOutput(),
     )
     wrapper = CastActivity.model_validate(
         {"id": "a", "kind": "cast", "spell": {"uuid": spell.foundry_uuid}}
     )
-    assert (unresolvable_formula([wrapper], ctx) is None) == (activity is repeat)
+    assert (unresolvable_formula([wrapper], ctx, ActOutput()) is None) == (activity is repeat)

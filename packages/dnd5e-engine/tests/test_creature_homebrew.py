@@ -28,6 +28,7 @@ from dnd5e_srd_data.schema.monster import Monster
 
 from dnd5e_engine import GridScene, PartyMemberSpec, cell_id, start_combat
 from dnd5e_engine.activities.formula import MissingSpellcastingAbilityError
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.effect_projection import hydration_payload
 from dnd5e_engine.combat.live_state import LiveCombat
@@ -122,6 +123,7 @@ def _attack_events(
         hydration_payload(live),
         rng=_Loaded(d20=d20, high=high),
         event_emitter=seen.append,
+        out=ActOutput(),
     )
     resolve_activity(activity, context)
     return seen
@@ -161,6 +163,7 @@ def _check_cast(
         hydration_payload(live),
         rng=random.Random(0),
         event_emitter=lambda _: None,
+        out=ActOutput(),
     )
     assert numbers.to_hit == context.attack_bonus_override
     assert (numbers.save_dc, numbers.check_dc) == (context.spell_save_dc, None)

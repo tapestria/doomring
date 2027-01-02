@@ -8,6 +8,7 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 
 from dnd5e_engine import PlayerIntent, start_combat, submit_player_intent
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import AttackRolled, DamageApplied, HealingApplied
 from dnd5e_engine.specs import EncounterMemberSpec, PartyMemberSpec
@@ -377,9 +378,10 @@ def test_c07_s04_sneak_attack_once_per_turn_cap_resets_next_turn():
             caster_level=5,
             scale_values=({"rogue.sneak-attack": "3d6"} if scale_values is None else scale_values),
             active_effects=active_effects,  # type: ignore[call-arg]
-            sneak_attack_spent=sneak_attack_spent,  # type: ignore[call-arg]
         )
-        resolve_activity(dagger_attack_activity, ctx, weapon=dagger)
+        out = ActOutput()
+        out.carried.sneak_attack_spent = dict(sneak_attack_spent)
+        resolve_activity(dagger_attack_activity, ctx, out, weapon=dagger)
         return sum(
             e.amount for e in events if isinstance(e, DamageApplied) and e.target_id == "mon:foe"
         )

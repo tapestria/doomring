@@ -18,9 +18,11 @@ from dnd5e_engine.activities.conjuration import (
     TRANSFORM_FORM_FLAG,
     TRANSFORM_RIDERS,
     ConjurationCarrier,
+    ConstructRequest,
     StatBlockMagnitudes,
     SummonRequest,
     SummonRollData,
+    TransformRequest,
     TransformSource,
     evaluate_summon_formula,
     summon_attack_count,
@@ -29,6 +31,7 @@ from dnd5e_engine.activities.conjuration import (
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.monster_actions import multiattack_count
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.passive_stats import CombatantMovementModes, CombatantSenses
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import area_template, template_placed
@@ -358,6 +361,7 @@ def _resolve_area_harm(
     if not targets:
         return
     pre_event_count = len(live.event_log)
+    out = ActOutput()
     ctx = context_for(
         live,
         ResolutionPath.FOLD_AREA_HARM,
@@ -377,8 +381,9 @@ def _resolve_area_harm(
             damage_type_choices=area.damage_type_choices,
             save_dc=area.save_dc,
         ),
+        out=out,
     )
-    resolve_activity(harm, ctx)
+    resolve_activity(harm, ctx, out)
     if area.ground is not None:
         record_effect_lifecycle_links(live, owner, pre_event_count, actx=ctx, goes_on=True)
         _after_failed_saves(live, area, pre_event_count)
@@ -570,9 +575,7 @@ def construct_cell(live: LiveCombat, current: Combatant, intent: PlayerIntent) -
     return target_cell or live.actor_zone.get(current.entity_id)
 
 
-def apply_construct_requests(
-    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
-) -> None:
+def apply_construct_requests(live: LiveCombat, caster: Combatant, out: ActOutput) -> None:
     """Fold step 5: seat each construct this resolution requested and make its
     immediate attack (SRD 5.2 Spiritual Weapon: "you can immediately make one
     melee spell attack against one creature within 5 feet of the force").
@@ -582,9 +585,9 @@ def apply_construct_requests(
     construct. A living named target is attacked; with none, the force waits."""
     from dnd5e_engine.combat.monster_acts import resolve_construct_attack  # cycle
 
-    if actx is None:
-        return
-    for request in actx.construct_requests:
+    for request in out.requests:
+        if not isinstance(request, ConstructRequest):
+            continue
         construct = Construct(
             construct_id=_construct_id(request.owner_id, request.spell_id),
             owner_id=request.owner_id,
@@ -793,16 +796,13 @@ def _seat_summon(live: LiveCombat, caster: Combatant, request: SummonRequest) ->
     )
 
 
-def apply_summon_requests(
-    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
-) -> None:
+def apply_summon_requests(live: LiveCombat, caster: Combatant, out: ActOutput) -> None:
     """Fold step 6: seat each creature this resolution summoned. Runs after the
     concentration anchor, so the creature records a live identity, and a
     same-spell recast's drop has already dismissed the old creature."""
-    if actx is None:
-        return
-    for request in actx.summon_requests:
-        _seat_summon(live, caster, request)
+    for request in out.requests:
+        if isinstance(request, SummonRequest):
+            _seat_summon(live, caster, request)
 
 
 # ── C21 transformations (SRD 5.2 Wild Shape, Polymorph) ────────────────────
@@ -1002,14 +1002,16 @@ def validated_beast_form(form_id: str | None) -> Monster | None:
 
 
 def apply_transform_requests(
-    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None
+    live: LiveCombat, caster: Combatant, actx: ActivityResolutionContext | None, out: ActOutput
 ) -> None:
     """Fold step 1 (C21): shape-shift every creature this resolution's
     ``transform`` activity asked for — Wild Shape, into the form
     ``_wild_shape_failure`` validated. SRD 5.2: "When you assume a Wild Shape
     form, you gain a number of Temporary Hit Points equal to your Druid
     level." The form is not concentration; ``end_wild_shape`` ends it."""
-    for request in actx.transform_requests if actx is not None else ():
+    for request in out.requests:
+        if not isinstance(request, TransformRequest):
+            continue
         form = validated_beast_form(request.form_slug)
         if form is None:  # validated before anything was spent
             continue

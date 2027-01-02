@@ -23,6 +23,7 @@ from dnd5e_engine.activities.actor_stats import (
 )
 from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
 from dnd5e_engine.activities.dice import roll_expr
+from dnd5e_engine.activities.output import ActOutput, Carried
 from dnd5e_engine.events import Ability, CombatEvent
 from dnd5e_engine.rules.conditions import active_condition_names
 from dnd5e_engine.rules.dice import proficiency_bonus
@@ -229,6 +230,7 @@ def build_activity_context(
     *,
     rng: random.Random,
     event_emitter: Callable[[CombatEvent], None],
+    out: ActOutput,
     slot_level: int | None,
     base_spell_level: int | None,
     spellcasting_ability: str | None,
@@ -551,6 +553,18 @@ def build_activity_context(
         spell_save_dc_bonus = _spell_dc_bonus(caster, passive_damage_modifiers, rng)
         spell_save_dc = base_dc + spell_save_dc_bonus
 
+    out.carried = Carried(
+        sneak_attack_spent=sneak_attack_spent or {},
+        savage_attacker_spent=savage_attacker_spent or {},
+        legendary_resistance_armed=legendary_resistance_armed or {},
+        legendary_resistances_remaining_by_entity=legendary_resistances_remaining_by_entity or {},
+        target_help_advantage=target_help_advantage or {},
+        attacker_vex_advantage=attacker_vex_advantage or {},
+        passive_ac_bonus=passive_ac_bonus,
+        # Not ``or {}``: the fight's own mapping is empty until a hold, and stays shared.
+        undead_fortitude_holds={} if undead_fortitude_holds is None else undead_fortitude_holds,
+        duplicates=duplicates or {},
+    )
     return ActivityResolutionContext(
         rng=rng,
         caster=caster,
@@ -619,7 +633,6 @@ def build_activity_context(
             entity_id: entry.get("features", frozenset())
             for entity_id, entry in save_modifiers.items()
         },
-        passive_ac_bonus=passive_ac_bonus,
         target_cover=target_cover or {},
         # C16b — SRD 5.2 "Unseen Attackers and Targets": the two PRE-RESOLVED
         # per-target visibility maps, computed by the orchestrator
@@ -646,11 +659,6 @@ def build_activity_context(
         # (``sees_source_of_fear``). Default ``True`` leaves the golden
         # corpus identical (no vision model ⇒ the penalty always stays).
         attacker_fear_source_in_sight=attacker_fear_source_in_sight,
-        # SRD 5.2 §Actions in Combat — Help: PRE-RESOLVED
-        # per-target ally-of-attacker Help-grant flag, computed by the
-        # orchestrator (``target_help_advantage_map``). Absent (``None``) ->
-        # empty, leaving the golden corpus identical (no Help geometry).
-        target_help_advantage=target_help_advantage or {},
         attacker_grappler_id=attacker_grappler_id,
         d20_test_penalty=d20_test_penalty or {},
         # SRD §Advantage / §Sneak Attack — the caster's own active effects
@@ -665,11 +673,7 @@ def build_activity_context(
         # ⇒ ``normal``, byte-identical to the pre-F2b seeded stream.
         attacker_conditions=active_condition_names(caster.conditions),
         target_conditions={t.entity_id: active_condition_names(t.conditions) for t in targets},
-        sneak_attack_spent=sneak_attack_spent or {},
         sneak_attack_ally_adjacent=sneak_attack_ally_adjacent or {},
-        # SRD 5.2 Savage Attacker: the per-turn use, projected by
-        # ``combat/context.py`` and written back by ``attack.py``.
-        savage_attacker_spent=savage_attacker_spent or {},
         check_modifiers=_check_modifier_sidecar(check_modifiers),
         source_passive_effects=source_passive_effects,
         effect_source=effect_source,
@@ -680,7 +684,6 @@ def build_activity_context(
         shown_up_by=shown_up_by or {},
         blurred_ids=blurred_ids,
         warded_ids=warded_ids,
-        duplicates=duplicates or {},
         next_attack_spoiled_by=next_attack_spoiled_by,
         settled_saves=settled_saves or {},
         spell_book=spell_book,
@@ -696,7 +699,6 @@ def build_activity_context(
         # the orchestrator (``live.vex_grants`` / ``live.sap_marks``).
         # Absent (``None``) -> empty / False, leaving the golden corpus
         # identical (no mastery geometry).
-        attacker_vex_advantage=attacker_vex_advantage or {},
         attacker_sapped=attacker_sapped,
         # SRD 5.2 §Weapon Mastery — Cleave: PRE-RESOLVED gate +
         # deterministic second target, computed by
@@ -704,15 +706,6 @@ def build_activity_context(
         # golden corpus identical.
         cleave_available=cleave_available,
         cleave_candidate=cleave_candidate,
-        # C18 §Monster action economy — Legendary Resistance:
-        # PRE-RESOLVED per-entity armed-declaration + remaining-pool sidecars,
-        # projected by the orchestrator (``hydration_payload``) as
-        # disposable COPIES ``activities/save_primitive.roll_save`` mutates in
-        # place on a conversion. Absent (``None``) -> empty, leaving the
-        # golden corpus identical (no armed declaration ⇒ every save resolves
-        # exactly as before this feature).
-        legendary_resistance_armed=legendary_resistance_armed or {},
-        legendary_resistances_remaining_by_entity=legendary_resistances_remaining_by_entity or {},
         # C18 §Monster action economy — Pack Tactics / Sunlight Sensitivity:
         # PRE-RESOLVED per-target ally-adjacency map / scene-wide
         # sunlight flag, projected by the orchestrator (``pack_tactics_map``
@@ -723,21 +716,6 @@ def build_activity_context(
         # attacker" map (``grappled_by_map``). Absent (``None``) -> empty.
         target_grappled_by_attacker=target_grappled_by_attacker or {},
         attacker_in_sunlight=attacker_in_sunlight,
-        # C18 §Monster action economy — Undead Fortitude's
-        # live write-back handshake (see ``ActivityResolutionContext.
-        # undead_fortitude_holds`` docstring). Unlike every sidecar above,
-        # this one is a genuine SHARED reference, not a disposable copy:
-        # the orchestrator passes its own ``LiveCombat.undead_fortitude_
-        # holds`` dict object so a mutation the pure resolver makes is
-        # visible back on ``live`` without any event round-trip. ``or {}``
-        # would silently break that sharing the moment the dict is empty
-        # (the common case, since nothing has triggered yet when the
-        # context is built) — an EMPTY dict is falsy, so ``or`` would swap
-        # in a brand-new, disconnected ``{}``. The explicit ``is not None``
-        # check preserves identity instead.
-        undead_fortitude_holds=(
-            undead_fortitude_holds if undead_fortitude_holds is not None else {}
-        ),
         damage_reaction=damage_reaction,
         scaling_value=scaling_value,
         martial_arts=martial_arts,

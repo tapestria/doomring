@@ -25,6 +25,7 @@ from dnd5e_engine.activities.attack import (
     sneak_attack_triggers,
 )
 from dnd5e_engine.activities.context import ActivityResolutionContext
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import DamageApplied
 from dnd5e_engine.types.combat import Combatant
@@ -162,10 +163,11 @@ def _swing_total(
         event_emitter=events.append,
         scale_values={"rogue.sneak-attack": "3d6"} if scale_values is None else scale_values,
         active_effects=active_effects,
-        sneak_attack_spent=sneak_attack_spent or {},
         sneak_attack_ally_adjacent=ally_adjacent or {},
     )
-    resolve_activity(activity, ctx, weapon=weapon)
+    out = ActOutput()
+    out.carried.sneak_attack_spent = dict(sneak_attack_spent or {})
+    resolve_activity(activity, ctx, out, weapon=weapon)
     return sum(e.amount for e in events if isinstance(e, DamageApplied))
 
 

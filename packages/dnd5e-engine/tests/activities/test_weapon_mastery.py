@@ -38,6 +38,7 @@ from dnd5e_srd_data.schema.item import Weapon
 
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.mastery import apply_mastery_on_hit, apply_mastery_on_miss
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import ConditionApplied, DamageApplied, SaveRolled
 from dnd5e_engine.types.combat import Combatant
 
@@ -133,7 +134,7 @@ def _ctx(
 def test_weapon_without_mastery_is_a_no_op_on_hit() -> None:
     ctx, events = _ctx()
 
-    apply_mastery_on_hit(_weapon(None), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon(None), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -141,7 +142,7 @@ def test_weapon_without_mastery_is_a_no_op_on_hit() -> None:
 def test_weapon_without_mastery_is_a_no_op_on_miss() -> None:
     ctx, events = _ctx()
 
-    apply_mastery_on_miss(_weapon(None), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon(None), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -149,8 +150,8 @@ def test_weapon_without_mastery_is_a_no_op_on_miss() -> None:
 def test_absent_weapon_is_a_no_op() -> None:
     ctx, events = _ctx()
 
-    apply_mastery_on_hit(None, ctx, _target(), "str")
-    apply_mastery_on_miss(None, ctx, _target(), "str")
+    apply_mastery_on_hit(None, ctx, ActOutput(), _target(), "str")
+    apply_mastery_on_miss(None, ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -159,7 +160,7 @@ def test_graze_does_not_fire_on_a_hit() -> None:
     """Graze is a miss rider — firing it on a hit would double-dip damage."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_hit(_weapon("graze"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("graze"), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -167,7 +168,7 @@ def test_graze_does_not_fire_on_a_hit() -> None:
 def test_topple_does_not_fire_on_a_miss() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -180,7 +181,7 @@ def test_topple_does_not_fire_on_a_miss() -> None:
 def test_graze_deals_flat_ability_modifier_damage_on_a_miss() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon("graze"), ctx, ActOutput(), _target(), "str")
 
     damage = [e for e in events if isinstance(e, DamageApplied)]
     assert len(damage) == 1
@@ -191,7 +192,9 @@ def test_graze_deals_flat_ability_modifier_damage_on_a_miss() -> None:
 def test_graze_uses_the_weapons_damage_type() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "dex": 16})
 
-    apply_mastery_on_miss(_weapon("graze", damage_type="piercing"), ctx, _target(), "dex")
+    apply_mastery_on_miss(
+        _weapon("graze", damage_type="piercing"), ctx, ActOutput(), _target(), "dex"
+    )
 
     damage = [e for e in events if isinstance(e, DamageApplied)]
     assert damage[0].damage_type == "piercing"
@@ -201,7 +204,7 @@ def test_graze_uses_the_weapons_damage_type() -> None:
 def test_graze_deals_nothing_when_the_modifier_is_zero() -> None:
     ctx, events = _ctx()  # every ability at 10 -> +0
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon("graze"), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -209,7 +212,7 @@ def test_graze_deals_nothing_when_the_modifier_is_zero() -> None:
 def test_graze_deals_nothing_when_the_modifier_is_negative() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 6})
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon("graze"), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -218,7 +221,7 @@ def test_graze_without_a_governing_ability_is_a_no_op() -> None:
     """A flat attack carries no ability to graze with."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(), None)
+    apply_mastery_on_miss(_weapon("graze"), ctx, ActOutput(), _target(), None)
 
     assert events == []
 
@@ -227,7 +230,7 @@ def test_graze_on_a_weapon_without_damage_parts_is_skipped() -> None:
     """Ill-formed data must not raise mid-attack."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("graze", damage_parts=[]), ctx, _target(), "str")
+    apply_mastery_on_miss(_weapon("graze", damage_parts=[]), ctx, ActOutput(), _target(), "str")
 
     assert events == []
 
@@ -237,7 +240,9 @@ def test_graze_damage_respects_target_resistance() -> None:
     HP write would ignore it."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(damage_resistances=["slashing"]), "str")
+    apply_mastery_on_miss(
+        _weapon("graze"), ctx, ActOutput(), _target(damage_resistances=["slashing"]), "str"
+    )
 
     damage = [e for e in events if isinstance(e, DamageApplied)]
     assert damage[0].amount == 2  # 4 halved
@@ -246,7 +251,9 @@ def test_graze_damage_respects_target_resistance() -> None:
 def test_graze_damage_is_zeroed_by_target_immunity() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18})
 
-    apply_mastery_on_miss(_weapon("graze"), ctx, _target(damage_immunities=["slashing"]), "str")
+    apply_mastery_on_miss(
+        _weapon("graze"), ctx, ActOutput(), _target(damage_immunities=["slashing"]), "str"
+    )
 
     damage = [e for e in events if isinstance(e, DamageApplied)]
     assert damage[0].amount == 0
@@ -260,7 +267,7 @@ def test_graze_damage_is_zeroed_by_target_immunity() -> None:
 def test_topple_dc_is_eight_plus_proficiency_plus_ability_mod() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, proficiency=3)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     saves = [e for e in events if isinstance(e, SaveRolled)]
     assert len(saves) == 1
@@ -272,7 +279,7 @@ def test_topple_dc_is_eight_plus_proficiency_plus_ability_mod() -> None:
 def test_topple_dc_without_a_governing_ability_contributes_zero() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, proficiency=2)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), None)
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), None)
 
     saves = [e for e in events if isinstance(e, SaveRolled)]
     assert saves[0].dc == 10
@@ -281,7 +288,7 @@ def test_topple_dc_without_a_governing_ability_contributes_zero() -> None:
 def test_topple_knocks_the_target_prone_on_a_failed_save() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, forced_save_d20=1)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     conditions = [e for e in events if isinstance(e, ConditionApplied)]
     assert len(conditions) == 1
@@ -292,7 +299,7 @@ def test_topple_knocks_the_target_prone_on_a_failed_save() -> None:
 def test_topple_applies_nothing_on_a_successful_save() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, forced_save_d20=20)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     assert [e for e in events if isinstance(e, SaveRolled)]
     assert not [e for e in events if isinstance(e, ConditionApplied)]
@@ -303,7 +310,7 @@ def test_topple_emits_the_save_before_the_condition() -> None:
     reads as an unresolved effect to any consumer of the event stream."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, forced_save_d20=1)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     kinds = [type(e) for e in events]
     assert kinds.index(SaveRolled) < kinds.index(ConditionApplied)
@@ -312,7 +319,7 @@ def test_topple_emits_the_save_before_the_condition() -> None:
 def test_topple_save_reports_its_outcome() -> None:
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, proficiency=2, forced_save_d20=20)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     save = next(e for e in events if isinstance(e, SaveRolled))
     assert save.succeeded is True
@@ -343,8 +350,10 @@ def test_every_mastery_dispatches_without_a_deferred_log(
     with caplog.at_level(logging.INFO, logger="dnd5e_engine.activities.mastery"):
         for mastery in _ALL_MASTERIES:
             ctx, _events = _ctx(abilities={**ABILITIES, "str": 18})
-            apply_mastery_on_hit(_weapon(mastery), ctx, _target(), "str", damage_dealt=5)
-            apply_mastery_on_miss(_weapon(mastery), ctx, _target(), "str")
+            apply_mastery_on_hit(
+                _weapon(mastery), ctx, ActOutput(), _target(), "str", damage_dealt=5
+            )
+            apply_mastery_on_miss(_weapon(mastery), ctx, ActOutput(), _target(), "str")
     assert "mastery_deferred" not in caplog.text
 
 
@@ -353,7 +362,7 @@ def test_topple_save_carries_its_roll_breakdown() -> None:
     natural, the flat modifier and the advantage sources that applied."""
     ctx, events = _ctx(abilities={**ABILITIES, "str": 18}, forced_save_d20=13)
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     save = next(e for e in events if isinstance(e, SaveRolled))
     assert save.natural == 13
@@ -375,7 +384,7 @@ def test_topple_save_reports_target_side_advantage() -> None:
     rolls = random.Random(1)
     expected = max(rolls.randint(1, 20), rolls.randint(1, 20))
 
-    apply_mastery_on_hit(_weapon("topple"), ctx, _target(), "str")
+    apply_mastery_on_hit(_weapon("topple"), ctx, ActOutput(), _target(), "str")
 
     save = next(e for e in events if isinstance(e, SaveRolled))
     assert save.natural == expected

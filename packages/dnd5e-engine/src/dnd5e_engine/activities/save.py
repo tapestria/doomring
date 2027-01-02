@@ -54,6 +54,7 @@ from dnd5e_engine.activities.formula import (
     resolve_damage_block,
     stated_dc,
 )
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.save_primitive import roll_save
 from dnd5e_engine.events import Ability, LegendaryResistanceUsed, SaveRolled
 from dnd5e_engine.rules.conditions import conditions_block_actions
@@ -72,7 +73,9 @@ _LOGGER = logging.getLogger(__name__)
 _ABILITIES: Final[frozenset[str]] = frozenset(get_args(Ability))
 
 
-def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None:
+def resolve_save(
+    activity: SaveActivity, ctx: ActivityResolutionContext, out: ActOutput | None = None
+) -> None:
     """Roll a saving throw per target, then apply on-save-scaled damage.
 
     DC and save ability are computed once (they do not vary per target). The
@@ -85,6 +88,8 @@ def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None
     target's effect riders fire AFTER its damage, gated on that target's own save
     outcome (``EffectApplied`` then ``ConditionApplied``).
     """
+    if out is None:
+        out = ActOutput()
     dc = resolve_dc(activity, ctx)
     ability = resolve_save_ability(activity)
     cast_level = ctx.slot_level or ctx.base_spell_level or 0
@@ -92,13 +97,14 @@ def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None
     # Roll the damage parts ONCE, BEFORE the per-target d20 loop. Each affected
     # target shares this single roll; per-target divergence comes only from the
     # save outcome (fail → full, success → on_save policy), never a reroll.
-    shared_parts = _roll_shared_damage(activity, ctx)
+    shared_parts = _roll_shared_damage(activity, ctx, out)
 
     avoids = _conditions_given(activity, ctx)
 
     for index, target in enumerate(ctx.targets):
         roll = roll_save(
             ctx,
+            out,
             target,
             ability,
             dc,
@@ -139,18 +145,20 @@ def resolve_save(activity: SaveActivity, ctx: ActivityResolutionContext) -> None
             )
 
         if succeeded or target.entity_id not in ctx.spared_failure_damage:
-            _apply_save_damage(activity, ctx, target, shared_parts, succeeded=succeeded)
+            _apply_save_damage(activity, ctx, out, target, shared_parts, succeeded=succeeded)
         apply_activity_effects(
             activity, ctx, target, save_succeeded=succeeded, cast_level=cast_level
         )
 
 
-def deal_failed_save_damage(activity: SaveActivity, ctx: ActivityResolutionContext) -> None:
+def deal_failed_save_damage(
+    activity: SaveActivity, ctx: ActivityResolutionContext, out: ActOutput
+) -> None:
     """The damage of ``activity`` on a failed save that was rolled elsewhere, dealt to
     each target (SRD 5.2 Phantasmal Killer: "it takes the Psychic damage again")."""
-    shared_parts = _roll_shared_damage(activity, ctx)
+    shared_parts = _roll_shared_damage(activity, ctx, out)
     for target in ctx.targets:
-        _apply_save_damage(activity, ctx, target, shared_parts, succeeded=False)
+        _apply_save_damage(activity, ctx, out, target, shared_parts, succeeded=False)
 
 
 def spell_save_dc(ctx: ActivityResolutionContext) -> int:
@@ -231,7 +239,7 @@ def resolve_save_ability(activity: SaveActivity) -> Ability:
 
 
 def _roll_shared_damage(
-    activity: SaveActivity, ctx: ActivityResolutionContext
+    activity: SaveActivity, ctx: ActivityResolutionContext, out: ActOutput
 ) -> list[tuple[str, RolledDice]]:
     """Roll ``damage.parts`` ONCE into ``(damage_type, roll)`` pairs.
 
@@ -258,7 +266,7 @@ def _roll_shared_damage(
         )
         parts.append((damage_type, rolled))
     first = parts[0][0] if parts else None
-    for kind, more in feature_damage(ctx, first, [damage_type for damage_type, _ in parts]):
+    for kind, more in feature_damage(ctx, out, first, [damage_type for damage_type, _ in parts]):
         at = next(index for index, (damage_type, _) in enumerate(parts) if damage_type == kind)
         parts[at] = (kind, parts[at][1] + more)
     return parts
@@ -267,6 +275,7 @@ def _roll_shared_damage(
 def _apply_save_damage(
     activity: SaveActivity,
     ctx: ActivityResolutionContext,
+    out: ActOutput,
     target: Combatant,
     shared_parts: list[tuple[str, RolledDice]],
     *,
@@ -303,6 +312,7 @@ def _apply_save_damage(
         target,
         dict(by_type),
         ctx,
+        out=out,
         magical=ctx.base_spell_level is not None,
         rolls=rolls,
         evaded=evades,

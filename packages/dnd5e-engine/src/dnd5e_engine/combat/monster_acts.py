@@ -23,6 +23,7 @@ from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.dice import roll_damage_part
 from dnd5e_engine.activities.monster_actions import other_damage, resolved_activities
 from dnd5e_engine.activities.monster_choice import WeighedAct, best_act, turn_damage
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.areas import AreaAim, AreaTemplate
 from dnd5e_engine.combat.act import ResolutionPath
@@ -411,6 +412,7 @@ def _resolve_monster_cast(
         caster_level=current.character_level,
     )
     target_list = target_list * (rays or 1)
+    out = ActOutput()
     actx = monster_cast_context(
         live,
         current,
@@ -422,9 +424,10 @@ def _resolve_monster_cast(
         event_emitter=resolution_emitter(live, current),
         cover_origin=cover_origin,
         act={"hit_reaction": shield_reaction(live, current)},
+        out=out,
     )
     for child_activity in cast_activities(spell):
-        resolve_activity(child_activity, actx)
+        resolve_activity(child_activity, actx, out)
 
     # SRD 5.2 §Actions in Combat — Help; §Weapon Mastery — Vex / Sap: a
     # monster cast whose resolved spell includes an ``AttackActivity``
@@ -453,6 +456,7 @@ def _resolve_monster_cast(
         current,
         spell=spell,
         actx=actx,
+        out=out,
         pre_event_count=pre_event_count,
         spared_ids=allied_ids(live, current.entity_id)
         | turned
@@ -588,6 +592,7 @@ def resolve_monster_attack_activities(
         ):
             continue
         since = len(live.event_log)
+        out = ActOutput()
         actx = monster_attack_context(
             live,
             actor,
@@ -604,12 +609,13 @@ def resolve_monster_attack_activities(
                 "other_damage": _other_damage(live, actor, target_list, action),
                 "favored_by_text": _favored_by_text(live, actor, target_list, action),
             },
+            out=out,
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
-        resolve_activity(activity, actx, weapon=None)
+        resolve_activity(activity, actx, out, weapon=None)
         if action is not None:
-            apply_action_outcome(live, actor, action, actx, since)
+            apply_action_outcome(live, actor, action, actx, out, since)
         # What helps or hinders "the next attack roll" is spent on this one, before
         # the next attack of a Multiattack.
         consume_attack_roll_grants(live, actor, target_list, since)
@@ -776,6 +782,7 @@ def resolve_construct_attack(
     ability = construct_spellcasting_ability(owner, construct.spell_id)
     attack_bonus, modifier = spell_attack_magnitudes(owner, ability)
     pre_event_count = len(live.event_log)
+    out = ActOutput()
     actx = context_for(
         live,
         ResolutionPath.CONSTRUCT_ATTACK,
@@ -788,6 +795,7 @@ def resolve_construct_attack(
             base_spell_level=spec.base_level,
             spellcasting_ability=ability,
         ),
+        out=out,
     )
     resolve_activity(
         construct_attack_activity(
@@ -797,6 +805,7 @@ def resolve_construct_attack(
             damage_bonus=modifier,
         ),
         actx,
+        out,
     )
     consume_attack_roll_grants(live, owner, target_list, pre_event_count)
 

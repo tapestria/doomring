@@ -42,6 +42,7 @@ from dnd5e_engine.activities.apply import apply_damage
 from dnd5e_engine.activities.build_context import build_activity_context
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.mastery import apply_mastery_on_miss
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.events import DamageApplied, SaveRolled
 from dnd5e_engine.types.combat import Combatant
@@ -108,6 +109,7 @@ def _ctx(
         save_modifiers={},
         target_distance_ft={t.entity_id: distance_ft for t in targets},
         **extra,
+        out=ActOutput(),
     )
     ctx.variables["force_d20"] = 15
     if knock_out is None:
@@ -271,7 +273,8 @@ def test_a_graze_on_a_miss_rides_the_pulled_blow() -> None:
 def test_a_graze_called_without_the_choice_stays_unmarked() -> None:
     target = _foe()
     events: list[Any] = []
-    apply_mastery_on_miss(_weapon("glaive"), _ctx([target], events, knock_out=True), target, "str")
+    ctx = _ctx([target], events, knock_out=True)
+    apply_mastery_on_miss(_weapon("glaive"), ctx, ActOutput(), target, "str")
     assert [e.knock_out for e in _damage(events)] == [False]
 
 

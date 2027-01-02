@@ -15,11 +15,8 @@ if TYPE_CHECKING:
 
     from dnd5e_engine.activities.conjuration import (
         ConjurationCarrier,
-        ConstructRequest,
         StatBlockMagnitudes,
-        SummonRequest,
         SummonRollData,
-        TransformRequest,
     )
     from dnd5e_engine.spatial import CoverDegree
     from dnd5e_engine.types.effects import ActiveEffect
@@ -156,9 +153,6 @@ class ActivityResolutionContext:
     # Evil and Good keeps from it.
     blurred_ids: frozenset[str] = frozenset()
     warded_ids: frozenset[str] = frozenset()
-    # How many of Mirror Image's duplicates can still take a hit for a target. The resolver
-    # counts the destroyed ones off, so every beam of one spell finds what the last one left.
-    duplicates: dict[str, int] = field(default_factory=dict)
     # The spells that give the caster Disadvantage on its next attack roll, by name.
     next_attack_spoiled_by: tuple[str, ...] = ()
     # Player-supplied damage-type choice per activity id, for parts that offer a
@@ -388,17 +382,6 @@ class ActivityResolutionContext:
     # on the ATTACKER-side call only. Default ``True`` keeps the golden
     # corpus identical (no vision model wired ⇒ penalty always stays).
     attacker_fear_source_in_sight: bool = True
-    # SRD 5.2 §Actions in Combat — Help, Assist an Attack Roll.
-    # Per-TARGET: does an outstanding Help grant against this target belong
-    # to an ALLY of the attacker resolving THIS activity? Projected once per
-    # resolution by the orchestrator (``live.help_grants`` cross-referenced
-    # against the attacker's side); consumed in ``attack.py``, which folds it
-    # into advantage on an attack roll against that target. The one-use pop
-    # (the grant is spent even on a miss, or when cancelled to normal by a
-    # disadvantage source — "the next attack roll") is an orchestrator-side
-    # write after resolution, not this pure resolver's concern. Empty default
-    # keeps the golden corpus identical (no Help geometry).
-    target_help_advantage: dict[str, bool] = field(default_factory=dict)
     # The entity grappling the ATTACKER (SRD 5.2 Grappled: disadvantage on
     # attack rolls against any target other than the grappler). ``None`` when
     # not grappled or the grappler is unknown -> row inert.
@@ -410,16 +393,6 @@ class ActivityResolutionContext:
     # ``save_primitive.py``, the checking actor in ``check.py``. Absent -> 0.
     # A flat modifier never adds a draw, so seeded streams are unmoved.
     d20_test_penalty: dict[str, int] = field(default_factory=dict)
-    # Per-TARGET flat AC bonus from an active effect (Shield's +5, keyed
-    # ``"system.attributes.ac.bonus"`` in the Foundry source data, aliased to
-    # the engine's ``"ac.bonus"`` fold key). Mirrors ``passive_save_modifiers``'s
-    # per-target int shape. Computed once per activity resolution by the
-    # orchestrator (folded from ``live.active_effects`` via
-    # ``_fold_active_effect_changes`` + extracted in ``build_activity_context``);
-    # consumed in ``attack.py`` alongside the cover-AC fold, before the
-    # ``total >= target_ac`` comparison. Absent target -> +0. Empty default
-    # keeps the golden corpus identical.
-    passive_ac_bonus: dict[str, int] = field(default_factory=dict)
     # Per-actor ability/skill-check modifier sidecar, shaped
     # ``{entity_id: {"skills": {slug: mod}, "ability_mods": {ability: mod},
     # "disadvantage": bool}}``. The RESOLVED per-skill / per-ability integer
@@ -482,19 +455,6 @@ class ActivityResolutionContext:
     # leave every attack at ``normal``, byte-identical to the pre-F2b stream.
     attacker_conditions: list[str] = field(default_factory=list)
     target_conditions: dict[str, list[str]] = field(default_factory=dict)
-    # SRD §Sneak Attack (Rogue), "Once per turn" — per-ATTACKER gate keyed by
-    # ``entity_id`` (mirrors ``passive_melee_damage_bonus``'s per-caster shape).
-    # ``True`` means the caster has ALREADY landed a Sneak Attack rider this
-    # turn, so the injection point in ``attack.py:_apply_on_hit_damage`` skips
-    # the fold. The orchestrator populates it per intent from the live
-    # ``Combatant.sneak_attack_spent_this_turn`` flag, reads the mark
-    # ``attack.py`` sets on a fold back into it, and clears that flag at
-    # ``TurnStarted``. Absent caster ⇒ not spent (rider may fire). Empty default
-    # keeps the golden corpus identical.
-    sneak_attack_spent: dict[str, bool] = field(default_factory=dict)
-    # What helps only "the next attack roll" and was already used in this
-    # resolution: the ``Combatant`` snapshots here are from before it.
-    spent_once: set[str] = field(default_factory=set)
     # A damage type chosen for the weapon's own damage, in place of its normal
     # one (SRD 5.2 Sacred Weapon's Radiant).
     weapon_damage_type: str | None = None
@@ -508,36 +468,6 @@ class ActivityResolutionContext:
     # touches the spatial seam. Absent target ⇒ no adjacent ally. Empty default
     # keeps the golden corpus identical.
     sneak_attack_ally_adjacent: dict[str, bool] = field(default_factory=dict)
-    # SRD 5.2 Savage Attacker: "Once per turn when you hit a target with a
-    # weapon, you can roll the weapon's damage dice twice and use either roll
-    # against the target." Per-ATTACKER, keyed by ``entity_id``: ``True`` once
-    # the attacker has used it this turn. ``combat/context.py`` projects it from
-    # ``Combatant.savage_attacker_spent_this_turn``; ``attack.py`` sets the
-    # attacker's entry when it rolls the second time (dict mutation on the
-    # frozen dataclass, like ``mastery_procs``), so a Cleave's second hit in
-    # the same resolution rolls once, and ``combat/riders.py`` reads the entry
-    # back to record the use. Absent caster ⇒ not spent.
-    savage_attacker_spent: dict[str, bool] = field(default_factory=dict)
-    # C18 §Monster action economy — SRD 5.2 Legendary Resistance: "If the
-    # monster fails a saving throw, it can choose to succeed instead." The
-    # engine has no mid-resolution round-trip to a host, so the choice is a
-    # PRE-ARMED declaration (``resolve_legendary_resistance``, orchestrator
-    # public seam) consulted by ``activities/save_primitive.roll_save`` the
-    # next time THAT entity's save fails. Keyed by the SAVING entity's
-    # ``entity_id`` -> the number of armed-but-not-yet-consumed uses (mirrors
-    # ``LiveCombat.legendary_resistance_armed``, projected fresh by
-    # ``hydration_payload`` for every resolution). Empty default keeps
-    # every combat without an armed declaration byte-identical.
-    legendary_resistance_armed: dict[str, int] = field(default_factory=dict)
-    # The same entity's REMAINING per-day pool (mirrors
-    # ``Combatant.legendary_resistances_remaining``), consulted alongside
-    # ``legendary_resistance_armed`` so a conversion never drops a pool
-    # already exhausted by another resolution earlier in the SAME hydration
-    # payload's lifetime. Decremented in lockstep with ``legendary_resistance_
-    # armed`` by the conversion; the orchestrator reconciles the authoritative
-    # ``Combatant`` field afterward via ``sync_legendary_resistance``. Empty
-    # default keeps every non-bearer byte-identical.
-    legendary_resistances_remaining_by_entity: dict[str, int] = field(default_factory=dict)
     # C18 §Monster action economy — SRD 5.2 stat-block trait "Pack Tactics":
     # "Advantage on an attack roll against a creature if at least one of the
     # [monster]'s allies is within 5 feet of the creature and the ally
@@ -562,24 +492,6 @@ class ActivityResolutionContext:
     # sunlight``. ``False`` default keeps every combat without a sunlit
     # scene byte-identical.
     attacker_in_sunlight: bool = False
-    # C18 §Monster action economy — SRD 5.2 stat-block trait
-    # "Undead Fortitude": the live-combat WRITE-BACK half of the trait.
-    # ``activities/apply.py`` sets ``undead_fortitude_holds[target_id] =
-    # True`` the instant a bearer's CON save succeeds against damage that
-    # would drop it to 0 (and ``target.hp_current`` is set to 1 on this same
-    # snapshot Combatant, for a caller that inspects it directly — the pure/
-    # golden-corpus harness). The orchestrator threads THE SAME dict object
-    # it stores on ``LiveCombat.undead_fortitude_holds`` into every context
-    # build (not a disposable copy — a genuine shared reference), so
-    # ``emit_apply_damage`` can pop this flag at the exact synchronous
-    # moment it is about to fold the very ``DamageApplied`` this save just
-    # produced into the authoritative ``tracked_hp``/Death decision, and
-    # floor the live HP at 1 instead of firing Death. A private
-    # resolver<->orchestrator handshake — never surfaced on any public event
-    # or view. Empty default keeps a context with no live-combat wiring
-    # behind it (pure/golden-corpus tests) inert — the flag is simply never
-    # read back by anyone.
-    undead_fortitude_holds: dict[str, bool] = field(default_factory=dict)
     # Test-determinism seams (our own code): variables["force_d20"],
     # variables["force_save_d20"], variables["in_crit"].
     variables: dict[str, int] = field(default_factory=dict)
@@ -601,19 +513,6 @@ class ActivityResolutionContext:
     # instead of ``Weapon.damage_parts`` when this is set. False default keeps
     # every other swing byte-identical to before this field existed.
     use_versatile_damage: bool = False
-    # SRD 5.2 §Weapon Mastery — Vex: "If you hit a creature with
-    # this weapon and deal damage to the creature, you have Advantage on your
-    # next attack roll against that creature before the end of your next
-    # turn." Per-TARGET flag for the ATTACKER resolving THIS activity — is
-    # there a live Vex grant (this attacker -> that target) still
-    # outstanding? Projected by the orchestrator from ``live.vex_grants``
-    # immediately before resolution; consumed in ``attack.py``, which folds
-    # it into advantage via the existing ``"trait"`` AdvantageSource (no
-    # dedicated mastery-rider token exists — the Literal is closed). The
-    # one-use pop (mirrors ``target_help_advantage``'s ``pop_help_grant``) is
-    # an orchestrator-side write after resolution.
-    # Empty default keeps the golden corpus identical (no mastery geometry).
-    attacker_vex_advantage: dict[str, str] = field(default_factory=dict)
     # SRD 5.2 §Weapon Mastery — Sap: "If you hit a creature with
     # this weapon, that creature has Disadvantage on its next attack roll
     # before the start of your next turn." Per-ATTACKER (the caster
@@ -625,18 +524,6 @@ class ActivityResolutionContext:
     # write after resolution. Default ``False`` keeps the golden corpus
     # identical (no mastery geometry).
     attacker_sapped: bool = False
-    # SRD 5.2 §Weapon Mastery — Vex / Sap proc writeback channel. Mastery
-    # resolvers (``activities/mastery.py``)
-    # APPEND ``(mastery_slug, target_id)`` here when a hit qualifies for a
-    # lingering rider (vex: hit AND damage DEALT > 0, post-immunity; sap:
-    # hit alone) — they never touch live combat state directly (purity
-    # boundary). The orchestrator reads this list AFTER resolution and folds
-    # each entry into ``live.vex_grants`` / ``live.sap_marks`` (non-stacking
-    # — a re-proc REFRESHES the grant/mark's expiry rather than stacking).
-    # Mutated via ``list.append`` despite the frozen
-    # dataclass (list mutation, not field reassignment, is fine); empty
-    # default keeps the golden corpus identical.
-    mastery_procs: list[tuple[str, str]] = field(default_factory=list)
     # SRD 5.2 §Weapon Mastery — Cleave: "If you hit a creature
     # with a melee attack roll using this weapon, you can make a melee attack
     # roll with the weapon against a second creature within 5 feet of the
@@ -652,7 +539,7 @@ class ActivityResolutionContext:
     # by ascending entity_id), or ``None`` when no creature qualifies.
     # ``attack.py`` chains ONE extra attack roll against the candidate after
     # a main-target HIT when both are set, and reports that it fired by
-    # appending ``("cleave", candidate_id)`` to ``mastery_procs`` (the
+    # giving a ``cleave`` proc with the candidate (``ActOutput.procs``; the
     # orchestrator folds that marker into the per-turn cap). Defaults keep
     # the golden corpus identical (no chain, no extra draws).
     cleave_available: bool = False
@@ -671,24 +558,15 @@ class ActivityResolutionContext:
     # the d20". The die an ``attack`` intent redeems (``"1d6"`` … ``"1d12"``,
     # sized by the orchestrator from the granting bard), or ``None``.
     # ``attack.py`` rolls it at most once, only after a failed attack roll that
-    # isn't a natural 1, and appends the roll to ``granted_die_rolls`` — the
-    # writeback the orchestrator reads to expend the die (list mutation on the
-    # frozen dataclass, like ``mastery_procs``).
+    # isn't a natural 1, and appends the roll to ``ActOutput.granted`` — the
+    # roll the orchestrator reads to expend the die.
     granted_die: str | None = None
-    granted_die_rolls: list[int] = field(default_factory=list)
     # The orchestrator's pre-validated inputs for an allowlisted conjuration
     # (``activities/conjuration.py``, C21): the weapon Magic Weapon touches,
     # the form Wild Shape takes, the cell Spiritual Weapon's force appears in.
     # ``None`` keeps every summon / enchant / transform activity narrative;
     # the resolver never decides legality.
     conjuration: ConjurationCarrier | None = None
-    # What an allowlisted conjuration asks the orchestrator to fold after
-    # resolution: a construct to register, a creature to shape-shift, a
-    # creature to seat in the initiative order (list mutation on the frozen
-    # dataclass, like ``mastery_procs``).
-    construct_requests: list[ConstructRequest] = field(default_factory=list)
-    transform_requests: list[TransformRequest] = field(default_factory=list)
-    summon_requests: list[SummonRequest] = field(default_factory=list)
     # SRD 5.2 Magic Weapon: "a +1 bonus to attack rolls and damage rolls". The
     # part of an enchanted weapon's bonus a host-pinned to-hit would drop
     # (``to_hit_bonus`` returns a pinned override verbatim, before the
@@ -772,7 +650,7 @@ class ActivityResolutionContext:
     # The dice and the damage type that the first hit adds (Divine Strike, Primal Strike).
     strike: tuple[str, str] | None = None
     # The dice a Brutal Strike adds, when the attacker chose this attack for it. The resolver
-    # marks ``"brutal_roll"`` in ``spent_once`` when the roll was one, ``"brutal_hit"`` when it hit.
+    # marks ``"brutal_roll"`` as spent when the roll was one, ``"brutal_hit"`` when it hit.
     brutal_dice: str | None = None
     # The lowest a damage die counts in the attack whose damage a spell such as Divine Smite
     # adds to: Great Weapon Fighting's 3.
@@ -834,9 +712,9 @@ class ActivityResolutionContext:
         """For an extra attack that adds no positive ability modifier to its damage."""
         return replace(self, suppress_positive_ability_damage_mod=True)
 
-    def trial(self, rng: random.Random) -> ActivityResolutionContext:
-        """For weighing an act before it is taken: other dice, and marks of its own."""
-        return replace(self, rng=rng, savage_attacker_spent=dict(self.savage_attacker_spent))
+    def with_rng(self, rng: random.Random) -> ActivityResolutionContext:
+        """For weighing an act before it is taken, on other dice."""
+        return replace(self, rng=rng)
 
     def for_cast_spell(
         self,

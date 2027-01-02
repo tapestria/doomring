@@ -19,6 +19,7 @@ from dnd5e_engine.activities.conjuration import (
     TransformSource,
 )
 from dnd5e_engine.activities.monster_actions import multiattack_count
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.roster import stat_block_magnitudes_of
 from dnd5e_engine.events import (
     AttackFailed,
@@ -311,10 +312,12 @@ def test_the_context_uses_the_stat_block_magnitudes() -> None:
         "passive_damage_modifiers": {},
         "save_modifiers": {},
     }
-    plain = build_activity_context(monster, [], **common)
+    plain = build_activity_context(monster, [], **common, out=ActOutput())
     assert (plain.caster_abilities["str"], plain.caster_proficiency_bonus) == (18, 2)
     assert (plain.attack_bonus_override, plain.save_dc_override) == (4, 12)
-    carried = build_activity_context(monster, [], stat_block_magnitudes=magnitudes, **common)
+    carried = build_activity_context(
+        monster, [], stat_block_magnitudes=magnitudes, **common, out=ActOutput()
+    )
     assert carried.caster_abilities == dict(magnitudes.ability_scores)
     assert carried.caster_proficiency_bonus == 2
     assert (carried.attack_bonus_override, carried.save_dc_override) == (None, None)
