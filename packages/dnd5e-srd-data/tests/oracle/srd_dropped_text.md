@@ -303,7 +303,7 @@ You can exert fine control on objects with your telekinetic grip, such as manipu
 
 **_Spellcasting._** The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 19, +11 to hit with spell attacks):
 
-- **At Will:** _Detect Magic_, Hold Monster_, _Ice Knife_, _Shapechange_ (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell)
+- **At Will:** _Detect Magic_, _Hold Monster_, _Ice Knife_, _Shapechange_ (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell)
 
 - **1/Day Each:** _Ice Storm_ (level 5 version), _Zone of Truth_
 
@@ -357,7 +357,7 @@ You can exert fine control on objects with your telekinetic grip, such as manipu
 
 **_Spellcasting._** The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 23, +15 to hit with spell attacks):
 
-- **At Will:** _Detect Magic_, Hold Monster_, _Ice Knife_ (level 2 version), _Shapechange_ (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell)
+- **At Will:** _Detect Magic_, _Hold Monster_, _Ice Knife_ (level 2 version), _Shapechange_ (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no Concentration or Temporary Hit Points required to maintain the spell)
 
 - **1/Day Each:** _Control Weather_, _Ice Storm_ (level 7 version), _Teleport_, _Zone of Truth_
 
@@ -381,7 +381,7 @@ You can exert fine control on objects with your telekinetic grip, such as manipu
 
 - **2/Day:** _Command_
 
-- **1/Day:** Hold Person_
+- **1/Day:** _Hold Person_
 
 **_Spellcasting._** The deva casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17):
 
@@ -471,7 +471,7 @@ You can exert fine control on objects with your telekinetic grip, such as manipu
 
 - **At Will:** _Detect Magic_, _Mage Hand_, _Minor Illusion_, _Water Breathing_
 
-- **2/Day Each:** _Detect Thoughts_, _Dimension Door_, Hold Person_ (level 3 version), _Lightning Bolt_ (level 4 version)
+- **2/Day Each:** _Detect Thoughts_, _Dimension Door_, _Hold Person_ (level 3 version), _Lightning Bolt_ (level 4 version)
 
 **_Invisibility._** The sprite casts _Invisibility_ on itself, requiring no spell components and using Charisma as the spellcasting ability.
 
