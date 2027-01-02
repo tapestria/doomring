@@ -1,0 +1,637 @@
+{
+ "host A": {
+  "imports": {
+   "dnd5e_engine": [
+    "Adjudication",
+    "BuildRefusedError",
+    "CastOption",
+    "CharacterBuildSpec",
+    "CombatEvent",
+    "CombatHandle",
+    "Defenses",
+    "DerivedSheet",
+    "EncounterMemberSpec",
+    "GridScene",
+    "HitDicePool",
+    "IntentRejectedError",
+    "LiveCombatView",
+    "PartyMemberSpec",
+    "PlayerIntent",
+    "REACTION_FEATURES",
+    "ReactionOffer",
+    "RecoveryPeriod",
+    "WallSegment",
+    "adjudicate",
+    "advance_monster_turn",
+    "brutal_strike_choice",
+    "can_use_mastery",
+    "cast_options",
+    "cell_id",
+    "configure_lib_loader",
+    "derive_multiclass_slots",
+    "derive_pact_slots",
+    "derive_sheet",
+    "drain_pending_events",
+    "freeze_combat",
+    "get_actor_active_effects",
+    "get_live",
+    "hold_opportunity_attacks",
+    "later_activities",
+    "movement_by_cell",
+    "open_bonus_attacks",
+    "parse_cell",
+    "preview_area",
+    "recover_feature_uses",
+    "recover_item_uses",
+    "recover_slotless_casts",
+    "release_combat",
+    "resolve_legendary_resistance",
+    "resolve_short_rest",
+    "resolved_feature_activities",
+    "roll_dice_str",
+    "start_combat",
+    "submit_player_intent",
+    "thaw_combat",
+    "unread_changes"
+   ],
+   "dnd5e_engine.activities.actor_stats": [
+    "skill_ability"
+   ],
+   "dnd5e_engine.activities.attack": [
+    "is_monk_weapon"
+   ],
+   "dnd5e_engine.activities.conjuration": [
+    "CONSTRUCTS",
+    "SUMMONS",
+    "wild_shape_tier"
+   ],
+   "dnd5e_engine.activities.effects": [
+    "HP_MAX_KEY",
+    "hides_until_it_acts",
+    "opens_to_attack",
+    "passive_effect_to_active_effect",
+    "spoils_next_attack",
+    "takes_invisibility_away"
+   ],
+   "dnd5e_engine.activities.passive_stats": [
+    "DerivedPassiveStats",
+    "interpret_passive_stats"
+   ],
+   "dnd5e_engine.activities.scale": [
+    "build_scale_values"
+   ],
+   "dnd5e_engine.activities.teleport": [
+    "TELEPORT_FEATURES",
+    "TELEPORT_SPELLS",
+    "Teleport"
+   ],
+   "dnd5e_engine.areas": [
+    "AreaTemplate",
+    "area_activity",
+    "area_cells",
+    "area_template",
+    "creature_count"
+   ],
+   "dnd5e_engine.death_saves": [
+    "DeathSaveState"
+   ],
+   "dnd5e_engine.events": [
+    "Ability",
+    "ActionOutcomeText",
+    "ActorMoved",
+    "AreaTargeted",
+    "AttackRolled",
+    "CombatantJoined",
+    "CombatantMoved",
+    "ConcentrationDropped",
+    "ConditionApplied",
+    "ConditionRemoved",
+    "ConditionType",
+    "DamageApplied",
+    "DamageType",
+    "Death",
+    "DeathSaveRolled",
+    "DeathSaveStarted",
+    "EffectApplied",
+    "EffectExpired",
+    "HealingApplied",
+    "IntentSubmitted",
+    "IntentType",
+    "KnockedOut",
+    "RoundStarted",
+    "SaveRolled",
+    "SpellCast",
+    "Stabilized",
+    "TempHpApplied",
+    "TurnStarted",
+    "Unconscious"
+   ],
+   "dnd5e_engine.orchestrator": [
+    "_get_live"
+   ],
+   "dnd5e_engine.rest": [
+    "FEATURE_USE_COUNTER_PREFIX",
+    "ITEM_USE_COUNTER_PREFIX",
+    "SLOTLESS_CAST_COUNTER_PREFIX"
+   ],
+   "dnd5e_engine.rules.character": [
+    "ABILITY_NAME_BY_CODE",
+    "AbilityName",
+    "AbilityScoreMethod",
+    "ability_score_improvement",
+    "armor_class",
+    "armor_speed_penalty",
+    "fixed_hit_points",
+    "hit_die_size",
+    "mastery_categories",
+    "names_weapon",
+    "subclass_gate_level",
+    "validate_ability_score_method",
+    "weapon_mastery_count"
+   ],
+   "dnd5e_engine.rules.conditions": [
+    "Condition",
+    "SPEED_ZERO_CONDITIONS",
+    "conditions_block_actions",
+    "conditions_grant_disadvantage_on_ability_checks",
+    "d20_test_penalty",
+    "is_condition_active",
+    "project_passive_save_modifiers"
+   ],
+   "dnd5e_engine.rules.dice": [
+    "ability_modifier"
+   ],
+   "dnd5e_engine.rules.skills": [
+    "SKILL_ABILITIES",
+    "SKILL_CODE_TO_SLUG",
+    "SKILL_DISPLAY_NAMES",
+    "skill_proficiency_bonus"
+   ],
+   "dnd5e_engine.rules.uses": [
+    "UsesRollData",
+    "evaluate_uses_formula"
+   ],
+   "dnd5e_engine.spatial": [
+    "GridTopology"
+   ],
+   "dnd5e_engine.spell_clauses": [
+    "ITEMS_THAT_BIND",
+    "NOT_ON_THE_UNWILLING",
+    "ONLY_ON",
+    "can_be_bound"
+   ],
+   "dnd5e_engine.spellcasting": [
+    "LEAPS_FT",
+    "attack_count",
+    "counted_activity",
+    "creatures_affected",
+    "damage_choices",
+    "follows_a_hit",
+    "lasting_emanation",
+    "lasting_ground",
+    "on_hit_extra_damage",
+    "only_on_its_caster",
+    "resistance_choices"
+   ],
+   "dnd5e_engine.testing": [
+    "registry"
+   ],
+   "dnd5e_engine.types.combat": [
+    "Combatant",
+    "SpellcastingAbility"
+   ],
+   "dnd5e_engine.types.effects": [
+    "ActiveEffect",
+    "ActiveEffectChange",
+    "ActiveEffectDuration",
+    "EffectSource"
+   ],
+   "dnd5e_engine.views": [
+    "BURNING",
+    "EmanationView",
+    "GroundView",
+    "WayOut"
+   ],
+   "dnd5e_srd_data": [
+    "BundledAssetLoader",
+    "CreatureType"
+   ],
+   "dnd5e_srd_data.schema.common": [
+    "CastActivity",
+    "PassiveEffectChange"
+   ],
+   "dnd5e_srd_data.schema.feature": [
+    "Feature"
+   ],
+   "dnd5e_srd_data.schema.item": [
+    "Armor",
+    "Item",
+    "MagicItem",
+    "Weapon"
+   ],
+   "dnd5e_srd_data.schema.monster": [
+    "Monster",
+    "MonsterAction",
+    "MonsterTraitMechanic"
+   ],
+   "dnd5e_srd_data.schema.spell": [
+    "Spell"
+   ],
+   "nat20_bridge.encounter": [
+    "monster_member",
+    "sanitize_name"
+   ],
+   "nat20_bridge.forge": [
+    "forge_item"
+   ],
+   "nat20_bridge.models": [
+    "ABILITY_ALIASES",
+    "AbilityScoresModel",
+    "BuildRequest",
+    "full_ability",
+    "slugify"
+   ],
+   "nat20_bridge.narrate": [
+    "act_names",
+    "narrate"
+   ],
+   "nat20_bridge.sheet": [
+    "derive_sheet"
+   ]
+  }
+ },
+ "host B": {
+  "already_gone": [
+   "dnd5e_engine.activities.dice.damage_part_to_expr"
+  ],
+  "imports": {
+   "dnd5e_engine": [
+    "CheckSpec",
+    "CombatInstance",
+    "GridScene",
+    "WallSegment",
+    "__version__",
+    "build_party_member",
+    "cell_id",
+    "make_build_spec",
+    "parse_cell",
+    "resolve_check",
+    "roll_dice_str"
+   ],
+   "dnd5e_engine.activities": [
+    "ActivityResolutionContext",
+    "resolve_activity"
+   ],
+   "dnd5e_engine.activities.actor_stats": [
+    "ABILITY_CODES",
+    "ability_modifier_of",
+    "proficiency_bonus_of"
+   ],
+   "dnd5e_engine.activities.apply": [
+    "apply_damage"
+   ],
+   "dnd5e_engine.activities.attack": [
+    "resolve_attack"
+   ],
+   "dnd5e_engine.activities.check": [
+    "resolve_check"
+   ],
+   "dnd5e_engine.activities.context": [
+    "ActivityResolutionContext"
+   ],
+   "dnd5e_engine.activities.damage": [
+    "resolve_damage"
+   ],
+   "dnd5e_engine.activities.dice": [
+    "roll_damage_part",
+    "roll_expr"
+   ],
+   "dnd5e_engine.activities.effects": [
+    "apply_activity_effects",
+    "passive_effect_to_active_effect"
+   ],
+   "dnd5e_engine.activities.formula": [
+    "resolve_roll_data"
+   ],
+   "dnd5e_engine.activities.heal": [
+    "resolve_heal"
+   ],
+   "dnd5e_engine.activities.save": [
+    "resolve_save"
+   ],
+   "dnd5e_engine.activities.scale": [
+    "build_scale_values",
+    "feature_owners"
+   ],
+   "dnd5e_engine.areas": [
+    "AIM_DIRECTIONS",
+    "AreaTemplate",
+    "GridShape",
+    "area_activity",
+    "area_cells",
+    "area_template",
+    "creature_count",
+    "is_choice",
+    "is_harmful",
+    "select_affected"
+   ],
+   "dnd5e_engine.build_spec": [
+    "derive_sheet"
+   ],
+   "dnd5e_engine.check": [
+    "CheckResult",
+    "CheckSpec",
+    "resolve_check"
+   ],
+   "dnd5e_engine.death_saves": [
+    "reset_death_saves",
+    "roll_death_save"
+   ],
+   "dnd5e_engine.events": [
+    "ALL_COMBAT_EVENT_TYPES",
+    "Ability",
+    "ActorMoved",
+    "AreaShape",
+    "AreaTargeted",
+    "AttackFailed",
+    "AttackRolled",
+    "CastFailed",
+    "CastFailedReason",
+    "CheckRolled",
+    "CombatEnded",
+    "CombatEvent",
+    "CombatantJoined",
+    "CombatantLeft",
+    "CombatantMoved",
+    "ConcentrationCheck",
+    "ConcentrationDropped",
+    "ConditionApplied",
+    "ConditionRemoved",
+    "DamageApplied",
+    "DashTaken",
+    "Death",
+    "DeathSaveRolled",
+    "DeathSaveStarted",
+    "EffectApplied",
+    "EffectExpired",
+    "HealingApplied",
+    "IntentSubmitted",
+    "IntentType",
+    "KnockedOut",
+    "LegendaryActionUsed",
+    "LegendaryResistanceUsed",
+    "MoveFailed",
+    "ReactionTriggered",
+    "RechargeRolled",
+    "RoundEnded",
+    "RoundStarted",
+    "SaveRolled",
+    "SpellCast",
+    "Stabilized",
+    "TempHpApplied",
+    "TurnEnded",
+    "TurnPhase",
+    "TurnStarted",
+    "Unconscious"
+   ],
+   "dnd5e_engine.lib_loader": [
+    "configure_lib_loader",
+    "get_lib_loader",
+    "set_lib_loader_for_tests"
+   ],
+   "dnd5e_engine.orchestrator": [
+    "CombatHandle",
+    "CombatSeamError",
+    "EncounterMemberSpec",
+    "GridScene",
+    "IntentRejectedError",
+    "LiveCombatView",
+    "PartyMemberSpec",
+    "PlayerIntent",
+    "UnknownHandleError",
+    "advance_monster_turn",
+    "drain_pending_events",
+    "end_combat",
+    "get_actor_active_effects",
+    "get_live",
+    "narration_events",
+    "start_combat",
+    "submit_player_intent"
+   ],
+   "dnd5e_engine.outcome": [
+    "CombatOutcome",
+    "DeathRecord"
+   ],
+   "dnd5e_engine.rest": [
+    "FEATURE_USE_COUNTER_PREFIX",
+    "HitDicePool",
+    "ITEM_USE_COUNTER_PREFIX",
+    "SLOTLESS_CAST_COUNTER_PREFIX",
+    "recover_feature_uses",
+    "recover_item_uses",
+    "resolve_short_rest"
+   ],
+   "dnd5e_engine.rules.character": [
+    "ABILITY_NAME_BY_CODE",
+    "leveled_feature_slugs"
+   ],
+   "dnd5e_engine.rules.conditions": [
+    "Condition",
+    "active_condition_names",
+    "apply_condition",
+    "apply_condition_with_implies",
+    "check_immunity",
+    "conditions_block_actions",
+    "conditions_grant_advantage_on_attack",
+    "conditions_grant_disadvantage_on_ability_checks",
+    "get_condition_effects",
+    "is_condition_active",
+    "remove_condition",
+    "remove_condition_with_implies"
+   ],
+   "dnd5e_engine.rules.dice": [
+    "RollResult",
+    "STANDARD_ARRAY",
+    "ability_modifier",
+    "drop_lowest",
+    "generate_ability_scores_4d6",
+    "parse_dice_expression",
+    "proficiency_bonus",
+    "roll",
+    "roll_4d6_drop_lowest",
+    "roll_d10",
+    "roll_d100",
+    "roll_d12",
+    "roll_d20",
+    "roll_d4",
+    "roll_d6",
+    "roll_d8",
+    "roll_with_advantage",
+    "roll_with_disadvantage",
+    "validate_point_buy"
+   ],
+   "dnd5e_engine.rules.effects": [
+    "apply_changes_to_check",
+    "filter_changes_by_bucket"
+   ],
+   "dnd5e_engine.rules.skills": [
+    "SKILL_ABILITIES",
+    "Skill",
+    "SkillCheckResult",
+    "ability_check",
+    "contested_check",
+    "passive_perception",
+    "skill_check"
+   ],
+   "dnd5e_engine.rules.uses": [
+    "UsesRollData",
+    "evaluate_uses_formula"
+   ],
+   "dnd5e_engine.spatial": [
+    "GridTopology",
+    "cell_id",
+    "parse_cell"
+   ],
+   "dnd5e_engine.spellcasting": [
+    "count_scales_with_cast_level",
+    "resolve_target_count"
+   ],
+   "dnd5e_engine.testing": [
+    "build_hydration_payload",
+    "emit",
+    "registry",
+    "reset_registry",
+    "rng_factory"
+   ],
+   "dnd5e_engine.types.combat": [
+    "Combatant"
+   ],
+   "dnd5e_engine.types.conditions": [
+    "ActiveCondition",
+    "ConditionScope"
+   ],
+   "dnd5e_engine.types.effects": [
+    "ActiveEffect",
+    "ActiveEffectChange",
+    "ActiveEffectDuration"
+   ],
+   "dnd5e_engine.views": [
+    "SummonView"
+   ],
+   "dnd5e_srd_data": [
+    "Feature",
+    "__version__"
+   ],
+   "dnd5e_srd_data.loader": [
+    "AssetLoader",
+    "BundledAssetLoader",
+    "MemoryAssetLoader",
+    "OverlayAssetLoader"
+   ],
+   "dnd5e_srd_data.schema.advancement": [
+    "AdvancementEntry",
+    "AdvancementType"
+   ],
+   "dnd5e_srd_data.schema.background": [
+    "Background",
+    "BackgroundAbilityChoice"
+   ],
+   "dnd5e_srd_data.schema.class_": [
+    "Class",
+    "HitDie",
+    "PrimaryAbility",
+    "Spellcasting",
+    "SpellcastingProgression"
+   ],
+   "dnd5e_srd_data.schema.common": [
+    "ActivationBlock",
+    "Activity",
+    "AppliedEffectRef",
+    "AttackActivity",
+    "AttackBlock",
+    "AttackDamageBlock",
+    "AttackTypeBlock",
+    "CastActivity",
+    "CastChallengeBlock",
+    "CastSpellBlock",
+    "CheckActivity",
+    "CheckBlock",
+    "ConsumptionBlock",
+    "ConsumptionTargetEntry",
+    "DamageActivity",
+    "DamageActivityDamageBlock",
+    "DamageCustomBlock",
+    "DamagePart",
+    "DamagePartBlock",
+    "DamageScalingBlock",
+    "DurationBlock",
+    "EnchantActivity",
+    "HealActivity",
+    "Movement",
+    "PassiveEffect",
+    "PassiveEffectChange",
+    "Provenance",
+    "Range",
+    "RangeBlock",
+    "ReviewState",
+    "SaveActivity",
+    "SaveBlock",
+    "SaveDamageBlock",
+    "SaveDamageCriticalBlock",
+    "SaveDcBlock",
+    "Senses",
+    "SummonActivity",
+    "TargetBlock",
+    "TargetTemplateBlock",
+    "TargetTemplateShape",
+    "TransformActivity",
+    "UtilityActivity"
+   ],
+   "dnd5e_srd_data.schema.feature": [
+    "RecoveryRule"
+   ],
+   "dnd5e_srd_data.schema.item": [
+    "Armor",
+    "ArmorCategory",
+    "Item",
+    "ItemRarity",
+    "ItemUses",
+    "MagicItem",
+    "Weapon",
+    "WeaponProperty"
+   ],
+   "dnd5e_srd_data.schema.monster": [
+    "AbilityScores",
+    "CreatureSize",
+    "CreatureType",
+    "Monster",
+    "MonsterAction",
+    "MonsterActionKind",
+    "SavingThrowProficiencies",
+    "SkillProficiencies"
+   ],
+   "dnd5e_srd_data.schema.species": [
+    "CreatureKind",
+    "CreatureTypeRef",
+    "Species"
+   ],
+   "dnd5e_srd_data.schema.spell": [
+    "CastingTime",
+    "CastingTimeUnit",
+    "Spell",
+    "SpellComponent",
+    "SpellDuration",
+    "SpellDurationUnits",
+    "SpellRange",
+    "SpellRangeUnits",
+    "SpellSchool"
+   ]
+  },
+  "patched_by_text": [
+   "dnd5e_engine.check.skill_check",
+   "dnd5e_engine.rules.dice.random",
+   "dnd5e_engine.rules.effects.roll_dice_str",
+   "dnd5e_engine.rules.skills.Skill"
+  ]
+ }
+}
