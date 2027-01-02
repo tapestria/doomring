@@ -67,7 +67,6 @@ from dnd5e_engine.combat.reactions import (
     apply_magic_missile_shield_carveout,
     counterspelled,
     drain_targeted_reactions,
-    shield_reaction,
 )
 from dnd5e_engine.combat.resources import recharge_threshold
 from dnd5e_engine.combat.riders import (
@@ -423,7 +422,6 @@ def _resolve_monster_cast(
         rng=live.rng,
         event_emitter=resolution_emitter(live, current),
         cover_origin=cover_origin,
-        act={"hit_reaction": shield_reaction(live, current)},
         out=out,
     )
     for child_activity in cast_activities(spell):
@@ -581,9 +579,22 @@ def resolve_monster_attack_activities(
         )
     pre_event_count = len(live.event_log)
 
-    targets = target_list
-    # ``None`` until a part is resolved.
-    actx: ActivityResolutionContext | None = None
+    def context(targets: list[Combatant]) -> tuple[ActivityResolutionContext, ActOutput]:
+        out = ActOutput()
+        return monster_attack_context(
+            live,
+            actor,
+            targets,
+            rng=live.rng,
+            event_emitter=resolution_emitter(live, actor),
+            is_opportunity_attack=is_opportunity_attack,
+            cover_origin=cover_origin,
+            out=out,
+        ), out
+
+    # Built even where no part is left to use it: a die in someone's bonus to AC is rolled
+    # as the context is built.
+    actx, out = context(target_list)
     taken = 0
     for action, activity in parts:
         taken += 1
@@ -592,30 +603,18 @@ def resolve_monster_attack_activities(
         ):
             continue
         since = len(live.event_log)
-        out = ActOutput()
-        actx = monster_attack_context(
-            live,
-            actor,
-            targets,
-            rng=live.rng,
-            event_emitter=resolution_emitter(live, actor),
-            is_opportunity_attack=is_opportunity_attack,
-            cover_origin=cover_origin,
-            activity_source_id=action.slug if action else None,
-            act={
-                "hit_reaction": shield_reaction(live, actor),
-                "save_conditions": conditions_at_stake(action),
-                "spared_failure_damage": too_frail_for_damage(live, action, target_list),
-                "other_damage": _other_damage(live, actor, target_list, action),
-                "favored_by_text": _favored_by_text(live, actor, target_list, action),
-            },
-            out=out,
+        part_ctx = actx.for_stat_block_action(
+            action.slug if action else None,
+            save_conditions=conditions_at_stake(action),
+            spared_failure_damage=too_frail_for_damage(live, action, target_list),
+            other_damage=_other_damage(live, actor, target_list, action),
+            favored_by_text=_favored_by_text(live, actor, target_list, action),
         )
         # Monster attacks carry their damage on the AttackActivity itself,
         # not a separate Weapon (unlike the PC weapon path).
-        resolve_activity(activity, actx, out, weapon=None)
+        resolve_activity(activity, part_ctx, out, weapon=None)
         if action is not None:
-            apply_action_outcome(live, actor, action, actx, out, since)
+            apply_action_outcome(live, actor, action, part_ctx, out, since)
         # What helps or hinders "the next attack roll" is spent on this one, before
         # the next attack of a Multiattack.
         consume_attack_roll_grants(live, actor, target_list, since)
@@ -634,7 +633,7 @@ def resolve_monster_attack_activities(
         # So does the attacker: what held it can end with the hit that breaks the
         # Concentration on it.
         actor = find_combatant(live, actor.entity_id) or actor
-        targets = [target for target in now if target is not None and target.is_alive]
+        actx, out = context([target for target in now if target is not None and target.is_alive])
     # SRD 5.2 §Actions in Combat — Hide, break clause: mirrors the PC
     # site. A monster hidden via a prior Hide loses Invisible the
     # moment IT makes an attack roll (no monster gambit currently

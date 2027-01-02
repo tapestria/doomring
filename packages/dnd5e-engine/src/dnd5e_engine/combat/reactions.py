@@ -14,6 +14,7 @@ from dnd5e_engine.activities.context import (
     AttackKind,
     DamageReaction,
     DamageReduction,
+    HitReaction,
 )
 from dnd5e_engine.activities.dice import rolled_damage_part
 from dnd5e_engine.activities.effects import passive_effect_to_active_effect
@@ -495,9 +496,7 @@ def _chosen_reaction(
     )
 
 
-def shield_reaction(
-    live: LiveCombat, attacker: Combatant
-) -> Callable[[Combatant, int, int, Callable[[int], bool]], int] | None:
+def shield_reaction(live: LiveCombat, attacker: Combatant) -> HitReaction | None:
     """``ActivityResolutionContext.hit_reaction`` for ``attacker``'s rolls: Shield,
     offered when its bonus to AC turns the hit into a miss."""
     shield = get_lib_loader().get_spell("shield")

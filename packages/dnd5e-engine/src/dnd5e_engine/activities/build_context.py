@@ -4,24 +4,30 @@ This is the bridge between the orchestrator's mutable ``LiveCombat`` and the
 pure activity resolvers. It reads the caster's real six ability scores,
 level-derived proficiency bonus, spellcasting ability and ``@scale`` values,
 folds in the passive attack/damage/save/check modifiers projected from active
-effects and conditions, and hands the resolvers a single immutable context.
+effects and conditions, and hands the resolvers an immutable context. What
+changes while an act resolves goes to ``out.carried``, which every build starts
+afresh.
 
-The resolvers never touch live combat state directly — everything they need
-arrives on the context, which is what keeps them pure and testable.
+The resolvers never touch live combat state directly, which is what keeps them
+pure and testable.
 """
 
 from __future__ import annotations
 
 import random
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Unpack, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from dnd5e_engine.activities.actor_stats import (
     ability_modifier_of,
     ability_scores_of,
     proficiency_bonus_of,
 )
-from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
+from dnd5e_engine.activities.context import (
+    ActivityResolutionContext,
+    DamageReaction,
+    HitReaction,
+)
 from dnd5e_engine.activities.dice import roll_expr
 from dnd5e_engine.activities.output import ActOutput, Carried
 from dnd5e_engine.events import Ability, CombatEvent
@@ -304,10 +310,24 @@ def build_activity_context(
     next_attack_spoiled_by: tuple[str, ...] = (),
     settled_saves: dict[str, tuple[bool, str]] | None = None,
     fixed_save_dc: int | None = None,
-    **act: Unpack[ActFacts],
+    hit_reaction: HitReaction | None = None,
+    willing_ids: frozenset[str] = frozenset(),
+    spell_option_id: str | None = None,
+    caster_checks: bool = False,
+    healing_bonus: int = 0,
+    healing_is_shared: bool = False,
+    heals_at_most: bool = False,
+    spell_damage_bonus: int = 0,
+    spell_damage_bonus_once: int = 0,
+    affinity: tuple[str, int] | None = None,
+    strike: tuple[str, str] | None = None,
+    brutal_dice: str | None = None,
+    attack_die_floor: int | None = None,
+    variables: dict[str, int] | None = None,
 ) -> ActivityResolutionContext:
     """Adapt the caster + the pre-computed hydration sidecars into the typed
-    ``ActivityResolutionContext`` the new resolver consumes.
+    ``ActivityResolutionContext`` the new resolver consumes, and start
+    ``out.carried`` afresh with what changes during the act.
 
     Caster magnitudes follow the approximations in the module docstring.
     ``passive_damage_modifiers`` and ``save_modifiers`` are the two dicts the
@@ -342,14 +362,6 @@ def build_activity_context(
     still rides on ``spell_save_dc`` for an item's ``cast`` activity, whose
     delegated spell rolls against it absent a challenge override.
 
-    ``is_proficient_attack`` (C15) passes straight through to
-    ``ActivityResolutionContext`` — the orchestrator computes it (real
-    weapon-proficiency gate for the PC weapon-attack path via
-    ``is_proficient_with_weapon``; every other call site defaults it to
-    ``True``, reproducing the pre-C15 hardcode for casts, features, and
-    monster/reaction attacks). This pure builder never touches the loader or
-    the caster's proficiency list itself.
-
     ``item_user_abilities`` marks a Character's item use: every spellcasting
     ability the user has (empty for none). SRD 5.2 Spells Cast from Items: "If
     the user has more than one spellcasting ability, the user chooses which one
@@ -361,23 +373,6 @@ def build_activity_context(
     modifier`` (``_item_cast_magnitudes``); the host's ``attack_bonus`` pin,
     a weapon to-hit, reaches neither. ``None`` (the default) keeps every other
     path, a monster's or an NPC's item use included, as it was.
-
-    ``item_spell_modifier`` is any item user's spellcasting ability modifier
-    (+0 with none), which a spell the item casts adds where its formulas read
-    one (Cure Wounds' healing). ``None`` on every path but an item use.
-
-    ``item_uses_remaining`` is what ``@item.uses.value`` resolves to: the uses
-    the item has left before this use's own charge is deducted
-    (``activities/formula.py``). ``None`` (the default) keeps the token
-    unhandled, as for a spell cast with a slot.
-
-    ``cast_level_override`` passes straight through to
-    ``ActivityResolutionContext`` — a ``use_item`` charges_to_spend
-    upcast's forced delegated-cast level (orchestrator-computed off the
-    charge gate's own cost accounting). ``None`` (the default) leaves
-    ``resolve_cast`` (``activities/cast.py``) to fall back to the wrapper
-    activity's own/base spell level, unchanged from before this field
-    existed.
     """
     mod = _caster_mod(caster)
     if stat_block_magnitudes is not None:
@@ -590,14 +585,11 @@ def build_activity_context(
         spell_attack_bonus=item_cast[1] if item_cast is not None else None,
         item_spell_modifier=item_spell_modifier,
         item_uses_remaining=item_uses_remaining,
-        # C15: ``None`` here (host never set ``PartyMemberSpec.attack_bonus``)
-        # correctly falls through in ``attack.py::to_hit_bonus`` to the real
-        # governing-ability-mod + proficiency-bonus computation instead of a
-        # pinned 0 override — no change needed at that call site, it already
-        # treated ``None`` as "no override". A Monster's stat-block spell
-        # attack uses PB + its spellcasting modifier instead. Under a
-        # stat-block carrier, a summon's flat to-hit is its summoner's spell
-        # attack (C21); a transform's ``None`` computes the form's own.
+        # ``None`` (the host set no ``PartyMemberSpec.attack_bonus``) is no
+        # override: ``attack.py::to_hit_bonus`` computes the real one. A
+        # Monster's stat-block spell attack uses PB + its spellcasting modifier
+        # instead. Under a stat-block carrier, a summon's flat to-hit is its
+        # summoner's spell attack; a transform's ``None`` computes the form's own.
         attack_bonus_override=(
             stat_block_magnitudes.attack_bonus
             if stat_block_magnitudes is not None
@@ -729,5 +721,18 @@ def build_activity_context(
         knock_out=knock_out,
         knock_out_exempt_ids=knock_out_exempt_ids,
         knock_out_ids=knock_out_ids,
-        **act,
+        hit_reaction=hit_reaction,
+        willing_ids=willing_ids,
+        spell_option_id=spell_option_id,
+        caster_checks=caster_checks,
+        healing_bonus=healing_bonus,
+        healing_is_shared=healing_is_shared,
+        heals_at_most=heals_at_most,
+        spell_damage_bonus=spell_damage_bonus,
+        spell_damage_bonus_once=spell_damage_bonus_once,
+        affinity=affinity,
+        strike=strike,
+        brutal_dice=brutal_dice,
+        attack_die_floor=attack_die_floor,
+        variables=variables or {},
     )

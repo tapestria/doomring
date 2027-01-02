@@ -293,15 +293,16 @@ touches the roll, only the AC comparison" pin.
    branch (which already writes `per_target_entry["passive_ac_bonus"]`) —
    an alias, not a new branch. The branch existed; the Foundry-native key
    Shield's own effect actually carries never reached it.
-2. `ActivityResolutionContext` gains `passive_ac_bonus: dict[str, int]`.
+2. `ActOutput.carried` has `passive_ac_bonus: dict[str, int]`.
    `build_activity_context` extracts `save_modifiers[id]["passive_ac_bonus"]`
    (a signed string, e.g. `"5"`) via `roll_expr` into this int-keyed sidecar
    — `roll_expr` on a plain literal draws no dice, so this extraction never
    perturbs the seeded stream (verified: Shield's own bonus is a flat `"5"`,
    never a dice formula, in the SRD corpus).
-3. `attack.py::resolve_attack` folds `ctx.passive_ac_bonus.get(target_id, 0)`
-   into `effective_ac` alongside the existing cover-bonus fold, symmetric
-   with a pinned scenario's cover-AC consumer shape.
+3. `attack.py::resolve_attack` folds
+   `out.carried.passive_ac_bonus.get(target_id, 0)` into `effective_ac`
+   alongside the existing cover-bonus fold, symmetric with a pinned scenario's
+   cover-AC consumer shape.
 
 ### Duration-fix semantics (closes the discovered "1-round buffs expire on
 caster's own turn end" entry, for the reaction-applied path)

@@ -46,6 +46,7 @@ class Guard(StrEnum):
     CONTENT_SLUGS = "content_slugs"
     PRIVATE_IMPORTS = "private_imports"
     CONTEXT_BUILDS = "context_builds"
+    DROPPED_OUTPUTS = "dropped_outputs"
     SECOND_STORES = "second_stores"
     LOADER_READS = "loader_reads"
     SIZE_BUDGETS = "size_budgets"
@@ -346,6 +347,46 @@ def context_builds(module: Module) -> Findings:
     return _counted(places)
 
 
+# -- The engine hands every resolver the output of its act. --
+
+
+@cache
+def _output_places() -> dict[str, int | None]:
+    """The functions that go on without an ``out``, for a caller outside the engine, and
+    its place among their positional arguments."""
+    places: dict[str, int | None] = {}
+    for module in engine_modules().values():
+        for node in ast.walk(module.tree):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            by_place = [arg.arg for arg in node.args.posonlyargs + node.args.args]
+            optional = by_place[len(by_place) - len(node.args.defaults) :]
+            if "out" in optional:
+                places[node.name] = by_place.index("out")
+            elif any(
+                arg.arg == "out" and default is not None
+                for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
+            ):
+                places[node.name] = None
+    return places
+
+
+def dropped_outputs(module: Module) -> Findings:
+    """Calls whose requests, and whatever they use up, would be lost."""
+    places = []
+    for name, place in _output_places().items():
+        called_as = local_names(module, name)
+        places += [
+            (name, node.lineno)
+            for node in ast.walk(module.tree)
+            if isinstance(node, ast.Call)
+            and called_name(node) in called_as
+            and not any(keyword.arg == "out" for keyword in node.keywords)
+            and (place is None or len(node.args) <= place)
+        ]
+    return _counted(places)
+
+
 # -- One store per fact of a fight. --
 
 #: The stores of a fight that repeat a fact held elsewhere.
@@ -463,6 +504,7 @@ GUARDS: dict[Guard, Callable[[Module], Findings]] = {
     Guard.CONTENT_SLUGS: content_slug_strings,
     Guard.PRIVATE_IMPORTS: private_imports,
     Guard.CONTEXT_BUILDS: context_builds,
+    Guard.DROPPED_OUTPUTS: dropped_outputs,
     Guard.SECOND_STORES: second_stores,
     Guard.LOADER_READS: loader_reads,
     Guard.SIZE_BUDGETS: size_budgets,

@@ -15,7 +15,13 @@ from dnd5e_srd_data.loader import BundledAssetLoader
 from dnd5e_srd_data.schema.monster import CreatureSize, Monster
 from dnd5e_srd_data.schema.species import Species
 
-from dnd5e_engine import CombatHandle, IntentRejectedError, adjudicate, advance_monster_turn
+from dnd5e_engine import (
+    ActiveEffect,
+    CombatHandle,
+    IntentRejectedError,
+    adjudicate,
+    advance_monster_turn,
+)
 from dnd5e_engine.events import (
     ActionOutcomeText,
     AttackRolled,
@@ -32,6 +38,7 @@ from dnd5e_engine.lib_loader import set_lib_loader_for_tests
 from dnd5e_engine.spatial import cell_id
 from dnd5e_engine.specs import Adjudication
 from dnd5e_engine.testing import LiveCombat
+from dnd5e_engine.types.effects import ActiveEffectChange
 from tests.c21_support import (
     act,
     anchor_effect,
@@ -212,6 +219,30 @@ def test_a_wild_shaped_druid_bites_as_the_wolf_does() -> None:
 
 
 # ── A grapple with an escape DC ──────────────────────────────────────────────
+
+
+def test_a_die_in_a_bonus_to_ac_is_rolled_for_an_attack_that_is_then_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SRD 5.2 Giant Crocodile: whom its Bite holds "can't be targeted by the crocodile's
+    Tail". The bonus is rolled when the Bite has landed, before the Tail is ruled out."""
+    ward = ActiveEffect(
+        id="effect:ward",
+        name="Ward",
+        origin="ward:char:hero",
+        target_id="char:hero",
+        changes=[ActiveEffectChange(key="ac.bonus", mode="add", value="1d4")],
+    )
+    handle, live = start(
+        [hero()], seed=3, encounter=[beast("giant-crocodile")], active_effects=[ward]
+    )
+    act(handle, "char:hero", intent_type="pass")
+    rolled: list[int] = []
+    randint = live.rng.randint
+    monkeypatch.setattr(live.rng, "randint", lambda a, b: rolled.append(b) or randint(a, b))
+    monster_turn(handle)
+    assert len(events(live, AttackRolled)) == 1
+    assert rolled == [4, 20, 10, 10, 10, 4]
 
 
 def test_a_crocodile_holds_what_it_bites() -> None:

@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from dnd5e_srd_data.schema.item import WeaponProperty
 
-from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext
+from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.activities.resolver import resolve_activity
 from dnd5e_engine.combat.aiming import (
@@ -120,7 +120,6 @@ from dnd5e_engine.combat.reactions import (
     counterspelled,
     drain_pre_resolution_reactions,
     register_pending_reaction,
-    shield_reaction,
 )
 from dnd5e_engine.combat.resources import (
     record_capped_feature_use,
@@ -727,26 +726,6 @@ async def resolve_player_intent(
         casting = spell_and_level(intent, activities, cast_spell)
         source = cast_spell or spell_from_item(intent)
         followed = hit_followed(live, actor_id, intent, cast_spell)
-        act = ActFacts(
-            hit_reaction=shield_reaction(live, current),
-            willing_ids=ids_choosing_to_fail(intent, current, activities),
-            spell_option_id=spell_option_of(intent),
-            caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
-            healing_bonus=(
-                LIFE_HEALING + slot_spent
-                if slot_spent and DISCIPLE_OF_LIFE in feature_slugs_of(current)
-                else 0
-            ),
-            spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
-            spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
-            affinity=affinity(live, current, cast_spell),
-            strike=strike(live, current, intent, fetched_weapon),
-            brutal_dice=brutal_strike_dice(current, intent),
-            healing_is_shared=intent.spell_id in SHARED_HEALING,
-            heals_at_most=healing_is_maximized(current, cast_spell, slot_spent, intent.feature_id),
-            variables={"in_crit": 1} if followed is not None and followed.is_crit else {},
-            attack_die_floor=die_floor_of(live, followed),
-        )
         actx = context_for(
             live,
             path_of(intent),
@@ -757,6 +736,7 @@ async def resolve_player_intent(
                 # SRD 5.2 §Cover: an area of effect measures cover from its point of
                 # origin, which for a target-origin template is NOT the caster's cell.
                 cover_origin=area_cover_origin(live, current.entity_id, intent, activities),
+                willing_ids=ids_choosing_to_fail(intent, current, activities),
             ),
             rng=live.rng,
             event_emitter=resolution_emitter(live, current),
@@ -811,6 +791,20 @@ async def resolve_player_intent(
                     )
                 ),
                 healing_minimums=feature_healing_minimums(intent, feature_invocation),
+                spell_option_id=spell_option_of(intent),
+                caster_checks=(intent.item_id, intent.activity_id) in ITEMS_THAT_BIND,
+                healing_bonus=(
+                    LIFE_HEALING + slot_spent
+                    if slot_spent and DISCIPLE_OF_LIFE in feature_slugs_of(current)
+                    else 0
+                ),
+                healing_is_shared=intent.spell_id in SHARED_HEALING,
+                heals_at_most=healing_is_maximized(
+                    current, cast_spell, slot_spent, intent.feature_id
+                ),
+                spell_damage_bonus=spell_damage_bonus(live, current, cast_spell),
+                spell_damage_bonus_once=spell_damage_bonus_once(live, current, cast_spell),
+                affinity=affinity(live, current, cast_spell),
             ),
             swing=Swing(
                 weapon=fetched_weapon,
@@ -842,9 +836,12 @@ async def resolve_player_intent(
                 # bard now — ``None`` for every non-attack intent and an attack
                 # that asks for none.
                 granted_die=redeemed_die(live, current, intent),
+                strike=strike(live, current, intent, fetched_weapon),
+                brutal_dice=brutal_strike_dice(current, intent),
+                in_crit=followed is not None and followed.is_crit,
+                attack_die_floor=die_floor_of(live, followed),
             ),
             payload=payload,
-            act=act,
             out=out,
         )
         with simultaneous_volley(

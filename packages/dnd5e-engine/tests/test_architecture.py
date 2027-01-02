@@ -145,6 +145,13 @@ _BREACHES = [
         {"write(ActivityResolutionContext)": 5},
     ),
     (
+        Guard.DROPPED_OUTPUTS,
+        "rest",
+        "from dnd5e_engine.activities.apply import apply_damage as hurt\n"
+        "hurt(target, {}, ctx)\nresolve_activity(activity, ctx, weapon=None)",
+        {"apply_damage": 1, "resolve_activity": 1},
+    ),
+    (
         Guard.SECOND_STORES,
         "rest",
         "live.legendary_resistance_applied_event_indices.add(1)\ncombatant.sundered_by",
@@ -179,6 +186,10 @@ def test_every_guard_sees_one() -> None:
         (Guard.PRIVATE_IMPORTS, "from .live_state import LiveCombat as _Live\nself._x = _Live"),
         (Guard.CONTEXT_BUILDS, "name.replace('-', ' ')\ndef f(c: ActivityResolutionContext): ..."),
         (Guard.CONTEXT_BUILDS, "ctx.variables.get('a')\nout.spent.add('a')\nself.context = ctx"),
+        (
+            Guard.DROPPED_OUTPUTS,
+            "resolve_save(activity, ctx, out)\napply_damage(target, {}, ctx, out=out)",
+        ),
         (Guard.CONTENT_SLUGS, "raise ValueError('the source of fear is in sight')"),
         (Guard.LOADER_READS, "known = ('other', slug) in seen"),
     ],

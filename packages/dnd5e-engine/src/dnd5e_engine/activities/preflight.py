@@ -92,10 +92,9 @@ def unresolvable_formula(
     spellcasting ability; any other ``ValueError`` when the engine doesn't
     evaluate the formula, whoever the caster is."""
     scratch = ctx.with_rng(random.Random(0))  # nosec B311
-    marks = out.trial()
     try:
         for activity in activities:
-            _evaluate(activity, scratch, marks, weapon)
+            _evaluate(activity, scratch, out, weapon)
     except ValueError as exc:
         return exc
     return None

@@ -445,7 +445,7 @@ class Difference(StrEnum):
     NO_COVER_OR_SIGHT = "no_cover_or_sight"
     NO_MAGIC_RESISTANCE = "no_magic_resistance"
     # Nothing that only an attack roll reads of its targets and its maker: marks, wards,
-    # duplicates, Dodge, Help, Pack Tactics, Vex, Sap, a foe in reach.
+    # duplicates, Dodge, Help, Pack Tactics, Vex, Sap, a foe in reach, a Shield cast now.
     NO_ATTACK_ROLL_FACTS = "no_attack_roll_facts"
     # The Grappler feat gives no Advantage.
     NO_GRAPPLER = "no_grappler"

@@ -1021,6 +1021,36 @@ def test_undead_fortitude_saves_the_zombie_at_one_hp_on_the_live_path():
     assert zombie.is_alive is True
 
 
+@pytest.mark.parametrize("spell_id", ["acid-splash", "magic-missile"])
+def test_undead_fortitude_holds_against_a_spell_too(spell_id):
+    """Against a save spell and one that deals its damage without a roll, as against a
+    weapon."""
+
+    async def go():
+        hero = _hero().model_copy(
+            update={
+                "class_slug": "wizard",
+                "character_level": 1,
+                "intelligence": 30,
+                "spells_known": [spell_id],
+                "spell_slots": {1: 1},
+            }
+        )
+        handle, live = await _start([hero], _zombie_encounter())
+        zombie = next(c for c in live.initiative if c.entity_id == "mon:zombie")
+        zombie.constitution, zombie.dexterity = 40, 1
+        intent = PlayerIntent(intent_type="cast_spell", spell_id=spell_id, target_id="mon:zombie")
+        await submit_player_intent(handle, actor_id="char:hero", intent=intent)
+        return live
+
+    live = _run(go())
+    held = [e for e in _events(live, SaveRolled) if e.source_id == "trait:undead-fortitude"]
+    assert held
+    assert all(save.succeeded for save in held)
+    assert not _events(live, Death)
+    assert live.tracked_hp["mon:zombie"] == 1
+
+
 def test_undead_fortitude_failed_save_kills_the_zombie_on_the_live_path():
     """The failing-save counterpart (so the round-1 fix cannot pass by simply
     never killing anything): with the save guaranteed to fail, behavior is

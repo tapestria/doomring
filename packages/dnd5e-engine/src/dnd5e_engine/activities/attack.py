@@ -708,8 +708,7 @@ def _attack_roll_sources(
     # Advantage to the next attack roll by one of your allies against
     # that enemy". ``target_help_advantage`` is already gated to an
     # ally-of-this-attacker grant (orchestrator-side); the one-use pop
-    # happens after resolution regardless of hit/miss/cancellation — see
-    # ``target_help_advantage`` docstring.
+    # happens after resolution regardless of hit/miss/cancellation.
     if out.carried.target_help_advantage.get(target.entity_id):
         adv_sources.append("help")
         causes.append("Help")

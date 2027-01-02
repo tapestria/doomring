@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Literal, NamedTuple
 
 from dnd5e_engine.activities.conjuration import ConstructRequest, SummonRequest, TransformRequest
@@ -55,9 +55,3 @@ class ActOutput:
     # Every attack roll of the act that hit, not only the last.
     hits: list[AttackRolled] = field(default_factory=list)
     carried: Carried = field(default_factory=Carried)
-
-    def trial(self) -> ActOutput:
-        """For weighing an act before it is taken: rolling a weapon's dice marks
-        Savage Attacker used."""
-        spent = dict(self.carried.savage_attacker_spent)
-        return replace(self, carried=replace(self.carried, savage_attacker_spent=spent))

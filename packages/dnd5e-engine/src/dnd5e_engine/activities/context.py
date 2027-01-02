@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from dnd5e_engine.events import CombatEvent
 from dnd5e_engine.types.combat import Combatant
@@ -41,29 +41,9 @@ type DamageReaction = Callable[
     [Combatant, Mapping[str, int], frozenset[str], AttackKind | None], DamageReduction | None
 ]
 
-
-class ActFacts(TypedDict, total=False):
-    """What only the act that is resolved knows. The builder hands it to the context
-    as it is; ``ActivityResolutionContext`` says what each one means."""
-
-    hit_reaction: Callable[[Combatant, int, int, Callable[[int], bool]], int] | None
-    willing_ids: frozenset[str]
-    spell_option_id: str | None
-    caster_checks: bool
-    healing_bonus: int
-    spell_damage_bonus: int
-    spell_damage_bonus_once: int
-    affinity: tuple[str, int] | None
-    strike: tuple[str, str] | None
-    brutal_dice: str | None
-    healing_is_shared: bool
-    heals_at_most: bool
-    variables: dict[str, int]
-    attack_die_floor: int | None
-    save_conditions: frozenset[str]
-    spared_failure_damage: frozenset[str]
-    other_damage: tuple[AttackActivity, bool] | None
-    favored_by_text: dict[str, str]
+#: ``(target, attack total, its AC, whether the roll would hit another AC)`` to the bonus to
+#: AC that the target's Reaction to being hit gives it now, 0 for none.
+type HitReaction = Callable[[Combatant, int, int, Callable[[int], bool]], int]
 
 
 @dataclass(frozen=True)
@@ -667,12 +647,10 @@ class ActivityResolutionContext:
     # Whether the targets share one roll of healing between them, each taking what it
     # lacks in the order named (Mass Heal), instead of each regaining the whole.
     healing_is_shared: bool = False
-    # Asked when an attack roll hits ``target``, before it counts: ``(target,
-    # attack total, its AC, whether the roll would hit another AC)`` to the bonus
-    # to AC the target's Reaction gives it now, 0 for none. SRD 5.2 Shield: "a +5
-    # bonus to AC, including against the triggering attack". The orchestrator's
-    # ``shield_reaction``; ``None`` asks nobody.
-    hit_reaction: Callable[[Combatant, int, int, Callable[[int], bool]], int] | None = None
+    # Asked when an attack roll hits, before it counts. SRD 5.2 Shield: "a +5 bonus to AC,
+    # including against the triggering attack". The orchestrator's ``shield_reaction``;
+    # ``None`` asks nobody.
+    hit_reaction: HitReaction | None = None
     # Asked before damage lands on a creature. SRD 5.2 Deflect Attacks: "you can take a
     # Reaction to reduce the attack's total damage against you". The orchestrator's
     # ``damage_reaction_for``; ``None`` asks nobody.
@@ -703,6 +681,25 @@ class ActivityResolutionContext:
     ) -> ActivityResolutionContext:
         """For the save that a hit forces on ``target``."""
         return replace(self, targets=[target], save_conditions=save_conditions)
+
+    def for_stat_block_action(
+        self,
+        source_id: str | None,
+        *,
+        save_conditions: frozenset[str],
+        spared_failure_damage: frozenset[str],
+        other_damage: tuple[AttackActivity, bool] | None,
+        favored_by_text: Mapping[str, str],
+    ) -> ActivityResolutionContext:
+        """For one action of a stat block, on the terms that its text sets."""
+        return replace(
+            self,
+            activity_source_id=source_id,
+            save_conditions=save_conditions,
+            spared_failure_damage=spared_failure_damage,
+            other_damage=other_damage,
+            favored_by_text=favored_by_text,
+        )
 
     def sap_spent(self) -> ActivityResolutionContext:
         return replace(self, attacker_sapped=False)

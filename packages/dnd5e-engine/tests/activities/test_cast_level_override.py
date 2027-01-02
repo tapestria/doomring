@@ -18,6 +18,7 @@ from dnd5e_srd_data.schema.common import CastActivity
 from dnd5e_engine.activities.cast import resolve_cast
 from dnd5e_engine.activities.context import ActivityResolutionContext
 from dnd5e_engine.activities.dice import roll_expr
+from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.events import CombatEvent, DamageApplied
 from dnd5e_engine.types.combat import Combatant
 
@@ -83,7 +84,7 @@ def test_cast_level_override_upcasts_delegated_spell() -> None:
     # isolates the assertion to the upcast dice count, never the on_save halving.
     ctx.variables["force_save_d20"] = 1
 
-    resolve_cast(cast_activity, ctx)
+    resolve_cast(cast_activity, ctx, ActOutput())
 
     damage_events = [e for e in emitted if isinstance(e, DamageApplied)]
     assert damage_events, "delegated cast resolved no damage"
@@ -115,7 +116,7 @@ def test_cast_level_override_below_base_is_rejected() -> None:
     )
     ctx.variables["force_save_d20"] = 1
 
-    resolve_cast(cast_activity, ctx)
+    resolve_cast(cast_activity, ctx, ActOutput())
 
     # cast_invalid_level rejection path: no resolution events of any kind.
     assert emitted == []

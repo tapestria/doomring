@@ -224,7 +224,7 @@ def test_a_mark_cast_through_an_item_lands_once() -> None:
     wrapper = CastActivity.model_validate(
         {"id": "a", "kind": "cast", "spell": {"uuid": spell.foundry_uuid}}
     )
-    resolve_cast(wrapper, ctx)
+    resolve_cast(wrapper, ctx, ActOutput())
     assert len([e for e in out if isinstance(e, EffectApplied)]) == 1
 
 

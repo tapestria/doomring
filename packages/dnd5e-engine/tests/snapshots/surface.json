@@ -3240,6 +3240,7 @@
   "ActivityResolutionContext": [
    "ability_mod",
    "for_cast_spell",
+   "for_stat_block_action",
    "forced_save",
    "has_feature",
    "on_targets",

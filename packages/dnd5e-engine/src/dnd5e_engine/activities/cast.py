@@ -41,7 +41,6 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.spellcasting import cast_activities
 
 if TYPE_CHECKING:
@@ -49,16 +48,13 @@ if TYPE_CHECKING:
     from dnd5e_srd_data.schema.spell import Spell
 
     from .context import ActivityResolutionContext
+    from .output import ActOutput
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def resolve_cast(
-    activity: CastActivity, ctx: ActivityResolutionContext, out: ActOutput | None = None
-) -> None:
+def resolve_cast(activity: CastActivity, ctx: ActivityResolutionContext, out: ActOutput) -> None:
     """Delegate a ``cast`` activity to its referenced spell's activities."""
-    if out is None:
-        out = ActOutput()
     from .resolver import resolve_activity  # cycle: the resolver imports this module
 
     delegated = delegate_cast(activity, ctx)

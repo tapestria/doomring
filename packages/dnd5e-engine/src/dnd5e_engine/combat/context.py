@@ -27,7 +27,11 @@ from dnd5e_engine.activities.conjuration import (
     SummonRollData,
     enchant_weapon,
 )
-from dnd5e_engine.activities.context import ActFacts, ActivityResolutionContext, DamageReaction
+from dnd5e_engine.activities.context import (
+    ActivityResolutionContext,
+    DamageReaction,
+    HitReaction,
+)
 from dnd5e_engine.activities.effects import is_condition_immune
 from dnd5e_engine.activities.output import ActOutput
 from dnd5e_engine.combat.act import PATH_DIFFERENCES, Difference, ResolutionPath
@@ -98,6 +102,8 @@ class Scene:
     cover_origin: str | None = None
     # The cell of a force that strikes for the actor: distance counts from it too.
     distance_origin: str | None = None
+    # Who chooses to fail every save asked here.
+    willing_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -131,6 +137,14 @@ class SourceFacts:
     potent_cantrip: bool = False
     # A DC that is fixed whoever the caster is now: a lasting area's, as it was cast.
     save_dc: int | None = None
+    spell_option_id: str | None = None
+    caster_checks: bool = False
+    healing_bonus: int = 0
+    healing_is_shared: bool = False
+    heals_at_most: bool = False
+    spell_damage_bonus: int = 0
+    spell_damage_bonus_once: int = 0
+    affinity: tuple[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +161,12 @@ class Swing:
     suppress_positive_ability_damage_mod: bool = False
     cleave_available: bool = False
     granted_die: str | None = None
+    strike: tuple[str, str] | None = None
+    brutal_dice: str | None = None
+    # Of the hit whose damage this adds to (Divine Smite): whether it was a Critical Hit,
+    # and the least that a die of it counts.
+    in_crit: bool = False
+    attack_die_floor: int | None = None
 
 
 _NO_SPELL: Final = SourceFacts()
@@ -157,6 +177,7 @@ _NO_SWING: Final = Swing()
 # path can leave out.
 class _CreatureFacts(Hydration):
     undead_fortitude_holds: dict[str, bool]
+    hit_reaction: NotRequired[HitReaction | None]
     damage_reaction: NotRequired[DamageReaction | None]
     scale_values: NotRequired[dict[str, int | str]]
     class_levels: NotRequired[dict[str, int]]
@@ -212,6 +233,7 @@ _LeftOut = Literal[
     "class_levels",
     "damage_reaction",
     "duplicates",
+    "hit_reaction",
     "hunted_ids",
     "knock_out_ids",
     "next_attack_spoiled_by",
@@ -258,7 +280,9 @@ _LEFT_OUT: Final[Mapping[Difference, tuple[_LeftOut, ...]]] = MappingProxyType(
             "attacker_vex_advantage",
             "attacker_sapped",
             "attacker_ranged_in_melee",
+            "hit_reaction",
         ),
+        Difference.NO_CHOSEN_SHIELD: ("hit_reaction",),
         Difference.NO_GRAPPLER: ("target_grappled_by_attacker",),
         Difference.NO_CLASS_NUMBERS: ("scale_values", "class_levels"),
         Difference.NO_FORM_NUMBERS: ("stat_block_magnitudes",),
@@ -281,12 +305,10 @@ def context_for(
     source: SourceFacts = _NO_SPELL,
     swing: Swing = _NO_SWING,
     payload: Hydration | None = None,
-    act: ActFacts | None = None,
 ) -> ActivityResolutionContext:
     """The context of one resolution on ``path``; what it carries from the fight goes
-    into ``out``. ``payload`` is everybody's modifiers,
-    which ``hydration_payload`` gives: for a caller that changes them, or that shares them
-    between several contexts."""
+    into ``out``. ``payload`` is everybody's modifiers, which ``hydration_payload`` gives:
+    for a caller that changes them, or that shares them between several contexts."""
     payload = payload if payload is not None else hydration_payload(live)
     differences = PATH_DIFFERENCES[path]
     facts: _Facts = {
@@ -343,14 +365,26 @@ def context_for(
         granted_die=swing.granted_die,
         settled_saves=settled_saves,
         fixed_save_dc=source.save_dc,
+        willing_ids=scene.willing_ids,
+        spell_option_id=source.spell_option_id,
+        caster_checks=source.caster_checks,
+        healing_bonus=source.healing_bonus,
+        healing_is_shared=source.healing_is_shared,
+        heals_at_most=source.heals_at_most,
+        spell_damage_bonus=source.spell_damage_bonus,
+        spell_damage_bonus_once=source.spell_damage_bonus_once,
+        affinity=source.affinity,
+        strike=swing.strike,
+        brutal_dice=swing.brutal_dice,
+        attack_die_floor=swing.attack_die_floor,
+        variables={"in_crit": 1} if swing.in_crit else {},
         **facts,
-        **(act or {}),
     )
 
 
 def _creature_facts(live: LiveCombat, actor: Combatant, payload: Hydration) -> _CreatureFacts:
     """What the fight says of the creature that acts, and of everyone's modifiers."""
-    from dnd5e_engine.combat.reactions import damage_reaction_for  # cycle
+    from dnd5e_engine.combat import reactions  # cycle
 
     return {
         **payload,
@@ -360,7 +394,8 @@ def _creature_facts(live: LiveCombat, actor: Combatant, payload: Hydration) -> _
         # for the full contract — this MUST be the live
         # object itself, never a copy.
         "undead_fortitude_holds": live.undead_fortitude_holds,
-        "damage_reaction": damage_reaction_for(live, actor),
+        "hit_reaction": reactions.shield_reaction(live, actor),
+        "damage_reaction": reactions.damage_reaction_for(live, actor),
         # The caster's ScaleValue magnitudes + class levels, pre-resolved at
         # the seam (loader access here): ``@scale.*`` /
         # ``@classes.<class>.levels`` formula tokens read these carriers.

@@ -459,7 +459,7 @@ def test_c15_s07_vex_mastery_grants_advantage_on_next_attack():
     attack roll against that creature before the end of your next turn."
     (packs/_source/content24/appendices/appendix-d-rule-references.yml,
     id hg3adn9O1O5Z2QxL). ``apply_mastery_on_hit`` routes ``vex`` to
-    ``ctx.mastery_procs``; the orchestrator folds it into a live
+    ``ActOutput.procs``; the orchestrator folds it into a live
     ``vex_grants`` entry the hero's next attack roll against the same
     target consumes as Advantage (C15 Task 6).
     """
