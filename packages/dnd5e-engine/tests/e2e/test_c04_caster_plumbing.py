@@ -23,7 +23,7 @@ def test_c04_s01_cleric_spell_save_dc_uses_real_wis_formula():
     (`spellcasting: {ability: "wis", progression: "full"}`),
     packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/sacred-flame.json
     (activity `dTJW1b6fCd5TyMEa`, `save.dc.calculation="spellcasting"`);
-    engine: packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py
+    engine: packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py
     (`_resolve_intent_activities` — `spellcasting_ability = "int"` hardcoded
     for every `cast_spell` intent regardless of caster class) and
     packages/dnd5e-engine/src/dnd5e_engine/activities/build_context.py

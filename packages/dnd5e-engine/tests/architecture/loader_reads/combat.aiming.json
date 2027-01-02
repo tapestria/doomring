@@ -1,0 +1,10 @@
+{
+  "get_armor": 1,
+  "get_class": 2,
+  "get_item": 5,
+  "get_lib_loader": 13,
+  "get_monster": 1,
+  "get_spell": 3,
+  "get_spell_by_uuid": 1,
+  "get_weapon": 1
+}

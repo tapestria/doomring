@@ -31,7 +31,7 @@ def test_c16_s01_fireball_sphere_hits_every_creature_within_radius():
     id npdEWb2egUPnB5Fa, heading "Sphere"); fireball's 20 ft radius:
     packages/dnd5e-srd-data/src/dnd5e_srd_data/canonical/spells/fireball.json
     (``target.template = {type: "sphere", size: "20", units: "ft"}``).
-    ``orchestrator._area_targets`` walks
+    ``aiming._area_targets`` walks
     ``GridTopology.cells_in_template("sphere", 20)`` from the point of
     origin and keeps every alive combatant standing in a resulting cell
     with line of effect, so the geometrically-in-radius but unnamed
@@ -129,7 +129,7 @@ def test_c16_s02_burning_hands_cone_fires_from_casters_own_cell():
     ``mon:front`` (2 cells "ahead", inside the 3-cell forward cone) takes
     ``DamageApplied(damage_type="fire")`` (bounded ``[3, 18]``, 3d6) and
     ``mon:behind`` (2 cells "behind") takes none.
-    ``_area_targets`` (orchestrator.py) now walks
+    ``_area_targets`` (combat/aiming.py) now walks
     ``GridTopology.cells_in_template("cone", 15, direction=(1, 0))`` from
     the caster's own cell (origin excluded per SRD) and keeps every alive
     combatant standing in a resulting cell, so ``mon:behind`` is excluded

@@ -83,7 +83,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   have the Frightened condition") rolls against the wrong DC, on a target of more than
   25 Hit Points too, and never Frightens. Its extra 2d6 Radiant damage has no dice in the
   data and deals 0.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_intent_activities`)
 - **Monster summon riders stay narrative (2026-09-25, C21a).** A monster
   attack or an item never gets a conjuration carrier, so the 16 monster
   `summon` riders resolve nothing. Monster casts of a construct or summon
@@ -240,7 +240,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   never supplies: the Hat of Many Spells' Unknown Spell Check (`10 + @scaling`), the Helm of
   Brilliance's Explosive Emanation and the Staff of Striking's Charge Damage (`(@scaling)d6`).
   They are refused `unsupported_activity` with nothing spent.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_intent_activities`)
 - **An `attack` naming a magic weapon whose activities hold no attack makes
   no attack roll (2026-11-14).** Flame Tongue, Frost Brand, Vorpal Sword,
   Holy Avenger and twelve more magic weapons in the dataset carry only
@@ -249,7 +249,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `no_attack` with nothing spent (amended 2026-12-22; before, it spent the
   Action and rolled nothing) and a pulled blow `knock_out_not_melee`. Needed: a
   base weapon for the enchantment to ride.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_intent_activities`)
 - **A seeded Incapacitated effect ends nothing (2026-09-27, C23).** SRD 5.2
   Incapacitated: "Your Concentration is broken." `_seed_active_effects` writes
   a seeded effect's statuses onto the combatant without
@@ -374,14 +374,14 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   Wounds) is refused `no_spellcasting` for such a caster until the host names
   the spell's ability in `PartyMemberSpec.spell_abilities`, and any other uses
   the flat approximation (amended 2026-12-21).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_spellcasting_abilities_of`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_spellcasting_abilities_of`)
 - **A monster's or an NPC's spell cast from an item ignores its spellcasting
   ability (2026-12-04).** SRD 5.2 Spells Cast from Items reads the user's own
   spellcasting ability, whoever the user is. Only a character's `use_item`
   reads it; a monster's keeps `8 + attack_bonus` as the DC and its
   `attack_bonus` as the to-hit, and an NPC's `8 + 2 + max(0, attack_bonus -
   2)`, as before 0.8.6.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_intent_activities`)
 - **`CombatOutcome.expended_resources` counts a concentration spell where its
   effect lands (2026-09-26, C21a).** SRD 5.2: "When you cast a spell, you
   expend a slot of that spell's level or higher" — the caster's resource,
@@ -508,7 +508,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   `class_slug` is the Cleric casts its Wizard spells with Wisdom. A host can
   name a spell's ability in `PartyMemberSpec.spell_abilities` meanwhile
   (amended 2026-10-06, C28: Magic Initiate's carrier).
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_caster_spellcasting_ability`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_caster_spellcasting_ability`)
 - **A build holds one subclass (2026-12-23).**
   `CharacterBuildSpec.subclass_slug` is a single slug, so a Fighter 3/Wizard 3
   is a Champion or an Evoker, never both.
@@ -677,7 +677,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   monster's (the Efreeti's Wall of Fire, the Glabrezu's Confusion) resolves
   against the creature the AI targets (amended 2026-10-04, C26b).
   (`packages/dnd5e-engine/src/dnd5e_engine/areas.py::area_template`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`,
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_area_targets`,
   `packages/dnd5e-engine/src/dnd5e_engine/combat/monster_planning.py::_monster_area`)
 - **A counted area's named creatures are checked against it only at a named
   cell (2026-10-04, C26a; amended 2026-12-24).** For "up to N creatures" (Slow's
@@ -1005,7 +1005,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
     and Dark One's Blessing.
   (`packages/dnd5e-engine/src/dnd5e_engine/activities/formula.py`,
   `packages/dnd5e-engine/src/dnd5e_engine/activities/dice.py`,
-  `packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_resolve_intent_activities`)
+  `packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_resolve_intent_activities`)
 - **An Emanation never includes its creature of origin, even when its text
   says otherwise (2026-10-04, C26a).** SRD 5.2 Dust of Sneezing and Choking:
   "forcing yourself and every creature in a 30-foot Emanation originating
@@ -1022,7 +1022,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   own space is outside its Emanation (an Emanation never includes its
   creator — see above), so it can't heal itself ("which can include you"),
   and the "no more than half its Hit Point maximum" cap is not applied.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_area_targets`)
 - **Item text that changes whom a delegated spell targets is not honoured
   (2026-11-14; amended 2026-12-27).** An item's one `cast` places the template
   its own `target.override` states (the Cloak of Arachnida's 40-foot Cube, the
@@ -1048,7 +1048,7 @@ counts are pinned by `packages/dnd5e-engine/tests/test_capability_matrix.py`.
   activities, and a `use_item` resolves the one it names, so the whole strike
   takes two Actions. The staff keeps its charges and can strike again, and the
   50 percent chance is not rolled. The Staff of the Magi has the same shape.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_item_activities`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_item_activities`)
 - **`@item.uses.value` inside a spell an item casts reads the item's charges,
   not the spell's own count (2026-12-21).** Tsunami's and Delayed Blast
   Fireball's formulas mean the spell's uses, a round counter Foundry keeps on
@@ -1433,7 +1433,7 @@ zone + apply logic:
   waiting for a creature to walk into it on a later turn (v0.6: the named
   target only). This is the item-side sibling of the turn-boundary row
   above.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_area_targets`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_area_targets`)
 - **Some ways out of a spell have no field (2026-12-25).** `Spell.ending` holds a
   repeated save, a check, damage and somebody else's action. It doesn't say:
   Compulsion's save, after the target moved in the direction chosen for it; Searing
@@ -1591,7 +1591,7 @@ now calls the engine rather than standing in for it. Residual gaps:
   "unless its description states otherwise" clause is not modelled. Nor are
   attunement prerequisites (`attunement_constraint`) or the Short Rest it
   takes to attune: the host decides what `attuned_items` lists.
-  (`packages/dnd5e-engine/src/dnd5e_engine/orchestrator.py::_wielded`)
+  (`packages/dnd5e-engine/src/dnd5e_engine/combat/aiming.py::_wielded`)
 - **No Heroic Inspiration** (reroll) anywhere; XP is summed at `end_combat`
   but no threshold table / level-up path exists (host concern; noting the hook).
 

@@ -13,12 +13,13 @@ only from the ones before it:
 10. ``names``
 11. ``turn_log``
 12. ``event_folding``
-13. ``context``
-14. ``saves``
-15. ``effects``
-16. ``monster_planning``
-17. ``conjurations``
-18. ``harm``
-19. ``reactions``
+13. ``aiming``
+14. ``context``
+15. ``saves``
+16. ``effects``
+17. ``monster_planning``
+18. ``conjurations``
+19. ``harm``
+20. ``reactions``
 
 Nothing in this package is public: hosts import from ``dnd5e_engine``."""
